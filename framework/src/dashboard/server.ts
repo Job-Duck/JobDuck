@@ -2,8 +2,13 @@ import { spawn } from 'node:child_process'
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { DASHBOARD, DASHBOARD_FILES } from '../assets'
+import { BYTES_PER_MIB } from '../bytes'
 import { openDb } from '../db/client'
 import { migrate } from '../db/migrate'
+import {
+  HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK,
+  HTTP_PAYLOAD_TOO_LARGE,
+} from '../http-status'
 import { dbPath, ensureHome, jobduckHome } from '../paths'
 import { AGENT_PATH, AUGMENT_PATH, type Agent, type AgentEvent, type AgentOptions, createAgent, parseAugmentBody } from './agent'
 import { ApiError, INBOX_MAX_BODY_BYTES, INBOX_PATH, handleApi } from './api'
@@ -11,8 +16,9 @@ import { type DashboardSyncOverrides, SYNC_PATH, createDashboardSync, handleSync
 
 export const DASHBOARD_HOST = '127.0.0.1'
 export const DASHBOARD_HEADER = 'x-jobduck-dashboard'
-export const MAX_BODY_BYTES = 1024 * 1024
+export const MAX_BODY_BYTES = BYTES_PER_MIB
 export const DEFAULT_PORT = 4848
+export const MAX_PORT = 65535
 
 export interface DashboardOptions {
   home?: string
@@ -80,6 +86,8 @@ function send(res: ServerResponse, status: number, type: string, body: string | 
 const sendJson = (res: ServerResponse, status: number, body: unknown) =>
   send(res, status, 'application/json; charset=utf-8', JSON.stringify(body))
 
+const methodNotAllowed = (res: ServerResponse) => sendJson(res, HTTP_METHOD_NOT_ALLOWED, { error: 'method not allowed' })
+
 function readBody(req: IncomingMessage, limit: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
@@ -87,7 +95,7 @@ function readBody(req: IncomingMessage, limit: number): Promise<string> {
     req.on('data', (chunk: Buffer) => {
       size += chunk.length
       if (size > limit) {
-        reject(new ApiError(413, `request body exceeds ${limit} bytes`))
+        reject(new ApiError(HTTP_PAYLOAD_TOO_LARGE, `request body exceeds ${limit} bytes`))
         req.removeAllListeners('data')
         req.resume()
         return
@@ -104,7 +112,7 @@ function parseJson(raw: string): unknown {
   try {
     return JSON.parse(raw)
   } catch {
-    throw new ApiError(400, 'request body is not valid JSON')
+    throw new ApiError(HTTP_BAD_REQUEST, 'request body is not valid JSON')
   }
 }
 
@@ -114,8 +122,8 @@ async function streamAugment(req: IncomingMessage, res: ServerResponse, agent: A
   // Bun 1.3 unhooks client-abort detection when a fully read request auto-destroys, so keep it open until the turn ends.
   (req as unknown as { _readableState: { autoDestroy: boolean } })._readableState.autoDestroy = false
   const turn = parseAugmentBody(parseJson(await readBody(req, MAX_BODY_BYTES)))
-  if (agent.busy) return sendJson(res, 409, { error: 'an agent turn is already running' })
-  res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' })
+  if (agent.busy) return sendJson(res, HTTP_CONFLICT, { error: 'an agent turn is already running' })
+  res.writeHead(HTTP_OK, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' })
   res.flushHeaders()
   const controller = new AbortController()
   const abort = () => {
@@ -137,8 +145,8 @@ async function streamAugment(req: IncomingMessage, res: ServerResponse, agent: A
 }
 
 function handleAgent(req: IncomingMessage, res: ServerResponse, method: string, path: string, agent: Agent): Promise<void> | void {
-  if (path === AGENT_PATH) return method === 'GET' ? sendJson(res, 200, agent.status()) : sendJson(res, 405, { error: 'method not allowed' })
-  return method === 'POST' ? streamAugment(req, res, agent) : sendJson(res, 405, { error: 'method not allowed' })
+  if (path === AGENT_PATH) return method === 'GET' ? sendJson(res, HTTP_OK, agent.status()) : methodNotAllowed(res)
+  return method === 'POST' ? streamAugment(req, res, agent) : methodNotAllowed(res)
 }
 
 export function openBrowser(url: string, onError: () => void = () => undefined): void {
@@ -172,20 +180,20 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
     try {
       const method = req.method ?? 'GET'
       if (!allowedHosts.has((req.headers.host ?? '').toLowerCase())) {
-        sendJson(res, 403, { error: 'forbidden host' })
+        sendJson(res, HTTP_FORBIDDEN, { error: 'forbidden host' })
         return
       }
       const url = new URL(req.url ?? '/', origin)
       if (!url.pathname.startsWith('/api/')) {
         const asset = assets[url.pathname]
-        if (!asset) return sendJson(res, 404, { error: 'not found' })
-        if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method not allowed' })
-        return send(res, 200, asset.type, method === 'HEAD' ? '' : asset.body)
+        if (!asset) return sendJson(res, HTTP_NOT_FOUND, { error: 'not found' })
+        if (method !== 'GET' && method !== 'HEAD') return methodNotAllowed(res)
+        return send(res, HTTP_OK, asset.type, method === 'HEAD' ? '' : asset.body)
       }
       if (MUTATIONS.has(method)) {
-        if (req.headers[DASHBOARD_HEADER] !== '1') return sendJson(res, 403, { error: 'missing X-JobDuck-Dashboard header' })
+        if (req.headers[DASHBOARD_HEADER] !== '1') return sendJson(res, HTTP_FORBIDDEN, { error: 'missing X-JobDuck-Dashboard header' })
         const requestOrigin = req.headers.origin
-        if (requestOrigin !== undefined && !allowedOrigins.has(requestOrigin)) return sendJson(res, 403, { error: 'cross-origin request refused' })
+        if (requestOrigin !== undefined && !allowedOrigins.has(requestOrigin)) return sendJson(res, HTTP_FORBIDDEN, { error: 'cross-origin request refused' })
       }
       if (url.pathname === AGENT_PATH || url.pathname === AUGMENT_PATH) return await handleAgent(req, res, method, url.pathname, agent)
       const limit = url.pathname === INBOX_PATH ? INBOX_MAX_BODY_BYTES : MAX_BODY_BYTES
@@ -195,11 +203,11 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
         return sendJson(res, result.status, result.body)
       }
       const result = handleApi({ db, home, workspace: options.workspace }, { method, path: url.pathname, query: url.searchParams, body })
-      if (url.pathname === '/api/permissions' && method === 'PUT' && result.status === 200) sync.refresh()
+      if (url.pathname === '/api/permissions' && method === 'PUT' && result.status === HTTP_OK) sync.refresh()
       sendJson(res, result.status, result.body)
     } catch (error) {
       if (error instanceof ApiError) return sendJson(res, error.status, { error: error.message })
-      sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
+      sendJson(res, HTTP_INTERNAL_SERVER_ERROR, { error: error instanceof Error ? error.message : String(error) })
     }
   })
 

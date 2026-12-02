@@ -1,0 +1,2 @@
+export const BYTES_PER_KIB = 1024
+export const BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB

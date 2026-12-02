@@ -3,6 +3,8 @@ import { createInterface } from 'node:readline'
 import { SKILLS } from '../assets'
 import { CLAUDE_MODELS } from '../hosts/claude-code'
 import { mcpServer, onPath } from '../hosts/index'
+import { HTTP_BAD_REQUEST } from '../http-status'
+import { MS_PER_MINUTE, MS_PER_SECOND } from '../time'
 import { ApiError } from './api'
 
 export const AGENT_PATH = '/api/agent'
@@ -11,7 +13,8 @@ export const AGENT_TOOL_PREFIX = 'mcp__jobduck__'
 export const AUGMENT_TOOLS = ['get_permissions', 'get_profile', 'list_profile_facts', 'save_profile_facts', 'update_profile_fact'] as const
 export const MAX_MESSAGE_CHARS = 8000
 export const DEFAULT_AGENT_COMMAND = ['claude']
-export const DEFAULT_AGENT_TIMEOUT_MS = 15 * 60 * 1000
+const DEFAULT_AGENT_TIMEOUT_MINUTES = 15
+export const DEFAULT_AGENT_TIMEOUT_MS = DEFAULT_AGENT_TIMEOUT_MINUTES * MS_PER_MINUTE
 
 const KILL_GRACE_MS = 2000
 const EXIT_GRACE_MS = 5000
@@ -122,13 +125,13 @@ export function parseStreamLine(line: string): AgentEvent[] | null {
 }
 
 export function parseAugmentBody(body: unknown): AugmentTurn {
-  if (!isRecord(body)) throw new ApiError(400, 'request body must be a JSON object')
-  if (Object.keys(body).some((key) => !BODY_KEYS.has(key))) throw new ApiError(400, 'only message and sessionId are accepted')
+  if (!isRecord(body)) throw new ApiError(HTTP_BAD_REQUEST, 'request body must be a JSON object')
+  if (Object.keys(body).some((key) => !BODY_KEYS.has(key))) throw new ApiError(HTTP_BAD_REQUEST, 'only message and sessionId are accepted')
   const { message, sessionId } = body
-  if (typeof message !== 'string' || message.trim() === '') throw new ApiError(400, 'message must be a non-empty string')
-  if (message.length > MAX_MESSAGE_CHARS) throw new ApiError(400, `message exceeds ${MAX_MESSAGE_CHARS} characters`)
+  if (typeof message !== 'string' || message.trim() === '') throw new ApiError(HTTP_BAD_REQUEST, 'message must be a non-empty string')
+  if (message.length > MAX_MESSAGE_CHARS) throw new ApiError(HTTP_BAD_REQUEST, `message exceeds ${MAX_MESSAGE_CHARS} characters`)
   if (!('sessionId' in body)) return { message }
-  if (typeof sessionId !== 'string' || !UUID.test(sessionId)) throw new ApiError(400, 'sessionId must be a UUID')
+  if (typeof sessionId !== 'string' || !UUID.test(sessionId)) throw new ApiError(HTTP_BAD_REQUEST, 'sessionId must be a UUID')
   return { message, sessionId }
 }
 
@@ -206,7 +209,7 @@ export function createAgent(context: { home: string; workspace: string; options?
     running.add(onAbort)
 
     timers.push(setTimeout(() => {
-      end({ type: 'error', message: `Claude Code did not finish within ${Math.round(timeoutMs / 1000)}s${stderrTail(stderr)}` })
+      end({ type: 'error', message: `Claude Code did not finish within ${Math.round(timeoutMs / MS_PER_SECOND)}s${stderrTail(stderr)}` })
       kill()
     }, timeoutMs))
     if (signal.aborted) onAbort()

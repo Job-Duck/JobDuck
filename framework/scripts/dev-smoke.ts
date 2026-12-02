@@ -2,7 +2,9 @@ import { spawn, spawnSync } from 'node:child_process'
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { createChecks, isFile, show } from './lib/check'
+import { HTTP_CLIENT_ERROR_MIN, HTTP_FORBIDDEN, HTTP_OK } from '../src/http-status'
+import { MS_PER_MINUTE } from '../src/time'
+import { SIGNAL_EXIT_CODES, createChecks, isFile, show } from './lib/check'
 
 const root = resolve(import.meta.dir, '..')
 const api = process.env.JOBDUCK_DEV_API_PORT || '4859'
@@ -12,6 +14,7 @@ const log = join(sandbox, 'dev.log')
 const home = join(sandbox, 'home')
 const base = `http://127.0.0.1:${web}`
 const STOP_GRACE_MS = 5000
+const POLL_MS = 500
 
 const logFd = openSync(log, 'w')
 const dev = spawn('bun', ['scripts/dev.ts'], {
@@ -33,7 +36,9 @@ const exited = new Promise<void>((done) => {
 const signalGroup = (signal: NodeJS.Signals) => {
   try {
     process.kill(-dev.pid!, signal)
-  } catch {}
+  } catch {
+    // the process group is already gone
+  }
 }
 
 async function stop(): Promise<void> {
@@ -50,7 +55,7 @@ async function stop(): Promise<void> {
   rmSync(sandbox, { recursive: true, force: true, maxRetries: 3 })
 }
 
-for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) {
+for (const [signal, code] of Object.entries(SIGNAL_EXIT_CODES)) {
   process.on(signal, () => {
     void stop().finally(() => process.exit(code))
   })
@@ -62,7 +67,7 @@ async function up(url: string): Promise<boolean> {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(STOP_GRACE_MS) })
     await response.body?.cancel()
-    return response.status < 400
+    return response.status < HTTP_CLIENT_ERROR_MIN
   } catch {
     return false
   }
@@ -84,11 +89,11 @@ function bodyHas(needle: string): boolean {
 }
 
 try {
-  const deadline = Date.now() + 60_000
+  const deadline = Date.now() + MS_PER_MINUTE
   const serving = async () => (await up(`${base}/`)) && (await up(`${base}/api/summary`))
   let ready = await serving()
   while (!ready && running && Date.now() < deadline) {
-    await Bun.sleep(500)
+    await Bun.sleep(POLL_MS)
     ready = await serving()
   }
   if (!ready) {
@@ -99,8 +104,8 @@ try {
     const checks = createChecks()
     const { check } = checks
 
-    await check('GET / through Vite serves the app', async () => (await expect(200, `${base}/`)) && bodyHas('id="root"'))
-    await check('GET /api/applications through Vite returns seeded data', async () => (await expect(200, `${base}/api/applications`)) && bodyHas('Acme'))
+    await check('GET / through Vite serves the app', async () => (await expect(HTTP_OK, `${base}/`)) && bodyHas('id="root"'))
+    await check('GET /api/applications through Vite returns seeded data', async () => (await expect(HTTP_OK, `${base}/api/applications`)) && bodyHas('Acme'))
 
     const id = last.match(/[{,]"id":([0-9]+)/)?.[1]
     const patch = async (want: number, origin: string) => {
@@ -114,8 +119,8 @@ try {
         body: '{"note":"dev-smoke note"}',
       })
     }
-    await check('PATCH from the dev origin is saved', () => patch(200, base))
-    await check('PATCH from a foreign origin is refused', () => patch(403, 'https://evil.example'))
+    await check('PATCH from the dev origin is saved', () => patch(HTTP_OK, base))
+    await check('PATCH from a foreign origin is refused', () => patch(HTTP_FORBIDDEN, 'https://evil.example'))
 
     await check('GET /api/applications from a foreign origin gets no CORS header', async () => {
       const response = await fetch(`${base}/api/applications`, { headers: { Origin: 'http://localhost:9999' } })

@@ -1,6 +1,7 @@
 import { syncConfig, syncOnce } from '../commands/sync'
 import { DEFAULT_AUTO_SYNC_MINUTES, loadPermissions } from '../config/permissions'
 import type { Db } from '../db/client'
+import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_METHOD_NOT_ALLOWED, HTTP_OK } from '../http-status'
 import { permissionsPath } from '../paths'
 import { type AutoSync, type AutoSyncOptions, type AutoSyncSettings, SyncBusyError, createAutoSync } from '../sync/auto'
 import type { FetchLike } from '../sync/client'
@@ -48,13 +49,13 @@ export function createDashboardSync(options: DashboardSyncOptions): AutoSync {
 
 /** `GET /api/sync` reports the timer and the last run; `POST /api/sync` runs one now. */
 export async function handleSync(sync: AutoSync, method: string): Promise<ApiResponse> {
-  if (method === 'GET') return { status: 200, body: sync.status() }
-  if (method !== 'POST') return { status: 405, body: { error: 'method not allowed' } }
-  if (!sync.status().configured) return { status: 400, body: { error: SYNC_NOT_CONFIGURED } }
+  if (method === 'GET') return { status: HTTP_OK, body: sync.status() }
+  if (method !== 'POST') return { status: HTTP_METHOD_NOT_ALLOWED, body: { error: 'method not allowed' } }
+  if (!sync.status().configured) return { status: HTTP_BAD_REQUEST, body: { error: SYNC_NOT_CONFIGURED } }
   try {
-    return { status: 200, body: await sync.runNow() }
+    return { status: HTTP_OK, body: await sync.runNow() }
   } catch (error) {
-    if (error instanceof SyncBusyError) return { status: 409, body: { error: error.message } }
+    if (error instanceof SyncBusyError) return { status: HTTP_CONFLICT, body: { error: error.message } }
     throw error
   }
 }

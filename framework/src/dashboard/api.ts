@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { z } from 'zod'
+import { BYTES_PER_MIB } from '../bytes'
 import { RevisionConflict } from '../config/files'
 import { readStoredPermissions, writePermissions } from '../config/permissions'
 import { TEMPLATE_SECTIONS, isPlaceholder, readStoredProfile, splitSections, updateProfile } from '../config/profile'
@@ -26,9 +27,10 @@ import {
   matchOutcome, notAwaitingConfirm,
 } from '../db/outcomes'
 import { lastRun } from '../db/scheduled-runs'
+import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK } from '../http-status'
 import { IMPORT_EXTENSIONS } from '../onboarding/ledger'
 import { onboardingStatus, workspaceOf } from '../onboarding/status'
-import { permissionsPath, profilePath } from '../paths'
+import { PRIVATE_FILE_MODE, permissionsPath, profilePath } from '../paths'
 import { readSchedule } from '../schedule/settings'
 
 export class ApiError extends Error {
@@ -55,27 +57,43 @@ export interface ApiResponse {
   body: unknown
 }
 
+const CODE_MAX_LENGTH = 3
+const TIMESTAMP_MAX_LENGTH = 40
+const NOTE_MAX_LENGTH = 20_000
+const OVERRIDE_MAX_LENGTH = 500
+const PLACE_MAX_LENGTH = 200
+const SEARCH_MAX_LENGTH = 200
+const LIST_DEFAULT_LIMIT = 500
+const LIST_MAX_LIMIT = 5000
+const SLUG_MAX_LENGTH = 100
+const LABEL_MAX_LENGTH = 200
+const FACT_TEXT_MAX_LENGTH = 1000
+const RATIONALE_MAX_LENGTH = 500
+const SECTION_TITLE_MAX_LENGTH = 200
+const SECTION_MAX_LENGTH = 200_000
+const REVISION_MAX_LENGTH = 64
+
 const text = (max: number) => z.string().max(max).nullable().optional()
   .transform((value) => (typeof value === 'string' && value.trim() === '' ? null : value))
 
-const code = (pattern: RegExp, message: string) => text(3).refine((value) => value == null || pattern.test(value), message)
+const code = (pattern: RegExp, message: string) => text(CODE_MAX_LENGTH).refine((value) => value == null || pattern.test(value), message)
 const pay = z.number().int('must be a whole number').nonnegative('must be 0 or more').nullable().optional()
 
 export const STALE_MESSAGE = 'changed since you opened it; reloaded'
-const versioned = { expected_updated_at: z.string().max(40).optional() }
+const versioned = { expected_updated_at: z.string().max(TIMESTAMP_MAX_LENGTH).optional() }
 const deleteSchema = z.object(versioned).strict()
 
 const patchSchema = z.object({
   ...versioned,
   status: z.enum(APPLICATION_STATUSES).optional(),
   pending_reason: PendingReasonSchema.optional(),
-  occurred_at: z.string().max(40).optional(),
-  note: text(20_000),
-  title_override: text(500),
-  company_override: text(500),
-  location_override: text(500),
-  state_override: text(200),
-  city_override: text(200),
+  occurred_at: z.string().max(TIMESTAMP_MAX_LENGTH).optional(),
+  note: text(NOTE_MAX_LENGTH),
+  title_override: text(OVERRIDE_MAX_LENGTH),
+  company_override: text(OVERRIDE_MAX_LENGTH),
+  location_override: text(OVERRIDE_MAX_LENGTH),
+  state_override: text(PLACE_MAX_LENGTH),
+  city_override: text(PLACE_MAX_LENGTH),
   currency: code(/^[A-Za-z]{3}$/, 'must be a 3-letter currency code')
     .transform((value) => (typeof value === 'string' ? value.toUpperCase() : value)),
   country_override: code(/^[A-Z]{2}$/, 'must be 2 uppercase letters (ISO country code)'),
@@ -87,10 +105,10 @@ const patchSchema = z.object({
     { message: PENDING_REASON_ONLY_PENDING, path: ['pending_reason'] })
 
 const stageFields = {
-  scheduled_at: z.string().max(40).nullable().optional()
+  scheduled_at: z.string().max(TIMESTAMP_MAX_LENGTH).nullable().optional()
     .transform((value) => (typeof value === 'string' && value.trim() === '' ? null : value)),
   outcome: z.enum(STAGE_OUTCOMES).nullable().optional(),
-  note: text(20_000),
+  note: text(NOTE_MAX_LENGTH),
   contacts: ContactsSchema.optional(),
 }
 
@@ -103,7 +121,7 @@ const addStageSchema = z.object({
 
 const stagePatchSchema = z.object({ ...versioned, stage_type: z.enum(STAGE_TYPES).optional(), ...stageFields }).strict()
 
-const eventPatchSchema = z.object({ ...versioned, occurred_at: z.string().max(40).optional(), note: text(20_000) }).strict()
+const eventPatchSchema = z.object({ ...versioned, occurred_at: z.string().max(TIMESTAMP_MAX_LENGTH).optional(), note: text(NOTE_MAX_LENGTH) }).strict()
 
 export const OCCURRED_AT_REQUIRED = 'occurred_at is required when changing status'
 const UNDATED_STATUSES: readonly string[] = ['pending', 'no_response']
@@ -112,8 +130,8 @@ const matchSchema = z.object({ application_id: z.number().int().positive() }).st
 
 const listQuerySchema = z.object({
   status: z.enum(APPLICATION_STATUSES).optional(),
-  q: z.string().max(200).optional(),
-  limit: z.coerce.number().int().min(1).max(5000).optional(),
+  q: z.string().max(SEARCH_MAX_LENGTH).optional(),
+  limit: z.coerce.number().int().min(1).max(LIST_MAX_LIMIT).optional(),
 })
 
 const postingsQuerySchema = z.object({
@@ -130,19 +148,19 @@ const factTags = z.array(z.string().max(MAX_TAG_LENGTH)).max(MAX_TAGS).optional(
 const factPatchSchema = z.object({
   ...versioned,
   status: z.enum(FACT_STATUSES).optional(),
-  slug: factText(100),
-  company: factText(200),
-  role: factText(200),
-  project: z.string().max(200).optional(),
+  slug: factText(SLUG_MAX_LENGTH),
+  company: factText(LABEL_MAX_LENGTH),
+  role: factText(LABEL_MAX_LENGTH),
+  project: z.string().max(LABEL_MAX_LENGTH).optional(),
   category: z.enum(FACT_CATEGORIES).optional(),
-  action: z.string().max(1000).optional(),
-  outcome: factText(1000),
-  metrics: factText(1000),
+  action: z.string().max(FACT_TEXT_MAX_LENGTH).optional(),
+  outcome: factText(FACT_TEXT_MAX_LENGTH),
+  metrics: factText(FACT_TEXT_MAX_LENGTH),
   skills: factTags,
   tools: factTags,
   basis: z.enum(FACT_BASES).optional(),
   confidence: z.enum(FACT_CONFIDENCES).nullable().optional(),
-  rationale: factText(500),
+  rationale: factText(RATIONALE_MAX_LENGTH),
   sort_order: z.number().int().optional(),
 }).strict()
 
@@ -150,38 +168,43 @@ const outcomesQuerySchema = z.object({ status: z.enum(OUTCOME_STATUSES).optional
 
 const profileSchema = z.object({
   front_matter: z.record(z.string(), z.unknown()),
-  sections: z.record(z.string().max(200), z.string().max(200_000)).default(() => ({})),
-  revision: z.string().max(64).optional(),
+  sections: z.record(z.string().max(SECTION_TITLE_MAX_LENGTH), z.string().max(SECTION_MAX_LENGTH)).default(() => ({})),
+  revision: z.string().max(REVISION_MAX_LENGTH).optional(),
 }).strict()
 
-const permissionsSchema = z.object({ permissions: z.unknown(), revision: z.string().max(64).optional() }).strict()
+const permissionsSchema = z.object({ permissions: z.unknown(), revision: z.string().max(REVISION_MAX_LENGTH).optional() }).strict()
 
 export const INBOX_PATH = '/api/inbox'
 export const INBOX_EXTENSIONS = IMPORT_EXTENSIONS
-export const INBOX_MAX_FILE_BYTES = 15 * 1024 * 1024
+const INBOX_MAX_FILE_MIB = 15
+export const INBOX_MAX_FILE_BYTES = INBOX_MAX_FILE_MIB * BYTES_PER_MIB
 export const INBOX_MAX_NAME_BYTES = 255
 const INBOX_JSON_OVERHEAD_BYTES = 4096
-export const INBOX_MAX_BODY_BYTES = Math.ceil(INBOX_MAX_FILE_BYTES / 3) * 4 + INBOX_JSON_OVERHEAD_BYTES
+const BASE64_BYTES_PER_GROUP = 3
+const BASE64_CHARS_PER_GROUP = 4
+export const INBOX_MAX_BODY_BYTES =
+  Math.ceil(INBOX_MAX_FILE_BYTES / BASE64_BYTES_PER_GROUP) * BASE64_CHARS_PER_GROUP + INBOX_JSON_OVERHEAD_BYTES
 
 const inboxSchema = z.object({
-  name: z.string().max(255),
+  name: z.string().max(INBOX_MAX_NAME_BYTES),
   data: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/, 'must be base64').min(1, 'file is empty'),
 }).strict()
 
 function inboxName(raw: string): string {
   const name = basename(raw.replace(/\\/g, '/')).trim()
-  if (name === '' || name.startsWith('.') || /[\x00-\x1f]/.test(name)) throw new ApiError(400, `invalid file name: ${raw}`)
-  if (Buffer.byteLength(name) > INBOX_MAX_NAME_BYTES) throw new ApiError(400, `file name is longer than ${INBOX_MAX_NAME_BYTES} bytes`)
+  // eslint-disable-next-line no-control-regex -- the check exists to refuse control characters in file names
+  if (name === '' || name.startsWith('.') || /[\x00-\x1f]/.test(name)) throw new ApiError(HTTP_BAD_REQUEST, `invalid file name: ${raw}`)
+  if (Buffer.byteLength(name) > INBOX_MAX_NAME_BYTES) throw new ApiError(HTTP_BAD_REQUEST, `file name is longer than ${INBOX_MAX_NAME_BYTES} bytes`)
   const extension = extname(name).toLowerCase()
   if (!(INBOX_EXTENSIONS as readonly string[]).includes(extension)) {
-    throw new ApiError(400, `unsupported file type ${extension || '(none)'}; use ${INBOX_EXTENSIONS.join(', ')}`)
+    throw new ApiError(HTTP_BAD_REQUEST, `unsupported file type ${extension || '(none)'}; use ${INBOX_EXTENSIONS.join(', ')}`)
   }
   return name
 }
 
 function saveToInbox(workspace: string | undefined, body: unknown) {
   const inbox = workspace === undefined ? undefined : join(workspace, 'inbox')
-  if (inbox === undefined || !existsSync(inbox)) throw new ApiError(409, 'this workspace has no inbox/ folder')
+  if (inbox === undefined || !existsSync(inbox)) throw new ApiError(HTTP_CONFLICT, 'this workspace has no inbox/ folder')
   const input = parse(inboxSchema, body ?? {})
   const name = inboxName(input.name)
   const bytes = Buffer.from(input.data, 'base64')
@@ -191,12 +214,12 @@ function saveToInbox(workspace: string | undefined, body: unknown) {
     const candidate = n === 0 ? name : `${stem}-${n}${extension}`
     const path = join(inbox, candidate)
     try {
-      writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' })
+      writeFileSync(path, bytes, { mode: PRIVATE_FILE_MODE, flag: 'wx' })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue
       throw error
     }
-    chmodSync(path, 0o600)
+    chmodSync(path, PRIVATE_FILE_MODE)
     return { path, name: candidate }
   }
 }
@@ -205,7 +228,7 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value)
   if (!result.success) {
     const issue = result.error.issues[0]
-    throw new ApiError(400, issue ? `${issue.path.join('.') || 'body'}: ${issue.message}` : 'invalid request')
+    throw new ApiError(HTTP_BAD_REQUEST, issue ? `${issue.path.join('.') || 'body'}: ${issue.message}` : 'invalid request')
   }
   return result.data
 }
@@ -215,7 +238,7 @@ const queryObject = (query: URLSearchParams) =>
 
 function requireApplication(db: Db, id: number) {
   const row = getApplicationWithPosting(db, id)
-  if (!row) throw new ApiError(404, `application ${id} not found`)
+  if (!row) throw new ApiError(HTTP_NOT_FOUND, `application ${id} not found`)
   return row
 }
 
@@ -249,12 +272,12 @@ function autoApplyInterviewSignals(home: string): boolean {
 }
 
 function checkVersion(row: { updated_at: string }, expected: string | undefined) {
-  if (expected !== undefined && expected !== row.updated_at) throw new ApiError(409, STALE_MESSAGE)
+  if (expected !== undefined && expected !== row.updated_at) throw new ApiError(HTTP_CONFLICT, STALE_MESSAGE)
 }
 
 function currentApplication(db: Db, id: number, expected: string | undefined) {
   const current = getApplication(db, id)
-  if (!current) throw new ApiError(404, `application ${id} not found`)
+  if (!current) throw new ApiError(HTTP_NOT_FOUND, `application ${id} not found`)
   checkVersion(current, expected)
   return current
 }
@@ -265,7 +288,7 @@ function patchApplication(db: Db, id: number, body: unknown) {
     const current = currentApplication(db, id, expected)
     const changing = input.status !== undefined
       && (input.status !== current.status || (input.status === 'pending' && input.pending_reason !== current.pending_reason))
-    if (changing && !UNDATED_STATUSES.includes(input.status!) && input.occurred_at === undefined) throw new ApiError(400, OCCURRED_AT_REQUIRED)
+    if (changing && !UNDATED_STATUSES.includes(input.status!) && input.occurred_at === undefined) throw new ApiError(HTTP_BAD_REQUEST, OCCURRED_AT_REQUIRED)
     const fields = Object.fromEntries(Object.entries(input)
       .filter(([key, value]) => key !== 'status' && key !== 'pending_reason' && key !== 'occurred_at'
         && !(key === 'note' && changing) && value !== undefined)) as ApplicationFields
@@ -294,7 +317,7 @@ function requireStage(db: Db, id: number) {
     return getStage(db, id)
   } catch (error) {
     if (error instanceof Error && 'code' in error) throw error
-    throw new ApiError(404, `stage ${id} not found`)
+    throw new ApiError(HTTP_NOT_FOUND, `stage ${id} not found`)
   }
 }
 
@@ -330,7 +353,7 @@ function removeStage(db: Db, id: number, body: unknown) {
 
 function requireEvent(db: Db, id: number) {
   const event = getEvent(db, id)
-  if (!event) throw new ApiError(404, `event ${id} not found`)
+  if (!event) throw new ApiError(HTTP_NOT_FOUND, `event ${id} not found`)
   return event
 }
 
@@ -352,7 +375,7 @@ function removeEvent(db: Db, id: number, body: unknown) {
 
 function requireFact(db: Db, id: number) {
   const fact = getFact(db, id)
-  if (!fact) throw new ApiError(404, `fact ${id} not found`)
+  if (!fact) throw new ApiError(HTTP_NOT_FOUND, `fact ${id} not found`)
   return fact
 }
 
@@ -406,8 +429,8 @@ function saving<T>(fn: () => T): T {
   try {
     return fn()
   } catch (error) {
-    if (error instanceof RevisionConflict || error instanceof SlugConflict) throw new ApiError(409, error.message)
-    if (error instanceof Error && !(error instanceof ApiError) && !('code' in error)) throw new ApiError(400, error.message)
+    if (error instanceof RevisionConflict || error instanceof SlugConflict) throw new ApiError(HTTP_CONFLICT, error.message)
+    if (error instanceof Error && !(error instanceof ApiError) && !('code' in error)) throw new ApiError(HTTP_BAD_REQUEST, error.message)
     throw error
   }
 }
@@ -453,7 +476,7 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   { method: 'GET', pattern: /^\/api\/schedule$/, handler: ({ db, home, workspace }) => scheduleView(db, home, workspace) },
   {
     method: 'GET', pattern: /^\/api\/applications$/,
-    handler: ({ db }, req) => listApplicationsWithPostings(db, { limit: 500, ...parse(listQuerySchema, queryObject(req.query)) }),
+    handler: ({ db }, req) => listApplicationsWithPostings(db, { limit: LIST_DEFAULT_LIMIT, ...parse(listQuerySchema, queryObject(req.query)) }),
   },
   {
     method: 'GET', pattern: /^\/api\/postings$/,
@@ -491,10 +514,10 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
       const { application_id } = parse(matchSchema, req.body ?? {})
       return transaction(db, () => {
         const outcome = getOutcome(db, id)
-        if (!outcome) throw new ApiError(404, `outcome ${id} not found`)
-        if (!getApplication(db, application_id)) throw new ApiError(404, `application ${application_id} not found`)
+        if (!outcome) throw new ApiError(HTTP_NOT_FOUND, `outcome ${id} not found`)
+        if (!getApplication(db, application_id)) throw new ApiError(HTTP_NOT_FOUND, `application ${application_id} not found`)
         const signal = isSignalKind(outcome.kind)
-        if (signal && outcome.status === 'matched') throw new ApiError(409, alreadyRecorded(id))
+        if (signal && outcome.status === 'matched') throw new ApiError(HTTP_CONFLICT, alreadyRecorded(id))
         return matchOutcome(db, id, application_id, { source: 'dashboard', autoConfirm: signal && autoApplyInterviewSignals(home) })
       })
     },
@@ -503,16 +526,16 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
     method: 'POST', pattern: /^\/api\/outcomes\/(\d+)\/confirm$/,
     handler: ({ db }, _req, id) => transaction(db, () => {
       const outcome = getOutcome(db, id)
-      if (!outcome) throw new ApiError(404, `outcome ${id} not found`)
-      if (outcome.status !== 'awaiting_confirm' || outcome.application_id === null) throw new ApiError(409, notAwaitingConfirm(id))
-      if (!getApplication(db, outcome.application_id)) throw new ApiError(404, `application ${outcome.application_id} not found`)
+      if (!outcome) throw new ApiError(HTTP_NOT_FOUND, `outcome ${id} not found`)
+      if (outcome.status !== 'awaiting_confirm' || outcome.application_id === null) throw new ApiError(HTTP_CONFLICT, notAwaitingConfirm(id))
+      if (!getApplication(db, outcome.application_id)) throw new ApiError(HTTP_NOT_FOUND, `application ${outcome.application_id} not found`)
       return confirmOutcome(db, id, { source: 'dashboard' })
     }),
   },
   {
     method: 'POST', pattern: /^\/api\/outcomes\/(\d+)\/dismiss$/,
     handler: ({ db }, _req, id) => transaction(db, () => {
-      if (!getOutcome(db, id)) throw new ApiError(404, `outcome ${id} not found`)
+      if (!getOutcome(db, id)) throw new ApiError(HTTP_NOT_FOUND, `outcome ${id} not found`)
       return dismissOutcome(db, id)
     }),
   },
@@ -520,12 +543,12 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
 
 export function handleApi(ctx: ApiContext, req: ApiRequest): ApiResponse {
   const matching = routes.filter((route) => route.pattern.test(req.path))
-  if (matching.length === 0) return { status: 404, body: { error: 'not found' } }
+  if (matching.length === 0) return { status: HTTP_NOT_FOUND, body: { error: 'not found' } }
   const route = matching.find((candidate) => candidate.method === req.method)
-  if (!route) return { status: 405, body: { error: 'method not allowed' } }
+  if (!route) return { status: HTTP_METHOD_NOT_ALLOWED, body: { error: 'method not allowed' } }
   const id = Number(route.pattern.exec(req.path)?.[1] ?? 0)
   try {
-    return { status: 200, body: route.handler(ctx, req, id) }
+    return { status: HTTP_OK, body: route.handler(ctx, req, id) }
   } catch (error) {
     if (error instanceof ApiError) return { status: error.status, body: { error: error.message } }
     throw error

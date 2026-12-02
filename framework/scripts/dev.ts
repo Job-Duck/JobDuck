@@ -5,7 +5,8 @@ import { createApplication, listApplications, type ApplicationStatus } from '../
 import { openDb } from '../src/db/client'
 import { migrate } from '../src/db/migrate'
 import { upsertPosting } from '../src/db/postings'
-import { dbPath } from '../src/paths'
+import { MAX_PORT } from '../src/dashboard/server'
+import { PRIVATE_DIR_MODE, dbPath } from '../src/paths'
 
 const root = resolve(import.meta.dir, '..')
 const web = join(root, 'web')
@@ -15,15 +16,17 @@ const workspace = join(root, '.dev', 'workspace')
 function port(name: string, fallback: number): number {
   const raw = process.env[name] ?? String(fallback)
   const value = Number(raw)
-  if (!/^\d+$/.test(raw) || value < 1 || value > 65535) {
+  if (!/^\d+$/.test(raw) || value < 1 || value > MAX_PORT) {
     console.error(`dev: invalid ${name}: ${raw}`)
     process.exit(1)
   }
   return value
 }
 
-const apiPort = port('JOBDUCK_DEV_API_PORT', 4858)
-const webPort = port('JOBDUCK_DEV_WEB_PORT', 5173)
+const DEFAULT_API_PORT = 4858
+const DEFAULT_WEB_PORT = 5173
+const apiPort = port('JOBDUCK_DEV_API_PORT', DEFAULT_API_PORT)
+const webPort = port('JOBDUCK_DEV_WEB_PORT', DEFAULT_WEB_PORT)
 const apiUrl = `http://127.0.0.1:${apiPort}`
 const webUrl = `http://127.0.0.1:${webPort}`
 
@@ -53,7 +56,7 @@ function seed(): void {
   }
 }
 
-mkdirSync(home, { recursive: true, mode: 0o700 })
+mkdirSync(home, { recursive: true, mode: PRIVATE_DIR_MODE })
 mkdirSync(workspace, { recursive: true })
 
 for (const dir of [root, web]) {

@@ -14,6 +14,7 @@ export const DASHBOARD_STATE_FILE = 'dashboard.json'
 export const PACKAGE_VERSION: string = pkg.version
 export const PRIVATE_FILE_MODE = 0o600
 export const PRIVATE_DIR_MODE = 0o700
+export const EXECUTABLE_FILE_MODE = 0o755
 
 export class NoHomeError extends Error {
   constructor(readonly start: string) {

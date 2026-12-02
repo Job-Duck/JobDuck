@@ -1,9 +1,12 @@
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import {
-  DASHBOARD_HOST, DASHBOARD_VIEWS, DEFAULT_PORT, type Dashboard, type DashboardView, openBrowser, pageUrl, startDashboard,
+  DASHBOARD_HOST, DASHBOARD_VIEWS, DEFAULT_PORT, MAX_PORT, type Dashboard, type DashboardView, openBrowser, pageUrl, startDashboard,
 } from '../dashboard/server'
-import { NoHomeError, dashboardStatePath, discoverHome, jobduckHome, resolveWorkspace } from '../paths'
+import {
+  NoHomeError, PRIVATE_FILE_MODE, dashboardStatePath, discoverHome, jobduckHome, resolveWorkspace,
+} from '../paths'
+import { MS_PER_SECOND } from '../time'
 
 export interface DashboardRecord {
   pid: number
@@ -46,6 +49,7 @@ export interface DashboardCommandOptions {
 
 const PROBE_MS = 1000
 const START_MS = 5000
+const POLL_MS = 100
 
 function readRecord(home: string): DashboardRecord | null {
   const path = dashboardStatePath(home)
@@ -78,8 +82,8 @@ export async function liveDashboard(home: string, pid?: number): Promise<Dashboa
 function writeRecord(home: string, dashboard: Dashboard, workspace: string): void {
   const path = dashboardStatePath(home)
   const record: DashboardRecord = { pid: process.pid, port: dashboard.port, url: dashboard.url, workspace }
-  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 })
-  chmodSync(path, 0o600)
+  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`, { mode: PRIVATE_FILE_MODE })
+  chmodSync(path, PRIVATE_FILE_MODE)
 }
 
 function removeRecord(home: string): void {
@@ -109,7 +113,7 @@ async function replaceDashboard(record: DashboardRecord, stop: Stopper, timeoutM
     if (Date.now() >= deadline) {
       throw new Error(`the dashboard at ${record.url} serves ${record.workspace} and did not stop; stop it and retry`)
     }
-    await Bun.sleep(100)
+    await Bun.sleep(POLL_MS)
   }
 }
 
@@ -118,11 +122,11 @@ async function spawnDashboard(home: string, args: string[], spawn: Spawner, time
   const { pid } = spawn(command!, [...script, 'dashboard', '--no-open', ...args], { ...process.env, JOBDUCK_HOME: home })
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    await Bun.sleep(100)
+    await Bun.sleep(POLL_MS)
     const started = await liveDashboard(home, pid)
     if (started) return started
   }
-  throw new Error(`the dashboard did not start within ${timeoutMs / 1000}s; run jobduck dashboard to see why`)
+  throw new Error(`the dashboard did not start within ${timeoutMs / MS_PER_SECOND}s; run jobduck dashboard to see why`)
 }
 
 export async function launchDashboard(options: BackgroundOptions = {}): Promise<string> {
@@ -179,7 +183,7 @@ export async function runDashboard(options: DashboardCommandOptions = {}): Promi
   const explicitPort = options.port !== undefined
   const raw = String(options.port ?? DEFAULT_PORT)
   const port = Number(raw)
-  if (!/^\d+$/.test(raw) || port > 65535) {
+  if (!/^\d+$/.test(raw) || port > MAX_PORT) {
     err(`invalid --port: ${options.port}`)
     return 1
   }

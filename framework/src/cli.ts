@@ -11,6 +11,7 @@ import { CHANNELS, type Channel, runUpgrade } from './commands/upgrade'
 import { SCHEDULE_MODES } from './db/scheduled-runs'
 import { HOST_IDS } from './hosts'
 import { PACKAGE_VERSION, jobduckHome, refreshStaleSkills } from './paths'
+import { DEFAULT_TIMEOUT_MINUTES } from './schedule/run'
 import { MS_PER_MINUTE } from './time'
 
 const WORKSPACE_OPTION = '--workspace <dir>'
@@ -123,7 +124,7 @@ workspaceOption(schedule
   .command('run')
   .description('One scheduled run now: record it and start the agent host headless (the OS job calls this)')
   .option('--dry-run', 'print the host command without recording or running anything')
-  .option('--timeout <minutes>', 'stop the agent host after this many minutes', '45'))
+  .option('--timeout <minutes>', 'stop the agent host after this many minutes', String(DEFAULT_TIMEOUT_MINUTES)))
   .action(async (opts: { dryRun?: boolean; timeout: string; workspace: string }) => {
     const minutes = Number(opts.timeout)
     if (!Number.isFinite(minutes) || minutes <= 0) throw new Error('--timeout must be a positive number of minutes')

@@ -6,7 +6,7 @@ import { openDb } from '../db/client'
 import { currentVersion, loadMigrations, migrate } from '../db/migrate'
 import { type HostContext, allHosts, userHomeOf } from '../hosts'
 import {
-  HOME_DIR, NoHomeError, PACKAGE_VERSION, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome, installedSkillsPath, permissionsPath, profilePath,
+  HOME_DIR, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome, installedSkillsPath, permissionsPath, profilePath,
   resolveWorkspace, skillNames,
 } from '../paths'
 import { workspaceLine } from './init'
@@ -27,6 +27,10 @@ export interface DoctorOptions {
 }
 
 const EXECUTABLES = ['jobduck', 'jobduck.exe']
+const ANY_EXECUTE_BITS = 0o111
+const PERMISSION_BITS = 0o777
+const NON_PRIVATE_DIR_BITS = PERMISSION_BITS & ~PRIVATE_DIR_MODE
+const OCTAL_RADIX = 8
 
 function findOnPath(pathEnv: string): string | undefined {
   for (const dir of pathEnv.split(delimiter).filter(Boolean)) {
@@ -34,7 +38,7 @@ function findOnPath(pathEnv: string): string | undefined {
       const candidate = join(dir, name)
       if (!existsSync(candidate)) continue
       const stat = statSync(candidate)
-      if (stat.isFile() && (process.platform === 'win32' || (stat.mode & 0o111) !== 0)) return candidate
+      if (stat.isFile() && (process.platform === 'win32' || (stat.mode & ANY_EXECUTE_BITS) !== 0)) return candidate
     }
   }
   return undefined
@@ -101,10 +105,12 @@ function homeChecks(home: string): Check[] {
   const checks: Check[] = []
   checks.push(attempt('home', () => {
     ensureHome(home)
-    const mode = statSync(home).mode & 0o777
+    const mode = statSync(home).mode & PERMISSION_BITS
     if (process.platform === 'win32') return home
-    if (mode & 0o077) throw new Error(`${home} is mode ${mode.toString(8)}; run chmod 700 ${home}`)
-    return `${home} (mode ${mode.toString(8)})`
+    if (mode & NON_PRIVATE_DIR_BITS) {
+      throw new Error(`${home} is mode ${mode.toString(OCTAL_RADIX)}; run chmod ${PRIVATE_DIR_MODE.toString(OCTAL_RADIX)} ${home}`)
+    }
+    return `${home} (mode ${mode.toString(OCTAL_RADIX)})`
   }))
 
   checks.push(attempt('database', () => {

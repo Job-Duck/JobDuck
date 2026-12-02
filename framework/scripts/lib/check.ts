@@ -1,5 +1,7 @@
 import { statSync } from 'node:fs'
 
+export const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143 } as const
+
 export function lines(text: string): string[] {
   const all = text.split('\n')
   if (all.at(-1) === '') all.pop()

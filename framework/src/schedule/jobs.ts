@@ -46,7 +46,9 @@ export interface JobPlan {
   afterRemove?: JobCommand[]
 }
 
-export const scheduleHash = (home: string) => createHash('sha256').update(resolve(home)).digest('hex').slice(0, 10)
+const SCHEDULE_HASH_LENGTH = 10
+export const scheduleHash = (home: string) =>
+  createHash('sha256').update(resolve(home)).digest('hex').slice(0, SCHEDULE_HASH_LENGTH)
 
 export const jobName = (kind: JobKind, home: string) => {
   const hash = scheduleHash(home)
@@ -259,6 +261,8 @@ export type CrontabRead =
   | { kind: 'unavailable' }
   | { kind: 'error'; message: string }
 
+export const COMMAND_NOT_FOUND_EXIT_CODE = 127
+
 /**
  * Only cron's own "no crontab for <user>" means the crontab is empty, and exit 127 means there is no crontab command.
  * Any other failure is an error: writing a crontab Job Duck could not read would replace the user's lines.
@@ -266,7 +270,7 @@ export type CrontabRead =
 export function readCrontab(result: { code: number; stdout: string; stderr: string }): CrontabRead {
   if (result.code === 0) return { kind: 'text', text: result.stdout }
   if (/\bno crontab for\b/i.test(result.stderr)) return { kind: 'none' }
-  if (result.code === 127) return { kind: 'unavailable' }
+  if (result.code === COMMAND_NOT_FOUND_EXIT_CODE) return { kind: 'unavailable' }
   const detail = result.stderr.trim() || result.stdout.trim()
   return { kind: 'error', message: `crontab -l failed (exit ${result.code})${detail ? `: ${detail}` : ''}` }
 }

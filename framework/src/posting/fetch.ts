@@ -4,6 +4,7 @@ import { request as httpsRequest } from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { pipeline, Readable, type Transform } from 'node:stream'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
+import { BYTES_PER_MIB } from '../bytes'
 import { type FetchLike, USER_AGENT } from '../freehire/client'
 import {
   HTTP_CLIENT_ERROR_MIN, HTTP_NO_CONTENT, HTTP_NOT_MODIFIED, HTTP_REDIRECT_MIN, HTTP_RESET_CONTENT,
@@ -11,8 +12,6 @@ import {
 
 export const MAX_REDIRECTS = 5
 export const FETCH_TIMEOUT_MS = 15_000
-const BYTES_PER_KIB = 1024
-const BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB
 export const MAX_BODY_BYTES = 2 * BYTES_PER_MIB
 export const PAGE_ACCEPT = 'text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.8'
 export const JSON_ACCEPT = 'application/json'
