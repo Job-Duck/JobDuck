@@ -1,0 +1,9 @@
+export const SECONDS_PER_MINUTE = 60
+export const MINUTES_PER_HOUR = 60
+export const HOURS_PER_DAY = 24
+export const SECONDS_PER_DAY = HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE
+
+export const BYTES_PER_KIB = 1024
+export const BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB
+
+export const SEARCH_DEBOUNCE_MS = 200

@@ -6,20 +6,20 @@ import {
   type ScheduleMode, type ScheduledRun, finishRun, lastSuccessfulRun, runCounts, startRun,
 } from '../db/scheduled-runs'
 import { hostById } from '../hosts'
-import { dbPath } from '../paths'
+import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, dbPath } from '../paths'
+import { MS_PER_DAY, MS_PER_MINUTE } from '../time'
 import { readSchedule } from './settings'
 import type { HostRunner } from './system'
 
-export const DEFAULT_TIMEOUT_MS = 45 * 60 * 1000
+export const DEFAULT_TIMEOUT_MINUTES = 45
+export const DEFAULT_TIMEOUT_MS = DEFAULT_TIMEOUT_MINUTES * MS_PER_MINUTE
 /** find's default `posted_within_days`, and the most a scheduled run looks back. */
 export const MAX_WINDOW_DAYS = 7
-
-const DAY_MS = 24 * 60 * 60 * 1000
 
 /** Days since the last successful scheduled run, rounded up, at least 1 and at most MAX_WINDOW_DAYS. */
 export function postedWithinDays(lastStartedAt: string | null, now: Date): number {
   if (lastStartedAt === null) return MAX_WINDOW_DAYS
-  const days = Math.ceil((now.getTime() - new Date(lastStartedAt).getTime()) / DAY_MS)
+  const days = Math.ceil((now.getTime() - new Date(lastStartedAt).getTime()) / MS_PER_DAY)
   return Math.min(MAX_WINDOW_DAYS, Math.max(1, Number.isFinite(days) ? days : MAX_WINDOW_DAYS))
 }
 
@@ -63,7 +63,7 @@ export type ScheduleRunOutcome =
   | { status: 'finished'; exitCode: number; run: ScheduledRun }
 
 function openMigrated(home: string) {
-  mkdirSync(home, { recursive: true, mode: 0o700 })
+  mkdirSync(home, { recursive: true, mode: PRIVATE_DIR_MODE })
   const db = openDb(dbPath(home))
   try {
     migrate(db)
@@ -77,7 +77,7 @@ function openMigrated(home: string) {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 function failure(result: { exitCode: number | null; timedOut: boolean }, timeoutMs: number): string | null {
-  if (result.timedOut) return `timed out after ${Math.round(timeoutMs / 60_000)} min and was stopped`
+  if (result.timedOut) return `timed out after ${Math.round(timeoutMs / MS_PER_MINUTE)} min and was stopped`
   if (result.exitCode === null) return 'the agent host was killed by a signal'
   if (result.exitCode !== 0) return `the agent host exited with code ${result.exitCode}`
   return null
@@ -102,8 +102,8 @@ export async function scheduledRun(options: ScheduleRunOptions): Promise<Schedul
   const startedAt = now()
   const logPath = logPathFor(options.home, startedAt)
   const log = (line: string) => {
-    mkdirSync(join(options.home, 'logs'), { recursive: true, mode: 0o700 })
-    appendFileSync(logPath, `[${now().toISOString()}] ${line}\n`, { mode: 0o600 })
+    mkdirSync(join(options.home, 'logs'), { recursive: true, mode: PRIVATE_DIR_MODE })
+    appendFileSync(logPath, `[${now().toISOString()}] ${line}\n`, { mode: PRIVATE_FILE_MODE })
   }
 
   let db = openMigrated(options.home)

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Sandbox, migratedDb, omit, sandbox } from './helpers'
 import type { Db } from '../src/db/client'
 import { deleteFact, type FactInput, getFact, listFacts, saveFacts, updateFact } from '../src/db/profile-facts'
 
@@ -57,7 +57,7 @@ test('metrics are kept exactly and empty optional fields become null', () => {
 })
 
 test('inferred facts need a confidence and a rationale; stated facts take neither', () => {
-  const { confidence: _c, rationale: _r, ...bare } = inferred
+  const bare = omit(inferred, ['confidence', 'rationale'])
   expect(() => saveFacts(db, [bare])).toThrow('facts[0]: confidence: inferred facts need a confidence')
   expect(() => saveFacts(db, [{ ...inferred, rationale: null }])).toThrow('rationale: inferred facts need a rationale')
   expect(() => saveFacts(db, [{ ...stated, confidence: 'high' }])).toThrow('stated facts take no confidence')

@@ -1,3 +1,4 @@
+import { MS_PER_DAY } from '../time'
 import { type ApplicationEvent, type EventSource, getApplication, TERMINAL_STATUSES } from './applications'
 import { type Db, nowIso, one, transaction } from './client'
 import { checkEventDate } from './dates'
@@ -14,7 +15,7 @@ export const MIN_FOLLOW_UP_WAIT = 1
 export const MAX_FOLLOW_UP_WAIT = 30
 export const FOLLOW_UP_WAIT_MESSAGE =
   `${FOLLOW_UP_WAIT_KEY} must be a whole number from ${MIN_FOLLOW_UP_WAIT} to ${MAX_FOLLOW_UP_WAIT}`
-export const THANK_YOU_WINDOW_MS = 24 * 60 * 60 * 1000
+export const THANK_YOU_WINDOW_MS = MS_PER_DAY
 export const GHOSTED_AFTER_FOLLOW_UPS = 2
 
 export interface FollowUpDue {
@@ -47,7 +48,10 @@ const ZONELESS_TIME = /T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/
 
 const instant = (value: string) => Date.parse(ZONELESS_TIME.test(value) ? `${value}Z` : value)
 
-const isWeekend = (date: Date) => date.getUTCDay() === 0 || date.getUTCDay() === 6
+const SUNDAY = 0
+const SATURDAY = 6
+
+const isWeekend = (date: Date) => date.getUTCDay() === SUNDAY || date.getUTCDay() === SATURDAY
 
 export function addBusinessDays(fromIso: string, n: number): string {
   const start = instant(fromIso)

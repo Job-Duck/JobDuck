@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { loadPermissions } from '../config/permissions'
 import { getApplication, isTerminal } from '../db/applications'
 import { type Db, nowIso, openDb, transaction } from '../db/client'
+import { ISO_DATE_LENGTH } from '../db/dates'
 import { migrate } from '../db/migrate'
 import {
   type LiveApplication, type OutcomeKind, applyOutcomeMatch, findOutcomeByMessageId, insertOutcome, isSignalKind,
@@ -159,11 +160,15 @@ function describe(row: SyncRow, dryRun: boolean): string {
   return `${kind}${dryRun ? 'would need a match' : 'needs a match'}${ids ? ` (candidates ${ids})` : ''}`
 }
 
+const TRUNCATED_COLUMNS = 3
+const MAX_COLUMN_WIDTH = 40
+
 function printTable(rows: SyncRow[], totals: SyncTotals, dryRun: boolean, out: (line: string) => void) {
-  const table = rows.map((row) => [row.receivedAt.slice(0, 10), row.company ?? '?', row.title ?? '', describe(row, dryRun)])
-  const widths = [0, 1, 2].map((i) => Math.min(40, Math.max(0, ...table.map((cells) => cells[i]!.length))))
+  const table = rows.map((row) => [row.receivedAt.slice(0, ISO_DATE_LENGTH), row.company ?? '?', row.title ?? '', describe(row, dryRun)])
+  const widths = Array.from({ length: TRUNCATED_COLUMNS }, (_, i) =>
+    Math.min(MAX_COLUMN_WIDTH, Math.max(0, ...table.map((cells) => cells[i]!.length))))
   const cell = (value: string, width: number) => (value.length > width ? `${value.slice(0, width - 1)}…` : value.padEnd(width))
-  for (const cells of table) out(`${cells.slice(0, 3).map((value, i) => cell(value, widths[i]!)).join('  ')}  ${cells[3]}`)
+  for (const cells of table) out(`${cells.slice(0, TRUNCATED_COLUMNS).map((value, i) => cell(value, widths[i]!)).join('  ')}  ${cells[TRUNCATED_COLUMNS]}`)
   const kinds = MATCH_KINDS.map((kind) => `${kind} ${totals.matched[kind]}`).join(', ')
   const failed = totals.failed > 0 ? ` / failed ${totals.failed}` : ''
   out(`fetched ${totals.fetched} / matched ${totals.matched.total} (${kinds}) / needs_match ${totals.needs_match} / known ${totals.known}`

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { PACKAGE_VERSION, discoverHome } from '../paths'
+import { HTTP_CLIENT_ERROR_MIN, HTTP_REDIRECT_MIN } from '../http-status'
+import { EXECUTABLE_FILE_MODE, PACKAGE_VERSION, discoverHome } from '../paths'
 import type { FetchLike } from '../sync/client'
 import { type DashboardRecord, restartDashboard } from './dashboard'
 
@@ -58,7 +59,7 @@ export function compareVersions(a: string, b: string): number {
   const left = parseVersion(a)
   const right = parseVersion(b)
   if (!left || !right) throw new UpgradeError(`cannot compare versions ${a} and ${b}`)
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < left.core.length; i++) {
     if (left.core[i] !== right.core[i]) return left.core[i]! - right.core[i]!
   }
   if (!left.pre.length || !right.pre.length) return right.pre.length - left.pre.length
@@ -100,7 +101,7 @@ async function request(fetch: FetchLike, url: string, headers: Record<string, st
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (!isGithubHost(current)) throw new UpgradeError(`refusing to fetch from ${current.hostname}`)
     const res = await fetch(current.toString(), { headers, redirect: 'manual' })
-    if (res.status < 300 || res.status >= 400) return res
+    if (res.status < HTTP_REDIRECT_MIN || res.status >= HTTP_CLIENT_ERROR_MIN) return res
     const location = res.headers.get('location')
     if (!location) throw new UpgradeError(`redirect without a location from ${current.hostname}`)
     current = new URL(location, current)
@@ -184,8 +185,8 @@ async function restartRunningDashboard(): Promise<DashboardRecord | null> {
 
 function swap(execPath: string, bytes: Uint8Array, platform: NodeJS.Platform): void {
   const next = `${execPath}.new`
-  writeFileSync(next, bytes, { mode: 0o755 })
-  chmodSync(next, 0o755)
+  writeFileSync(next, bytes, { mode: EXECUTABLE_FILE_MODE })
+  chmodSync(next, EXECUTABLE_FILE_MODE)
   try {
     if (platform === 'win32') {
       const old = `${execPath}.old`

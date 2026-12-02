@@ -64,6 +64,7 @@ jobs:
             exit 1
           fi
       - run: bun run typecheck
+      - run: bun run lint
       - run: bun run build
       - run: bun test
 

@@ -1,3 +1,4 @@
+import { MS_PER_SECOND } from '../time'
 export const WORK_MODES = ['remote', 'hybrid', 'onsite'] as const
 export const JOB_TYPES = ['full_time', 'part_time', 'contract', 'internship', 'temporary'] as const
 export const SENIORITIES = [
@@ -5,6 +6,11 @@ export const SENIORITIES = [
 ] as const
 export const PAY_PERIODS = ['year', 'month', 'week', 'day', 'hour'] as const
 export const REQUIREMENT_PRIORITIES = ['required', 'preferred'] as const
+
+export const YEARLY_PAY_FLOOR = 10_000
+export const HOURLY_PAY_CEILING = 500
+export const THOUSAND = 1000
+const EPOCH_MS_THRESHOLD = 1e12
 
 export type WorkMode = (typeof WORK_MODES)[number]
 export type JobType = (typeof JOB_TYPES)[number]
@@ -132,7 +138,7 @@ export function normalizeCurrency(value: unknown): string | undefined {
 
 export function normalizeMoment(value: unknown): string | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) {
-    const ms = value < 1e12 ? value * 1000 : value
+    const ms = value < EPOCH_MS_THRESHOLD ? value * MS_PER_SECOND : value
     return new Date(ms).toISOString()
   }
   if (typeof value !== 'string') return undefined

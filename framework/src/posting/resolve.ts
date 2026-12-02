@@ -1,4 +1,7 @@
 import type { FreehireJob } from '../freehire/client'
+import {
+  HTTP_FORBIDDEN, HTTP_GONE, HTTP_NOT_FOUND, HTTP_OK, HTTP_SERVER_ERROR_MIN, HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED,
+} from '../http-status'
 import { atsEndpoint } from './ats'
 import { type AgentProposal, acceptAgentFields, type RejectedProposal } from './evidence'
 import { FetchRefused, JSON_ACCEPT, PAGE_ACCEPT, type SafeFetchDeps, type SafeResponse, safeFetch } from './fetch'
@@ -44,8 +47,9 @@ const WALL_TEXT = /\b(?:captcha|are you (?:a )?(?:human|robot)|verify (?:that )?
 const WALL_MARKUP = /g-recaptcha|h-captcha|cf-turnstile|challenge-platform|cf-chl-|px-captcha|datadome/i
 const WALL_TEXT_LIMIT = 2000
 
-export const isBlockedStatus = (status: number) => status === 401 || status === 403 || status === 429 || status >= 500
-export const isGoneStatus = (status: number) => status === 404 || status === 410
+export const isBlockedStatus = (status: number) => status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN
+  || status === HTTP_TOO_MANY_REQUESTS || status >= HTTP_SERVER_ERROR_MIN
+export const isGoneStatus = (status: number) => status === HTTP_NOT_FOUND || status === HTTP_GONE
 
 export function isWall(html: string, page: Pick<PageRead, 'text' | 'visible' | 'structured'>): boolean {
   if (page.text.length < MIN_TEXT) return true
@@ -113,7 +117,7 @@ export async function resolvePosting(input: ResolveInput, deps: ResolveDeps = {}
     let atsRead = false
     if (endpoint) {
       const response = await attempt(endpoint.apiUrl, JSON_ACCEPT)
-      const read = response?.status === 200 ? endpoint.parse(parseJson(response.body)) : undefined
+      const read = response?.status === HTTP_OK ? endpoint.parse(parseJson(response.body)) : undefined
       if (read) {
         atsRead = true
         apply(read.fields, 'ats')

@@ -2,7 +2,10 @@ import { accessSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, o
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import type { Subprocess } from 'bun'
-import { createChecks, isFile, lines, show } from './lib/check'
+import { HOST_IDS } from '../src/hosts'
+import { HTTP_FORBIDDEN, HTTP_OK } from '../src/http-status'
+import { skillNames } from '../src/paths'
+import { SIGNAL_EXIT_CODES, createChecks, isFile, lines, show } from './lib/check'
 
 type Env = Record<string, string | undefined>
 
@@ -39,7 +42,7 @@ const cleanup = () => {
   dashboard?.kill()
   rmSync(sandbox, { recursive: true, force: true, maxRetries: 3 })
 }
-for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) {
+for (const [signal, code] of Object.entries(SIGNAL_EXIT_CODES)) {
   process.on(signal, () => {
     cleanup()
     process.exit(code)
@@ -58,6 +61,16 @@ const MCP_REQUESTS = [
   '{"jsonrpc":"2.0","id":2,"method":"tools/list"}',
 ].map((line) => `${line}\n`).join('')
 const URL_LINE = /^http:\/\/127\.0\.0\.1:[0-9]+/
+const WORKSPACE_FLAG = '--workspace'
+const CODEX_DIR = '.codex'
+const GEMINI_DIR = '.gemini'
+const CODEX_CONFIG = 'config.toml'
+const GEMINI_SETTINGS = 'settings.json'
+const SKILL_COUNT = skillNames().length
+const HOST_COUNT = HOST_IDS.length
+const DRY_RUN_MAX_LINES = 20
+const DASHBOARD_URL_TIMEOUT_MS = 10_000
+const WOFF2_SIGNATURE = 'wOF2'
 
 const read = (path: string): string => {
   try {
@@ -139,12 +152,12 @@ const checks = createChecks()
 const { check } = checks
 
 try {
-  mkdirSync(join(home, '.codex'), { recursive: true })
-  mkdirSync(join(home, '.gemini'), { recursive: true })
+  mkdirSync(join(home, CODEX_DIR), { recursive: true })
+  mkdirSync(join(home, GEMINI_DIR), { recursive: true })
   mkdirSync(workspace, { recursive: true })
   writeFileSync(join(home, '.claude.json'), '{}\n')
-  writeFileSync(join(home, '.codex', 'config.toml'), 'model = "o4-mini"\n')
-  writeFileSync(join(home, '.gemini', 'settings.json'), '{"theme":"Default"}\n')
+  writeFileSync(join(home, CODEX_DIR, CODEX_CONFIG), 'model = "o4-mini"\n')
+  writeFileSync(join(home, GEMINI_DIR, GEMINI_SETTINGS), '{"theme":"Default"}\n')
 
   const versionRun = Bun.spawnSync([binary, '--version'], { cwd: root, env, stdin: 'inherit', stdout: 'pipe', stderr: 'inherit' })
   if (versionRun.exitCode !== 0) throw new Aborted(versionRun.exitCode ?? 1)
@@ -153,19 +166,19 @@ try {
   const help = Bun.spawnSync([binary, '--help'], { cwd: root, env, stdin: 'inherit', stdout: 'pipe', stderr: 'inherit' }).stdout.toString()
   await check('--help lists every command', () => ['init', 'doctor', 'mcp'].every((name) => help.includes(name)))
 
-  const dry = mustRun(join(sandbox, 'dry.log'), ['init', '--dry-run', '--workspace', workspace])
+  const dry = mustRun(join(sandbox, 'dry.log'), ['init', '--dry-run', WORKSPACE_FLAG, workspace])
   await check('init --dry-run exits 0', () => true)
   await check('dry run detects all hosts', () => contains('Hosts: Claude Code, Codex CLI, Gemini CLI', dry))
-  await check('dry run groups skill pointers', () => contains('create .claude/skills/jobduck-*/SKILL.md (10 skill pointers)', dry))
+  await check('dry run groups skill pointers', () => contains(`create .claude/skills/jobduck-*/SKILL.md (${SKILL_COUNT} skill pointers)`, dry))
   await check('dry run shows codex config under ~', () => contains('update ~/.codex/config.toml', dry))
   await check('dry run prints no unified diff', () => !matches(/^[-+@]{2,3} /, dry) || show(dry))
-  await check('dry run stays short', () => (dry.match(/\n/g) ?? []).length <= 20)
+  await check('dry run stays short', () => (dry.match(/\n/g) ?? []).length <= DRY_RUN_MAX_LINES)
   await check('dry run writes nothing', () => !existsSync(jobduckHome) && !existsSync(join(workspace, '.mcp.json')))
 
-  const diff = mustRun(join(sandbox, 'diff.log'), ['init', '--dry-run', '--diff', '--workspace', workspace])
+  const diff = mustRun(join(sandbox, 'diff.log'), ['init', '--dry-run', '--diff', WORKSPACE_FLAG, workspace])
   await check('init --diff prints unified diffs', () => contains('+++ ', diff))
 
-  const apply = mustRun(join(sandbox, 'apply.log'), ['init', '--yes', '--workspace', workspace])
+  const apply = mustRun(join(sandbox, 'apply.log'), ['init', '--yes', WORKSPACE_FLAG, workspace])
   await check('init --yes exits 0', () => true)
   await check('init reports completion', () => contains('Done. Open your agent in this workspace', apply))
   await check('init points at profile intake', () => contains('jobduck dashboard --view profile', apply))
@@ -174,28 +187,28 @@ try {
   await check('home has profile, permissions and db', () => ['profile.md', 'permissions.toml', 'jobduck.db'].every((name) => isFile(join(jobduckHome, name))))
   await check('ten skills installed', () => {
     const skills = join(jobduckHome, 'skills')
-    return entries(skills).filter((name) => name.endsWith('.md') && !name.startsWith('.')).length === 10 && isFile(join(skills, '.version'))
+    return entries(skills).filter((name) => name.endsWith('.md') && !name.startsWith('.')).length === SKILL_COUNT && isFile(join(skills, '.version'))
   })
   await check('claude: .mcp.json registers jobduck', () => contains('"jobduck"', read(join(workspace, '.mcp.json'))))
   await check('claude: AGENTS.md and CLAUDE.md pointer', () => isFile(join(workspace, 'AGENTS.md')) && read(join(workspace, 'CLAUDE.md')).includes('@AGENTS.md'))
-  await check('claude: ten skill pointers', () => skillPointers(join(workspace, '.claude', 'skills')) === 10)
-  const codexConfig = join(home, '.codex', 'config.toml')
+  await check('claude: ten skill pointers', () => skillPointers(join(workspace, '.claude', 'skills')) === SKILL_COUNT)
+  const codexConfig = join(home, CODEX_DIR, CODEX_CONFIG)
   await check('codex: config.toml registers jobduck', () => contains('[mcp_servers.jobduck]', read(codexConfig)))
   await check('codex: existing config preserved', () => contains('model = "o4-mini"', read(codexConfig)))
-  await check('codex: ten skill pointers', () => skillPointers(join(workspace, '.agents', 'skills')) === 10)
-  const geminiSettings = join(home, '.gemini', 'settings.json')
+  await check('codex: ten skill pointers', () => skillPointers(join(workspace, '.agents', 'skills')) === SKILL_COUNT)
+  const geminiSettings = join(home, GEMINI_DIR, GEMINI_SETTINGS)
   await check('gemini: settings.json registers jobduck', () => contains('"jobduck"', read(geminiSettings)))
   await check('gemini: existing settings preserved', () => contains('"theme"', read(geminiSettings)))
   await check('gemini: GEMINI.md pointer', () => contains('See AGENTS.md', read(join(workspace, 'GEMINI.md'))))
 
-  const again = mustRun(join(sandbox, 'again.log'), ['init', '--yes', '--workspace', workspace])
+  const again = mustRun(join(sandbox, 'again.log'), ['init', '--yes', WORKSPACE_FLAG, workspace])
   await check('second init is a no-op', () => contains('Nothing to do.', again))
 
-  const doctor = mustRun(join(sandbox, 'doctor.log'), ['doctor', '--workspace', workspace])
+  const doctor = mustRun(join(sandbox, 'doctor.log'), ['doctor', WORKSPACE_FLAG, workspace])
   await check('doctor exits 0', () => true)
   await check('doctor has no FAIL line', () => !matches(/^FAIL/, doctor) || show(doctor))
-  await check('doctor sees three registered hosts', () => count(/host .*: registered/, doctor, 3))
-  const doctorJson = mustRun(join(sandbox, 'doctor.json'), ['doctor', '--json', '--workspace', workspace])
+  await check('doctor sees three registered hosts', () => count(/host .*: registered/, doctor, HOST_COUNT))
+  const doctorJson = mustRun(join(sandbox, 'doctor.json'), ['doctor', '--json', WORKSPACE_FLAG, workspace])
   await check('doctor --json reports ok', () => contains('"ok": true', doctorJson))
 
   const mcp = Bun.spawn([binary, 'mcp'], { cwd: root, env, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
@@ -215,10 +228,10 @@ try {
 
   dashboard = Bun.spawn([binary, 'dashboard', '--port', '0', '--print-url', '--no-open'], { cwd: root, env, stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' })
   try {
-    const url = await firstUrlLine(dashboard.stdout as ReadableStream<Uint8Array>, 10_000)
+    const url = await firstUrlLine(dashboard.stdout as ReadableStream<Uint8Array>, DASHBOARD_URL_TIMEOUT_MS)
     await check('dashboard prints a loopback URL', () => url !== '')
     if (url) {
-      await check('dashboard serves the page', async () => (await fetch(`${url}/`)).status === 200)
+      await check('dashboard serves the page', async () => (await fetch(`${url}/`)).status === HTTP_OK)
       await check('dashboard page loads app.js and style.css', async () => {
         const page = await body(`${url}/`)
         return page.includes('src="/app.js"') && page.includes('href="/style.css"')
@@ -228,7 +241,7 @@ try {
         if (!font) return false
         const response = await fetch(`${url}${font}`)
         const bytes = new Uint8Array(await response.arrayBuffer())
-        return response.ok && /^font\/woff2/i.test(response.headers.get('content-type') ?? '') && new TextDecoder().decode(bytes.slice(0, 4)) === 'wOF2'
+        return response.ok && /^font\/woff2/i.test(response.headers.get('content-type') ?? '') && new TextDecoder().decode(bytes.slice(0, WOFF2_SIGNATURE.length)) === WOFF2_SIGNATURE
       })
       await check('dashboard API answers', async () => (await body(`${url}/api/summary`)).includes('{'))
       await check('dashboard serves the profile', async () => (await body(`${url}/api/profile`)).includes('"revision"'))
@@ -236,7 +249,7 @@ try {
       await check('dashboard refuses a PUT without its header', async () => {
         const response = await fetch(`${url}/api/profile`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{}' })
         await response.body?.cancel()
-        return response.status === 403
+        return response.status === HTTP_FORBIDDEN
       })
     }
   } finally {
@@ -249,10 +262,10 @@ try {
   const localEnv: Env = { ...env }
   delete localEnv.JOBDUCK_HOME
   mkdirSync(localWorkspace, { recursive: true })
-  const local = mustRun(join(sandbox, 'local.log'), ['init', '--yes', '--no-dashboard', '--workspace', localWorkspace], { env: localEnv })
+  const local = mustRun(join(sandbox, 'local.log'), ['init', '--yes', '--no-dashboard', WORKSPACE_FLAG, localWorkspace], { env: localEnv })
   await check('local: init keeps the home in the workspace', () => isFile(join(localWorkspace, '.jobduck', 'jobduck.db')) && isFile(join(localWorkspace, '.jobduck', '.gitignore')))
-  await check('local: codex registers in the workspace', () => contains('JOBDUCK_HOME', read(join(localWorkspace, '.codex', 'config.toml'))))
-  await check('local: gemini registers in the workspace', () => contains('JOBDUCK_HOME', read(join(localWorkspace, '.gemini', 'settings.json'))))
+  await check('local: codex registers in the workspace', () => contains('JOBDUCK_HOME', read(join(localWorkspace, CODEX_DIR, CODEX_CONFIG))))
+  await check('local: gemini registers in the workspace', () => contains('JOBDUCK_HOME', read(join(localWorkspace, GEMINI_DIR, GEMINI_SETTINGS))))
   await check('local: claude entry carries the home', () => contains('JOBDUCK_HOME', read(join(localWorkspace, '.mcp.json'))))
   await check('local: init names the codex trust step', () => contains('trusted projects', local))
   await check('local: global configs untouched', () => ![codexConfig, geminiSettings].some((path) => read(path).includes('local-workspace')))
@@ -270,7 +283,7 @@ try {
   const homelessDoctorLog = read(homelessDoctor)
   await check('no home: doctor exits non-zero', () => homelessDoctorCode !== 0 || show(homelessDoctorLog))
   await check('no home: doctor reports a failing home check', () => matches(/^FAIL home: No Job Duck home in /, homelessDoctorLog) || show(homelessDoctorLog))
-  await check('no home: doctor still lists the hosts', () => count(/^ {5}host /, homelessDoctorLog, 3))
+  await check('no home: doctor still lists the hosts', () => count(/^ {5}host /, homelessDoctorLog, HOST_COUNT))
   const homelessMcp = Bun.spawnSync([binary, 'mcp'], { cwd: homeless, env: localEnv, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
   const homelessMcpErr = homelessMcp.stderr.toString()
   await check('no home: mcp exits 1', () => homelessMcp.exitCode === 1 || show(homelessMcpErr))

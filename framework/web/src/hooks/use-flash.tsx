@@ -4,6 +4,9 @@ import { cn } from '@/lib/utils'
 
 type Flash = (text: string, isError?: boolean) => void
 
+const ERROR_SHOWN_MS = 8000
+const MESSAGE_SHOWN_MS = 2500
+
 const FlashContext = createContext<Flash>(() => undefined)
 
 export const useFlash = () => useContext(FlashContext)
@@ -15,7 +18,7 @@ export function FlashProvider({ children }: { children: ReactNode }) {
   const flash = useCallback<Flash>((text, isError = false) => {
     clearTimeout(timer.current)
     setMessage({ text, isError, id: Date.now() })
-    timer.current = setTimeout(() => setMessage(null), isError ? 8000 : 2500)
+    timer.current = setTimeout(() => setMessage(null), isError ? ERROR_SHOWN_MS : MESSAGE_SHOWN_MS)
   }, [])
 
   useEffect(() => () => clearTimeout(timer.current), [])

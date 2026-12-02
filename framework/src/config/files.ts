@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { z } from 'zod'
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { PRIVATE_FILE_MODE } from '../paths'
 
 export class RevisionConflict extends Error {}
 
-export const revisionOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
+const REVISION_LENGTH = 16
+
+export const revisionOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, REVISION_LENGTH)
 
 export function readOr(path: string, fallback: string): string {
   return existsSync(path) ? readFileSync(path, 'utf8') : fallback
@@ -18,8 +21,8 @@ export function checkRevision(file: string, text: string, revision: string | und
 
 export function writePrivateFile(path: string, text: string): void {
   const temp = `${path}.${process.pid}.tmp`
-  writeFileSync(temp, text, { mode: 0o600 })
-  chmodSync(temp, 0o600)
+  writeFileSync(temp, text, { mode: PRIVATE_FILE_MODE })
+  chmodSync(temp, PRIVATE_FILE_MODE)
   renameSync(temp, path)
 }
 

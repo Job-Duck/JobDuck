@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
-import { type Sandbox, sandbox, snapshot } from './helpers'
+import { type Json, type Sandbox, sandbox, snapshot } from './helpers'
 import { runDashboard } from '../src/commands/dashboard'
 import { runDoctor } from '../src/commands/doctor'
 import { CODEX_TRUST_NOTE, DEDICATED_TIP, chooseHome, runInit } from '../src/commands/init'
@@ -143,7 +143,7 @@ test('init in a dedicated folder keeps the home and every host config in the wor
   const server = { ...MCP_SERVER, env: { JOBDUCK_HOME: home } }
   expect(JSON.parse(readFileSync(join(box.workspace, '.mcp.json'), 'utf8')).mcpServers.jobduck).toEqual(server)
   expect(JSON.parse(readFileSync(join(box.workspace, '.gemini', 'settings.json'), 'utf8')).mcpServers.jobduck).toEqual(server)
-  const toml = parse(readFileSync(join(box.workspace, '.codex', 'config.toml'), 'utf8')) as Record<string, any>
+  const toml = parse(readFileSync(join(box.workspace, '.codex', 'config.toml'), 'utf8')) as Record<string, Json>
   expect(toml.mcp_servers.jobduck).toEqual(server)
 
   const agents = readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')
@@ -197,7 +197,7 @@ test('every host entry carries JOBDUCK_HOME for every home', () => {
     for (const host of allHosts()) {
       const change = host.register(ctx).find((candidate) => candidate.path === host.configPath(ctx))!
       const entry = host.id === 'codex'
-        ? (parse(change.after) as Record<string, any>).mcp_servers.jobduck
+        ? (parse(change.after) as Record<string, Json>).mcp_servers.jobduck
         : JSON.parse(change.after).mcpServers.jobduck
       expect(entry).toEqual({ ...MCP_SERVER, env: { JOBDUCK_HOME: home } })
     }

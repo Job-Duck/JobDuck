@@ -1,7 +1,7 @@
 import {
   cleanString, finiteNumber, NUMBER_FIELDS, normalizeCurrency, normalizeJobType, normalizeMoment,
   normalizePayPeriod, normalizeRequirements, normalizeSeniority, normalizeSkills, normalizeWorkMode, POSTING_FIELDS,
-  type PostingField, type PostingFields, STATE_COUNTRIES,
+  type PostingField, type PostingFields, STATE_COUNTRIES, THOUSAND,
 } from './fields'
 import { countryCode, regionOf } from './places'
 import { normalizeForScan } from './text'
@@ -30,7 +30,8 @@ export interface Evidence {
 
 export const collapse = (text: string) => normalizeForScan(text).replace(/\s+/g, ' ').trim().toLowerCase()
 
-const close = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b))
+const RELATIVE_TOLERANCE = 1e-6
+const close = (a: number, b: number) => Math.abs(a - b) <= RELATIVE_TOLERANCE * Math.max(1, Math.abs(b))
 
 export function quoteHasNumber(quote: string, value: number): boolean {
   for (const match of quote.matchAll(/(\d[\d,.]*)(\s?[kK](?![A-Za-z]))?/g)) {
@@ -40,7 +41,7 @@ export function quoteHasNumber(quote: string, value: number): boolean {
       Number(raw.replace(/[.,]/g, '')),
       Number(raw.replace(/\./g, '').replace(',', '.')),
     ]
-    const scale = match[2] ? 1000 : 1
+    const scale = match[2] ? THOUSAND : 1
     if (readings.some((reading) => Number.isFinite(reading) && close(reading * scale, value))) return true
   }
   return false

@@ -270,7 +270,7 @@ describe('requests the dialog builds are accepted by the API', () => {
   })
 
   const call = (method: string, path: string, body: unknown) =>
-    handleApi({ db, home: box.home }, { method, path, query: new URLSearchParams(), body }) as { status: number; body: any }
+    handleApi({ db, home: box.home }, { method, path, query: new URLSearchParams(), body })
 
   test('Mark applied, Move to interviewing, Mark offer and Reject each record the chosen date', () => {
     const posting = upsertPosting(db, { source: 'manual', url: 'https://acme.com/jobs/1', title: 'Engineer', company: 'Acme' })

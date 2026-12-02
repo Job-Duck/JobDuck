@@ -1,6 +1,6 @@
 import {
-  cleanString, finiteNumber, normalizeCurrency, normalizeJobType, normalizeMoment, normalizePayPeriod,
-  normalizeSeniority, normalizeWorkMode, type PayPeriod, type PostingFields, type Seniority,
+  cleanString, finiteNumber, HOURLY_PAY_CEILING, normalizeCurrency, normalizeJobType, normalizeMoment, normalizePayPeriod,
+  normalizeSeniority, normalizeWorkMode, type PayPeriod, type PostingFields, type Seniority, YEARLY_PAY_FLOOR,
 } from './fields'
 import { addressFields, microsoftRead, placeFields, richText, type SiteRead } from './html'
 import { countryCode } from './places'
@@ -35,7 +35,7 @@ function locationFields(locations: string[]): PostingFields {
   return fields
 }
 
-const inferPeriod = (high: number): PayPeriod => (high >= 10_000 ? 'year' : high <= 500 ? 'hour' : 'month')
+const inferPeriod = (high: number): PayPeriod => (high >= YEARLY_PAY_FLOOR ? 'year' : high <= HOURLY_PAY_CEILING ? 'hour' : 'month')
 
 function payRange(min: unknown, max: unknown, currency: unknown, period?: PayPeriod): PostingFields {
   const low = finiteNumber(min)
@@ -101,9 +101,11 @@ function greenhouse(url: URL): AtsEndpoint | undefined {
   }
 }
 
+const CENTS_PER_UNIT = 100
+
 const cents = (value: unknown) => {
   const amount = finiteNumber(value)
-  return amount === undefined ? undefined : Math.round(amount) / 100
+  return amount === undefined ? undefined : Math.round(amount) / CENTS_PER_UNIT
 }
 
 const LEVER_INTERVALS: Record<string, PayPeriod> = {

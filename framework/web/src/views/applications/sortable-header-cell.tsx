@@ -21,6 +21,9 @@ import { ChevronDownIcon, ChevronUpIcon, ChevronsUpDownIcon, GripVerticalIcon } 
 import { TableCell, TableHead } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 
+const DRAGGING_Z_INDEX = 20
+const DRAGGING_OPACITY = 0.8
+
 const KEYBOARD_CODES = { start: ['Space'], cancel: ['Escape'], end: ['Space'] }
 
 const INSTRUCTIONS = {
@@ -79,8 +82,8 @@ function dragStyle(
     transform: CSS.Translate.toString(transform),
     transition,
     position: 'relative',
-    zIndex: isDragging ? 20 : undefined,
-    opacity: isDragging ? 0.8 : undefined,
+    zIndex: isDragging ? DRAGGING_Z_INDEX : undefined,
+    opacity: isDragging ? DRAGGING_OPACITY : undefined,
   }
 }
 

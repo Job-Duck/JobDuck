@@ -40,7 +40,9 @@ const INSTRUCTIONS = {
 type Groups = [string, [string, ProfileFact[]][]][]
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
-const short = (text: string) => (text.length > 60 ? `${text.slice(0, 57)}…` : text)
+const SHORT_MAX_LENGTH = 60
+const SHORT_KEPT_LENGTH = 57
+const short = (text: string) => (text.length > SHORT_MAX_LENGTH ? `${text.slice(0, SHORT_KEPT_LENGTH)}…` : text)
 
 function group(facts: ProfileFact[]): Groups {
   const companies = new Map<string, Map<string, ProfileFact[]>>()

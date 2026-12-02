@@ -320,13 +320,15 @@ export const EDITABLE_FIELDS = [...TEXT_FIELDS, ...PAY_FIELDS] as const
 export type EditableField = (typeof EDITABLE_FIELDS)[number]
 export type ApplicationFields = Partial<Record<TextField, string | null> & Record<PayField, number | null>>
 
+const CURRENCY_CODE_LENGTH = 3
+
 const pay = z.number().int('must be a whole number').nonnegative('must be 0 or more').nullable().optional()
 const textField = z.string().nullable().optional()
 
 export const ApplicationFieldsSchema = z.object({
   ...Object.fromEntries(TEXT_FIELDS.map((key) => [key, textField])) as Record<TextField, typeof textField>,
   ...Object.fromEntries(PAY_FIELDS.map((key) => [key, pay])) as Record<PayField, typeof pay>,
-  currency: z.string().length(3, 'must be a 3-letter currency code').nullable().optional(),
+  currency: z.string().length(CURRENCY_CODE_LENGTH, `must be a ${CURRENCY_CODE_LENGTH}-letter currency code`).nullable().optional(),
   country_override: z.string().regex(/^[A-Z]{2}$/, 'must be 2 uppercase letters (ISO country code)').nullable().optional(),
 }).strict()
 
@@ -426,6 +428,9 @@ const JOINED_SELECT = `SELECT a.*,
     p.currency AS posting_currency, p.pay_stated AS posting_pay_stated
   FROM applications a JOIN postings p ON p.id = a.posting_id`
 
+export const APPLICATIONS_LIST_DEFAULT_LIMIT = 50
+export const APPLICATIONS_LIST_MAX_LIMIT = 200
+
 const likePattern = (q: string) => `%${q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
 
 export function listApplicationsWithPostings(db: Db, filter: ListApplicationsWithPostingsFilter = {}): ApplicationWithPosting[] {
@@ -447,7 +452,7 @@ export function listApplicationsWithPostings(db: Db, filter: ListApplicationsWit
     where.push(`(${columns.map((column) => `LOWER(${column}) LIKE ? ESCAPE '\\'`).join(' OR ')})`)
     params.push(...columns.map(() => likePattern(q)))
   }
-  params.push(filter.limit ?? 50)
+  params.push(filter.limit ?? APPLICATIONS_LIST_DEFAULT_LIMIT)
   return db.prepare(`${JOINED_SELECT} WHERE ${where.join(' AND ')} ORDER BY a.updated_at DESC, a.id DESC LIMIT ?`)
     .all(...params) as ApplicationWithPosting[]
 }
@@ -476,6 +481,8 @@ export interface ListPostingsWithApplicationsFilter {
   offset?: number
 }
 
+const POSTINGS_LIST_DEFAULT_LIMIT = 500
+
 const POSTINGS_FROM = 'FROM postings p LEFT JOIN applications a ON a.posting_id = p.id AND a.deleted_at IS NULL'
 
 function postingsWhere(status: PostingStatusFilter | undefined): { clause: string; params: unknown[] } {
@@ -490,7 +497,7 @@ export function listPostingsWithApplications(db: Db, filter: ListPostingsWithApp
       a.id AS application_id, a.status AS application_status, a.applied_at AS applied_at
     ${POSTINGS_FROM} ${clause}
     ORDER BY COALESCE(p.posted_at, p.created_at) DESC, p.id DESC LIMIT ? OFFSET ?`)
-    .all(...params, filter.limit ?? 500, filter.offset ?? 0) as PostingWithApplication[]
+    .all(...params, filter.limit ?? POSTINGS_LIST_DEFAULT_LIMIT, filter.offset ?? 0) as PostingWithApplication[]
 }
 
 export const POSTINGS_PAGE_DEFAULT_LIMIT = 50

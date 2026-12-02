@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 import type { Db } from '../src/db/client'
 import {
   createApplication, listPostingsWithApplications, setStatus, softDeleteApplication,
@@ -94,20 +94,20 @@ describe('GET /api/postings', () => {
 
   const get = async (path: string) => {
     const res = await fetch(`${dash.url}${path}`)
-    return { res, body: await res.json() as any }
+    return { res, body: await res.json() as Json }
   }
 
   test('lists postings with their application status', async () => {
     const { res, body } = await get('/api/postings')
     expect(res.status).toBe(200)
-    expect(body.postings.map((row: any) => row.id)).toEqual([ids.undated, ids.applied, ids.saved, ids.fresh, ids.deleted])
+    expect(body.postings.map((row: Json) => row.id)).toEqual([ids.undated, ids.applied, ids.saved, ids.fresh, ids.deleted])
     expect(body.postings[1]).toMatchObject({ application_status: 'applied', applied_at: '2026-01-05T00:00:00.000Z' })
   })
 
   test('honours ?status=', async () => {
-    expect((await get('/api/postings?status=not_applied')).body.postings.map((row: any) => row.id))
+    expect((await get('/api/postings?status=not_applied')).body.postings.map((row: Json) => row.id))
       .toEqual([ids.undated, ids.fresh, ids.deleted])
-    expect((await get('/api/postings?status=saved')).body.postings.map((row: any) => row.id)).toEqual([ids.saved])
+    expect((await get('/api/postings?status=saved')).body.postings.map((row: Json) => row.id)).toEqual([ids.saved])
     expect((await get('/api/postings?status=')).body.postings).toHaveLength(5)
   })
 

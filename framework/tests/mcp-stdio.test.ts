@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { type Sandbox, sandbox } from './helpers'
+import { type Json, type Sandbox, sandbox } from './helpers'
 import { TOOL_NAMES } from '../src/mcp/tools'
 
 const root = join(import.meta.dir, '..')
@@ -56,7 +56,7 @@ for (const launcher of launchers) {
     expect(result.status).toBe(0)
     const lines = result.stdout.split('\n').filter((line) => line !== '')
     expect(lines).toHaveLength(2)
-    const messages = lines.map((line) => JSON.parse(line) as { jsonrpc: string; id: number; result: Record<string, any> })
+    const messages = lines.map((line) => JSON.parse(line) as { jsonrpc: string; id: number; result: Record<string, Json> })
     expect(messages.every((message) => message.jsonrpc === '2.0')).toBe(true)
     expect(messages.map((message) => message.id)).toEqual([1, 2])
     expect(messages[1]?.result.tools).toHaveLength(TOOL_NAMES.length)

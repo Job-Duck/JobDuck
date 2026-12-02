@@ -29,12 +29,14 @@ function rememberDismissed(kind: BannerKind): void {
   }
 }
 
+const FOCUS_AFTER_NAVIGATION_MS = 50
+
 export function focusProfileForm(): void {
   go('profile')
   window.setTimeout(() => {
     const field = document.getElementById(PROFILE_FORM_ID)?.querySelector<HTMLElement>('input, textarea, [role="combobox"]')
     field?.focus()
-  }, 50)
+  }, FOCUS_AFTER_NAVIGATION_MS)
 }
 
 interface OnboardingBannerProps {

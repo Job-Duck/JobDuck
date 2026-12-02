@@ -8,7 +8,7 @@ import {
   type FileChange, type Host, type HostContext, allHosts, hostById, isWorkspaceLocal, userHomeOf,
 } from '../hosts'
 import {
-  HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, PROFILE_FILE, dbPath, discoverHome, ensureHome, findHome, installSkills,
+  HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, PRIVATE_FILE_MODE, PROFILE_FILE, dbPath, discoverHome, ensureHome, findHome, installSkills,
   installedSkillsPath, resolveWorkspace, skillNames, skillsUpToDate,
 } from '../paths'
 import { launchDashboard } from './dashboard'
@@ -213,8 +213,8 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
   const { created } = ensureHome(home)
   const gitignore = join(home, GITIGNORE)
   if (local && !existsSync(gitignore)) {
-    writeFileSync(gitignore, '*\n', { mode: 0o600 })
-    chmodSync(gitignore, 0o600)
+    writeFileSync(gitignore, '*\n', { mode: PRIVATE_FILE_MODE })
+    chmodSync(gitignore, PRIVATE_FILE_MODE)
     created.push(gitignore)
   }
   const skills = installSkills(home)

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
-import { type Sandbox, sandbox, snapshot } from './helpers'
+import { type Json, type Sandbox, sandbox, snapshot } from './helpers'
 import { TEMPLATES } from '../src/assets'
 import { claudeCode, mergeAgentsMd } from '../src/hosts/claude-code'
 import { codex, mergeCodexConfig } from '../src/hosts/codex'
@@ -126,7 +126,7 @@ test('Codex dry run appends the server table and preserves other sections byte f
   expect(changes[0]!.after.startsWith(fixture)).toBe(true)
   expect(changes[0]!.after.slice(fixture.length)).toBe(`\n${tomlEntry}`)
   expect(changes[0]!.diff).toContain('+[mcp_servers.jobduck]')
-  const parsed = parse(changes[0]!.after) as Record<string, any>
+  const parsed = parse(changes[0]!.after) as Record<string, Json>
   expect(parsed.mcp_servers.other).toEqual({ command: 'other', args: [] })
   expect(parsed.profiles.fast.model).toBe('o4-mini')
 })

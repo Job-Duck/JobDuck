@@ -13,6 +13,7 @@ import { delimiter, join, resolve } from 'node:path'
 export const REPO = 'Job-Duck/JobDuck'
 const RELEASES = `https://github.com/${REPO}/releases`
 const CHECKSUMS = 'SHA256SUMS'
+const EXECUTABLE_FILE_MODE = 0o755
 const OS_NAMES: Partial<Record<NodeJS.Platform, string>> = { darwin: 'darwin', linux: 'linux', win32: 'windows' }
 const TARGETS = new Set(['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'windows-x64'])
 
@@ -126,7 +127,7 @@ function place(source: string, dest: string, platform: NodeJS.Platform): void {
     copyFileSync(source, dest)
     unlinkSync(source)
   }
-  if (platform !== 'win32') chmodSync(dest, 0o755)
+  if (platform !== 'win32') chmodSync(dest, EXECUTABLE_FILE_MODE)
 }
 
 function installedVersion(binary: string): string {
@@ -159,7 +160,7 @@ export async function install(options: InstallOptions = {}): Promise<string> {
     }
 
     const staged = join(tmp, asset)
-    writeFileSync(staged, bytes, { mode: 0o755 })
+    writeFileSync(staged, bytes, { mode: EXECUTABLE_FILE_MODE })
     mkdirSync(dir, { recursive: true })
     place(staged, dest, platform)
   } finally {

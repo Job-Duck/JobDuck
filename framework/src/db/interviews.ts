@@ -22,6 +22,11 @@ export type StageOutcome = (typeof STAGE_OUTCOMES)[number]
 export type StageKind = (typeof STAGE_KINDS)[number]
 
 export const MAX_CONTACTS = 20
+const MAX_CONTACT_NAME = 200
+const MAX_CONTACT_TITLE = 200
+const MAX_EMAIL_LENGTH = 320
+const MAX_PHONE_LENGTH = 50
+const MAX_URL_LENGTH = 500
 export const SCHEDULED_AT = EVENT_DATE
 export const SCHEDULED_AT_MESSAGE = eventDateMessage('scheduled_at')
 
@@ -29,12 +34,12 @@ const optionalText = (max: number) => z.string().trim().max(max).nullish()
   .transform((value) => (value ? value : undefined))
 
 export const ContactSchema = z.object({
-  name: z.string().trim().min(1, 'name is required').max(200),
-  title: optionalText(200),
-  email: optionalText(320).refine((value) => value === undefined || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
+  name: z.string().trim().min(1, 'name is required').max(MAX_CONTACT_NAME),
+  title: optionalText(MAX_CONTACT_TITLE),
+  email: optionalText(MAX_EMAIL_LENGTH).refine((value) => value === undefined || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
     'email is invalid'),
-  phone: optionalText(50),
-  linkedin: optionalText(500),
+  phone: optionalText(MAX_PHONE_LENGTH),
+  linkedin: optionalText(MAX_URL_LENGTH),
 })
 export const ContactsSchema = z.array(ContactSchema).max(MAX_CONTACTS, `at most ${MAX_CONTACTS} contacts`)
 

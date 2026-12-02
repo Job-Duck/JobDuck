@@ -15,11 +15,13 @@ const NAMED_ENTITIES: Record<string, string> = {
   Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß', Eacute: 'É',
 }
 
+const MAX_CODE_POINT = 0x10ffff
+
 export function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (entity, body: string) => {
     if (body[0] === '#') {
       const code = body[1] === 'x' || body[1] === 'X' ? Number.parseInt(body.slice(2), 16) : Number(body.slice(1))
-      return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity
+      return Number.isInteger(code) && code > 0 && code <= MAX_CODE_POINT ? String.fromCodePoint(code) : entity
     }
     return NAMED_ENTITIES[body] ?? NAMED_ENTITIES[body.toLowerCase()] ?? entity
   })
@@ -86,8 +88,12 @@ type Json = Record<string, unknown>
 const isRecord = (value: unknown): value is Json => value !== null && typeof value === 'object' && !Array.isArray(value)
 const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value])
 
+const MONTHS_PER_YEAR = 12
+const TENTHS = 10
+
 function parseJsonLoosely(raw: string): unknown {
   const trimmed = raw.trim().replace(/^<!\[CDATA\[|\]\]>$/g, '')
+  // eslint-disable-next-line no-control-regex -- strips the raw control characters that make embedded JSON invalid
   for (const candidate of [trimmed, trimmed.replace(/[\u0000-\u001f]+/g, ' ')]) {
     try {
       return JSON.parse(candidate)
@@ -190,7 +196,7 @@ export function jsonLdFields(posting: Json): PostingFields {
   set('description', richText(posting.description))
   const experience = asArray(posting.experienceRequirements).find(isRecord)
   const months = finiteNumber(experience?.monthsOfExperience)
-  if (months !== undefined) fields.min_experience_years = Math.round((months / 12) * 10) / 10
+  if (months !== undefined) fields.min_experience_years = Math.round((months / MONTHS_PER_YEAR) * TENTHS) / TENTHS
   const education = asArray(posting.educationRequirements)[0]
   set('education_level', cleanString(education) ?? (isRecord(education) ? cleanString(education.credentialCategory) : undefined))
   set('skills', normalizeSkills(posting.skills))

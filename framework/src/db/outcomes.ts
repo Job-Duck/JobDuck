@@ -1,5 +1,6 @@
 import { TERMINAL_STATUSES, type Application, type EventSource, getApplication, isTerminal, setStatus } from './applications'
 import { type Db, nowIso, one, transaction } from './client'
+import { ISO_DATE_LENGTH } from './dates'
 import { type Stage, type StageKind, type StageType, addStage } from './interviews'
 
 export const OUTCOME_STATUSES = ['pending', 'matched', 'needs_match', 'awaiting_confirm', 'dismissed'] as const
@@ -135,7 +136,7 @@ export function confirmOutcome(db: Db, outcomeId: number, options: { source: Eve
     const recorded = isTerminal(current.status) ? { application: current } : addStage(db, current.id, {
       kind: signal.kind,
       stageType: signal.stageType,
-      scheduledAt: outcome.scheduled_at === null ? null : outcome.scheduled_at.slice(0, 10),
+      scheduledAt: outcome.scheduled_at === null ? null : outcome.scheduled_at.slice(0, ISO_DATE_LENGTH),
       note: `${signal.label} email ${outcome.received_at}`,
       source: options.source,
     })

@@ -81,6 +81,7 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
   const [confirming, setConfirming] = useState(false)
   const [reason, setReason] = useState<string | null>(null)
   const [statusDialog, setStatusDialog] = useState<StatusDialogRequest | null>(null)
+  const [resetFor, setResetFor] = useState(id)
   const shown = useRef<number | null>(null)
   const version = useRef('')
   const latest = useRef('')
@@ -113,12 +114,16 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
     fetchJSON<StageTypes>('/api/stage-types').then(setTypes).catch((error: unknown) => flash(errorMessage(error), true))
   }, [flash])
 
-  useEffect(() => {
-    shown.current = id
-    dirty.current.clear()
+  if (resetFor !== id) {
+    setResetFor(id)
     setPayErrors({})
     setReason(null)
     setStatusDialog(null)
+  }
+
+  useEffect(() => {
+    shown.current = id
+    dirty.current.clear()
     if (id === null) return
     void enqueue(() => load(id, 'reload')).catch((error: unknown) => {
       flash(errorMessage(error), true)

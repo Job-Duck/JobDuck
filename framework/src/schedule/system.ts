@@ -1,5 +1,7 @@
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from '../paths'
+import { COMMAND_NOT_FOUND_EXIT_CODE } from './jobs'
 
 /**
  * The real machine behind `jobduck schedule`: a synchronous exec for the OS scheduler commands, a small file system
@@ -44,7 +46,7 @@ export const systemExec: Exec = (argv, options = {}) => {
     })
     return { code: result.exitCode ?? 1, stdout: result.stdout.toString(), stderr: result.stderr.toString() }
   } catch (error) {
-    return { code: 127, stdout: '', stderr: error instanceof Error ? error.message : String(error) }
+    return { code: COMMAND_NOT_FOUND_EXIT_CODE, stdout: '', stderr: error instanceof Error ? error.message : String(error) }
   }
 }
 
@@ -52,8 +54,8 @@ export const systemFs: ScheduleFs = {
   read: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
   write: (path, content) => {
     mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, content, { mode: 0o600 })
-    chmodSync(path, 0o600)
+    writeFileSync(path, content, { mode: PRIVATE_FILE_MODE })
+    chmodSync(path, PRIVATE_FILE_MODE)
   },
   remove: (path) => rmSync(path, { force: true }),
 }
@@ -67,8 +69,8 @@ export const spawnHost: HostRunner = async (argv, options) => {
   const [command, ...args] = argv
   const binary = command === undefined ? null : Bun.which(command, { PATH: pathOf(options.env) })
   if (binary === null) throw new Error(`${command ?? '(no command)'} is not on PATH`)
-  mkdirSync(dirname(options.logPath), { recursive: true, mode: 0o700 })
-  const log = openSync(options.logPath, 'a', 0o600)
+  mkdirSync(dirname(options.logPath), { recursive: true, mode: PRIVATE_DIR_MODE })
+  const log = openSync(options.logPath, 'a', PRIVATE_FILE_MODE)
   try {
     const proc = Bun.spawn([binary, ...args], { cwd: options.cwd, env: options.env, stdin: 'ignore', stdout: log, stderr: log })
     let timedOut = false

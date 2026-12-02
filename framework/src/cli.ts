@@ -11,6 +11,10 @@ import { CHANNELS, type Channel, runUpgrade } from './commands/upgrade'
 import { SCHEDULE_MODES } from './db/scheduled-runs'
 import { HOST_IDS } from './hosts'
 import { PACKAGE_VERSION, jobduckHome, refreshStaleSkills } from './paths'
+import { DEFAULT_TIMEOUT_MINUTES } from './schedule/run'
+import { MS_PER_MINUTE } from './time'
+
+const WORKSPACE_OPTION = '--workspace <dir>'
 
 const program = new Command()
   .name('jobduck')
@@ -28,7 +32,7 @@ const program = new Command()
 program
   .command('init')
   .description('Create the Job Duck home, apply migrations, and register Job Duck with your agent hosts')
-  .option('--workspace <dir>', 'project directory for workspace-scoped host files', process.cwd())
+  .option(WORKSPACE_OPTION, 'project directory for workspace-scoped host files', process.cwd())
   .option('--home <dir>', 'Job Duck home to use, relative to the workspace (default: JOBDUCK_HOME, else an existing home, else <workspace>/.jobduck in a dedicated folder)')
   .option('--hosts <list>', `comma-separated hosts (${HOST_IDS.join(',')}); default: detected`)
   .option('--dry-run', 'print the plan without writing anything')
@@ -51,7 +55,7 @@ program
   .command('doctor')
   .description('Check the runtime, PATH, the Job Duck home, the database, config files, and host registration')
   .option('--json', 'print the report as JSON')
-  .option('--workspace <dir>', 'project directory to check for workspace-scoped host files', process.cwd())
+  .option(WORKSPACE_OPTION, 'project directory to check for workspace-scoped host files', process.cwd())
   .action((opts: { json?: boolean; workspace: string }) => {
     process.exitCode = runDoctor({ json: opts.json, workspace: opts.workspace })
   })
@@ -63,7 +67,7 @@ program
   .option('--no-open', 'do not open a browser')
   .option('--print-url', 'print only the URL')
   .option('--view <name>', `open on a tab: ${DASHBOARD_VIEWS.join(', ')} (welcome is the setup wizard)`)
-  .option('--workspace <dir>', 'Job Duck workspace whose inbox/ receives uploaded files', process.cwd())
+  .option(WORKSPACE_OPTION, 'Job Duck workspace whose inbox/ receives uploaded files', process.cwd())
   .option('--background', 'reuse the running dashboard or start one in the background, open the browser, and exit')
   .action(async (opts: { port?: string; open: boolean; printUrl?: boolean; view?: string; workspace: string; background?: boolean }) => {
     process.exitCode = await runDashboard({
@@ -76,7 +80,7 @@ program
   .description('Pull rejection emails from your Apps Script web app, match them to applications, and acknowledge them')
   .option('--dry-run', 'fetch and print the plan without storing or acknowledging anything')
   .option('--json', 'print the result as JSON')
-  .option('--workspace <dir>', 'Job Duck workspace whose home to sync', process.cwd())
+  .option(WORKSPACE_OPTION, 'Job Duck workspace whose home to sync', process.cwd())
   .action(async (opts: { dryRun?: boolean; json?: boolean; workspace: string }) => {
     process.exitCode = await runSync({ dryRun: opts.dryRun, json: opts.json, workspace: opts.workspace })
   })
@@ -86,7 +90,7 @@ const schedule = program
   .description('Run find (or apply) once a day through your OS scheduler, unattended, with your agent host')
 
 const workspaceOption = (command: Command) =>
-  command.option('--workspace <dir>', 'Job Duck workspace the scheduled run works in', process.cwd())
+  command.option(WORKSPACE_OPTION, 'Job Duck workspace the scheduled run works in', process.cwd())
 
 workspaceOption(schedule
   .command('install')
@@ -120,11 +124,11 @@ workspaceOption(schedule
   .command('run')
   .description('One scheduled run now: record it and start the agent host headless (the OS job calls this)')
   .option('--dry-run', 'print the host command without recording or running anything')
-  .option('--timeout <minutes>', 'stop the agent host after this many minutes', '45'))
+  .option('--timeout <minutes>', 'stop the agent host after this many minutes', String(DEFAULT_TIMEOUT_MINUTES)))
   .action(async (opts: { dryRun?: boolean; timeout: string; workspace: string }) => {
     const minutes = Number(opts.timeout)
     if (!Number.isFinite(minutes) || minutes <= 0) throw new Error('--timeout must be a positive number of minutes')
-    process.exitCode = await runScheduleRun({ dryRun: opts.dryRun, workspace: opts.workspace, timeoutMs: minutes * 60_000 })
+    process.exitCode = await runScheduleRun({ dryRun: opts.dryRun, workspace: opts.workspace, timeoutMs: minutes * MS_PER_MINUTE })
   })
 
 program

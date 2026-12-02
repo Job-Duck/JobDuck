@@ -15,6 +15,8 @@ import { schedulePrompt, scheduledRun } from '../schedule/run'
 import { type EffectiveSchedule, effectiveSchedule } from '../schedule/settings'
 import { type Exec, type HostRunner, type ScheduleFs, spawnHost, systemExec, systemFs } from '../schedule/system'
 
+const DRY_RUN_NOTE = 'Dry run: nothing written or run.'
+
 export interface ScheduleOptions {
   workspace?: string
   home?: string
@@ -198,7 +200,7 @@ export async function runScheduleInstall(options: InstallOptions = {}): Promise<
   const change = `set [schedule] enabled = true, time = "${schedule.time}", mode = "${schedule.mode}", host = "${schedule.host}" in ${path}`
   if (options.dryRun) {
     ctx.out(`Would ${change}`)
-    ctx.out('Dry run: nothing written or run.')
+    ctx.out(DRY_RUN_NOTE)
     return 0
   }
   try {
@@ -245,7 +247,7 @@ export async function runScheduleRemove(options: ScheduleOptions = {}): Promise<
   const enabled = stored.permissions.schedule.enabled
   if (options.dryRun) {
     if (enabled) ctx.out(`Would set [schedule] enabled = false in ${path}`)
-    ctx.out('Dry run: nothing written or run.')
+    ctx.out(DRY_RUN_NOTE)
     return 0
   }
   try {
@@ -354,7 +356,7 @@ export async function runScheduleRun(options: RunOptions = {}): Promise<number> 
       ctx.out(summaryLine(settings))
       ctx.out(`Would record a scheduled_runs row in ${dbPath(ctx.home)} and run in ${ctx.workspace} with JOBDUCK_HOME=${ctx.home}:`)
       ctx.out(hostById(settings.host).headless(schedulePrompt(settings.mode, last, now)).map(word).join(' '))
-      ctx.out('Dry run: nothing written or run.')
+      ctx.out(DRY_RUN_NOTE)
       return 0
     }
     const outcome = await scheduledRun({
