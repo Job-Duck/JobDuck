@@ -1,4 +1,6 @@
-import { ApiError, errorMessage } from './api'
+import { ApiError, errorMessage, isConflict } from './api'
+
+const DATA_FIELD = 'data:'
 
 export const AGENT_STATUS_PATH = '/api/agent'
 export const AUGMENT_PATH = '/api/agent/augment'
@@ -75,8 +77,8 @@ export function toAgentEvent(value: unknown): AgentEvent | null {
 function parseFrame(frame: string): AgentEvent | null {
   const data = frame
     .split(/\r?\n/)
-    .filter((line) => line.startsWith('data:'))
-    .map((line) => line.slice(line.startsWith('data: ') ? 6 : 5))
+    .filter((line) => line.startsWith(DATA_FIELD))
+    .map((line) => line.slice(DATA_FIELD.length).replace(/^ /, ''))
   if (data.length === 0) return null
   try {
     return toAgentEvent(JSON.parse(data.join('\n')))
@@ -153,7 +155,7 @@ export async function streamAugment(
 }
 
 export function chatErrorMessage(error: unknown): string {
-  return error instanceof ApiError && error.status === 409 ? BUSY_MESSAGE : errorMessage(error)
+  return isConflict(error) ? BUSY_MESSAGE : errorMessage(error)
 }
 
 export interface UserMessage {

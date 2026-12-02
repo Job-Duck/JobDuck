@@ -7,6 +7,7 @@ import { migrate } from '../src/db/migrate'
 import { upsertPosting } from '../src/db/postings'
 import { MAX_PORT } from '../src/dashboard/server'
 import { PRIVATE_DIR_MODE, dbPath } from '../src/paths'
+import { DEFAULT_DEV_API_PORT, DEFAULT_DEV_WEB_PORT } from './lib/dev-ports'
 
 const root = resolve(import.meta.dir, '..')
 const web = join(root, 'web')
@@ -23,10 +24,8 @@ function port(name: string, fallback: number): number {
   return value
 }
 
-const DEFAULT_API_PORT = 4858
-const DEFAULT_WEB_PORT = 5173
-const apiPort = port('JOBDUCK_DEV_API_PORT', DEFAULT_API_PORT)
-const webPort = port('JOBDUCK_DEV_WEB_PORT', DEFAULT_WEB_PORT)
+const apiPort = port('JOBDUCK_DEV_API_PORT', DEFAULT_DEV_API_PORT)
+const webPort = port('JOBDUCK_DEV_WEB_PORT', DEFAULT_DEV_WEB_PORT)
 const apiUrl = `http://127.0.0.1:${apiPort}`
 const webUrl = `http://127.0.0.1:${webPort}`
 

@@ -1,7 +1,9 @@
-import { isToggle, QUIZ, type Question, type Quiz } from '@/lib/wizard'
+import { isToggle, QUIZ, SLIDER_MAX, SLIDER_MIDPOINT, type Question, type Quiz } from '@/lib/wizard'
 import { cn } from '@/lib/utils'
 import { SegmentedToggle } from '@/components/fields/segmented-toggle'
 import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
+
+const QUESTION_STAGGER_MS = 80
 
 interface QuizStepProps {
   quiz: Quiz
@@ -28,7 +30,7 @@ export function QuizStep({ quiz, onChange, onContinue }: QuizStepProps) {
           <div
             key={question.key}
             className="space-y-4 animate-in fade-in slide-in-from-bottom-3 fill-mode-both duration-500"
-            style={{ animationDelay: `${index * 80}ms` }}
+            style={{ animationDelay: `${index * QUESTION_STAGGER_MS}ms` }}
           >
             <QuestionHead question={question} />
             {isToggle(question) ? (
@@ -51,7 +53,7 @@ export function QuizStep({ quiz, onChange, onContinue }: QuizStepProps) {
                     id={`quiz-${question.key}`}
                     type="range"
                     min={0}
-                    max={100}
+                    max={SLIDER_MAX}
                     step={1}
                     aria-label={question.title}
                     value={quiz[question.key]}
@@ -66,10 +68,10 @@ export function QuizStep({ quiz, onChange, onContinue }: QuizStepProps) {
                   </div>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <span className={cn('text-[11px] font-medium transition-colors duration-200', quiz[question.key] <= 50 ? 'text-foreground' : 'text-muted-foreground')}>
+                  <span className={cn('text-[11px] font-medium transition-colors duration-200', quiz[question.key] <= SLIDER_MIDPOINT ? 'text-foreground' : 'text-muted-foreground')}>
                     {question.left}
                   </span>
-                  <span className={cn('text-right text-[11px] font-medium transition-colors duration-200', quiz[question.key] >= 50 ? 'text-foreground' : 'text-muted-foreground')}>
+                  <span className={cn('text-right text-[11px] font-medium transition-colors duration-200', quiz[question.key] >= SLIDER_MIDPOINT ? 'text-foreground' : 'text-muted-foreground')}>
                     {question.right}
                   </span>
                 </div>

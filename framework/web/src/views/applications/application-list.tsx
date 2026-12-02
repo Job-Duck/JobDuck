@@ -23,7 +23,7 @@ import { cn } from '@/lib/utils'
 import { ColumnDndContext, DragAlongCell, SortableHeaderCell } from '@/views/applications/sortable-header-cell'
 
 declare module '@tanstack/react-table' {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- a module augmentation must repeat the library's type parameters
   interface ColumnMeta<TData, TValue> {
     className?: string
     label?: string
@@ -163,6 +163,7 @@ export function ApplicationList({
   const currentPage = Math.min(pageIndex, lastPage)
   const pagination = { pageIndex: currentPage, pageSize: LIST_PAGE_SIZE }
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table has no memoizable API and this app does not run the React Compiler
   const table = useReactTable({
     data: rows,
     columns,

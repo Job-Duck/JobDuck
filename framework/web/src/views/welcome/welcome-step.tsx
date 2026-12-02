@@ -3,6 +3,7 @@ import { FileTextIcon, FolderInputIcon, UploadIcon, XIcon } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
 import { useFlash } from '@/hooks/use-flash'
 import { inboxProblem, RESUME_TYPES } from '@/lib/wizard'
+import { BYTES_PER_KIB } from '@/lib/constants'
 import { cn } from '@/lib/utils'
 import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
 
@@ -95,7 +96,7 @@ export function WelcomeStep({ file, noInbox, onFile, onSkip, onContinue }: Welco
                 </div>
                 <div className="min-w-0 text-left">
                   <p className="truncate text-sm font-medium">{file.name}</p>
-                  <p className="text-xs text-muted-foreground">{Math.max(1, Math.round(file.size / 1024))} KB</p>
+                  <p className="text-xs text-muted-foreground">{Math.max(1, Math.round(file.size / BYTES_PER_KIB))} KB</p>
                 </div>
                 <button
                   type="button"

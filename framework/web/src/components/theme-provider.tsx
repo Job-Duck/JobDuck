@@ -26,7 +26,9 @@ export function readStoredTheme(): Theme {
 function storeTheme(theme: Theme) {
   try {
     window.localStorage.setItem(STORAGE_KEY, theme)
-  } catch {}
+  } catch {
+    return
+  }
 }
 
 export function applyThemeClass(theme: Theme) {

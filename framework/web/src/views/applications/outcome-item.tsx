@@ -6,6 +6,7 @@ import { useFlash } from '@/hooks/use-flash'
 import { applicationsPath, errorMessage, fetchJSON, postJSON } from '@/lib/api'
 import { stamp, statusLabel } from '@/lib/format'
 import { isSignal, matchedMessage, scheduledLabel, signalLabel } from '@/lib/outcomes'
+import { SEARCH_DEBOUNCE_MS } from '@/lib/constants'
 import type { ApplicationRow, Outcome } from '@/lib/types'
 
 interface OutcomeItemProps {
@@ -25,7 +26,7 @@ export function OutcomeItem({ outcome, onChanged }: OutcomeItemProps) {
       fetchJSON<ApplicationRow[]>(applicationsPath({ q: search.trim(), limit: '50' }))
         .then((rows) => { if (live) setOptions(rows) })
         .catch((error: unknown) => flash(errorMessage(error), true))
-    }, 200)
+    }, SEARCH_DEBOUNCE_MS)
     return () => {
       live = false
       clearTimeout(timer)

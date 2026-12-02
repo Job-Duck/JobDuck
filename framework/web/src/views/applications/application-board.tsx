@@ -57,6 +57,8 @@ interface ApplicationBoardProps extends CardActions {
   onMove: (row: ApplicationRow, move: StageMove) => void
 }
 
+const DRAGGING_OPACITY = 0.4
+
 const KEYBOARD_CODES = { start: ['Space'], cancel: ['Escape'], end: ['Space'] }
 
 const INSTRUCTIONS = {
@@ -306,7 +308,7 @@ function SortableCard({ row, density, busyId, onOpen, onAction }: CardActions & 
   return (
     <div
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1 }}
+      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? DRAGGING_OPACITY : 1 }}
       onPointerDown={(event) => listeners?.onPointerDown?.(event)}
       aria-busy={busy || undefined}
     >

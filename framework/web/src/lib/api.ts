@@ -28,7 +28,9 @@ export const patchJSON = <T>(path: string, body: unknown) => request<T>('PATCH',
 export const deleteJSON = <T>(path: string, body?: unknown) => request<T>('DELETE', path, body)
 
 export const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error))
-export const isConflict = (error: unknown) => error instanceof ApiError && error.status === 409
+const HTTP_CONFLICT = 409
+
+export const isConflict = (error: unknown) => error instanceof ApiError && error.status === HTTP_CONFLICT
 
 export type SaveResult = 'saved' | 'reloaded' | 'failed'
 

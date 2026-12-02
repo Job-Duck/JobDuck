@@ -14,7 +14,13 @@ export interface Quiz {
   motivation: number
 }
 
-export const DEFAULT_QUIZ: Quiz = { builder: 50, team: 'small', mode: 'remote', risk: 50, motivation: 50 }
+export const SLIDER_MAX = 100
+export const SLIDER_MIDPOINT = SLIDER_MAX / 2
+const LEANS_LOW_BELOW = 34
+const LEANS_HIGH_ABOVE = 66
+const FIRST_LATE_COMPANY_STAGE = COMPANY_STAGES.indexOf('growth')
+
+export const DEFAULT_QUIZ: Quiz = { builder: SLIDER_MIDPOINT, team: 'small', mode: 'remote', risk: SLIDER_MIDPOINT, motivation: SLIDER_MIDPOINT }
 
 interface SliderQuestion {
   key: 'builder' | 'risk' | 'motivation'
@@ -57,7 +63,9 @@ export const extension = (name: string) => {
 }
 
 export const companyStages = (risk: number): string[] =>
-  risk < 34 ? COMPANY_STAGES.slice(0, 4) : risk > 66 ? COMPANY_STAGES.slice(4) : []
+  risk < LEANS_LOW_BELOW
+    ? COMPANY_STAGES.slice(0, FIRST_LATE_COMPANY_STAGE)
+    : risk > LEANS_HIGH_ABOVE ? COMPANY_STAGES.slice(FIRST_LATE_COMPANY_STAGE) : []
 
 export function careerDna(quiz: Quiz): string {
   return QUIZ.map((question) => {
@@ -67,8 +75,8 @@ export function careerDna(quiz: Quiz): string {
       return `- ${title}: ${question.options.find(([option]) => option === value)?.[1] ?? value}`
     }
     const value = quiz[question.key]
-    const lean = value < 34 ? `leans ${question.left}` : value > 66 ? `leans ${question.right}` : 'balanced'
-    return `- ${title}: ${value}/100, ${lean} (0 = ${question.left}, 100 = ${question.right})`
+    const lean = value < LEANS_LOW_BELOW ? `leans ${question.left}` : value > LEANS_HIGH_ABOVE ? `leans ${question.right}` : 'balanced'
+    return `- ${title}: ${value}/${SLIDER_MAX}, ${lean} (0 = ${question.left}, ${SLIDER_MAX} = ${question.right})`
   }).join('\n')
 }
 

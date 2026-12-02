@@ -26,7 +26,7 @@ export function App() {
   const [statuses, setStatuses] = useState<Statuses | null>(null)
   const [routed, setRouted] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
-  const guideAutoShown = useRef(false)
+  const [guideAutoShown, setGuideAutoShown] = useState(false)
   const started = useRef(false)
 
   const { load: loadProfile } = profile
@@ -46,12 +46,11 @@ export function App() {
     })
   }, [flash, profile, replace])
 
-  useEffect(() => {
-    if (!routed || !profile.view || guideAutoShown.current) return
-    if (!shouldAutoShowGuide({ view, needsWelcome: needsWelcome(profile.view), seen: guideSeen(window.localStorage) })) return
-    guideAutoShown.current = true
+  if (routed && profile.view && !guideAutoShown
+    && shouldAutoShowGuide({ view, needsWelcome: needsWelcome(profile.view), seen: guideSeen(window.localStorage) })) {
+    setGuideAutoShown(true)
     setGuideOpen(true)
-  }, [routed, view, profile.view])
+  }
 
   const onGuideOpenChange = useCallback((open: boolean) => {
     setGuideOpen(open)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useFlash } from '@/hooks/use-flash'
+import { useRefreshOnActive } from '@/hooks/use-refresh-on-active'
 import { useVisiblePoll } from '@/hooks/use-visible-poll'
 import { type SaveResult, errorMessage, fetchJSON, isConflict, patchJSON } from '@/lib/api'
 import { reorderedFacts } from '@/lib/fact-order'
@@ -30,9 +31,7 @@ export function useProfileFacts(active: boolean, live: boolean): ProfileFacts {
     }
   }, [flash])
 
-  useEffect(() => {
-    if (active) void refresh()
-  }, [active, refresh])
+  useRefreshOnActive(refresh, active)
 
   useEffect(() => {
     if (!active) return

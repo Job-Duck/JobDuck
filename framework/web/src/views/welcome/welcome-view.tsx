@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useFlash } from '@/hooks/use-flash'
+import { useRefreshOnActive } from '@/hooks/use-refresh-on-active'
 import { errorMessage, fetchJSON, isConflict, putJSON } from '@/lib/api'
+import { PROFILE_DOC, SETTINGS_DOC } from '@/lib/docs'
 import { MODULES } from '@/lib/forms'
 import { clone } from '@/lib/paths'
 import type { FrontMatter, InboxUpload, PermissionsView, ProfileView } from '@/lib/types'
@@ -20,7 +22,11 @@ interface WelcomeViewProps {
   onSettingsSaved: () => void
 }
 
-const LAST = WIZARD_STEPS.length - 1
+const WELCOME_STEP = WIZARD_STEPS.indexOf('Welcome')
+const QUIZ_STEP = WIZARD_STEPS.indexOf('Career DNA')
+const TARGETS_STEP = WIZARD_STEPS.indexOf('Targets')
+const MODULES_STEP = WIZARD_STEPS.indexOf('Modules')
+const DONE_STEP = WIZARD_STEPS.indexOf('Done')
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])
 
@@ -51,7 +57,7 @@ function Progress({ step }: { step: number }) {
 
 export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: WelcomeViewProps) {
   const flash = useFlash()
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState(WELCOME_STEP)
   const [file, setFile] = useState<File | null>(null)
   const [uploaded, setUploaded] = useState<InboxUpload | null>(null)
   const [noInbox, setNoInbox] = useState(false)
@@ -60,7 +66,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const [modules, setModules] = useState<Record<string, boolean> | null>(null)
   const [saved, setSaved] = useState<SavedSteps>(NOTHING_SAVED)
   const [ready, setReady] = useState(false)
-  const stepRef = useRef(0)
+  const stepRef = useRef(WELCOME_STEP)
 
   const goTo = (next: number) => {
     stepRef.current = next
@@ -71,14 +77,14 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const open = useCallback(async () => {
     try {
       const [profile, permissions] = await Promise.all([
-        fetchJSON<ProfileView>('/api/profile'),
-        fetchJSON<PermissionsView>('/api/permissions'),
+        fetchJSON<ProfileView>(PROFILE_DOC.url),
+        fetchJSON<PermissionsView>(SETTINGS_DOC.url),
       ])
       setTargets(targetsOf(profile.front_matter))
       setModules({ ...permissions.permissions.modules })
-      if (stepRef.current === LAST) {
-        stepRef.current = 0
-        setStep(0)
+      if (stepRef.current === DONE_STEP) {
+        stepRef.current = WELCOME_STEP
+        setStep(WELCOME_STEP)
         setFile(null)
         setUploaded(null)
         setSaved(NOTHING_SAVED)
@@ -91,9 +97,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
     }
   }, [flash])
 
-  useEffect(() => {
-    if (active) void open()
-  }, [active, open])
+  useRefreshOnActive(open, active)
 
   const guarded = async (work: () => Promise<void>) => {
     try {
@@ -104,20 +108,20 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   }
 
   const saveProfile = async (frontMatter: FrontMatter, sections: Record<string, string>) => {
-    const current = await fetchJSON<ProfileView>('/api/profile')
-    const saved = await putJSON<ProfileView>('/api/profile', { front_matter: frontMatter, sections, revision: current.revision })
+    const current = await fetchJSON<ProfileView>(PROFILE_DOC.url)
+    const saved = await putJSON<ProfileView>(PROFILE_DOC.url, { front_matter: frontMatter, sections, revision: current.revision })
     onProfileSaved()
     return saved
   }
 
   const uploadAndContinue = async () => {
-    if (!file || noInbox) return goTo(1)
+    if (!file || noInbox) return goTo(QUIZ_STEP)
     try {
       const result = await uploadToInbox(file)
       setUploaded(result)
       setFile(null)
       flash(`Saved to inbox/${result.name}.`)
-      goTo(1)
+      goTo(QUIZ_STEP)
     } catch (error) {
       if (!isConflict(error)) return flash(errorMessage(error), true)
       setNoInbox(true)
@@ -131,7 +135,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
     )
     setTargets(targetsOf(profile.front_matter))
     setSaved((prev) => ({ ...prev, quiz: true }))
-    goTo(2)
+    goTo(TARGETS_STEP)
   })
 
   const saveTargets = () => guarded(async () => {
@@ -139,17 +143,17 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
       await saveProfile({ ...targets }, {})
       setSaved((prev) => ({ ...prev, targets: true }))
     }
-    goTo(3)
+    goTo(MODULES_STEP)
   })
 
   const saveModules = () => guarded(async () => {
-    const current = await fetchJSON<PermissionsView>('/api/permissions')
+    const current = await fetchJSON<PermissionsView>(SETTINGS_DOC.url)
     const permissions = clone(current.permissions)
     permissions.modules = { ...permissions.modules, ...modules }
-    await putJSON<PermissionsView>('/api/permissions', { permissions, revision: current.revision })
+    await putJSON<PermissionsView>(SETTINGS_DOC.url, { permissions, revision: current.revision })
     onSettingsSaved()
     setSaved((prev) => ({ ...prev, modules: true }))
-    goTo(4)
+    goTo(DONE_STEP)
   })
 
   return (
@@ -162,17 +166,17 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
         <Progress step={step} />
         {ready && (
           <div key={step}>
-            {step === 0 && (
-              <WelcomeStep file={file} noInbox={noInbox} onFile={setFile} onSkip={() => goTo(1)} onContinue={uploadAndContinue} />
+            {step === WELCOME_STEP && (
+              <WelcomeStep file={file} noInbox={noInbox} onFile={setFile} onSkip={() => goTo(QUIZ_STEP)} onContinue={uploadAndContinue} />
             )}
-            {step === 1 && <QuizStep quiz={quiz} onChange={setQuiz} onContinue={saveQuiz} />}
-            {step === 2 && targets && (
-              <TargetsStep targets={targets} onChange={setTargets} onSkip={() => goTo(3)} onContinue={saveTargets} />
+            {step === QUIZ_STEP && <QuizStep quiz={quiz} onChange={setQuiz} onContinue={saveQuiz} />}
+            {step === TARGETS_STEP && targets && (
+              <TargetsStep targets={targets} onChange={setTargets} onSkip={() => goTo(MODULES_STEP)} onContinue={saveTargets} />
             )}
-            {step === 3 && modules && (
-              <ModulesStep modules={modules} onChange={setModules} onSkip={() => goTo(4)} onContinue={saveModules} />
+            {step === MODULES_STEP && modules && (
+              <ModulesStep modules={modules} onChange={setModules} onSkip={() => goTo(DONE_STEP)} onContinue={saveModules} />
             )}
-            {step === 4 && (
+            {step === DONE_STEP && (
               <DoneStep
                 uploaded={uploaded}
                 summary={doneSummary({

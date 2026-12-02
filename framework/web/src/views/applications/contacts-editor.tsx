@@ -36,7 +36,7 @@ export const toRows = (contacts: Contact[]): ContactRow[] => contacts.map((conta
 }))
 
 export const toContacts = (rows: ContactRow[]): Contact[] =>
-  rows.map(({ key: _key, ...contact }) => contact)
+  rows.map(({ name, title, email, phone, linkedin }) => ({ name, title, email, phone, linkedin }))
 
 const emailInvalid = (row: ContactRow) => row.email.trim() !== '' && !EMAIL.test(row.email.trim())
 

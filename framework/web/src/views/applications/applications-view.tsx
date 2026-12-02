@@ -10,11 +10,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useFlash } from '@/hooks/use-flash'
+import { useRefreshOnActive } from '@/hooks/use-refresh-on-active'
 import { useVisiblePoll } from '@/hooks/use-visible-poll'
 import { APPLICATIONS_FETCH_LIMIT, applicationsPath, deleteJSON, errorMessage, fetchJSON, isConflict } from '@/lib/api'
 import { MOVE_REFUSED, type StageMove, type StatusAction, stageColumns } from '@/lib/board'
 import { type Density, readDensity, saveDensity } from '@/lib/board-density'
 import { bulkSummary } from '@/lib/bulk'
+import { SEARCH_DEBOUNCE_MS } from '@/lib/constants'
 import { FOLLOW_UPS_PATH } from '@/lib/follow-ups'
 import { statusLabel } from '@/lib/format'
 import { BULK_TARGETS, type DialogScope, type StatusEntry, statusRequest } from '@/lib/status-entries'
@@ -151,20 +153,16 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
     }
   }, [filter, q])
 
-  useEffect(() => {
-    if (active) void refresh()
-  }, [active, refresh])
+  useRefreshOnActive(refresh, active)
 
   useVisiblePoll(refresh, active)
 
   useEffect(() => {
-    const timer = setTimeout(() => setQ(search.trim()), 200)
+    const timer = setTimeout(() => setQ(search.trim()), SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [search])
 
-  useEffect(() => {
-    if (!active) setSelected(null)
-  }, [active])
+  if (!active && selected !== null) setSelected(null)
 
   const close = useCallback(() => setSelected(null), [])
 

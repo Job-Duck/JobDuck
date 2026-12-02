@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { SearchIcon } from 'lucide-react'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { Pager } from '@/components/pager'
@@ -6,6 +6,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useRefreshOnActive } from '@/hooks/use-refresh-on-active'
 import { useVisiblePoll } from '@/hooks/use-visible-poll'
 import { errorMessage, fetchJSON } from '@/lib/api'
 import { safeUrl } from '@/lib/format'
@@ -111,9 +112,7 @@ export function JobsView({ active, statuses }: JobsViewProps) {
     setOffset(0)
   }
 
-  useEffect(() => {
-    if (active) void refresh()
-  }, [active, refresh])
+  useRefreshOnActive(refresh, active)
 
   useVisiblePoll(refresh, active)
 
