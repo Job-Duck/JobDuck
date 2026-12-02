@@ -146,3 +146,18 @@ test('isPublicAddress', () => {
     expect([address, isPublicAddress(address)]).toEqual([address, true])
   }
 })
+
+test('isPublicAddress blocks every reserved IPv4 range up to its edges and no further', () => {
+  const blocked = [
+    '0.255.255.255', '10.255.255.255', '127.255.255.255', '169.254.0.0', '169.254.255.255', '192.0.0.0', '192.0.0.255',
+    '192.0.2.0', '192.0.2.255', '192.168.255.255', '198.18.0.0', '198.19.255.255', '198.51.100.0', '198.51.100.255',
+    '203.0.113.0', '203.0.113.255', '010.0.0.1',
+  ]
+  for (const address of blocked) expect([address, isPublicAddress(address)]).toEqual([address, false])
+  const allowed = [
+    '1.0.0.0', '9.255.255.255', '11.0.0.0', '100.63.255.255', '126.255.255.255', '128.0.0.0', '169.253.255.255',
+    '169.255.0.0', '172.15.255.255', '192.0.1.0', '192.0.3.0', '192.167.255.255', '192.169.0.0', '198.17.255.255',
+    '198.20.0.0', '198.51.99.255', '198.51.101.0', '203.0.112.255', '203.0.114.0', '223.255.255.255',
+  ]
+  for (const address of allowed) expect([address, isPublicAddress(address)]).toEqual([address, true])
+})

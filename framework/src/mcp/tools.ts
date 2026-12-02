@@ -5,7 +5,8 @@ import { loadPermissions, MODULES } from '../config/permissions'
 import { readStoredProfile, updateProfile } from '../config/profile'
 import {
   APPLICATION_STATUSES, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
-  getLiveApplicationForPosting, getPostingDescription, listApplicationsWithPostings, PAY_FIELDS, PENDING_REASON_MAX,
+  APPLICATIONS_LIST_DEFAULT_LIMIT, APPLICATIONS_LIST_MAX_LIMIT, getLiveApplicationForPosting, getPostingDescription,
+  listApplicationsWithPostings, PAY_FIELDS, PENDING_REASON_MAX,
   PENDING_REASON_REQUIRED, PendingReasonSchema, setStatus, summarizeApplication, updateApplicationFields,
 } from '../db/applications'
 import { type Db, transaction } from '../db/client'
@@ -23,7 +24,9 @@ import {
   deleteFact, FACT_BASES, FACT_CATEGORIES, FACT_CONFIDENCES, FACT_STATUSES, listFacts, MAX_TAG_LENGTH, MAX_TAGS, saveFacts,
   updateFact,
 } from '../db/profile-facts'
-import { type FetchLike, searchJobs } from '../freehire/client'
+import {
+  DEFAULT_POSTED_WITHIN_DAYS, DEFAULT_SEARCH_RESULTS, type FetchLike, MAX_OFFSET, MAX_SEARCH_RESULTS, searchJobs,
+} from '../freehire/client'
 import { toPostingInput } from '../freehire/map'
 import { markImported } from '../onboarding/ledger'
 import { onboardingStatus } from '../onboarding/status'
@@ -102,9 +105,11 @@ export const TEXT_CAP = 12_000
 export const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T.*)?$/
 export const ISO_DATE_MESSAGE = 'since must be an ISO date: YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ'
 
+const HIDDEN_POSTING_COLUMNS = new Set<string>(['description', 'raw', 'field_sources'] satisfies Array<keyof Posting>)
+
 function postingView(posting: Posting | undefined, withText: boolean): Record<string, unknown> | undefined {
   if (!posting) return undefined
-  const { description, raw: _raw, field_sources: _sources, ...row } = posting
+  const row = Object.fromEntries(Object.entries(posting).filter(([column]) => !HIDDEN_POSTING_COLUMNS.has(column)))
   const fields = postingFields(posting)
   const compact = {
     ...row,
@@ -114,7 +119,7 @@ function postingView(posting: Posting | undefined, withText: boolean): Record<st
     pay_stated: posting.pay_stated === null ? null : posting.pay_stated === 1,
   }
   if (!withText) return compact
-  const text = htmlToText(description ?? '')
+  const text = htmlToText(posting.description ?? '')
   return { ...compact, text: text.slice(0, TEXT_CAP), truncated: text.length > TEXT_CAP }
 }
 
@@ -262,7 +267,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     inputSchema: {
       q: z.string().optional(),
       countries: z.array(z.string()).default(['US']),
-      posted_within_days: z.number().int().positive().default(7),
+      posted_within_days: z.number().int().positive().default(DEFAULT_POSTED_WITHIN_DAYS),
       company_slug: z.string().optional(),
       skills: z.array(z.string()).optional(),
       is_tech: z.string().optional().describe("freehire is_tech class, e.g. 'tech'"),
@@ -271,8 +276,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       work_mode: z.array(z.enum(['remote', 'hybrid', 'onsite'])).optional()
         .describe('only postings whose stated work mode is in the list; postings with no stated work mode are left out'),
       sort: z.enum(['relevance', 'posted_at', 'created_at']).default('relevance'),
-      max_results: z.number().int().positive().max(500).default(50),
-      offset: z.number().int().min(0).max(9_999).default(0)
+      max_results: z.number().int().positive().max(MAX_SEARCH_RESULTS).default(DEFAULT_SEARCH_RESULTS),
+      offset: z.number().int().min(0).max(MAX_OFFSET).default(0)
         .describe('freehire offset to start at; pass the previous call\'s next_offset to page on'),
     },
   }, (args) => run(async () => {
@@ -439,7 +444,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       status: z.union([Status, z.array(Status)]).optional(),
       since: z.string().regex(ISO_DATE, ISO_DATE_MESSAGE).optional()
         .describe('ISO date (YYYY-MM-DD) or timestamp; only applications updated at or after it'),
-      limit: z.number().int().positive().max(200).default(50),
+      limit: z.number().int().positive().max(APPLICATIONS_LIST_MAX_LIMIT).default(APPLICATIONS_LIST_DEFAULT_LIMIT),
     },
     annotations: { readOnlyHint: true },
   }, ({ status, since, limit }) => run(() => ({

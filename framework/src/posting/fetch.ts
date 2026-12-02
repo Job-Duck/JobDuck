@@ -1,14 +1,19 @@
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
-import { isIP, type LookupFunction } from 'node:net'
+import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { pipeline, Readable, type Transform } from 'node:stream'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import { type FetchLike, USER_AGENT } from '../freehire/client'
+import {
+  HTTP_CLIENT_ERROR_MIN, HTTP_NO_CONTENT, HTTP_NOT_MODIFIED, HTTP_REDIRECT_MIN, HTTP_RESET_CONTENT,
+} from '../http-status'
 
 export const MAX_REDIRECTS = 5
 export const FETCH_TIMEOUT_MS = 15_000
-export const MAX_BODY_BYTES = 2 * 1024 * 1024
+const BYTES_PER_KIB = 1024
+const BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB
+export const MAX_BODY_BYTES = 2 * BYTES_PER_MIB
 export const PAGE_ACCEPT = 'text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.8'
 export const JSON_ACCEPT = 'application/json'
 
@@ -55,26 +60,40 @@ export class FetchRefused extends Error {
 
 const defaultLookup: LookupLike = (hostname) => dnsLookup(hostname, { all: true, verbatim: true })
 
+const IPV4 = 4
+const IPV6 = 6
+const IPV4_OCTETS = 4
+const MAX_OCTET = 255
+const BITS_PER_OCTET = 8
+const OCTET_MASK = 0xff
+const IPV6_HEXTETS = 8
+const HEX_RADIX = 16
+const GLOBAL_UNICAST_MASK = 0xe000
+const GLOBAL_UNICAST_PREFIX = 0x2000
+const TEREDO_AND_DOCUMENTATION_PREFIX = 0x2001
+const DOCUMENTATION_SECOND_HEXTET = 0x0db8
+const SIX_TO_FOUR_PREFIX = 0x2002
+
+const NON_PUBLIC_IPV4_SUBNETS = [
+  '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24',
+  '192.0.2.0/24', '192.168.0.0/16', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/3',
+]
+const NON_PUBLIC_IPV4 = new BlockList()
+for (const subnet of NON_PUBLIC_IPV4_SUBNETS) {
+  const [network, prefix] = subnet.split('/') as [string, string]
+  NON_PUBLIC_IPV4.addSubnet(network, Number(prefix), 'ipv4')
+}
+
 function ipv4Octets(address: string): number[] | undefined {
   const parts = address.split('.')
-  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return undefined
+  if (parts.length !== IPV4_OCTETS || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > MAX_OCTET)) return undefined
   return parts.map(Number)
 }
 
 export function isPublicIpv4(address: string): boolean {
   const octets = ipv4Octets(address)
   if (!octets) return false
-  const [a, b, c] = octets as [number, number, number, number]
-  if (a === 0 || a === 10 || a === 127 || a >= 224) return false
-  if (a === 100 && b >= 64 && b <= 127) return false
-  if (a === 169 && b === 254) return false
-  if (a === 172 && b >= 16 && b <= 31) return false
-  if (a === 192 && b === 168) return false
-  if (a === 192 && b === 0 && (c === 0 || c === 2)) return false
-  if (a === 198 && (b === 18 || b === 19)) return false
-  if (a === 198 && b === 51 && c === 100) return false
-  if (a === 203 && b === 0 && c === 113) return false
-  return true
+  return !NON_PUBLIC_IPV4.check(octets.join('.'), 'ipv4')
 }
 
 function ipv6Hextets(address: string): number[] | undefined {
@@ -83,33 +102,36 @@ function ipv6Hextets(address: string): number[] | undefined {
   if (v4) {
     const octets = ipv4Octets(v4[1]!)
     if (!octets) return undefined
-    text = `${text.slice(0, v4.index)}${((octets[0]! << 8) | octets[1]!).toString(16)}:${((octets[2]! << 8) | octets[3]!).toString(16)}`
+    const hextet = (high: number, low: number) => ((high << BITS_PER_OCTET) | low).toString(HEX_RADIX)
+    text = `${text.slice(0, v4.index)}${hextet(octets[0]!, octets[1]!)}:${hextet(octets[2]!, octets[3]!)}`
   }
   const halves = text.split('::')
   if (halves.length > 2) return undefined
   const head = halves[0] ? halves[0].split(':') : []
   const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : []
-  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0
-  if (fill < 0 || (halves.length === 1 && head.length !== 8)) return undefined
+  const fill = halves.length === 2 ? IPV6_HEXTETS - head.length - tail.length : 0
+  if (fill < 0 || (halves.length === 1 && head.length !== IPV6_HEXTETS)) return undefined
   const groups = [...head, ...Array<string>(fill).fill('0'), ...tail]
-  if (groups.length !== 8 || groups.some((group) => !/^[0-9a-f]{1,4}$/.test(group))) return undefined
-  return groups.map((group) => Number.parseInt(group, 16))
+  if (groups.length !== IPV6_HEXTETS || groups.some((group) => !/^[0-9a-f]{1,4}$/.test(group))) return undefined
+  return groups.map((group) => Number.parseInt(group, HEX_RADIX))
 }
 
 export function isPublicIpv6(address: string): boolean {
   const h = ipv6Hextets(address)
   if (!h) return false
   const [first, second] = h as [number, number]
-  if ((first & 0xe000) !== 0x2000) return false
-  if (first === 0x2001 && (second === 0x0db8 || second === 0)) return false
-  if (first === 0x2002) return isPublicIpv4(`${second >> 8}.${second & 0xff}.${h[2]! >> 8}.${h[2]! & 0xff}`)
+  if ((first & GLOBAL_UNICAST_MASK) !== GLOBAL_UNICAST_PREFIX) return false
+  if (first === TEREDO_AND_DOCUMENTATION_PREFIX && (second === DOCUMENTATION_SECOND_HEXTET || second === 0)) return false
+  if (first === SIX_TO_FOUR_PREFIX) {
+    return isPublicIpv4(`${second >> BITS_PER_OCTET}.${second & OCTET_MASK}.${h[2]! >> BITS_PER_OCTET}.${h[2]! & OCTET_MASK}`)
+  }
   return true
 }
 
 export function isPublicAddress(address: string): boolean {
   const family = isIP(address)
-  if (family === 4) return isPublicIpv4(address)
-  if (family === 6) return isPublicIpv6(address)
+  if (family === IPV4) return isPublicIpv4(address)
+  if (family === IPV6) return isPublicIpv6(address)
   return false
 }
 
@@ -144,7 +166,7 @@ async function checkUrl(raw: string, lookup: LookupLike): Promise<CheckedUrl> {
   const blocked = addresses.find((entry) => !isPublicAddress(entry.address))
   if (blocked) throw new FetchRefused('private_address', `${host} resolves to non-public ${blocked.address}`)
   const first = addresses[0]!
-  return { url, target: { address: first.address, family: first.family === 6 || isIP(first.address) === 6 ? 6 : 4 } }
+  return { url, target: { address: first.address, family: first.family === IPV6 || isIP(first.address) === IPV6 ? IPV6 : IPV4 } }
 }
 
 export const pinnedLookup = (target: PinnedAddress): LookupFunction => (_hostname, options, callback) => {
@@ -155,7 +177,7 @@ export const pinnedLookup = (target: PinnedAddress): LookupFunction => (_hostnam
 const DECODERS: Record<string, () => Transform> = {
   gzip: createGunzip, 'x-gzip': createGunzip, deflate: createInflate, br: createBrotliDecompress,
 }
-const NULL_BODY_STATUSES = new Set([204, 205, 304])
+const NULL_BODY_STATUSES = new Set([HTTP_NO_CONTENT, HTTP_RESET_CONTENT, HTTP_NOT_MODIFIED])
 
 export const pinnedFetch: PinnedFetch = (url, target, init) => new Promise((resolve, reject) => {
   const request = url.protocol === 'https:' ? httpsRequest : httpRequest
@@ -236,7 +258,7 @@ async function fetchChain(start: string, deps: SafeFetchDeps, accept: string, si
       if (error instanceof FetchRefused) throw error
       throw new FetchRefused(signal.aborted ? 'timeout' : 'network', `fetch failed for ${url.href}: ${(error as Error).message}`)
     }
-    if (response.status >= 300 && response.status < 400) {
+    if (response.status >= HTTP_REDIRECT_MIN && response.status < HTTP_CLIENT_ERROR_MIN) {
       await response.body?.cancel()
       const location = response.headers.get('location')
       if (!location) throw new FetchRefused('redirect_without_location', `HTTP ${response.status} without Location`)

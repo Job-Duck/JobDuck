@@ -38,11 +38,14 @@ const SelfId = z.object({
   disability_status: z.enum(SELF_ID_CHOICES.disability_status).default('decline'),
 }).strict()
 
+const DEFAULT_APPROVALS_BEFORE_AUTO = 10
+const DEFAULT_MAX_PER_RUN = 10
+
 const Amount = z.number().int().nonnegative().default(0)
 
 export const ApplyManifest = z.object({
   autonomy: z.enum(AUTONOMY_MODES).default('confirm_each'),
-  approvals_before_auto: z.number().int().positive().default(10),
+  approvals_before_auto: z.number().int().positive().default(DEFAULT_APPROVALS_BEFORE_AUTO),
   consents: Consents.default(() => Consents.parse({})),
   eeo: z.enum(['decline', 'from_profile']).default('decline'),
   self_id: SelfId.default(() => SelfId.parse({})),
@@ -57,7 +60,7 @@ export const ApplyManifest = z.object({
   tailor_cv: z.enum(['never', 'when_bottleneck', 'always']).default('never'),
   free_text: z.enum(['never', 'draft_for_approval', 'auto_from_profile']).default('draft_for_approval'),
   skip_companies: z.array(z.string()).default(() => []),
-  max_per_run: z.number().int().positive().default(10),
+  max_per_run: z.number().int().positive().default(DEFAULT_MAX_PER_RUN),
   marker: z.boolean().default(true),
   answers: z.record(z.string(), z.string()).default(() => ({})),
 }).strict()

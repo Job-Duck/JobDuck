@@ -1,10 +1,11 @@
+import { MS_PER_HOUR } from '../time'
 import { type Db, one, transaction } from './client'
 
 export const SCHEDULE_MODES = ['find_only', 'apply'] as const
 export type ScheduleMode = (typeof SCHEDULE_MODES)[number]
 
 /** A run with no finished_at younger than this is still in flight; an older one was abandoned. */
-export const IN_FLIGHT_MS = 2 * 60 * 60 * 1000
+export const IN_FLIGHT_MS = 2 * MS_PER_HOUR
 
 export interface ScheduledRun {
   id: number

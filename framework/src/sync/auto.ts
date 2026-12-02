@@ -1,11 +1,12 @@
 import type { SyncTotals } from '../commands/sync'
+import { MS_PER_MINUTE } from '../time'
 import { SyncAuthError } from './client'
 
 /** Delay before the first automatic run after the dashboard starts. */
 export const FIRST_RUN_DELAY_MS = 10_000
-const MINUTE_MS = 60_000
+const TIMER_BITS = 31
 /** setTimeout's largest delay; a longer one overflows and fires after 1 ms. */
-export const MAX_TIMER_MS = 2 ** 31 - 1
+export const MAX_TIMER_MS = 2 ** TIMER_BITS - 1
 
 export interface AutoSyncSettings {
   /** True when the track module is on and `sync_url` and `sync_token` are set. */
@@ -123,7 +124,7 @@ export function createAutoSync(options: AutoSyncOptions): AutoSync {
     timer = null
     const settings = options.settings()
     if (!active(settings)) return
-    schedule(settings.intervalMinutes * MINUTE_MS)
+    schedule(settings.intervalMinutes * MS_PER_MINUTE)
     if (!running) void attempt()
   }
 
@@ -163,7 +164,7 @@ export function createAutoSync(options: AutoSyncOptions): AutoSync {
       if (!started || stopped) return
       const settings = options.settings()
       if (!active(settings)) return clear()
-      schedule(last === null ? firstDelayMs : settings.intervalMinutes * MINUTE_MS)
+      schedule(last === null ? firstDelayMs : settings.intervalMinutes * MS_PER_MINUTE)
     },
     stop() {
       stopped = true
@@ -174,7 +175,7 @@ export function createAutoSync(options: AutoSyncOptions): AutoSync {
       pausedByAuth = false
       await attempt()
       const settings = options.settings()
-      if (timer === null && active(settings)) schedule(settings.intervalMinutes * MINUTE_MS)
+      if (timer === null && active(settings)) schedule(settings.intervalMinutes * MS_PER_MINUTE)
       return status()
     },
     status,

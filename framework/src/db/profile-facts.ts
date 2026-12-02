@@ -17,6 +17,10 @@ export type FactStatus = (typeof FACT_STATUSES)[number]
 export const MAX_RATIONALE_WORDS = 25
 export const MAX_TAGS = 20
 export const MAX_TAG_LENGTH = 60
+const MAX_SLUG_LENGTH = 100
+const MAX_NAME_LENGTH = 200
+const MAX_STATEMENT_LENGTH = 1000
+const MAX_RATIONALE_LENGTH = 500
 export const SNAKE_CASE = /^[a-z0-9]+(_[a-z0-9]+)*$/
 
 const requiredText = (max: number) => z.string().trim().min(1, 'is required').max(max)
@@ -30,19 +34,19 @@ const tags = z.array(tag).max(MAX_TAGS, `at most ${MAX_TAGS} tags`).nullish()
 const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length
 
 export const FactSchema = z.object({
-  slug: optionalText(100),
-  company: optionalText(200),
-  role: optionalText(200),
-  project: requiredText(200),
+  slug: optionalText(MAX_SLUG_LENGTH),
+  company: optionalText(MAX_NAME_LENGTH),
+  role: optionalText(MAX_NAME_LENGTH),
+  project: requiredText(MAX_NAME_LENGTH),
   category: z.enum(FACT_CATEGORIES),
-  action: requiredText(1000),
-  outcome: optionalText(1000),
-  metrics: z.string().max(1000).nullish().transform((value) => (value?.trim() ? value : null)),
+  action: requiredText(MAX_STATEMENT_LENGTH),
+  outcome: optionalText(MAX_STATEMENT_LENGTH),
+  metrics: z.string().max(MAX_STATEMENT_LENGTH).nullish().transform((value) => (value?.trim() ? value : null)),
   skills: tags,
   tools: tags,
   basis: z.enum(FACT_BASES),
   confidence: z.enum(FACT_CONFIDENCES).nullish().transform((value) => value ?? null),
-  rationale: optionalText(500),
+  rationale: optionalText(MAX_RATIONALE_LENGTH),
   sort_order: z.number().int().default(0),
 }).superRefine((fact, ctx) => {
   if (fact.basis === 'inferred') {

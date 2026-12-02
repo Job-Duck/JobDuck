@@ -1,10 +1,17 @@
 import { z } from 'zod'
+import { HTTP_NOT_FOUND, HTTP_TOO_MANY_REQUESTS } from '../http-status'
 import { PACKAGE_VERSION } from '../paths'
+import { MS_PER_SECOND } from '../time'
 
 export const FREEHIRE_SEARCH_URL = 'https://freehire.me/api/v1/jobs/search'
 export const FREEHIRE_JOB_URL = 'https://freehire.me/api/v1/jobs'
 export const PAGE_LIMIT = 50
 export const MAX_WINDOW = 10_000
+export const MAX_OFFSET = MAX_WINDOW - 1
+export const DEFAULT_SEARCH_RESULTS = 50
+export const MAX_SEARCH_RESULTS = 500
+export const DEFAULT_POSTED_WITHIN_DAYS = 7
+const ERROR_BODY_PREVIEW_CHARS = 200
 export const MAX_RATE_LIMIT_SLEEP_MS = 5_000
 export { PACKAGE_VERSION }
 export const USER_AGENT = `jobduck/${PACKAGE_VERSION} (+https://www.npmjs.com/package/jobduck)`
@@ -75,7 +82,7 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 function rateLimitWaitMs(headers: Headers): number {
   const reset = Number(headers.get('x-ratelimit-reset') ?? '1')
   const seconds = Number.isFinite(reset) && reset > 0 ? reset : 1
-  return Math.min(seconds * 1000, MAX_RATE_LIMIT_SLEEP_MS)
+  return Math.min(seconds * MS_PER_SECOND, MAX_RATE_LIMIT_SLEEP_MS)
 }
 
 export function buildSearchUrl(params: SearchParams, offset: number, limit: number): string {
@@ -111,12 +118,12 @@ export async function searchJobs(params: SearchParams, options: SearchOptions = 
     const limit = Math.min(PAGE_LIMIT, params.max_results - jobs.length, MAX_WINDOW - offset)
     const url = buildSearchUrl(params, offset, limit)
     let response = await fetchImpl(url, { headers })
-    if (response.status === 429) {
+    if (response.status === HTTP_TOO_MANY_REQUESTS) {
       await sleep(rateLimitWaitMs(response.headers))
       response = await fetchImpl(url, { headers })
     }
     if (!response.ok) {
-      const body = (await response.text()).slice(0, 200)
+      const body = (await response.text()).slice(0, ERROR_BODY_PREVIEW_CHARS)
       throw new Error(`freehire search failed: HTTP ${response.status}: ${body}`)
     }
     const page = FreehireSearchResponse.parse(await response.json())
@@ -137,13 +144,13 @@ export async function getJob(slug: string, options: SearchOptions = {}): Promise
   const headers = { 'User-Agent': options.userAgent ?? USER_AGENT, Accept: 'application/json' }
   const url = `${FREEHIRE_JOB_URL}/${encodeURIComponent(slug)}`
   let response = await fetchImpl(url, { headers })
-  if (response.status === 429) {
+  if (response.status === HTTP_TOO_MANY_REQUESTS) {
     await sleep(rateLimitWaitMs(response.headers))
     response = await fetchImpl(url, { headers })
   }
-  if (response.status === 404) return null
+  if (response.status === HTTP_NOT_FOUND) return null
   if (!response.ok) {
-    const body = (await response.text()).slice(0, 200)
+    const body = (await response.text()).slice(0, ERROR_BODY_PREVIEW_CHARS)
     throw new Error(`freehire job ${slug} failed: HTTP ${response.status}: ${body}`)
   }
   const body: unknown = await response.json()

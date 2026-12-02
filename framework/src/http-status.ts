@@ -1,0 +1,12 @@
+export const HTTP_OK = 200
+export const HTTP_NO_CONTENT = 204
+export const HTTP_RESET_CONTENT = 205
+export const HTTP_REDIRECT_MIN = 300
+export const HTTP_NOT_MODIFIED = 304
+export const HTTP_CLIENT_ERROR_MIN = 400
+export const HTTP_UNAUTHORIZED = 401
+export const HTTP_FORBIDDEN = 403
+export const HTTP_NOT_FOUND = 404
+export const HTTP_GONE = 410
+export const HTTP_TOO_MANY_REQUESTS = 429
+export const HTTP_SERVER_ERROR_MIN = 500

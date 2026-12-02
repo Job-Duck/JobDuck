@@ -12,6 +12,8 @@ export const SKILLS_DIR = 'skills'
 export const SKILLS_VERSION_FILE = '.version'
 export const DASHBOARD_STATE_FILE = 'dashboard.json'
 export const PACKAGE_VERSION: string = pkg.version
+export const PRIVATE_FILE_MODE = 0o600
+export const PRIVATE_DIR_MODE = 0o700
 
 export class NoHomeError extends Error {
   constructor(readonly start: string) {
@@ -79,17 +81,17 @@ export function skillsUpToDate(home = jobduckHome()): boolean {
 
 export function installSkills(home = jobduckHome()): string[] {
   const target = installedSkillsPath(home)
-  mkdirSync(target, { recursive: true, mode: 0o700 })
+  mkdirSync(target, { recursive: true, mode: PRIVATE_DIR_MODE })
   const written: string[] = []
   for (const name of skillNames()) {
     const path = join(target, `${name}.md`)
-    writeFileSync(path, SKILLS[name]!, { mode: 0o600 })
-    chmodSync(path, 0o600)
+    writeFileSync(path, SKILLS[name]!, { mode: PRIVATE_FILE_MODE })
+    chmodSync(path, PRIVATE_FILE_MODE)
     written.push(path)
   }
   const versionFile = join(target, SKILLS_VERSION_FILE)
-  writeFileSync(versionFile, `${PACKAGE_VERSION}\n`, { mode: 0o600 })
-  chmodSync(versionFile, 0o600)
+  writeFileSync(versionFile, `${PACKAGE_VERSION}\n`, { mode: PRIVATE_FILE_MODE })
+  chmodSync(versionFile, PRIVATE_FILE_MODE)
   return written
 }
 
@@ -107,15 +109,15 @@ export interface EnsureHomeResult {
 export function ensureHome(home = jobduckHome()): EnsureHomeResult {
   const created: string[] = []
   if (!existsSync(home)) {
-    mkdirSync(home, { recursive: true, mode: 0o700 })
-    chmodSync(home, 0o700)
+    mkdirSync(home, { recursive: true, mode: PRIVATE_DIR_MODE })
+    chmodSync(home, PRIVATE_DIR_MODE)
     created.push(home)
   }
   for (const file of [PROFILE_FILE, PERMISSIONS_FILE]) {
     const target = join(home, file)
     if (existsSync(target)) continue
-    writeFileSync(target, TEMPLATES[file]!, { mode: 0o600 })
-    chmodSync(target, 0o600)
+    writeFileSync(target, TEMPLATES[file]!, { mode: PRIVATE_FILE_MODE })
+    chmodSync(target, PRIVATE_FILE_MODE)
     created.push(target)
   }
   return { home, created }

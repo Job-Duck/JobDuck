@@ -1,6 +1,6 @@
 import {
-  type JobType, normalizeJobType, normalizePayPeriod, normalizeWorkMode, type PayPeriod, type PostingFields,
-  type Seniority, type WorkMode,
+  HOURLY_PAY_CEILING, type JobType, normalizeJobType, normalizePayPeriod, normalizeWorkMode, type PayPeriod,
+  type PostingFields, type Seniority, THOUSAND, type WorkMode, YEARLY_PAY_FLOOR,
 } from './fields'
 import { countryCode, isCountryName, regionOf } from './places'
 
@@ -46,9 +46,23 @@ const AT_LEAST = /\b(?:starting (?:at|from)|from|at least|minimum of|min(?:imum)
 const SENTENCE_START = /[.;!?•\n](?=[^.;!?•\n]*$)/
 const CLAUSE_END = /[.;!?•\n,(]|\s(?:plus|and|with)\b|\+/
 
-const PERIOD_BOUNDS: Record<PayPeriod, [number, number]> = {
-  year: [10_000, 5_000_000], month: [500, 1_000_000], week: [100, 100_000], day: [30, 20_000], hour: [5, 2_000],
+const PERIOD_BOUNDS: Record<PayPeriod, { floor: number; ceiling: number }> = {
+  year: { floor: YEARLY_PAY_FLOOR, ceiling: 5_000_000 },
+  month: { floor: 500, ceiling: 1_000_000 },
+  week: { floor: 100, ceiling: 100_000 },
+  day: { floor: 30, ceiling: 20_000 },
+  hour: { floor: 5, ceiling: 2_000 },
 }
+const PERIOD_LOOKAHEAD_CHARS = 30
+const CLAUSE_LOOKBEHIND_CHARS = 100
+const CLAUSE_LOOKAHEAD_CHARS = 40
+const RANGE_SCORE = 4
+const PAY_CONTEXT_SCORE = 2
+const STATED_PERIOD_SCORE = 1
+const CURRENCY_SCORE = 1
+const MAX_EXPERIENCE_YEARS = 40
+const MAX_CITY_LENGTH = 60
+const PARTS_WITH_TRAILING_CODE = 3
 
 interface Money {
   start: number
@@ -65,7 +79,7 @@ const SYMBOL_CURRENCY: Record<string, string> = {
 const DOLLAR_BY_COUNTRY: Record<string, string> = { CA: 'CAD', AU: 'AUD', NZ: 'NZD', SG: 'SGD' }
 
 export function normalizeForScan(text: string): string {
-  return text.replace(/[‐‑‒–—―−]/g, '-').replace(/[   ]/g, ' ')
+  return text.replace(/[‐‑‒–—―−]/g, '-').replace(/[\u00a0\u2007\u202f]/g, ' ')
 }
 
 function parseAmount(raw: string): number {
@@ -86,7 +100,7 @@ function moneyTokens(text: string, country?: string): Money[] {
     const currency = code ?? (symbol === undefined ? undefined
       : symbol === '$' ? (country ? DOLLAR_BY_COUNTRY[country] : undefined) ?? 'USD'
       : SYMBOL_CURRENCY[symbol])
-    const value = parseAmount(groups.amount!) * (hasK ? 1000 : 1)
+    const value = parseAmount(groups.amount!) * (hasK ? THOUSAND : 1)
     tokens.push({ start, end: match.index + raw.trimEnd().length, value, currency, hasK, bare: code === undefined && symbol === undefined })
   }
   return tokens
@@ -109,7 +123,7 @@ function candidates(text: string, tokens: Money[]): Candidate[] {
     const b = tokens[i + 1]
     const gap = b ? text.slice(a.end, b.start) : ''
     if (b && RANGE_GAP.test(gap) && (!a.bare || !b.bare || (a.hasK && b.hasK))) {
-      const low = !a.hasK && b.hasK && a.value < 1000 ? a.value * 1000 : a.value
+      const low = !a.hasK && b.hasK && a.value < THOUSAND ? a.value * THOUSAND : a.value
       if (low <= b.value) {
         found.push({ start: a.start, end: b.end, low, high: b.value, single: false, currency: a.currency ?? b.currency, gap })
         i++
@@ -122,7 +136,7 @@ function candidates(text: string, tokens: Money[]): Candidate[] {
 }
 
 function periodNear(text: string, candidate: Candidate, before: string): PayPeriod | undefined {
-  const after = PERIOD_AFTER.exec(text.slice(candidate.end, candidate.end + 30))
+  const after = PERIOD_AFTER.exec(text.slice(candidate.end, candidate.end + PERIOD_LOOKAHEAD_CHARS))
   if (after) return normalizePayPeriod(after[1] ?? after[2])
   const gap = PERIOD_GAP.exec(candidate.gap)
   if (gap) return normalizePayPeriod(gap[1])
@@ -132,13 +146,13 @@ function periodNear(text: string, candidate: Candidate, before: string): PayPeri
 }
 
 function clauseBefore(text: string, start: number): string {
-  const window = text.slice(Math.max(0, start - 100), start)
+  const window = text.slice(Math.max(0, start - CLAUSE_LOOKBEHIND_CHARS), start)
   const boundary = SENTENCE_START.exec(window)
   return boundary ? window.slice(boundary.index + 1) : window
 }
 
 function clauseAfter(text: string, end: number): string {
-  const window = text.slice(end, end + 40)
+  const window = text.slice(end, end + CLAUSE_LOOKAHEAD_CHARS)
   const boundary = CLAUSE_END.exec(window)
   return boundary ? window.slice(0, boundary.index) : window
 }
@@ -159,17 +173,18 @@ export function extractPay(text: string, hint: { country?: string } = {}): Span<
     if (NON_PAY.test(after) || lastIndex(NON_PAY, before) > lastIndex(PAY_WORD, before)) continue
     const payContext = PAY_WORD.test(before) || PAY_WORD.test(after)
     const stated = periodNear(scan, candidate, before)
-    const period = stated ?? (candidate.high >= 10_000 ? 'year'
-      : candidate.high <= 500 && (payContext || !candidate.single) ? 'hour' : undefined)
+    const period = stated ?? (candidate.high >= YEARLY_PAY_FLOOR ? 'year'
+      : candidate.high <= HOURLY_PAY_CEILING && (payContext || !candidate.single) ? 'hour' : undefined)
     if (period === undefined) continue
-    const [floor, ceiling] = PERIOD_BOUNDS[period]
+    const { floor, ceiling } = PERIOD_BOUNDS[period]
     if (candidate.low < floor || candidate.high > ceiling) continue
     const pay: Pay = { period }
     if (candidate.currency) pay.currency = candidate.currency
     if (candidate.single && UP_TO.test(before)) pay.max = candidate.high
     else if (candidate.single && AT_LEAST.test(before)) pay.min = candidate.low
     else Object.assign(pay, { min: candidate.low, max: candidate.high })
-    const score = (candidate.single ? 0 : 4) + (payContext ? 2 : 0) + (stated ? 1 : 0) + (candidate.currency ? 1 : 0)
+    const score = (candidate.single ? 0 : RANGE_SCORE) + (payContext ? PAY_CONTEXT_SCORE : 0) + (stated ? STATED_PERIOD_SCORE : 0)
+      + (candidate.currency ? CURRENCY_SCORE : 0)
     if (!best || score > best.score) best = { span: { value: pay, start: candidate.start, end: candidate.end }, score }
   }
   return best?.span
@@ -278,7 +293,7 @@ export function extractMinExperience(text: string): Span<number> | undefined {
   for (const match of normalizeForScan(text).matchAll(EXPERIENCE)) {
     const raw = match[1]!.toLowerCase()
     const value = NUMBER_WORDS[raw] ?? Number(raw)
-    if (value > 40) continue
+    if (value > MAX_EXPERIENCE_YEARS) continue
     if (!best || value < best.value) best = { value, start: match.index, end: match.index + match[0].length }
   }
   return best
@@ -297,7 +312,7 @@ const POSTAL_CODE = /\s+(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z]\s?\d[A-Z]\d)$/i
 const WORKDAY_LOCATION = /^(US|USA|CA|CAN)[- ]([A-Z]{2})[- ](.+)$/
 
 const plausibleCity = (value: string | undefined) =>
-  value !== undefined && value !== '' && value.length <= 60 && !/\d/.test(value) && !WORK_MODE_WORD.test(value)
+  value !== undefined && value !== '' && value.length <= MAX_CITY_LENGTH && !/\d/.test(value) && !WORK_MODE_WORD.test(value)
     ? value : undefined
 
 function place(city: string | undefined, state: string | undefined, country: string | undefined): Place {
@@ -330,7 +345,7 @@ export function parseLocation(raw: string): Place {
   }
   const last = parts.at(-1)!
   let country: string | undefined
-  if (isCountryName(last) || (parts.length >= 3 && /^[A-Z]{2}$/.test(last))) {
+  if (isCountryName(last) || (parts.length >= PARTS_WITH_TRAILING_CODE && /^[A-Z]{2}$/.test(last))) {
     country = countryCode(last)
     parts.pop()
   } else if (/^[A-Z]{2}$/.test(last) && !regionOf(last)) {

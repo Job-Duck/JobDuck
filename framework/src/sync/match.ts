@@ -1,4 +1,5 @@
 import { urlKey } from '../db/url-key'
+import { MS_PER_DAY } from '../time'
 
 export interface MatchCandidate {
   id: number
@@ -35,7 +36,6 @@ export type MatchDecision =
   | { kind: 'none'; candidates: ScoredCandidate[] }
 
 export const TITLE_THRESHOLD = 0.6
-const DAY_MS = 86_400_000
 
 const COMPANY_SUFFIXES = new Set(['inc', 'llc', 'ltd', 'corp', 'co', 'gmbh', 'plc', 'technologies', 'labs'])
 const SENIORITY_WORDS = new Set([
@@ -95,10 +95,11 @@ export function plausibleDate(receivedAt: string, appliedAt: string | null): boo
   const received = Date.parse(receivedAt)
   const applied = Date.parse(appliedAt)
   if (Number.isNaN(received) || Number.isNaN(applied)) return true
-  return received >= applied - DAY_MS
+  return received >= applied - MS_PER_DAY
 }
 
-const round2 = (value: number) => Math.round(value * 100) / 100
+const SCORE_SCALE = 100
+const roundScore = (value: number) => Math.round(value * SCORE_SCALE) / SCORE_SCALE
 
 export function rankCandidates(outcome: MatchableOutcome, candidates: MatchCandidate[], limit = 3): ScoredCandidate[] {
   return candidates
@@ -114,7 +115,7 @@ export function rankCandidates(outcome: MatchableOutcome, candidates: MatchCandi
       application_id: candidate.id,
       company: effectiveCompany(candidate),
       title: effectiveTitle(candidate),
-      score: round2((company + title) / 2),
+      score: roundScore((company + title) / 2),
     }))
 }
 

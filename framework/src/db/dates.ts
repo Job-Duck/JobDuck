@@ -1,5 +1,7 @@
 export const EVENT_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/
 
+export const ISO_DATE_LENGTH = 'YYYY-MM-DD'.length
+
 export const eventDateMessage = (field: string) =>
   `${field} must be an ISO date (YYYY-MM-DD) or timestamp (YYYY-MM-DDTHH:MM:SSZ)`
 
