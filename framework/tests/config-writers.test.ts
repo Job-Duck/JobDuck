@@ -3,7 +3,7 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { type Sandbox, sandbox } from './helpers'
 import { RevisionConflict } from '../src/config/files'
 import { loadPermissions, readStoredPermissions, writePermissions } from '../src/config/permissions'
-import { loadProfile, readStoredProfile, splitSections, updateProfile } from '../src/config/profile'
+import { loadProfile, parseProfile, readStoredProfile, splitSections, updateProfile } from '../src/config/profile'
 import { ensureHome, permissionsPath, profilePath } from '../src/paths'
 
 let box: Sandbox
@@ -53,6 +53,19 @@ test('updateProfile rejects a stale revision and unknown or invalid fields witho
   expect(() => updateProfile({ frontMatter: { nickname: 'x' } }, path)).toThrow(/nickname/)
   expect(() => updateProfile({ frontMatter: { relocation: 'maybe' } }, path)).toThrow(/relocation/)
   expect(readFileSync(path, 'utf8')).toBe(original)
+})
+
+test('profile match_strictness defaults to balanced, accepts strict and stretch and rejects anything else', () => {
+  const path = profilePath(box.home)
+  expect(readFileSync(path, 'utf8')).toMatch(/^match_strictness = "balanced"/m)
+  expect(readStoredProfile(path).frontMatter.match_strictness).toBe('balanced')
+  expect(parseProfile('+++\nname = "x"\n+++\n').frontMatter.match_strictness).toBe('balanced')
+  for (const value of ['strict', 'stretch'] as const) {
+    expect(parseProfile(`+++\nmatch_strictness = "${value}"\n+++\n`).frontMatter.match_strictness).toBe(value)
+    expect(updateProfile({ frontMatter: { match_strictness: value } }, path).frontMatter.match_strictness).toBe(value)
+  }
+  expect(() => parseProfile('+++\nmatch_strictness = "loose"\n+++\n')).toThrow()
+  expect(() => updateProfile({ frontMatter: { match_strictness: 'loose' } }, path)).toThrow(/match_strictness/)
 })
 
 test('writePermissions round-trips, keeps unknown tables and comments the choices', () => {

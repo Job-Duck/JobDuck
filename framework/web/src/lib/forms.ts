@@ -39,6 +39,11 @@ export interface Group {
 const fm = (key: string, label: string, extra: Partial<Field> = {}): Field => ({ key: `front_matter.${key}`, label, ...extra })
 
 export const SENIORITY = ['intern', 'entry', 'mid', 'senior', 'staff', 'principal', 'lead', 'manager', 'director', 'executive'] as const
+export const MATCH_STRICTNESS = [
+  ['strict', 'Strict: only roles I fully meet'],
+  ['balanced', 'Balanced: a few years or skills short is fine'],
+  ['stretch', 'Stretch: apply to reach roles too'],
+] as const satisfies readonly Choice[]
 export const COMPANY_STAGES = ['seed', 'series_a', 'series_b', 'series_c', 'growth', 'public'] as const
 
 export const PROFILE_GROUPS: Group[] = [
@@ -72,6 +77,7 @@ export const PROFILE_GROUPS: Group[] = [
     fields: [
       fm('target_titles', 'Target Titles', { type: 'tags', wide: true, placeholder: 'e.g. Software Engineer' }),
       fm('seniority', 'Seniority', { type: 'seniority' }),
+      fm('match_strictness', 'How Closely Jobs Must Match', { type: 'select', options: MATCH_STRICTNESS }),
       fm('work_modes', 'Work Modes', { type: 'checks', anyLabel: 'Any', options: [['remote', 'Remote'], ['hybrid', 'Hybrid'], ['onsite', 'On-Site']] }),
       fm('countries', 'Countries', { type: 'tags', placeholder: 'ISO codes, e.g. US' }),
       fm('locations', 'Cities Or Regions', { type: 'locations' }),
