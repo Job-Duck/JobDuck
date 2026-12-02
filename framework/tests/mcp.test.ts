@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { type Sandbox, sandbox } from './helpers'
+import { type Json, type Sandbox, sandbox } from './helpers'
 import { type Db, openDb } from '../src/db/client'
 import { listEvents } from '../src/db/applications'
 import { upsertPosting } from '../src/db/postings'
@@ -71,7 +71,7 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<T
   return (await client.callTool({ name, arguments: args })) as ToolResult
 }
 
-async function data<T = Record<string, any>>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+async function data<T = Record<string, Json>>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const result = await call(name, args)
   if (result.isError) throw new Error(`${name} failed: ${result.content[0]?.text}`)
   expect(result.content).toHaveLength(1)
@@ -190,7 +190,7 @@ test('update_status is gated on track and writes an event', async () => {
 
   const { application: offered } = await data('update_status', { id: created.id, status: 'offered', note: 'verbal offer' })
   expect(offered.note).toBe('phone screen\nverbal offer')
-  const listed = (await data('list_applications')).applications.find((row: any) => row.id === created.id)
+  const listed = (await data('list_applications')).applications.find((row: Json) => row.id === created.id)
   expect(listed.note).toBe('phone screen\nverbal offer')
 
   const missing = await call('update_status', { id: 9999, status: 'offered' })
@@ -226,7 +226,7 @@ test('search_jobs upserts postings and reports known and application_status', as
   expect(first.total).toBe(3)
   expect(first).toMatchObject({ offset: 0, next_offset: null })
   expect(first.returned).toBe(3)
-  expect(first.jobs.every((job: any) => job.known === false && job.application_id === null)).toBe(true)
+  expect(first.jobs.every((job: Json) => job.known === false && job.application_id === null)).toBe(true)
   expect(first.jobs[0]).toMatchObject({
     title: 'Staff Engineer', company: 'Acme', url: 'https://job-boards.greenhouse.io/acme/jobs/1001',
     source_ats: 'greenhouse', seniority: 'staff', employment_type: 'full_time',
@@ -241,7 +241,7 @@ test('search_jobs upserts postings and reports known and application_status', as
     url: 'https://job-boards.greenhouse.io/acme/jobs/1001', title: 'Staff Engineer', company: 'Acme',
   })
   const second = await data('search_jobs', { q: 'engineer' })
-  expect(second.jobs.every((job: any) => job.known === true)).toBe(true)
+  expect(second.jobs.every((job: Json) => job.known === true)).toBe(true)
   expect(second.jobs[0]).toMatchObject({ application_id: saved.id, application_status: 'saved' })
   expect(second.jobs[1]).toMatchObject({ application_id: null, application_status: null })
   inspect((db) => {
@@ -292,7 +292,7 @@ test('search_jobs pages through 120 matches with offset and next_offset', async 
   expect(second).toMatchObject({ offset: 50, next_offset: 100, returned: 50 })
   const last = await data('search_jobs', { q: 'engineer', offset: second.next_offset })
   expect(last).toMatchObject({ offset: 100, next_offset: null, returned: 20 })
-  expect(new Set([...first.jobs, ...second.jobs, ...last.jobs].map((job: any) => job.url)).size).toBe(120)
+  expect(new Set([...first.jobs, ...second.jobs, ...last.jobs].map((job: Json) => job.url)).size).toBe(120)
 })
 
 test('find_application by url and by company/title', async () => {
@@ -359,14 +359,14 @@ test('list_applications joins postings and filters', async () => {
   inspect((db) => db.prepare("UPDATE applications SET company_override = 'Acme Corp' WHERE id = ?").run(a.id))
 
   const { applications } = await data('list_applications')
-  expect(applications.map((row: any) => row.id).sort()).toEqual([a.id, b.id].sort())
-  const acme = applications.find((row: any) => row.id === a.id)
+  expect(applications.map((row: Json) => row.id).sort()).toEqual([a.id, b.id].sort())
+  const acme = applications.find((row: Json) => row.id === a.id)
   expect(acme).toEqual({
     id: a.id, status: 'applied', pending_reason: null, title: 'Staff Engineer', company: 'Acme Corp', location: null,
     url: application.url, applied_at: a.applied_at, closed_at: null, updated_at: a.updated_at, note: null,
   })
   const pending = await data('list_applications', { status: 'pending' })
-  expect(pending.applications.map((row: any) => row.id)).toEqual([b.id])
+  expect(pending.applications.map((row: Json) => row.id)).toEqual([b.id])
   expect(pending.applications[0].pending_reason).toBe('Sign in to the Initech careers site, then tell me to continue.')
   expect((await data('list_applications', { limit: 1 })).applications).toHaveLength(1)
   expect((await data('list_applications', { since: '2999-01-01T00:00:00Z' })).applications).toEqual([])
@@ -426,7 +426,7 @@ test('record_interview, update_interview and delete_interview manage stages; get
   expect(read.application).toMatchObject({
     id: created.id, title: 'Staff Engineer', company: 'Acme', url: application.url, salary_offered: 200000, currency: 'USD',
   })
-  expect(read.stages.map((stage: any) => [stage.stage_type, stage.outcome])).toEqual([['phone_screen', 'advanced'], ['written', null]])
+  expect(read.stages.map((stage: Json) => [stage.stage_type, stage.outcome])).toEqual([['phone_screen', 'advanced'], ['written', null]])
   expect(read.stages[0].contacts).toEqual([{ name: 'Alex Doe', title: 'Recruiter' }])
 
   const { deleted } = await data('delete_interview', { event_id: offer.stage.id })
@@ -583,7 +583,7 @@ test('save_profile_facts, list_profile_facts, update_profile_fact and delete_pro
   enableCv()
   const saved = await data('save_profile_facts', { facts: [fact, inferredFact] })
   expect(saved).toMatchObject({ inserted: 2, updated: 0 })
-  expect(saved.facts.map((f: any) => f.status)).toEqual(['proposed', 'proposed'])
+  expect(saved.facts.map((f: Json) => f.status)).toEqual(['proposed', 'proposed'])
 
   const { facts } = await data('list_profile_facts', { company: 'acme' })
   expect(facts).toHaveLength(2)
@@ -596,7 +596,7 @@ test('save_profile_facts, list_profile_facts, update_profile_fact and delete_pro
 
   const { fact: accepted } = await data('update_profile_fact', { id: facts[0].id, status: 'accepted' })
   expect(accepted).toMatchObject({ status: 'accepted', outcome: 'Fewer failed runs.' })
-  expect((await data('list_profile_facts', { status: 'accepted' })).facts.map((f: any) => f.id)).toEqual([facts[0].id])
+  expect((await data('list_profile_facts', { status: 'accepted' })).facts.map((f: Json) => f.id)).toEqual([facts[0].id])
   expect((await data('list_profile_facts', { status: ['proposed', 'archived'] })).facts).toHaveLength(1)
 
   const { deleted } = await data('delete_profile_fact', { id: facts[1].id })
@@ -641,5 +641,5 @@ test('update_profile_fact names the slug when it is taken by another fact', asyn
   const taken = await call('update_profile_fact', { id: facts[1].id, slug: fact.slug })
   expect(taken.isError).toBe(true)
   expect(taken.content[0]?.text).toBe(`slug ${fact.slug} is already used by fact ${facts[0].id}`)
-  expect((await data('list_profile_facts')).facts.map((f: any) => f.slug)).toEqual(['pm-001', 'pm-002'])
+  expect((await data('list_profile_facts')).facts.map((f: Json) => f.slug)).toEqual(['pm-001', 'pm-002'])
 })

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
-import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 import { INBOX_EXTENSIONS, INBOX_MAX_FILE_BYTES, handleApi } from '../src/dashboard/api'
 import { INBOX_TYPES, MAX_UPLOAD_BYTES } from '../web/src/lib/inbox'
 import type { Db } from '../src/db/client'
@@ -44,7 +44,7 @@ afterEach(async () => {
 
 const get = async (path: string) => {
   const res = await fetch(`${dash.url}${path}`)
-  return { res, body: await res.json() as any }
+  return { res, body: await res.json() as Json }
 }
 
 const mutate = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
@@ -53,7 +53,7 @@ const mutate = async (method: string, path: string, body?: unknown, headers: Rec
     headers: { 'X-JobDuck-Dashboard': '1', 'Content-Type': 'application/json', Origin: dash.url, ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  return { res, body: await res.json() as any }
+  return { res, body: await res.json() as Json }
 }
 
 test('binds to loopback only', () => {
@@ -148,14 +148,14 @@ test('GET /api/follow-ups lists due thank-yous and follow-ups with the wait, rea
 
 test('GET /api/applications filters by status and q', async () => {
   expect((await get('/api/applications')).body).toHaveLength(4)
-  expect((await get('/api/applications?status=saved')).body.map((row: any) => row.id)).toEqual([ids.delta])
-  expect((await get('/api/applications?status=pending')).body.map((row: any) => row.id)).toEqual([ids.beta])
+  expect((await get('/api/applications?status=saved')).body.map((row: Json) => row.id)).toEqual([ids.delta])
+  expect((await get('/api/applications?status=pending')).body.map((row: Json) => row.id)).toEqual([ids.beta])
   const applied = (await get('/api/applications?status=applied')).body
-  expect(applied.map((row: any) => row.id)).toEqual([ids.acme])
+  expect(applied.map((row: Json) => row.id)).toEqual([ids.acme])
   expect(applied[0]).toMatchObject({ company: 'Acme', title: 'AI Engineer', location: 'Remote' })
   const remote = (await get('/api/applications?q=REMOTE')).body
-  expect(remote.map((row: any) => row.id).sort()).toEqual([ids.acme, ids.gamma].sort())
-  expect((await get('/api/applications?q=beta')).body.map((row: any) => row.id)).toEqual([ids.beta])
+  expect(remote.map((row: Json) => row.id).sort()).toEqual([ids.acme, ids.gamma].sort())
+  expect((await get('/api/applications?q=beta')).body.map((row: Json) => row.id)).toEqual([ids.beta])
   expect((await get('/api/applications?q=100%25')).body).toEqual([])
   expect((await get('/api/applications?status=withdrawn')).res.status).toBe(400)
   expect((await get('/api/applications?limit=1')).body).toHaveLength(1)
@@ -184,7 +184,7 @@ test('mutations without the dashboard header or from a foreign origin get 403', 
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'offered' }),
   })
   expect(bare.status).toBe(403)
-  expect((await bare.json() as any).error).toContain('X-JobDuck-Dashboard')
+  expect((await bare.json() as Json).error).toContain('X-JobDuck-Dashboard')
   const foreign = await mutate('PATCH', `/api/applications/${ids.acme}`, { status: 'offered' }, { Origin: 'https://evil.example' })
   expect(foreign.res.status).toBe(403)
   expect((await mutate('DELETE', `/api/applications/${ids.acme}`, undefined, { 'X-JobDuck-Dashboard': '0' })).res.status).toBe(403)
@@ -274,7 +274,7 @@ test('PATCH to pending needs a pending_reason, stores it, and any later status c
   const applied = await mutate('PATCH', path, { status: 'applied', occurred_at: '2026-04-03' })
   expect(applied.body).toMatchObject({ status: 'applied', pending_reason: null, applied_at: '2026-04-03' })
   expect(listEvents(db, ids.delta).map((event) => event.to_status)).toEqual(['saved', 'pending', 'pending', 'applied'])
-  expect((await get('/api/applications?status=pending')).body.map((row: any) => row.id)).toEqual([ids.beta])
+  expect((await get('/api/applications?status=pending')).body.map((row: Json) => row.id)).toEqual([ids.beta])
 
   const unsubmitted = await mutate('PATCH', `/api/applications/${ids.beta}`, { status: 'saved', occurred_at: '2026-04-03' })
   expect(unsubmitted.res.status).toBe(200)
@@ -329,7 +329,7 @@ test('note and override updates do not write events', async () => {
     posting_title: 'ML Engineer', location_override: null,
   })
   expect(listEvents(db, ids.beta)).toHaveLength(2)
-  expect((await get('/api/applications?q=senior')).body.map((row: any) => row.id)).toEqual([ids.beta])
+  expect((await get('/api/applications?q=senior')).body.map((row: Json) => row.id)).toEqual([ids.beta])
 })
 
 test('invalid bodies get 400 and unknown ids 404', async () => {
@@ -339,7 +339,7 @@ test('invalid bodies get 400 and unknown ids 404', async () => {
     method: 'PATCH', headers: { 'X-JobDuck-Dashboard': '1' }, body: '{not json',
   })
   expect(broken.status).toBe(400)
-  expect((await broken.json() as any).error).toBeString()
+  expect((await broken.json() as Json).error).toBeString()
   const huge = await mutate('PATCH', `/api/applications/${ids.acme}`, { note: 'x'.repeat(1100 * 1024) })
   expect(huge.res.status).toBe(413)
   expect((await mutate('PATCH', '/api/applications/999', { note: 'x' })).res.status).toBe(404)
@@ -349,7 +349,7 @@ test('invalid bodies get 400 and unknown ids 404', async () => {
 test('DELETE hides the row', async () => {
   const { res } = await mutate('DELETE', `/api/applications/${ids.gamma}`)
   expect(res.status).toBe(200)
-  expect((await get('/api/applications')).body.map((row: any) => row.id)).not.toContain(ids.gamma)
+  expect((await get('/api/applications')).body.map((row: Json) => row.id)).not.toContain(ids.gamma)
   expect((await get(`/api/applications/${ids.gamma}`)).res.status).toBe(404)
   expect((await get('/api/summary')).body.counts.interviewing).toBe(0)
   expect((await mutate('DELETE', `/api/applications/${ids.gamma}`)).res.status).toBe(404)
@@ -392,7 +392,7 @@ test('an interview outcome: match holds it, confirm needs the dashboard header a
   expect(matched.res.status).toBe(200)
   expect(matched.body.outcome.status).toBe('awaiting_confirm')
   expect(matched.body.application.status).not.toBe('deny_by_employer')
-  expect((await get('/api/outcomes?status=awaiting_confirm')).body.map((o: any) => o.id)).toEqual([signal.id])
+  expect((await get('/api/outcomes?status=awaiting_confirm')).body.map((o: Json) => o.id)).toEqual([signal.id])
 
   const unsafe = await fetch(`${dash.url}/api/outcomes/${signal.id}/confirm`, { method: 'POST' })
   expect(unsafe.status).toBe(403)
@@ -418,7 +418,7 @@ test('profile: GET shows template sections empty, PUT saves and a stale revision
   const first = await get('/api/profile')
   expect(first.res.status).toBe(200)
   expect(first.body.front_matter.name).toBe('')
-  const summary = first.body.sections.find((s: any) => s.title === 'Summary')
+  const summary = first.body.sections.find((s: Json) => s.title === 'Summary')
   expect(summary).toMatchObject({ content: '', standard: true })
   expect(summary.hint).toContain('Two or three sentences')
 
@@ -427,7 +427,7 @@ test('profile: GET shows template sections empty, PUT saves and a stale revision
   })
   expect(saved.res.status).toBe(200)
   expect(saved.body.front_matter.name).toBe('<your name>')
-  expect(saved.body.sections.find((s: any) => s.title === 'Summary').content).toBe('Builds at Acme.')
+  expect(saved.body.sections.find((s: Json) => s.title === 'Summary').content).toBe('Builds at Acme.')
   expect(saved.body.revision).not.toBe(first.body.revision)
 
   const stale = await mutate('PUT', '/api/profile', { front_matter: { name: 'x' }, revision: first.body.revision })
@@ -474,7 +474,7 @@ test('/api/sync reports an unconfigured sync, and Sync now needs the dashboard h
 test('wizard payloads save Career DNA, targets and modules through PUT /api/profile and /api/permissions', () => {
   const ctx = { db, home: box.home }
   const call = (method: string, path: string, body?: unknown) =>
-    handleApi(ctx, { method, path, query: new URLSearchParams(), body }) as { status: number; body: any }
+    handleApi(ctx, { method, path, query: new URLSearchParams(), body }) as { status: number; body: Json }
 
   const dna = '- Builder or Optimizer: 20/100, leans 0 → 1 Builder (0 = 0 → 1 Builder, 100 = 1 → 100 Optimizer)\n- Team size: Small teams'
   const first = call('GET', '/api/profile')
@@ -496,7 +496,7 @@ test('wizard payloads save Career DNA, targets and modules through PUT /api/prof
     work_modes: ['remote'], company_stages: ['startup'], target_titles: ['Software Engineer'],
     locations: ['Remote'], seniority: ['senior'], pay_floor: 120000,
   })
-  expect(profile.sections.find((section: any) => section.title === 'Career DNA').content).toBe(dna)
+  expect(profile.sections.find((section: Json) => section.title === 'Career DNA').content).toBe(dna)
 
   const current = call('GET', '/api/permissions').body
   const permissions = structuredClone(current.permissions)
@@ -530,7 +530,7 @@ test('a file at the wizard upload limit fits the inbox body limit after base64 a
 test('POST /api/inbox is refused with 409 when the workspace has no inbox/', async () => {
   const res = await upload('resume.pdf', Buffer.from('%PDF-1.4'))
   expect(res.status).toBe(409)
-  expect((await res.json() as any).error).toContain('inbox/')
+  expect((await res.json() as Json).error).toContain('inbox/')
 })
 
 test('POST /api/inbox writes the decoded file with mode 0600 and never overwrites', async () => {
@@ -546,13 +546,13 @@ test('POST /api/inbox writes the decoded file with mode 0600 and never overwrite
     expect(statSync(join(inbox, 'Resume.PDF')).mode & 0o777).toBe(0o600)
 
     const second = await upload('Resume.PDF', Buffer.from('again'), withInbox)
-    expect((await second.json() as any).name).toBe('Resume-1.PDF')
+    expect((await second.json() as Json).name).toBe('Resume-1.PDF')
     expect(readFileSync(join(inbox, 'Resume.PDF'))).toEqual(bytes)
     expect(readFileSync(join(inbox, 'Resume-1.PDF'), 'utf8')).toBe('again')
     expect(statSync(join(inbox, 'Resume-1.PDF')).mode & 0o777).toBe(0o600)
 
     const escaped = await upload('../../linkedin.zip', Buffer.from('PK'), withInbox)
-    expect((await escaped.json() as any).path).toBe(join(inbox, 'linkedin.zip'))
+    expect((await escaped.json() as Json).path).toBe(join(inbox, 'linkedin.zip'))
 
     const large = await upload('export.csv', Buffer.alloc(2 * 1024 * 1024, 0x61), withInbox)
     expect(large.status).toBe(200)
@@ -671,15 +671,15 @@ test('profile facts: GET filters by status, PATCH accepts and edits, DELETE remo
   const [first, second] = seedFacts()
   const all = await get('/api/profile-facts')
   expect(all.res.status).toBe(200)
-  expect(all.body.facts.map((fact: any) => fact.slug)).toEqual(['acme-001', 'acme-002'])
+  expect(all.body.facts.map((fact: Json) => fact.slug)).toEqual(['acme-001', 'acme-002'])
   expect((await get('/api/profile-facts?status=accepted')).body.facts).toEqual([])
 
   const accepted = await mutate('PATCH', `/api/profile-facts/${first!.id}`, { status: 'accepted' })
   expect(accepted.res.status).toBe(200)
   expect(accepted.body).toMatchObject({ id: first!.id, status: 'accepted', action: first!.action })
   const onlyAccepted = await get('/api/profile-facts?status=accepted')
-  expect(onlyAccepted.body.facts.map((fact: any) => fact.id)).toEqual([first!.id])
-  expect((await get('/api/profile-facts?status=proposed')).body.facts.map((fact: any) => fact.id)).toEqual([second!.id])
+  expect(onlyAccepted.body.facts.map((fact: Json) => fact.id)).toEqual([first!.id])
+  expect((await get('/api/profile-facts?status=proposed')).body.facts.map((fact: Json) => fact.id)).toEqual([second!.id])
 
   const edited = await mutate('PATCH', `/api/profile-facts/${second!.id}`, {
     action: 'Added retries with backoff to flaky jobs.', outcome: 'Fewer reruns.', metrics: '',
@@ -801,7 +801,7 @@ test('fact skills and tools are capped at 20 entries of at most 60 characters', 
     .toBe(200)
 })
 
-const rawPatch = (host: string, origin: string, path: string, body: unknown) => new Promise<{ status: number, body: any }>((resolve, reject) => {
+const rawPatch = (host: string, origin: string, path: string, body: unknown) => new Promise<{ status: number, body: Json }>((resolve, reject) => {
   const payload = JSON.stringify(body)
   const req = request({
     host: '127.0.0.1', port: dash.port, path, method: 'PATCH',

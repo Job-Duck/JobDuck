@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 import { type Db, openDb } from '../src/db/client'
 import {
   PENDING_REASON_ONLY_PENDING, PENDING_REASON_REQUIRED, createApplication, getApplication, listEvents, setStatus,
@@ -154,7 +154,7 @@ test('record_application starts as saved, stores pending_reason, and both tools 
   const data = async (name: string, args: Record<string, unknown>) => {
     const result = await call(name, args)
     if (result.isError) throw new Error(`${name} failed: ${result.content[0]?.text}`)
-    return JSON.parse(result.content[0]!.text) as Record<string, any>
+    return JSON.parse(result.content[0]!.text) as Record<string, Json>
   }
   try {
     const posting = { url: 'https://jobs.lever.co/acme/abc-123', title: 'Staff Engineer', company: 'Acme' }
@@ -186,7 +186,7 @@ test('record_application starts as saved, stores pending_reason, and both tools 
     }
     expect((await data('get_application', { id: application.id })).application.pending_reason).toBe(REASON)
     const listed = await data('list_applications', { status: 'pending' })
-    expect(listed.applications.map((row: any) => [row.id, row.pending_reason])).toEqual([[application.id, REASON]])
+    expect(listed.applications.map((row: Json) => [row.id, row.pending_reason])).toEqual([[application.id, REASON]])
 
     const refused = await call('update_status', { id: application.id, status: 'pending' })
     expect(refused.isError).toBe(true)

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { type Sandbox, sandbox } from './helpers'
+import { type Json, type Sandbox, omit, sandbox } from './helpers'
 import { type Db, openDb } from '../src/db/client'
 import { getApplicationWithPosting } from '../src/db/applications'
 import { findPostingByUrl, type Posting, upsertPosting } from '../src/db/postings'
@@ -19,15 +19,14 @@ const CAPTCHA_URL = 'https://careers.example.com/jobs/2'
 const GONE_URL = 'https://careers.example.com/jobs/gone'
 
 const fixture = (name: string) => readFileSync(join(import.meta.dir, 'fixtures', 'postings', name), 'utf8')
-const record = (name: string) => JSON.parse(fixture(name)) as Record<string, any>
+const record = (name: string) => JSON.parse(fixture(name)) as Record<string, Json>
 
 const FULL = record('freehire-full.json')
 const GAPS = record('freehire-gaps.json')
 const EXCERPT_CHARS = 200
-const asSearchResult = (job: Record<string, any>) => {
-  const { closed_at: _closed, requires_clearance: _clearance, ...rest } = job
-  const { education_level: _education, experience_years_min: _years, summary: _summary, requirements: _requirements, ...enrichment } =
-    job.enrichment ?? {}
+const asSearchResult = (job: Record<string, Json>) => {
+  const rest = omit(job, ['closed_at', 'requires_clearance'])
+  const enrichment = omit(job.enrichment ?? {}, ['education_level', 'experience_years_min', 'summary', 'requirements'])
   return { ...rest, description: String(job.description).slice(0, EXCERPT_CHARS), enrichment }
 }
 
@@ -36,7 +35,7 @@ let jobduck: JobduckServer
 let client: Client
 let calls: string[]
 let unexpected: string[]
-let searchResults: Record<string, any>[]
+let searchResults: Record<string, Json>[]
 let routes: Record<string, () => Response>
 
 const json = (body: unknown) => () => Response.json(body)
@@ -89,10 +88,10 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<T
   return (await client.callTool({ name, arguments: args })) as ToolResult
 }
 
-async function data(name: string, args: Record<string, unknown> = {}): Promise<Record<string, any>> {
+async function data(name: string, args: Record<string, unknown> = {}): Promise<Record<string, Json>> {
   const result = await call(name, args)
   if (result.isError) throw new Error(`${name} failed: ${result.content[0]?.text}`)
-  return JSON.parse(result.content[0]!.text) as Record<string, any>
+  return JSON.parse(result.content[0]!.text) as Record<string, Json>
 }
 
 const inspect = <T>(fn: (db: Db) => T): T => {
@@ -102,7 +101,7 @@ const inspect = <T>(fn: (db: Db) => T): T => {
 
 const stored = (url: string) => inspect((db) => findPostingByUrl(db, url)) as Posting
 const sourcesOf = (posting: Posting) => JSON.parse(posting.field_sources ?? '{}') as Record<string, string>
-const detailUrl = (job: Record<string, any>) => `${FREEHIRE_JOB_URL}/${job.public_slug}`
+const detailUrl = (job: Record<string, Json>) => `${FREEHIRE_JOB_URL}/${job.public_slug}`
 const searchUrls = () => calls.filter((url) => url.startsWith(FREEHIRE_SEARCH_URL))
 
 describe('record_application resolves the posting it saves', () => {

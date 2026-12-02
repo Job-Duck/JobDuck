@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
-import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 import { handleApi } from '../src/dashboard/api'
 import type { Db } from '../src/db/client'
 import {
@@ -223,7 +223,7 @@ test('matchOutcome with autoConfirm records the stage at once', () => {
 })
 
 const api = (method: string, path: string, body?: unknown) =>
-  handleApi({ db, home: box.home }, { method, path, query: new URLSearchParams(), body }) as { status: number; body: any }
+  handleApi({ db, home: box.home }, { method, path, query: new URLSearchParams(), body }) as { status: number; body: Json }
 
 test('POST /api/outcomes/:id/match holds an interview signal and /confirm records it', () => {
   const app = application()

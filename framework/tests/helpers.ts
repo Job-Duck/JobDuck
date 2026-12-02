@@ -58,3 +58,10 @@ export function snapshot(dir: string): Record<string, string> {
   walk(dir)
   return files
 }
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- decoded JSON whose shape is exactly what each test's assertions check
+export type Json = any
+
+export function omit<T extends object, K extends keyof T>(value: T, keys: readonly K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key as K))) as Omit<T, K>
+}
