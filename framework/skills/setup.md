@@ -95,6 +95,7 @@ Profile front matter keys; most come from the resume, so ask only what is missin
 |---|---|
 | Job titles to search for | `target_titles` |
 | Seniority (e.g. mid, senior, staff); infer from years of experience, state it, ask to confirm | `seniority` |
+| How closely postings must match [`balanced`]: `strict` only roles the user fully meets; `balanced` a few years or must-haves short is fine; `stretch` reach roles too (thresholds in the find skill's strictness table) | `match_strictness` |
 | Countries (ISO codes), cities or regions | `countries`, `locations` |
 | Work modes: remote, hybrid, onsite | `work_modes` |
 | Willing to relocate: yes, no, ask [`ask`] | `relocation` |
