@@ -3,6 +3,7 @@ import { SENIORITIES } from '../src/posting/fields'
 import { allChecked, setAllChecked, toggleChecked } from '../web/src/lib/checks'
 import { CV_FILES, PROFILE_GROUPS, SENIORITY, SETTINGS_GROUPS, visibleFields, type Field, type Group } from '../web/src/lib/forms'
 import { SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/config/permissions'
+import { MATCH_STRICTNESS } from '../src/config/profile'
 
 const titleCased = (text: string) =>
   text.split(/[\s-]+/).filter((word) => /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
@@ -30,6 +31,12 @@ describe('profile target fields', () => {
   test('seniority uses the career track picker over backend seniorities', () => {
     expect(profileField('seniority')?.type).toBe('seniority')
     expect([...SENIORITY]).toEqual([...SENIORITIES])
+  })
+
+  test('match strictness is a select over the profile schema values', () => {
+    const field = profileField('match_strictness')
+    expect(field).toMatchObject({ type: 'select', label: 'How Closely Jobs Must Match' })
+    expect(field?.options?.map(([value]) => value)).toEqual([...MATCH_STRICTNESS])
   })
 
   test('work modes offer Any and the pay floor label names the base salary', () => {

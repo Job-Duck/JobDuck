@@ -48,7 +48,7 @@ Given URLs: use them. Otherwise run the find skill and take its shortlist. Prefe
 
 ### 2. Fit filter
 
-Fetch each posting's full text. Apply the find skill's hard filters and rubric. Apply only when the profile's demonstrated work covers the core must-haves; when unsure, list it as borderline for the user instead of applying. Several roles at one company are fine.
+Fetch each posting's full text. Apply the find skill's hard filters and rubric. Apply to the postings the find skill shortlists under the profile's `match_strictness` (the core must-have share in the find skill's strictness table), even with named gaps; list as borderline for the user only those the find skill marks borderline or that are genuinely unclear. Several roles at one company are fine.
 
 ### 3. Dedupe
 

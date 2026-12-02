@@ -16,6 +16,7 @@ currency = ""
 start_date = ""
 education_level = ""
 years_experience = 0
+match_strictness = "balanced"  # strict | balanced | stretch: how far short of a posting's years and must-haves to still apply
 company_stages = []         # e.g. ["series_a", "series_b", "growth", "public"]
 deal_breakers = []
 skip_companies = []

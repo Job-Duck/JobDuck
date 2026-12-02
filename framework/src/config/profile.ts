@@ -15,6 +15,8 @@ const Links = z.object({
 
 const CvFile = z.object({ match: z.string(), path: z.string() })
 
+export const MATCH_STRICTNESS = ['strict', 'balanced', 'stretch'] as const
+
 export const ProfileFrontMatter = z.object({
   name: z.string().default(''),
   email: z.string().default(''),
@@ -34,6 +36,7 @@ export const ProfileFrontMatter = z.object({
   start_date: z.string().default(''),
   education_level: z.string().default(''),
   years_experience: z.number().nonnegative().default(0),
+  match_strictness: z.enum(MATCH_STRICTNESS).default('balanced'),
   company_stages: strings(),
   deal_breakers: strings(),
   skip_companies: strings(),

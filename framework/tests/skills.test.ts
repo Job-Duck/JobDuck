@@ -273,3 +273,51 @@ test('find and apply recognise the scheduled run prompts and carry the unattende
     'a consent whose key is false',
   ]) expect(unattended).toContain(phrase)
 })
+
+test('find holds one strictness table and drops only clearly wrong levels, listing a years gap under Gaps', () => {
+  const find = read('find')
+  expect(find).toContain('`years_experience`, `match_strictness`; the body for fit')
+  expect(find.match(/^\s*\| `match_strictness` \|/gm)).toHaveLength(1)
+  expect(find).toContain('| `strict` | 0 years | all |')
+  expect(find).toContain('| `balanced` | 3 years | 2/3 |')
+  expect(find).toContain('| `stretch` | 5 years | 1/2 |')
+  const filters = find.slice(find.indexOf('3. **Hard filters.**'), find.indexOf('4. **Fit rubric.**'))
+  expect(filters).not.toContain("seniority clearly below or above the profile's levels")
+  expect(filters).toContain('Staff, Principal, Director or people-manager roles for a junior profile')
+  expect(filters).toContain('listed under Gaps (e.g. "5 yrs asked, 2 shown")')
+  expect(filters).toContain('Beyond the gap, drop with a one-line reason')
+  const rubric = find.slice(find.indexOf('4. **Fit rubric.**'), find.indexOf('5. **Shortlist.**'))
+  expect(rubric).toContain('bonus only, never gaps that block')
+  expect(rubric).toContain("less than the strictness table's share of core must-haves is borderline, not shortlisted")
+})
+
+test('find keeps every hard filter, the never-claim rule and the Gaps column', () => {
+  const find = read('find')
+  for (const line of [
+    '   - company in either `skip_companies` list;',
+    '   - work mode or location outside `work_modes`, `countries`, `locations` (unless `relocation` is `yes`; `ask` → keep and flag);',
+    '   - posted pay maximum below `pay_floor` in the same `currency`;',
+    '   - `sponsorship_required` is true and the posting says no sponsorship, citizens or permanent residents only, or a security clearance;',
+    '   - a `deal_breakers` entry matches (contract, part-time, agency, domain, travel ...);',
+    "   - `company_stages` is set and the company is clearly outside it (verify on the company's own site when it decides the call; unknown → keep and flag);",
+    '- Count a skill, title or year of experience the profile does not state.',
+    '`# | Score | Company | Title | Location / mode | Pay | Posted | Gaps | URL`',
+  ]) expect(find).toContain(line)
+})
+
+test('apply fits by the find shortlist under match_strictness, not every core must-have', () => {
+  const apply = read('apply')
+  const fit = apply.slice(apply.indexOf('### 2. Fit filter'), apply.indexOf('### 3. Dedupe'))
+  expect(fit).not.toContain('covers the core must-haves')
+  expect(fit).toContain("the find skill shortlists under the profile's `match_strictness`")
+  expect(fit).toContain("find skill's strictness table")
+  expect(fit).toContain('even with named gaps')
+  expect(fit).not.toMatch(/\d\/\d|\d years/)
+})
+
+test('setup documents match_strictness and its three values in the find module', () => {
+  const setup = read('setup')
+  const findSection = setup.slice(setup.indexOf('## Module: find'), setup.indexOf('## Module: track'))
+  const row = findSection.split('\n').find((line) => line.endsWith('| `match_strictness` |'))!
+  for (const value of ['`strict`', '`balanced`', '`stretch`']) expect(row).toContain(value)
+})
