@@ -392,13 +392,18 @@ test('Claude Code reads stream lines into vendor-neutral session events with the
 const SRC = resolve(import.meta.dir, '..', 'src')
 const SCRIPTS = resolve(import.meta.dir, '..', 'scripts')
 const EVALS = resolve(import.meta.dir, '..', 'test-sites', 'evals')
+const ROOT = resolve(SRC, '..')
 const ADAPTERS_DIR = join(SRC, 'adapters')
-const SHARED_ADAPTER_DIRS = new Set(['common'])
-const VENDOR_DIRS = readdirSync(ADAPTERS_DIR, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && !SHARED_ADAPTER_DIRS.has(entry.name))
-  .map((entry) => join(ADAPTERS_DIR, entry.name))
+const ESLINT_CONFIG = '../eslint.config.js'
+const { IMPORT_BOUNDARIES, VENDOR_FOLDERS }: {
+  IMPORT_BOUNDARIES: { folder: string, forbidden: string[] }[]
+  VENDOR_FOLDERS: string[]
+} = await import(ESLINT_CONFIG)
+const VENDOR_DIRS = VENDOR_FOLDERS.map((folder) => resolve(ROOT, folder))
 const REGISTRY = join(ADAPTERS_DIR, 'registry')
-const ADAPTER_FREE_DIRS = [join(SRC, 'dashboard'), join(SRC, 'mcp')]
+const ADAPTER_FREE_DIRS = IMPORT_BOUNDARIES
+  .filter((boundary) => boundary.folder.startsWith('src/') && boundary.forbidden.some((target) => resolve(ROOT, target) === ADAPTERS_DIR))
+  .map((boundary) => resolve(ROOT, boundary.folder))
 const BUILT_DASHBOARD = join(SRC, 'dashboard', 'public')
 
 function sourceFiles(dir: string): string[] {
@@ -447,7 +452,8 @@ test('outside src/adapters/ no file imports a vendor folder or names a vendor id
   expect(offenders).toEqual([])
 })
 
-test('no file under src/dashboard/ or src/mcp/ imports from src/adapters/', () => {
+test('no file under src/engine/, src/dashboard/ or src/mcp/ imports from src/adapters/', () => {
+  expect(ADAPTER_FREE_DIRS.map((dir) => relative(SRC, dir)).sort()).toEqual(['dashboard', 'engine', 'mcp'])
   const files = ADAPTER_FREE_DIRS.flatMap(sourceFiles)
   const offenders = files.flatMap((file) =>
     relativeImports(file).filter((target) => isInside(target, ADAPTERS_DIR)).map((target) => imports(file, target)))
