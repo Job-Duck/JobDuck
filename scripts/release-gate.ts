@@ -1,5 +1,6 @@
 const RC = /^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$/
 const STABLE = /^v[0-9]+\.[0-9]+\.[0-9]+$/
+const OUTSIDE_PACKAGE = ['docs', 'integrations', '.github', 'CONTRIBUTING.md', '.markdownlint-cli2.jsonc']
 
 function fail(message: string): never {
   console.error(`release gate: ${message}`)
@@ -30,7 +31,7 @@ if (RC.test(tag)) {
   if (!git(['merge-base', '--is-ancestor', sha, mainRef]).ok) fail(`${tag} is not on ${mainRef}; tag stable releases on main`)
   const rc = git(['tag', '-l', `${tag}-rc.*`, '--sort=-v:refname']).out.split('\n')[0] ?? ''
   if (!rc) fail(`no ${tag}-rc.N tag; publish ${tag}-rc.1 from dev and test it first`)
-  const others = git(['diff', '--name-only', rc, sha, '--', '.', ':!package.json']).out
+  const others = git(['diff', '--name-only', rc, sha, '--', '.', ':!package.json', ...OUTSIDE_PACKAGE.map((path) => `:!${path}`)]).out
   if (others) fail(`${tag} changes files since ${rc}: ${others.split('\n').join(' ')} - cut a new release candidate`)
   const edits = git(['diff', '-U0', rc, sha, '--', 'package.json']).out.split('\n')
     .filter((line) => /^[-+]([^-+]|$)/.test(line))

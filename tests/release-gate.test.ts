@@ -89,6 +89,13 @@ test('a stable tag that changes code since its rc is refused', () => {
   expect(result.err).toContain('changes files since v0.2.0-rc.1: src.ts')
 })
 
+test('a stable tag that changes only files outside the package since its rc ships', () => {
+  commit({ 'package.json': pkg('0.2.0'), 'docs/x.md': 'notes' }, 'release 0.2.0')
+  git('branch', 'main')
+  git('tag', 'v0.2.0')
+  expect(gate('v0.2.0')).toEqual({ code: 0, out: 'channel=stable\nrc=v0.2.0-rc.1\nprevious=v0.1.0\n', err: '' })
+})
+
 test('a stable tag that changes package.json beyond the version is refused', () => {
   commit({ 'package.json': pkg('0.2.0', '\n  "dependencies": { "left-pad": "1.3.0" },') }, 'release 0.2.0')
   git('branch', 'main')
