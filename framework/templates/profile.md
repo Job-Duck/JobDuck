@@ -26,6 +26,11 @@ linkedin = ""
 github = ""
 portfolio = ""
 
+# One [[job_sites]] table per site to browse on every search; note is an optional hint.
+# [[job_sites]]
+# url = "https://jobs.example.com/search"
+# note = "filter to remote"
+
 # One [[cv_files]] table per CV; the first whose match regex fits the job title is used.
 # [[cv_files]]
 # match = "engineer"

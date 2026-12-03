@@ -15,6 +15,13 @@ const Links = z.object({
 
 const CvFile = z.object({ match: z.string(), path: z.string() })
 
+export const JobSite = z.object({
+  url: z.url({ protocol: /^https?$/, error: 'must be an absolute http(s) URL' }),
+  note: z.string().default(''),
+})
+
+export type JobSite = z.infer<typeof JobSite>
+
 export const MATCH_STRICTNESS = ['strict', 'balanced', 'stretch'] as const
 
 export const ProfileFrontMatter = z.object({
@@ -40,6 +47,7 @@ export const ProfileFrontMatter = z.object({
   company_stages: strings(),
   deal_breakers: strings(),
   skip_companies: strings(),
+  job_sites: z.array(JobSite).default(() => []),
   cv_files: z.array(CvFile).default(() => []),
 })
 

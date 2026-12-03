@@ -39,6 +39,13 @@ describe('profile target fields', () => {
     expect(field?.options?.map(([value]) => value)).toEqual([...MATCH_STRICTNESS])
   })
 
+  test('job sites is a list of Site URL and Note rows', () => {
+    const field = profileField('job_sites')
+    expect(field).toMatchObject({ type: 'list', label: 'Job Sites', addLabel: 'Add a job site' })
+    expect(field?.columns?.map(({ name, label }) => [name, label])).toEqual([['url', 'Site URL'], ['note', 'Note']])
+    expect(field?.help).toContain('browser')
+  })
+
   test('work modes offer Any and the pay floor label names the base salary', () => {
     expect(profileField('work_modes')).toMatchObject({ type: 'checks', anyLabel: 'Any' })
     expect(profileField('work_modes')?.options?.map(([value]) => value)).toEqual(MODES)

@@ -171,6 +171,27 @@ test('the profile template has no plain cv_files key and documents the [[cv_file
   expect(parseProfile(text).frontMatter.cv_files).toEqual([])
 })
 
+test('the profile template documents [[job_sites]] tables with placeholder hosts only', () => {
+  const text = readFileSync(join(templatesDir(), 'profile.md'), 'utf8')
+  expect(text).not.toMatch(/^job_sites\s*=/m)
+  expect(text).toMatch(/^# \[\[job_sites\]\]$/m)
+  const urls = [...text.matchAll(/^# url = "([^"]+)"$/gm)].map((match) => new URL(match[1]!))
+  expect(urls.length).toBeGreaterThan(0)
+  for (const url of urls) {
+    expect(url.hostname).toMatch(/(^|\.)example\.(com|org|net)$/)
+    expect(url.port).toBe('')
+  }
+  expect(parseProfile(text).frontMatter.job_sites).toEqual([])
+})
+
+test('setup asks for job_sites with a url and optional note in the find module', () => {
+  const setup = read('setup')
+  const findSection = setup.slice(setup.indexOf('## Module: find'), setup.indexOf('## Module: track'))
+  const row = findSection.split('\n').find((line) => line.endsWith('| `job_sites` |'))!
+  expect(row).toContain('`url`')
+  expect(row).toContain('`note`')
+})
+
 test('setup and track describe jobduck sync', () => {
   expect(read('setup')).toContain('jobduck sync --dry-run')
   expect(read('setup')).toContain('generateSyncToken')
