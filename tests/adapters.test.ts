@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { parse } from 'smol-toml'
 import { type Json, type Sandbox, sandbox, snapshot } from './helpers'
 import { TEMPLATES } from '../src/assets'
-import { claudeCode } from '../src/adapters/claude-code'
-import { codex, mergeCodexConfig } from '../src/adapters/codex'
+import { BROWSER_SITE_PERMISSION_STEP, CLAUDE_MODELS, claudeCode } from '../src/adapters/claude-code'
+import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
 import { mergeAgentsMd } from '../src/adapters/common/agents-file'
 import { unifiedDiff } from '../src/adapters/common/diff'
 import { skillFrontMatter } from '../src/adapters/common/skills'
 import { gemini } from '../src/adapters/gemini'
-import type { HostContext } from '../src/adapters/host-adapter'
+import type { Capability, HostContext } from '../src/adapters/host-adapter'
+import {
+  FALLBACK_HOST_ID, HOST_IDS, adapterById, allAdapters, defaultHostId, detectedAdapters,
+} from '../src/adapters/registry'
 import { skillNames } from '../src/paths'
 
 const LABEL = '~/search/.jobduck'
@@ -186,4 +189,111 @@ test('AGENTS.md written by jobduck 0.1.x is replaced by the block', () => {
 test('Codex gets the AGENTS.md block, since Codex reads AGENTS.md itself', () => {
   codex.install.register({ ...ctx, dryRun: false })
   expect(readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')).toBe(block())
+})
+
+const ALL_CAPABILITIES: Capability[] = ['browse', 'mail', 'headless', 'ask']
+const INSTALL_PARTS = ['configPath', 'isRegistered', 'register']
+
+test('every adapter provides the six parts of the contract', () => {
+  for (const adapter of allAdapters()) {
+    expect(typeof adapter.detect).toBe('function')
+    expect(Object.keys(adapter.install).sort()).toEqual(INSTALL_PARTS)
+    expect(adapter.models === null || typeof adapter.models === 'object').toBe(true)
+    expect(adapter.capabilities.every((capability) => ALL_CAPABILITIES.includes(capability))).toBe(true)
+    expect(adapter.headless('x').at(-1)).toBe('x')
+    expect(Array.isArray(adapter.whatIsLeft(ctx))).toBe(true)
+  }
+})
+
+test('Claude Code provides model tiers, all four capabilities, and names the browser site permission', () => {
+  expect(claudeCode.models).toEqual({ small: 'haiku', medium: 'sonnet', large: 'opus' })
+  expect(claudeCode.models).toBe(CLAUDE_MODELS)
+  expect([...claudeCode.capabilities].sort()).toEqual([...ALL_CAPABILITIES].sort())
+  expect(claudeCode.whatIsLeft(ctx)).toEqual([{ text: BROWSER_SITE_PERMISSION_STEP, atInstall: false }])
+})
+
+test('Codex and Gemini declare model tiers missing and only the headless capability', () => {
+  for (const adapter of [codex, gemini]) {
+    expect(adapter.models).toBeNull()
+    expect(adapter.capabilities).toEqual(['headless'])
+  }
+  expect(gemini.whatIsLeft(ctx)).toEqual([])
+})
+
+test('Codex asks the user to trust the folder only for a workspace-local home', () => {
+  expect(codex.whatIsLeft(ctx)).toEqual([])
+  expect(codex.whatIsLeft({ ...ctx, home: join(box.workspace, '.jobduck') })).toEqual([{ text: CODEX_TRUST_NOTE, atInstall: true }])
+})
+
+test('the registry derives its ids from the adapters and looks them up by id', () => {
+  expect([...HOST_IDS]).toEqual(allAdapters().map((adapter) => adapter.id))
+  for (const id of HOST_IDS) expect(adapterById(id).id).toBe(id)
+  expect(() => adapterById('nope')).toThrow(`unknown host "nope" (expected one of ${HOST_IDS.join(', ')})`)
+  expect(HOST_IDS).toContain(FALLBACK_HOST_ID)
+})
+
+test('the registry detects adapters and picks the first registered one as the default host', () => {
+  expect(detectedAdapters(ctx)).toEqual([])
+  expect(defaultHostId(ctx)).toBe(FALLBACK_HOST_ID)
+  const bin = join(box.root, 'bin')
+  write(join(bin, 'gemini'), '')
+  expect(detectedAdapters({ ...ctx, pathEnv: bin }).map((adapter) => adapter.id)).toEqual([gemini.id])
+  gemini.install.register({ ...ctx, dryRun: false })
+  expect(defaultHostId(ctx)).toBe(gemini.id)
+})
+
+const SRC = resolve(import.meta.dir, '..', 'src')
+const SCRIPTS = resolve(import.meta.dir, '..', 'scripts')
+const ADAPTERS_DIR = join(SRC, 'adapters')
+const SHARED_ADAPTER_DIRS = new Set(['common'])
+const VENDOR_DIRS = readdirSync(ADAPTERS_DIR, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && !SHARED_ADAPTER_DIRS.has(entry.name))
+  .map((entry) => join(ADAPTERS_DIR, entry.name))
+const REGISTRY = join(ADAPTERS_DIR, 'registry')
+const VENDOR_CHAT_EXCEPTION = join(SRC, 'dashboard', 'agent.ts')
+const BUILT_DASHBOARD = join(SRC, 'dashboard', 'public')
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
+    .map((entry) => join(entry.parentPath, entry.name))
+}
+
+function relativeImports(file: string): string[] {
+  const text = readFileSync(file, 'utf8')
+  return [...text.matchAll(/(?:from|import)\s*\(?\s*'(\.[^']*)'/g)].map((match) => resolve(dirname(file), match[1]!))
+}
+
+const isInside = (path: string, dir: string) => path === dir || path.startsWith(`${dir}${sep}`)
+const vendorOf = (path: string) => VENDOR_DIRS.find((dir) => isInside(path, dir))
+const imports = (file: string, target: string) => `${relative(SRC, file)} imports ${relative(SRC, target)}`
+
+test('there is one vendor folder per registered adapter', () => {
+  expect(VENDOR_DIRS.length).toBe(HOST_IDS.length)
+})
+
+test('no vendor folder imports another vendor folder or the registry', () => {
+  const offenders: string[] = []
+  for (const vendor of VENDOR_DIRS) {
+    for (const file of sourceFiles(vendor)) {
+      for (const target of relativeImports(file)) {
+        const other = vendorOf(target)
+        if ((other !== undefined && other !== vendor) || target === REGISTRY) offenders.push(imports(file, target))
+      }
+    }
+  }
+  expect(offenders).toEqual([])
+})
+
+test('outside src/adapters/ no file imports a vendor folder or names a vendor id', () => {
+  const files = [...sourceFiles(SRC), ...sourceFiles(SCRIPTS)]
+    .filter((file) => !isInside(file, ADAPTERS_DIR) && !isInside(file, BUILT_DASHBOARD) && file !== VENDOR_CHAT_EXCEPTION)
+  const idLiteral = new RegExp(`(['"\`])(?:${HOST_IDS.join('|')})\\1`)
+  const offenders: string[] = []
+  for (const file of files) {
+    for (const target of relativeImports(file)) if (vendorOf(target)) offenders.push(imports(file, target))
+    if (idLiteral.test(readFileSync(file, 'utf8'))) offenders.push(`${relative(SRC, file)} names a vendor id`)
+  }
+  expect(files.length).toBeGreaterThan(0)
+  expect(offenders).toEqual([])
 })

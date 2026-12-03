@@ -3,7 +3,11 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, sandbox, snapshot } from './helpers'
-import { runDoctor } from '../src/commands/doctor'
+import { BROWSER_SITE_PERMISSION_STEP, claudeCode } from '../src/adapters/claude-code'
+import { CODEX_TRUST_NOTE, codex } from '../src/adapters/codex'
+import { gemini } from '../src/adapters/gemini'
+import { allAdapters } from '../src/adapters/registry'
+import { TODO_HEADING, runDoctor } from '../src/commands/doctor'
 import { runInit } from '../src/commands/init'
 import { DASHBOARD_VIEWS } from '../src/dashboard/server'
 import { PACKAGE_VERSION, installSkills } from '../src/paths'
@@ -129,6 +133,34 @@ test('init --yes creates the home, migrates, and registers hosts; doctor then pa
   lines = []
   expect(runDoctor({ ...doctorBase() })).toBe(1)
   expect(lines.some((line) => line.startsWith('FAIL skills: missing apply'))).toBe(true)
+})
+
+test('doctor lists what is left for each registered host under For you to do, after the host lines', async () => {
+  process.env.JOBDUCK_HOME = join(box.workspace, '.jobduck')
+  expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
+  expect(lines).toContain(CODEX_TRUST_NOTE)
+  expect(lines).not.toContain(BROWSER_SITE_PERMISSION_STEP)
+
+  lines = []
+  expect(runDoctor({ ...doctorBase() })).toBe(0)
+  const heading = lines.indexOf(TODO_HEADING)
+  const hostLines = lines.filter((line) => line.startsWith('     host '))
+  expect(hostLines).toHaveLength(allAdapters().length)
+  expect(heading).toBeGreaterThan(lines.lastIndexOf(hostLines.at(-1)!))
+  expect(lines.slice(heading + 1)).toEqual([
+    `     - ${claudeCode.label}: ${BROWSER_SITE_PERMISSION_STEP}`,
+    `     - ${codex.label}: ${CODEX_TRUST_NOTE}`,
+  ])
+
+  lines = []
+  expect(runDoctor({ ...doctorBase(), json: true })).toBe(0)
+  const todo = Object.fromEntries(JSON.parse(lines.join('\n')).hosts.map((host: { id: string; todo: string[] }) => [host.id, host.todo]))
+  expect(todo).toEqual({ [claudeCode.id]: [BROWSER_SITE_PERMISSION_STEP], [codex.id]: [CODEX_TRUST_NOTE], [gemini.id]: [] })
+})
+
+test('doctor prints no For you to do heading when no host is registered', () => {
+  expect(runDoctor({ ...doctorBase() })).toBe(0)
+  expect(lines).not.toContain(TODO_HEADING)
 })
 
 test('doctor on a fresh home reports skills as not installed without failing', () => {
