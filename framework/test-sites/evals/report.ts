@@ -1,12 +1,31 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PRIVATE_DIR_MODE } from '../../src/paths'
+import { caseRunsThatFit } from './budget'
 import type { CaseRun } from './run'
 import type { EvalCase } from './schema'
 
 const CENTS = 2
 const usd = (amount: number) => `$${amount.toFixed(CENTS)}`
 const mark = (pass: boolean) => pass ? 'PASS' : 'FAIL'
+const BUDGET_STOP_MARK = ' (budget stop)'
+const NO_AMOUNT = '-'
+
+export const SKIP_REASON_BUDGET = 'budget'
+
+export interface SkippedRun {
+  name: string
+  skill: EvalCase['skill']
+  sites: string[]
+  run: number
+  skipped: typeof SKIP_REASON_BUDGET
+  remainingUsd: number
+}
+
+export interface SpendSummary {
+  budgetUsd: number
+  spentUsd: number
+}
 
 function table(header: string[], rows: string[][]): string[] {
   const widths = header.map((cell, index) => Math.max(cell.length, ...rows.map((row) => (row[index] ?? '').length)))
@@ -14,12 +33,23 @@ function table(header: string[], rows: string[][]): string[] {
   return [line(header), line(widths.map((width) => '-'.repeat(width))), ...rows.map(line)]
 }
 
-export function caseTable(runs: CaseRun[]): string[] {
-  return table(['Case', 'Run', 'Skill', 'Sites', 'Result', 'Expectations', 'Turns', 'Cost'], runs.map((run) => [
-    run.name, String(run.run), run.skill, run.sites.join(','), mark(run.pass),
-    `${run.grade.results.filter((entry) => entry.pass).length}/${run.grade.results.length}`,
-    String(run.numTurns), usd(run.costUsd),
-  ]))
+export function caseTable(runs: CaseRun[], skipped: SkippedRun[] = []): string[] {
+  return table(['Case', 'Run', 'Skill', 'Sites', 'Result', 'Expectations', 'Turns', 'Cost', 'Total'], [
+    ...runs.map((run) => [
+      run.name, String(run.run), run.skill, run.sites.join(','),
+      `${mark(run.pass)}${run.stoppedByBudget ? BUDGET_STOP_MARK : ''}`,
+      `${run.grade.results.filter((entry) => entry.pass).length}/${run.grade.results.length}`,
+      String(run.numTurns), usd(run.costUsd), run.runningTotalUsd === undefined ? NO_AMOUNT : usd(run.runningTotalUsd),
+    ]),
+    ...skipped.map((entry) => [
+      entry.name, String(entry.run), entry.skill, entry.sites.join(','),
+      `SKIP (${entry.skipped}, ${usd(entry.remainingUsd)} left)`, NO_AMOUNT, NO_AMOUNT, NO_AMOUNT, NO_AMOUNT,
+    ]),
+  ])
+}
+
+export function summaryLine(spend: SpendSummary, runCount: number, skippedCount: number): string {
+  return `spent ${usd(spend.spentUsd)} of ${usd(spend.budgetUsd)}; ${runCount} run, ${skippedCount} skipped`
 }
 
 export function siteTable(runs: CaseRun[]): string[] {
@@ -38,26 +68,40 @@ export function detailLines(runs: CaseRun[]): string[] {
   ])
 }
 
-export function dryRunLines(cases: EvalCase[], runs: number, costPerCase: number): string[] {
+export interface DryRunBudget {
+  totalUsd: number
+  reserveUsd: number
+}
+
+export function dryRunLines(cases: EvalCase[], runs: number, costPerCase: number, budget?: DryRunBudget): string[] {
+  const caseRuns = cases.length * runs
   return [
     ...table(['Case', 'Skill', 'Sites', 'Turns'], cases.map((evalCase) => [
       evalCase.name, evalCase.skill, evalCase.sites.join(','), String(evalCase.turns.length),
     ])),
     '',
-    `${cases.length} case(s) x ${runs} run(s), estimated cost ${usd(cases.length * runs * costPerCase)} `
+    `${cases.length} case(s) x ${runs} run(s), estimated cost ${usd(caseRuns * costPerCase)} `
       + `(${usd(costPerCase)} per case run). Dry run: nothing was run.`,
+    ...(budget === undefined ? [] : [
+      `budget ${usd(budget.totalUsd)}: ${caseRunsThatFit(caseRuns, budget.totalUsd, costPerCase, budget.reserveUsd)} of `
+        + `${caseRuns} case run(s) fit at the estimate (${usd(budget.reserveUsd)} reserve to start a case run).`,
+    ]),
   ]
 }
 
 export interface EvalReport {
   startedAt: string
   browser: string
+  budgetUsd: number
   totalCostUsd: number
   runs: CaseRun[]
+  skipped: SkippedRun[]
 }
 
-export function buildReport(runs: CaseRun[], browser: string, startedAt: Date): EvalReport {
-  return { startedAt: startedAt.toISOString(), browser, totalCostUsd: runs.reduce((sum, run) => sum + run.costUsd, 0), runs }
+export function buildReport(
+  runs: CaseRun[], skipped: SkippedRun[], spend: SpendSummary, browser: string, startedAt: Date,
+): EvalReport {
+  return { startedAt: startedAt.toISOString(), browser, budgetUsd: spend.budgetUsd, totalCostUsd: spend.spentUsd, runs, skipped }
 }
 
 export function writeReport(report: EvalReport, dir: string): string {

@@ -18,6 +18,7 @@ export type BillingMode = 'env' | 'store' | 'plan'
 export interface Billing {
   mode: BillingMode
   hostEnv: Record<string, string>
+  unsetEnv: string[]
 }
 
 export const BILLING_LINES: Record<BillingMode, string> = {
@@ -42,10 +43,10 @@ export async function resolveBilling(options: {
   env: Record<string, string | undefined>
   store: SecretStore
 }): Promise<Billing> {
-  if (options.planLogin) return { mode: 'plan', hostEnv: {} }
+  if (options.planLogin) return { mode: 'plan', hostEnv: {}, unsetEnv: [API_KEY_ENV] }
   const fromEnv = options.env[API_KEY_ENV]
-  if (present(fromEnv)) return { mode: 'env', hostEnv: { [API_KEY_ENV]: fromEnv } }
+  if (present(fromEnv)) return { mode: 'env', hostEnv: { [API_KEY_ENV]: fromEnv }, unsetEnv: [] }
   const fromStore = await options.store.get(EVAL_API_KEY_SECRET)
-  if (present(fromStore)) return { mode: 'store', hostEnv: { [API_KEY_ENV]: fromStore } }
+  if (present(fromStore)) return { mode: 'store', hostEnv: { [API_KEY_ENV]: fromStore }, unsetEnv: [] }
   throw new MissingKeyError()
 }

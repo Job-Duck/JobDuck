@@ -10,8 +10,9 @@ import { type SubmissionStore, createMemoryStore } from '../engine/store'
 import { createRegistryServer } from '../main'
 import { flowForPosting, postingsById, siteById } from '../sites'
 import type { BrowserAdapter } from './browsers'
+import type { TotalBudget } from './budget'
 import { type CaseGrade, type ObservedApplication, type Observation, grade } from './grade'
-import { type HostInit, type HostLimits, type Spawn, runConversation } from './host'
+import { type HostInit, type HostLimits, type Spawn, type TurnResult, runConversation } from './host'
 import { createEvalSandbox } from './sandbox'
 import { type EvalCase, type Seed, resolveTurn } from './schema'
 import { SANDBOX_TEMP_PREFIX } from './settings'
@@ -27,6 +28,8 @@ export interface CaseRun {
   numTurns: number
   sessionIds: string[]
   hostInit?: HostInit
+  stoppedByBudget?: boolean
+  runningTotalUsd?: number
   error?: string
 }
 
@@ -38,6 +41,8 @@ export interface RunCaseOptions extends HostLimits {
   tempRoot?: string
   env?: Record<string, string | undefined>
   hostEnv?: Record<string, string>
+  unsetEnv?: string[]
+  budget?: TotalBudget
 }
 
 export function readApplications(home: string): ObservedApplication[] {
@@ -80,16 +85,19 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
   const server = createRegistryServer({ store, publicDir: options.publicDir, port: 0 })
   try {
     const sandbox = await createEvalSandbox({ root, serverUrl: server.url, evalCase })
-    let turns: Awaited<ReturnType<typeof runConversation>> = []
+    let turns: TurnResult[] = []
+    let stoppedByBudget = false
     let error: string | undefined
     try {
-      turns = await runConversation({
+      ({ turns, stoppedByBudget } = await runConversation({
         turns: evalCase.turns.map((turn) => resolveTurn(turn, server.url)),
         workspace: sandbox.workspace, home: sandbox.home, mcpConfigPath: sandbox.mcpConfigPath,
         browser: options.browser, maxTurns: options.maxTurns, maxBudgetUsd: options.maxBudgetUsd, spawn: options.spawn,
         ...(options.env ? { env: options.env } : {}),
         ...(options.hostEnv ? { hostEnv: options.hostEnv } : {}),
-      })
+        ...(options.unsetEnv ? { unsetEnv: options.unsetEnv } : {}),
+        ...(options.budget ? { budget: options.budget } : {}),
+      }))
     } catch (caught) {
       error = errorText(caught)
     }
@@ -109,6 +117,7 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
       numTurns: turns.reduce((sum, turn) => sum + turn.numTurns, 0),
       sessionIds: [...new Set(turns.map((turn) => turn.sessionId))],
       ...(hostInit ? { hostInit } : {}),
+      ...(stoppedByBudget ? { stoppedByBudget } : {}),
       ...(error === undefined ? {} : { error }),
     }
   } finally {

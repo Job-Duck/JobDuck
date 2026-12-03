@@ -1,6 +1,7 @@
 import { TOOL_NAMES } from '../../src/mcp/tools'
 import type { BrowserAdapter } from './browsers'
-import { HOST_BINARY, MCP_SERVER_NAME, SANDBOX_FILE_TOOLS, SANDBOX_SETTING_SOURCES } from './settings'
+import type { TotalBudget } from './budget'
+import { HOST_BINARY, HOST_BUDGET_EXCEEDED_SUBTYPE, MCP_SERVER_NAME, SANDBOX_FILE_TOOLS, SANDBOX_SETTING_SOURCES } from './settings'
 
 export interface HostLimits {
   maxTurns: number
@@ -104,27 +105,43 @@ export interface ConversationOptions extends HostLimits {
   spawn: Spawn
   env?: Record<string, string | undefined>
   hostEnv?: Record<string, string>
+  unsetEnv?: string[]
+  budget?: TotalBudget
 }
 
-export async function runConversation(options: ConversationOptions): Promise<TurnResult[]> {
-  const results: TurnResult[] = []
+export interface Conversation {
+  turns: TurnResult[]
+  stoppedByBudget: boolean
+}
+
+function hostProcessEnv(options: ConversationOptions): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { ...(options.env ?? process.env), ...options.hostEnv, JOBDUCK_HOME: options.home }
+  for (const name of options.unsetEnv ?? []) delete env[name]
+  return env
+}
+
+export async function runConversation(options: ConversationOptions): Promise<Conversation> {
+  const turns: TurnResult[] = []
   for (const prompt of options.turns) {
-    const previous = results.at(-1)
+    const callBudgetUsd = options.budget ? options.budget.callCapUsd(options.maxBudgetUsd) : options.maxBudgetUsd
+    if (callBudgetUsd <= 0) return { turns, stoppedByBudget: true }
+    const previous = turns.at(-1)
     const argv = hostArgv({
       prompt, mcpConfigPath: options.mcpConfigPath, browser: options.browser,
-      maxTurns: options.maxTurns, maxBudgetUsd: options.maxBudgetUsd,
+      maxTurns: options.maxTurns, maxBudgetUsd: callBudgetUsd,
       ...(previous ? { resumeSessionId: previous.sessionId } : {}),
     })
-    const env = { ...(options.env ?? process.env), ...options.hostEnv, JOBDUCK_HOME: options.home }
-    const output = await options.spawn(argv, { cwd: options.workspace, env })
+    const output = await options.spawn(argv, { cwd: options.workspace, env: hostProcessEnv(options) })
     if (output.stdout.trim() === '') {
       throw new Error(`the host exited ${output.exitCode} with no output: ${output.stderr.trim().slice(0, OUTPUT_EXCERPT_CHARS)}`)
     }
     const turn = parseHostOutput(output.stdout)
-    results.push(turn)
+    turns.push(turn)
+    options.budget?.spend(turn.costUsd)
+    if (turn.subtype === HOST_BUDGET_EXCEEDED_SUBTYPE) return { turns, stoppedByBudget: true }
     if (turn.sessionId === '') break
   }
-  return results
+  return { turns, stoppedByBudget: false }
 }
 
 export const bunSpawn: Spawn = async (argv, { cwd, env }) => {

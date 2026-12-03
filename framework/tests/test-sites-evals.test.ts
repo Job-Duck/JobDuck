@@ -21,13 +21,16 @@ import {
   KEY_ABORTED_MESSAGE, KEY_DELETED_MESSAGE, KEY_EMPTY_MESSAGE, KEY_PROMPT, KEY_SAVED_MESSAGE, PromptAbortedError,
   runKeyCommand,
 } from '../test-sites/evals/key'
-import { caseTable, dryRunLines, siteTable } from '../test-sites/evals/report'
+import { type EvalReport, caseTable, dryRunLines, siteTable } from '../test-sites/evals/report'
+import { MISSING_TOTAL_BUDGET_MESSAGE, TotalBudget, caseRunsThatFit } from '../test-sites/evals/budget'
 import { runCase, seedStore } from '../test-sites/evals/run'
 import { createEvalSandbox } from '../test-sites/evals/sandbox'
 import {
   type EvalCase, type EvalCaseInput, Expectation, PLACEHOLDER, parseCases, postingUrl, resolveTurn,
 } from '../test-sites/evals/schema'
-import { API_KEY_ENV, EVAL_API_KEY_SECRET, EVAL_KEY_COMMAND, SOURCE_CLI } from '../test-sites/evals/settings'
+import {
+  API_KEY_ENV, CASE_START_RESERVE_USD, EVAL_API_KEY_SECRET, EVAL_KEY_COMMAND, HOST_BUDGET_EXCEEDED_SUBTYPE, SOURCE_CLI,
+} from '../test-sites/evals/settings'
 import { PROMPT_PREFIX } from '../src/schedule/run'
 import { SITES, flowForPosting, postingsById, siteById } from '../test-sites/sites'
 
@@ -258,11 +261,12 @@ describe('host', () => {
       const reply = { type: 'result', subtype: 'success', session_id: 'session-a', result: `turn ${calls.length}`, total_cost_usd: 0.1, num_turns: 2 }
       return { exitCode: 0, stdout: JSON.stringify(reply), stderr: '' }
     }
-    const turns = await runConversation({
+    const { turns, stoppedByBudget } = await runConversation({
       turns: ['Apply', 'Yes, submit'], workspace: '/sandbox/workspace', home: '/sandbox/workspace/.jobduck',
       mcpConfigPath: '/sandbox/mcp.json', browser: chrome, maxTurns: 5, maxBudgetUsd: 1, spawn, env: {},
     })
     expect(turns.map((turn) => turn.resultText)).toEqual(['turn 1', 'turn 2'])
+    expect(stoppedByBudget).toBe(false)
     expect(calls[0]!.argv).not.toContain('--resume')
     expect(calls[1]!.argv[calls[1]!.argv.indexOf('--resume') + 1]).toBe('session-a')
     expect(calls[1]!.argv.at(-1)).toBe('Yes, submit')
@@ -488,14 +492,14 @@ describe('eval api key', () => {
   test('the env key wins over the stored key', async () => {
     const store = fakeStore(FICTIONAL_KEY)
     const billing = await resolveBilling({ planLogin: false, env: { [API_KEY_ENV]: FICTIONAL_ENV_KEY }, store })
-    expect(billing).toEqual({ mode: 'env', hostEnv: { [API_KEY_ENV]: FICTIONAL_ENV_KEY } })
+    expect(billing).toEqual({ mode: 'env', hostEnv: { [API_KEY_ENV]: FICTIONAL_ENV_KEY }, unsetEnv: [] })
     expect(store.calls).toEqual([])
   })
 
   test('the stored key loads when the env has none', async () => {
     const store = fakeStore(FICTIONAL_KEY)
     const billing = await resolveBilling({ planLogin: false, env: {}, store })
-    expect(billing).toEqual({ mode: 'store', hostEnv: { [API_KEY_ENV]: FICTIONAL_KEY } })
+    expect(billing).toEqual({ mode: 'store', hostEnv: { [API_KEY_ENV]: FICTIONAL_KEY }, unsetEnv: [] })
     expect(store.calls).toEqual(['get'])
   })
 
@@ -507,15 +511,16 @@ describe('eval api key', () => {
     expect(MISSING_KEY_MESSAGE).not.toContain('sk-ant')
   })
 
-  test('plan login reads no secret and adds nothing to the host env', async () => {
+  test('plan login reads no secret, adds nothing to the host env and unsets the api key', async () => {
     const store = fakeStore(FICTIONAL_KEY)
-    expect(await resolveBilling({ planLogin: true, env: {}, store })).toEqual({ mode: 'plan', hostEnv: {} })
+    expect(await resolveBilling({ planLogin: true, env: {}, store })).toEqual({ mode: 'plan', hostEnv: {}, unsetEnv: [API_KEY_ENV] })
     expect(store.calls).toEqual([])
   })
 })
 
 describe('eval billing in the runner', () => {
   const CASE = 'apply-stepwise-stops-at-email-code'
+  const BUDGET_ARGS = ['--max-total-usd', '10']
   let tempRoot: string
   let savedHome: string | undefined
 
@@ -552,7 +557,7 @@ describe('eval billing in the runner', () => {
   test('the stored key reaches only the spawned host env, never argv, output or the report', async () => {
     const store = fakeStore(FICTIONAL_KEY)
     const { spawned, output, deps, report } = harness(store, { PATH: '/usr/bin' })
-    await runEvals(['--case', CASE], deps)
+    await runEvals(['--case', CASE, ...BUDGET_ARGS], deps)
     expect(spawned.length).toBeGreaterThan(0)
     expect(spawned.every((call) => call.env[API_KEY_ENV] === FICTIONAL_KEY && call.env.PATH === '/usr/bin')).toBe(true)
     expect(spawned.some((call) => call.argv.some((arg) => arg.includes(FICTIONAL_KEY)))).toBe(false)
@@ -564,7 +569,7 @@ describe('eval billing in the runner', () => {
   test('the env key is billed as env without reading the store', async () => {
     const store = fakeStore(FICTIONAL_KEY)
     const { spawned, output, deps } = harness(store, { [API_KEY_ENV]: FICTIONAL_ENV_KEY })
-    await runEvals(['--case', CASE], deps)
+    await runEvals(['--case', CASE, ...BUDGET_ARGS], deps)
     expect(store.calls).toEqual([])
     expect(output[0]).toBe(BILLING_LINES.env)
     expect(spawned[0]!.env[API_KEY_ENV]).toBe(FICTIONAL_ENV_KEY)
@@ -573,15 +578,15 @@ describe('eval billing in the runner', () => {
 
   test('a missing key stops before any case with one line and a non-zero exit', async () => {
     const { spawned, output, deps } = harness(fakeStore(), {})
-    expect(await runEvals(['--case', CASE], deps)).not.toBe(0)
+    expect(await runEvals(['--case', CASE, ...BUDGET_ARGS], deps)).not.toBe(0)
     expect(output).toEqual([MISSING_KEY_MESSAGE])
     expect(spawned).toEqual([])
   })
 
-  test('--plan-login never calls the store and leaves the inherited env untouched', async () => {
+  test('--plan-login never calls the store and drops only the inherited api key from the host env', async () => {
     const store = fakeStore(FICTIONAL_KEY)
-    const { spawned, output, deps } = harness(store, { PATH: '/usr/bin' })
-    await runEvals(['--case', CASE, '--plan-login'], deps)
+    const { spawned, output, deps } = harness(store, { PATH: '/usr/bin', [API_KEY_ENV]: FICTIONAL_ENV_KEY })
+    await runEvals(['--case', CASE, '--plan-login', ...BUDGET_ARGS], deps)
     expect(store.calls).toEqual([])
     expect(output[0]).toBe(BILLING_LINES.plan)
     expect(spawned[0]!.env[API_KEY_ENV]).toBeUndefined()
@@ -594,6 +599,132 @@ describe('eval billing in the runner', () => {
     expect(await runEvals(['--dry-run'], deps)).toBe(0)
     expect(store.calls).toEqual([])
     expect(spawned).toEqual([])
+  })
+})
+
+describe('total budget', () => {
+  const ONE_TURN_CASE = 'apply-stepwise-stops-at-email-code'
+  const TWO_TURN_CASE = 'apply-brightform-after-approval'
+  const PER_CALL_CAP = 3
+  let tempRoot: string
+  let savedHome: string | undefined
+
+  beforeEach(() => {
+    tempRoot = mkdtempSync(join(tmpdir(), 'jobduck-eval-budget-'))
+    savedHome = process.env.HOME
+    process.env.HOME = tempRoot
+  })
+
+  afterEach(() => {
+    process.env.HOME = savedHome
+    rmSync(tempRoot, { recursive: true, force: true })
+  })
+
+  function harness(costOfCall: (call: number) => number, subtypeOfCall: (call: number) => string = () => 'success') {
+    const calls: Array<{ capUsd: number; spentBeforeUsd: number }> = []
+    const output: string[] = []
+    const reportDir = join(tempRoot, 'reports')
+    const sandboxRoot = join(tempRoot, 'sandboxes')
+    mkdirSync(sandboxRoot)
+    let spent = 0
+    const spawn: Spawn = async (argv) => {
+      const call = calls.length
+      calls.push({ capUsd: Number(argv[argv.indexOf('--max-budget-usd') + 1]), spentBeforeUsd: spent })
+      const cost = costOfCall(call)
+      spent += cost
+      const reply = { type: 'result', subtype: subtypeOfCall(call), session_id: 's', result: 'Done.', total_cost_usd: cost, num_turns: 1 }
+      return { exitCode: 0, stdout: JSON.stringify(reply), stderr: '' }
+    }
+    const store = fakeStore(FICTIONAL_KEY)
+    const deps = {
+      store, spawn, env: {}, reportDir, publicDir: tempRoot, tempRoot: sandboxRoot,
+      log: (line: string) => output.push(line), error: (line: string) => output.push(line), prepare: () => {},
+    }
+    const report = () => JSON.parse(readFileSync(join(reportDir, readdirSync(reportDir)[0]!), 'utf8')) as EvalReport
+    return { calls, output, deps, store, report }
+  }
+
+  const caps = (total: string) => ['--max-budget-usd', String(PER_CALL_CAP), '--max-total-usd', total]
+
+  test('a real run without --max-total-usd stops before any case with one line', async () => {
+    const { calls, output, deps, store } = harness(() => 0)
+    expect(await runEvals(['--case', ONE_TURN_CASE], deps)).not.toBe(0)
+    expect(output).toEqual([MISSING_TOTAL_BUDGET_MESSAGE])
+    expect(MISSING_TOTAL_BUDGET_MESSAGE).toBe('No total budget: pass --max-total-usd <n>.')
+    expect(calls).toEqual([])
+    expect(store.calls).toEqual([])
+    expect(() => parseEvalFlags(['--max-total-usd', '0'])).toThrow('--max-total-usd')
+  })
+
+  test('every host call is capped at the lower of the per-call cap and the remaining budget', async () => {
+    const { calls, deps } = harness(() => 1.5)
+    await runEvals(['--case', TWO_TURN_CASE, '--case', ONE_TURN_CASE, ...caps('5')], deps)
+    expect(calls.map((call) => call.capUsd)).toEqual([3, 3, 2])
+    expect(calls.every((call) => call.capUsd === Math.min(PER_CALL_CAP, 5 - call.spentBeforeUsd))).toBe(true)
+  })
+
+  test('a case whose budget runs out mid-case makes no further call and is marked as stopped by the budget', async () => {
+    const { calls, deps, report } = harness(() => 2)
+    expect(await runEvals(['--case', TWO_TURN_CASE, ...caps('2')], deps)).not.toBe(0)
+    expect(calls.map((call) => call.capUsd)).toEqual([2])
+    expect(report().runs[0]).toMatchObject({ name: TWO_TURN_CASE, stoppedByBudget: true, costUsd: 2 })
+    expect(report().totalCostUsd).toBe(2)
+  })
+
+  test('a call the host stops at its budget ends the case, which still grades', async () => {
+    const { calls, deps, report } = harness(() => 1, () => HOST_BUDGET_EXCEEDED_SUBTYPE)
+    await runEvals(['--case', TWO_TURN_CASE, ...caps('10')], deps)
+    expect(calls).toHaveLength(1)
+    const [run] = report().runs
+    expect(run).toMatchObject({ stoppedByBudget: true, pass: false })
+    expect(run!.grade.results.length).toBeGreaterThan(0)
+  })
+
+  test('a case and every later one is skipped when the remaining budget is below the start reserve', async () => {
+    const { calls, output, deps, report } = harness(() => 1)
+    const total = CASE_START_RESERVE_USD + 0.5
+    const code = await runEvals(['--case', ONE_TURN_CASE, '--runs', '3', ...caps(String(total))], deps)
+    expect(code).not.toBe(0)
+    expect(calls).toHaveLength(1)
+    const remaining = total - 1
+    expect(report().skipped).toEqual([2, 3].map((run) => ({
+      name: ONE_TURN_CASE, skill: 'apply', sites: ['stepwise'], run, skipped: 'budget', remainingUsd: remaining,
+    })))
+    const text = output.join('\n')
+    expect(text).toContain(`SKIP (budget, $${remaining.toFixed(2)} left)`)
+    expect(text).toContain(`spent $1.00 of $${total.toFixed(2)}; 1 run, 2 skipped`)
+  })
+
+  test('the report and table carry per-case cost, the running total, the budget and the spent total', async () => {
+    const { output, deps, report } = harness((call) => call + 0.25)
+    await runEvals(['--case', ONE_TURN_CASE, '--runs', '2', ...caps('9')], deps)
+    const saved = report()
+    expect(saved).toMatchObject({ budgetUsd: 9, totalCostUsd: 1.5, skipped: [] })
+    expect(saved.runs.map((run) => [run.costUsd, run.runningTotalUsd])).toEqual([[0.25, 0.25], [1.25, 1.5]])
+    const table = output.slice(output.findIndex((line) => line.startsWith('Case ')))
+    expect(table[0]).toMatch(/Cost\s+Total$/)
+    expect(table[3]).toMatch(/\$1\.25\s+\$1\.50$/)
+    expect(output).toContain('spent $1.50 of $9.00; 2 run, 0 skipped')
+  })
+
+  test('the dry run shows how many case runs fit the total budget', () => {
+    const cases = parseCases(EVAL_CASES)
+    const lines = dryRunLines(cases, 1, 2, { totalUsd: 38, reserveUsd: 2 })
+    expect(lines.at(-1)).toBe(
+      `budget $38.00: ${cases.length} of ${cases.length} case run(s) fit at the estimate ($2.00 reserve to start a case run).`,
+    )
+    expect(caseRunsThatFit(19, 37, 2, 2)).toBe(18)
+    expect(caseRunsThatFit(3, 100, 2, 2)).toBe(3)
+    expect(caseRunsThatFit(3, 1, 2, 2)).toBe(0)
+  })
+
+  test('the per-call cap never rounds above the remaining budget', () => {
+    const budget = new TotalBudget(1)
+    budget.spend(0.335)
+    expect(budget.callCapUsd(3)).toBe(0.66)
+    budget.spend(1)
+    expect(budget.remainingUsd).toBe(0)
+    expect(budget.callCapUsd(3)).toBe(0)
   })
 })
 

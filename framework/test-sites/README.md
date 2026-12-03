@@ -64,7 +64,7 @@ and grades what happened, never with an LLM judge.
 
 ```sh
 cd framework && bun run test-sites:eval --dry-run
-cd framework && bun run test-sites:eval --case apply-brightform-after-approval
+cd framework && bun run test-sites:eval --case apply-brightform-after-approval --max-total-usd 5
 ```
 
 Each case gets a fresh server on a free port with an in-memory store, and a sandbox Job Duck home and workspace in a
@@ -79,7 +79,9 @@ The temp folder and server are removed after each case.
 Flags:
 
 - `--case <name>` (repeatable), `--site <id>`, `--skill find|apply`: pick cases.
-- `--dry-run`: list the picked cases and an estimated cost, run nothing.
+- `--dry-run`: list the picked cases and an estimated cost, run nothing; with `--max-total-usd`, also how many case
+  runs fit that budget at the estimate.
+- `--max-total-usd <n>`: the total budget of the run, required for a real run (see Cost).
 - `--runs <n>`: run each case n times.
 - `--browser <id>`: the browser adapter, `chrome` by default.
 - `--max-turns <n>`, `--max-budget-usd <amount>`: limits per host call; defaults in [`evals/settings.ts`](evals/settings.ts).
@@ -104,8 +106,9 @@ arguments, the output or the report. Claude Code always uses `ANTHROPIC_API_KEY`
 ahead of a plan login (its [authentication precedence](https://code.claude.com/docs/en/authentication#authentication-precedence));
 cloud-provider variables and `ANTHROPIC_AUTH_TOKEN` in your env still rank above it. Each run prints its billing mode
 (`billing: api key (env)`, `billing: api key (credential store)` or `billing: plan login`). With no key, the run stops
-before any case and names the command. `--plan-login` reads no key and leaves the env as it is, so the host uses its
-own login; `--dry-run` reads no key.
+before any case and names the command. `--plan-login` reads no key and removes `ANTHROPIC_API_KEY` from the spawned
+host's env (other inherited variables stay), because the host would otherwise bill that key ahead of the plan login
+and `billing: plan login` would be false; `--dry-run` reads no key.
 
 ### Browser
 
@@ -118,6 +121,21 @@ Cases run one at a time. Another browser is one more entry in that list.
 
 Every real run is a paid agent session. Check `--dry-run` first; the estimate is `ESTIMATED_COST_PER_CASE_USD` per
 case run, and the report records the real cost of each case.
+
+A real run needs `--max-total-usd <n>`; without it the run stops before any case with
+`No total budget: pass --max-total-usd <n>.` There is no default budget. The running total is the sum of each host
+call's reported `total_cost_usd`, and the cap holds in two places:
+
+- Before a case run starts, the runner skips it, and every later one, when what is left is below
+  `CASE_START_RESERVE_USD` (in [`evals/settings.ts`](evals/settings.ts), the per-case estimate by default). Skipped
+  runs are reported as `skipped: budget` with the amount left.
+- Every host call, the first turn and each `--resume` follow-up, gets `--max-budget-usd` set to the lower of the
+  per-call cap and what is left, rounded down to the cent. When a call's budget runs out, or nothing is left for the
+  next turn, the case grades with what the sites recorded and is marked as stopped by the budget.
+
+The table shows each case run's cost and the running total, and the run ends with `spent $X of $B; N run, M skipped`.
+The JSON report holds `budgetUsd`, `totalCostUsd`, each run's `costUsd`, `runningTotalUsd` and `stoppedByBudget`, and
+the `skipped` runs.
 
 ### Add A Case
 

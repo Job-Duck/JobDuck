@@ -12,6 +12,9 @@ export const DEFAULT_MAX_TURNS = 60
 export const DEFAULT_MAX_BUDGET_USD = 3
 export const DEFAULT_RUNS = 1
 export const ESTIMATED_COST_PER_CASE_USD = 2
+export const CASE_START_RESERVE_USD = ESTIMATED_COST_PER_CASE_USD
+export const MAX_TOTAL_USD_OPTION = 'max-total-usd'
+export const HOST_BUDGET_EXCEEDED_SUBTYPE = 'error_max_budget_usd'
 
 export const HOST_BINARY = 'claude'
 export const MCP_SERVER_NAME = 'jobduck'
