@@ -1,4 +1,4 @@
-# jobduck
+# Job Duck
 
 Status: pre-release.
 
@@ -13,7 +13,7 @@ The installer is a TypeScript script run by [Bun](https://bun.sh), so install Bu
 macOS and Linux (arm64 or x64):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/framework/scripts/install.ts | bun run -
+curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -
 mkdir ~/JobDuck && cd ~/JobDuck
 jobduck init
 ```
@@ -21,7 +21,7 @@ jobduck init
 Windows (x64), in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/framework/scripts/install.ts | bun run -
+irm https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -
 ```
 
 The installer downloads the binary for your platform from [GitHub Releases](https://github.com/Job-Duck/JobDuck/releases), checks it against the release's `SHA256SUMS`, and puts it in `~/.local/bin` (`jobduck.exe` on Windows) without root or admin rights. `JOBDUCK_VERSION=0.1.0` pins a version; `JOBDUCK_CHANNEL=rc` or `JOBDUCK_CHANNEL=dev` installs from a [prerelease channel](#release-channels); `JOBDUCK_INSTALL_DIR=<dir>` picks another directory.
@@ -49,6 +49,21 @@ jobduck doctor           # check the runtime, PATH, the Job Duck home, the datab
 In a terminal, `init` ends by opening the dashboard's setup wizard in your browser (`jobduck dashboard --background --view welcome`) and prints `Finish setup in your browser: <url>`. Outside a terminal it prints that command for you to run instead.
 
 `doctor` reports the jobduck and runtime versions, whether `jobduck` is on your `PATH` (hosts start it by name), the Job Duck home and its mode, the database, `permissions.toml`, the profile (how many fields are answered, and the one-time import of an old `profile.md` when one is left over), the installed skills (a `warn` line when they come from another jobduck version) and each host's registration. `doctor --json` prints a machine-readable report, including the resolved `home`, and exits 1 when a check fails. `doctor --workspace <dir>` checks another workspace. `jobduck mcp` runs the MCP server over stdio; your agent host starts it, you don't.
+
+## Try A Dev Build
+
+You need [Bun](https://bun.sh) and one agent host: Claude Code, Codex CLI or Gemini CLI.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | JOBDUCK_CHANNEL=dev bun run -
+mkdir ~/JobDuck && cd ~/JobDuck && jobduck init
+```
+
+In PowerShell, run `$env:JOBDUCK_CHANNEL='dev'; irm https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -`, then the same `mkdir` and `jobduck init`.
+
+Open your agent in `~/JobDuck` and say "set up Job Duck". Run `jobduck upgrade` to stay current; it stays on the dev channel. `jobduck --version` prints the version to put in a report. Gmail sorting (the Apps Script and the `sort-mail` skill) is optional; skip it if you like.
+
+Found a bug or have feedback? [Open an issue](https://github.com/Job-Duck/JobDuck/issues/new/choose) with the Bug report or Feedback form. Issues are public: never paste real emails, CVs or personal details.
 
 ## Use a dedicated folder
 
@@ -104,7 +119,7 @@ jobduck upgrade 0.1.0            # install a specific version
 |---|---|---|---|
 | `stable` | everyone (the default) | a `vX.Y.Z` tag on `main` | `0.2.0` |
 | `rc` | testers before a release | a `vX.Y.Z-rc.N` tag on `dev`, published as a prerelease | `0.2.0-rc.1` |
-| `dev` | developers | `dev`, rebuilt daily when it changed (or on demand) as the rolling `dev-latest` prerelease; see [Dev builds](../CONTRIBUTING.md#dev-builds) | `0.2.1-dev.42.gh17` |
+| `dev` | developers | `dev`, rebuilt daily when it changed (or on demand) as the rolling `dev-latest` prerelease; see [Dev builds](CONTRIBUTING.md#dev-builds) | `0.2.1-dev.42.gh17` |
 
 The channel follows the installed version, so plain `jobduck upgrade` stays on it; `--channel` switches, even to an older version. On `stable` and `rc`, `upgrade` never moves to an older version by itself. The `rc` channel takes the highest stable or rc release, so once an rc ships as `X.Y.Z` you are back on `stable`; `--channel rc` again to keep testing.
 
@@ -359,9 +374,11 @@ bun run build:web                         # rebuild the dashboard after editing 
 bun run dev                               # dashboard with hot reload, API from source, sandbox home
 ```
 
+The repository root is the `jobduck` package: `src/`, the dashboard in `web/`, `tests/`, `scripts/`, the skills and workspace rules in `prompts/`, and `templates/`. [`integrations/gmail-apps-script/`](integrations/gmail-apps-script/README.md) holds the Gmail Apps Script that sorts application mail and queues rejections for `jobduck sync`.
+
 The dashboard is a React app in `web/` (Vite, Tailwind and shadcn/ui, with its own `package.json` and `bun.lock`). `bun run build:web` builds it into `src/dashboard/public/`, which is committed and embedded in the binary, so commit the rebuilt files with your `web/` change. Its dependencies are build-time only and never enter the binary's `dependencies`. CI rebuilds it on pull requests that touch `web/` or `public/` and fails if the committed output differs.
 
-`bun run dev` runs the dashboard API from source (`bun --watch`) on 127.0.0.1:4858 and Vite with hot reload on 127.0.0.1:5173, which proxies `/api` to it; override the ports with `JOBDUCK_DEV_API_PORT` and `JOBDUCK_DEV_WEB_PORT`. It uses a sandbox home in `.dev/home` (or `JOBDUCK_HOME` if set) and a workspace in `.dev/workspace`, and seeds three placeholder applications when the database is empty. It never runs `init`, so it never touches your real Job Duck home or your agent hosts' config. Reset it with `rm -rf .dev`. To point a real agent host at the source instead, put a `jobduck` wrapper script that runs `bun run <repo>/framework/src/cli.ts "$@"` ahead of the release binary on your `PATH`.
+`bun run dev` runs the dashboard API from source (`bun --watch`) on 127.0.0.1:4858 and Vite with hot reload on 127.0.0.1:5173, which proxies `/api` to it; override the ports with `JOBDUCK_DEV_API_PORT` and `JOBDUCK_DEV_WEB_PORT`. It uses a sandbox home in `.dev/home` (or `JOBDUCK_HOME` if set) and a workspace in `.dev/workspace`, and seeds three placeholder applications when the database is empty. It never runs `init`, so it never touches your real Job Duck home or your agent hosts' config. Reset it with `rm -rf .dev`. To point a real agent host at the source instead, put a `jobduck` wrapper script that runs `bun run <repo>/src/cli.ts "$@"` ahead of the release binary on your `PATH`.
 
 ## Releasing
 
@@ -373,9 +390,9 @@ Nothing reaches `stable` without a release candidate people have run.
 
 The release workflow (`.github/workflows/release.yml`) runs `scripts/release-gate.ts` first: an rc tag must be on `dev`; a stable tag must be on `main`, its `vX.Y.Z-rc.N` must already be published, and nothing but the `package.json` version may differ from the newest rc. Then it tests, checks the tag matches `package.json`, builds `jobduck-darwin-arm64`, `jobduck-darwin-x64`, `jobduck-linux-x64`, `jobduck-linux-arm64`, `jobduck-windows-x64.exe` and `SHA256SUMS`, and publishes the GitHub Release (stable notes start from the previous stable tag).
 
-`.github/workflows/dev-channel.yml` runs daily, and does nothing unless `dev` moved since the last `dev-latest` build. It tests, stamps the version `X.Y.Z-dev.<n>.gh<PR>` with `scripts/dev-version.ts` (X.Y.Z is the core of a prerelease `package.json` version or the next patch after a stable one, n the first-parent commits since the last stable tag, PR the pull request behind the build) and replaces the `dev-latest` prerelease, titled `vX.Y.Z-dev.<n>.gh<PR>`. [Dev builds](../CONTRIBUTING.md#dev-builds) explains how to read it. For a build right away, run `gh workflow run dev-channel.yml`. Scheduled and manual runs use the workflow file on `main`.
+`.github/workflows/dev-channel.yml` runs daily, and does nothing unless `dev` moved since the last `dev-latest` build. It tests, stamps the version `X.Y.Z-dev.<n>.gh<PR>` with `scripts/dev-version.ts` (X.Y.Z is the core of a prerelease `package.json` version or the next patch after a stable one, n the first-parent commits since the last stable tag, PR the pull request behind the build) and replaces the `dev-latest` prerelease, titled `vX.Y.Z-dev.<n>.gh<PR>`. [Dev builds](CONTRIBUTING.md#dev-builds) explains how to read it. For a build right away, run `gh workflow run dev-channel.yml`. Scheduled and manual runs use the workflow file on `main`.
 
-CI runs only on pull requests, and a newer push cancels the run still in progress. A PR that touches only `README.md` or `CLAUDE.md` skips the build, test and smoke jobs, and the installer job runs only when `framework/scripts/install.ts` changes. The required `ci` check reports either way.
+CI runs only on pull requests, and a newer push cancels the run still in progress. A PR that touches only `README.md` or `CLAUDE.md` skips the build, test and smoke jobs, and the installer job runs only when `scripts/install.ts` changes. The required `ci` check reports either way.
 
 ## License
 
