@@ -332,11 +332,13 @@ test('find holds one strictness table and drops only clearly wrong levels, listi
   expect(rubric).toContain("less than the strictness table's share of core must-haves is borderline, not shortlisted")
 })
 
-test('find treats a years_experience of 0 as unknown and nudges the user to set it', () => {
+test('find compares a years_experience of 0 as a real answer and nudges the user to set an absent one', () => {
   const find = read('find')
   const filters = find.slice(find.indexOf('3. **Hard filters.**'), find.indexOf('4. **Fit rubric.**'))
   const seniority = filters.split('\n').find((line) => line.startsWith('   - seniority clearly wrong'))!
-  expect(seniority).toContain('A `years_experience` of 0 is unset, so treat it as unknown: skip the years comparison')
+  expect(seniority).toContain('A `years_experience` of 0 is a real answer')
+  expect(seniority).not.toContain('0 is unset')
+  expect(seniority).toContain('Only an absent `years_experience` is unknown: then skip the years comparison')
   expect(seniority).toContain('no years-based drop, no years gap under Gaps')
   expect(seniority).toContain('judge by the level only')
   expect(seniority).toContain('Staff, Principal, Director or people-manager roles for a junior profile')

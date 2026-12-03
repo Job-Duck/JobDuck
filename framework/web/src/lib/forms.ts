@@ -1,6 +1,6 @@
 import {
-  conditionHolds, FIELD_GROUP, FIELD_GROUPS, PROFILE_FIELDS,
-  type FieldGroup, type FieldSpec, type FieldStores, type FieldType,
+  conditionHolds, EEO_OPTIONS, FIELD_GROUP, FIELD_GROUPS, PROFILE_FIELDS,
+  type FieldGroup, type FieldOption, type FieldSpec, type FieldStores, type FieldType,
 } from '../../../src/config/profile-fields'
 import { SENIORITIES } from '../../../src/posting/fields'
 import { setPath } from './paths'
@@ -109,6 +109,8 @@ export function schemaOptions(key: string): Choice[] {
   return (spec?.options ?? []).map(({ value, label }) => [value, label] as const)
 }
 
+const choicesOf = (options: readonly FieldOption[]): Choice[] => options.map(({ value, label }) => [value, label] as const)
+
 export function fieldOf(spec: FieldSpec): Field {
   const condition = spec.requiredWhen
   return {
@@ -118,7 +120,7 @@ export function fieldOf(spec: FieldSpec): Field {
     placeholder: spec.placeholder,
     help: spec.help,
     min: spec.min,
-    options: spec.options?.map(({ value, label }) => [value, label] as const),
+    options: spec.options && choicesOf(spec.options),
     columns: spec.columns?.map(({ key, label, placeholder, type }) => ({ name: key, label, placeholder, lines: type === 'strings' })),
     when: condition && ((draft: Draft) => conditionHolds(condition, { profile: draft, permissions: NO_MODULES })),
     ...PRESENTATION[spec.key],
@@ -187,7 +189,7 @@ export const SETTINGS_GROUPS: Group[] = [
       { key: 'apply.cover_letter', label: 'Cover Letters', type: 'select', options: [['only_when_required', 'Only when required'], ['never', 'Never'], ['always', 'Always']] },
       { key: 'apply.tailor_cv', label: 'Tailor The CV', type: 'select', options: [['never', 'Never, use my stock CV'], ['when_bottleneck', 'Only when the stock CV hides a must-have'], ['always', 'Always']] },
       { key: 'apply.free_text', label: 'Free-Text Questions', type: 'select', options: [['draft_for_approval', 'Draft an answer for me to approve'], ['auto_from_profile', 'Answer from my profile'], ['never', 'Stop and ask me']] },
-      { key: 'apply.eeo', label: 'Demographic Questions', type: 'select', options: [['decline', 'Decline to self-identify'], ['from_profile', 'Answer with my self-identification below']], help: 'Voluntary. Answers stay on this computer.' },
+      { key: 'apply.eeo', label: 'Demographic Questions', type: 'select', options: choicesOf(EEO_OPTIONS), help: 'Voluntary. Answers stay on this computer.' },
       { key: 'apply.self_id.gender', label: 'Gender', type: 'select', when: selfIdOn, options: [DECLINE_TO_DISCLOSE, ['female', 'Female'], ['male', 'Male'], ['non_binary', 'Non-binary']] },
       { key: 'apply.self_id.veteran_status', label: 'Veteran Status', type: 'select', when: selfIdOn, options: [DECLINE_TO_DISCLOSE, ['not_veteran', 'I am not a protected veteran'], ['veteran', 'I identify as a protected veteran']] },
       { key: 'apply.self_id.disability_status', label: 'Disability Status', type: 'select', when: selfIdOn, options: [DECLINE_TO_DISCLOSE, ['no', 'I do not have a disability'], ['yes', 'I have a disability']] },

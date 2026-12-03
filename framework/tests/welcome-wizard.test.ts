@@ -3,9 +3,9 @@ import { SENIORITIES } from '../src/posting/fields'
 import { SENIORITY } from '../web/src/lib/forms'
 import { LOCATION_LIMIT, LOCATIONS, searchLocations } from '../web/src/lib/locations'
 import { inferTrack, levelsFor, pruneToTrack, SENIORITY_LABELS, toggleLevel, TRACKS } from '../web/src/lib/seniority'
-import { missingFields, PROFILE_FIELDS, type FieldSpec } from '../src/config/profile-fields'
+import { EEO_DEFAULT, missingFields, PROFILE_FIELDS, type FieldSpec } from '../src/config/profile-fields'
 import { careerDna, DEFAULT_QUIZ, isToggle, modeOf, QUIZ, WIZARD_STEPS, workModesOf } from '../web/src/lib/wizard'
-import { basicsFields, permissionsChanged, profileChanges, storedValue, withBasic, type BasicsStores } from '../web/src/lib/wizard-basics'
+import { basicsFields, basicsValue, permissionsChanged, profileChanges, storedValue, withBasic, type BasicsStores } from '../web/src/lib/wizard-basics'
 import { doneSummary, nextStep, NOTHING_SAVED, STILL_NEEDED } from '../web/src/lib/wizard-done'
 
 const titleCased = (text: string) =>
@@ -161,10 +161,13 @@ describe('Application Basics', () => {
   const keys = (fields: readonly { key: string }[]) => fields.map((field) => field.key)
   const missingKeys = (stores: BasicsStores) => keys(missingFields(stores.profile, stores.permissions))
 
-  test('lists exactly the missing required fields for the modules turned on', () => {
+  const ASKED_AT_SETUP = ['notice_period', 'apply.eeo']
+  const withoutAskedAtSetup = (listed: string[]) => listed.filter((key) => !ASKED_AT_SETUP.includes(key))
+
+  test('lists exactly the missing required fields for the modules turned on, plus the fields asked once at setup', () => {
     for (const on of [[], ['cv'], ['find'], ['apply'], ['find', 'apply']]) {
       const stores = storesWith(on)
-      expect(keys(basicsFields(stores, stores))).toEqual(missingKeys(stores))
+      expect(withoutAskedAtSetup(keys(basicsFields(stores, stores)))).toEqual(missingKeys(stores))
     }
     const apply = storesWith(['find', 'apply'])
     expect(keys(basicsFields(apply, apply))).toEqual(expect.arrayContaining([
@@ -179,6 +182,34 @@ describe('Application Basics', () => {
     expect(listed).not.toContain('work_authorization')
     expect(listed).not.toContain('countries')
     expect(listed).toEqual(missingKeys(stores))
+  })
+
+  test('with apply on, asks the EEO policy and notice period though neither is missing, defaults preselected', () => {
+    const stores = storesWith(['apply'], {}, { eeo: EEO_DEFAULT })
+    const missing = missingKeys(stores)
+    expect(missing).not.toContain('apply.eeo')
+    expect(missing).not.toContain('notice_period')
+    expect(keys(basicsFields(stores, stores))).toEqual(expect.arrayContaining(ASKED_AT_SETUP))
+    expect(basicsValue(stores, spec('apply.eeo'))).toBe(EEO_DEFAULT)
+    expect(basicsValue(storesWith(['apply']), spec('apply.eeo'))).toBe(EEO_DEFAULT)
+    expect(basicsValue(stores, spec('notice_period'))).toBe('')
+  })
+
+  test('the fields asked at setup stay out while apply is off, and stay listed once answered', () => {
+    const finding = storesWith(['find'])
+    expect(keys(basicsFields(finding, finding))).not.toContain('apply.eeo')
+    expect(keys(basicsFields(finding, finding))).not.toContain('notice_period')
+    const answered = storesWith(['apply'], { notice_period: 'two weeks' }, { eeo: 'from_profile' })
+    expect(keys(basicsFields(answered, answered))).toEqual(expect.arrayContaining(ASKED_AT_SETUP))
+  })
+
+  test('the EEO choice saves to permissions and the notice period to the profile', () => {
+    const initial = storesWith(['apply'], {}, { eeo: EEO_DEFAULT })
+    let current = withBasic(initial, spec('apply.eeo'), 'from_profile')
+    current = withBasic(current, spec('notice_period'), 'two weeks')
+    expect(current.permissions).toMatchObject({ apply: { eeo: 'from_profile' } })
+    expect(permissionsChanged(initial, current)).toBe(true)
+    expect(profileChanges(basicsFields(initial, current), current)).toEqual({ notice_period: 'two weeks' })
   })
 
   test('a conditional field appears once its condition holds and stays while it is answered', () => {

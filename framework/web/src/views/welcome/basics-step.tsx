@@ -2,7 +2,7 @@ import { FieldControl } from '@/components/fields/field-control'
 import { fieldOf } from '@/lib/forms'
 import type { Permissions, ProfileFields } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { basicsFields, storedValue, withBasic } from '@/lib/wizard-basics'
+import { basicsFields, basicsValue, withBasic } from '@/lib/wizard-basics'
 import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
 
 export interface WizardStores {
@@ -30,7 +30,7 @@ export function BasicsStep({ initial, stores, onChange, onSkip, onContinue }: Ba
         </StepIntro>
       ) : (
         <StepIntro className="space-y-2" title="Application Basics">
-          The modules you turned on need these answers. Skip any you'd rather add later in Profile.
+          The modules you turned on need these answers, and forms often ask the rest. Skip any you'd rather add later in Profile.
         </StepIntro>
       )}
       {fields.length > 0 && (
@@ -42,7 +42,7 @@ export function BasicsStep({ initial, stores, onChange, onSkip, onContinue }: Ba
                 key={spec.key}
                 formName={FORM_NAME}
                 field={field}
-                value={storedValue(stores, spec)}
+                value={basicsValue(stores, spec)}
                 onChange={(value) => onChange(withBasic(stores, spec, value))}
               />
             )

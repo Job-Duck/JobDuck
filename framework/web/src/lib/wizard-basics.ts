@@ -1,5 +1,5 @@
 import {
-  fieldValue, isAnswered, isRequired, PROFILE_FIELDS,
+  fieldValue, isAnswered, isAskedAtSetup, isRequired, PROFILE_FIELDS,
   type FieldSpec, type FieldStore, type FieldStores,
 } from '../../../src/config/profile-fields'
 import { clone, setPath } from './paths'
@@ -13,8 +13,11 @@ export interface BasicsStores extends FieldStores {
 
 export const storedValue = (stores: FieldStores, field: FieldSpec): unknown => fieldValue(stores[field.store], field.key)
 
+export const basicsValue = (stores: FieldStores, field: FieldSpec): unknown => storedValue(stores, field) ?? field.default
+
 export function basicsFields(initial: FieldStores, current: FieldStores): FieldSpec[] {
-  return FIELDS.filter((field) => isRequired(field, current) && !isAnswered(storedValue(initial, field)))
+  return FIELDS.filter((field) =>
+    (isRequired(field, current) && !isAnswered(storedValue(initial, field))) || isAskedAtSetup(field, current))
 }
 
 export function withBasic<S extends BasicsStores>(stores: S, field: FieldSpec, value: unknown): S {

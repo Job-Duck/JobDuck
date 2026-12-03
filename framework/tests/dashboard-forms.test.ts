@@ -8,7 +8,7 @@ import {
 import * as forms from '../web/src/lib/forms'
 import * as wizard from '../web/src/lib/wizard'
 import { SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/config/permissions'
-import { MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/config/profile-fields'
+import { EEO_MODES, EEO_OPTIONS, MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/config/profile-fields'
 
 const titleCased = (text: string) =>
   text.split(/[\s-]+/).filter((word) => /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
@@ -163,6 +163,12 @@ describe('settings self-identification fields', () => {
       expect(field?.options?.map(([value]) => value)).toEqual([...SELF_ID_CHOICES[key]])
       expect(field?.options?.[0]).toEqual(['decline', 'Prefer not to disclose'])
     }
+  })
+
+  test('the demographic questions policy offers the schema EEO modes with their schema labels', () => {
+    const eeo = applying.fields.find((f) => f.key === 'apply.eeo')
+    expect(eeo?.options?.map(([value]) => value)).toEqual([...EEO_MODES])
+    expect(eeo?.options).toEqual(EEO_OPTIONS.map(({ value, label }) => [value, label]))
   })
 
   test('the fields show only when demographic questions are answered from settings', () => {
