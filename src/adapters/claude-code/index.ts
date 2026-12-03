@@ -7,10 +7,12 @@ import { onPath } from '../common/path-lookup'
 import { skillPointers } from '../common/skills'
 import { mcpServer } from '../common/tool-server'
 import { homeLabel, userHomeOf } from '../common/workspace'
-import type { FileChange, HostAdapter, HostContext, ModelTiers } from '../host-adapter'
+import type { FileChange, HostAdapter, HostContext } from '../host-adapter'
 import { CLAUDE_BINARY, CLAUDE_BROWSE, claudeHeadless } from './headless'
+import { CLAUDE_MODELS } from './models'
 
 export * from './headless'
+export * from './models'
 
 function claudeMdPointer(ctx: HostContext): FileChange | null {
   const path = join(ctx.workspace, 'CLAUDE.md')
@@ -19,8 +21,6 @@ function claudeMdPointer(ctx: HostContext): FileChange | null {
   if (before === null || before === '') return planChange(path, '@AGENTS.md\n')
   return planChange(path, `${before}${before.endsWith('\n') ? '' : '\n'}\n@AGENTS.md\n`)
 }
-
-export const CLAUDE_MODELS: ModelTiers = { small: 'haiku', medium: 'sonnet', large: 'opus' }
 
 export const BROWSER_SITE_PERMISSION_STEP =
   'In Claude in Chrome, allow each job site when it asks for permission to act on that site.'

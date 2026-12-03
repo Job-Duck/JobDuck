@@ -1,21 +1,17 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { SKILLS } from '../assets'
-import { CLAUDE_MODELS } from '../adapters/claude-code'
-import { onPath } from '../adapters/common/path-lookup'
-import { mcpServer } from '../adapters/common/tool-server'
 import { HTTP_BAD_REQUEST } from '../http-status'
 import { MS_PER_MINUTE, MS_PER_SECOND } from '../time'
 import { ApiError } from './api'
 
 export const AGENT_PATH = '/api/agent'
 export const AUGMENT_PATH = '/api/agent/augment'
-export const AGENT_TOOL_PREFIX = 'mcp__jobduck__'
 export const AUGMENT_TOOLS = ['get_permissions', 'get_profile', 'list_profile_facts', 'save_profile_facts', 'update_profile_fact'] as const
 export const MAX_MESSAGE_CHARS = 8000
-export const DEFAULT_AGENT_COMMAND = ['claude']
 const DEFAULT_AGENT_TIMEOUT_MINUTES = 15
 export const DEFAULT_AGENT_TIMEOUT_MS = DEFAULT_AGENT_TIMEOUT_MINUTES * MS_PER_MINUTE
+export const NO_SESSION_HOST_MESSAGE = 'no agent that can run the Profile chat is set up'
 
 const KILL_GRACE_MS = 2000
 const EXIT_GRACE_MS = 5000
@@ -31,15 +27,42 @@ export type AgentEvent =
   | { type: 'done'; sessionId: string | null; denials: string[]; isError: boolean }
   | { type: 'error'; message: string }
 
+export type SessionEvent = Exclude<AgentEvent, { type: 'error' }>
+
+export type ChatModelTier = 'small' | 'medium' | 'large'
+
+export const AUGMENT_MODEL_TIER: ChatModelTier = 'large'
+
+export interface SessionTurn {
+  prompt: string
+  sessionId?: string
+  modelTier: ChatModelTier
+  tools: readonly string[]
+  systemPrompt: string
+}
+
+export interface SessionCommand {
+  argv: string[]
+  stdin: string
+}
+
+export interface SessionHost {
+  id: string
+  label: string
+  isAvailable(): boolean
+  command(turn: SessionTurn): SessionCommand
+  readLine(line: string): SessionEvent[] | null
+}
+
 export interface AgentOptions {
-  command?: string[]
+  host?: SessionHost
   timeoutMs?: number
 }
 
 export interface AgentStatus {
   available: boolean
-  host: 'claude'
-  label: 'Claude Code'
+  host: string
+  label: string
 }
 
 export interface AugmentTurn {
@@ -64,64 +87,19 @@ const PREAMBLE = [
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const bareTool = (name: string) => (name.startsWith(AGENT_TOOL_PREFIX) ? name.slice(AGENT_TOOL_PREFIX.length) : name)
-
 const stripFrontMatter = (text: string) => text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '').trimStart()
 
 export function augmentSystemPrompt(): string {
   return `${PREAMBLE}\n\n${stripFrontMatter(SKILLS.augment!)}`
 }
 
-export function augmentArgs(input: { home: string; workspace: string; sessionId?: string }): string[] {
-  const mcpConfig = JSON.stringify({ mcpServers: { jobduck: mcpServer({ home: input.home, workspace: input.workspace, dryRun: true }) } })
-  return [
-    '-p',
-    '--output-format', 'stream-json',
-    '--verbose',
-    '--include-partial-messages',
-    '--model', CLAUDE_MODELS.large,
-    '--permission-mode', 'dontAsk',
-    '--setting-sources', 'project',
-    '--strict-mcp-config',
-    '--mcp-config', mcpConfig,
-    '--tools', '',
-    '--allowedTools', AUGMENT_TOOLS.map((tool) => `${AGENT_TOOL_PREFIX}${tool}`).join(','),
-    '--append-system-prompt', augmentSystemPrompt(),
-    ...(input.sessionId === undefined ? [] : ['--resume', input.sessionId]),
-  ]
-}
-
-export function parseStreamLine(line: string): AgentEvent[] | null {
-  let data: unknown
-  try {
-    data = JSON.parse(line)
-  } catch {
-    return null
-  }
-  if (!isRecord(data)) return null
-  switch (data.type) {
-    case 'system':
-      return data.subtype === 'init' && typeof data.session_id === 'string' ? [{ type: 'session', sessionId: data.session_id }] : null
-    case 'stream_event': {
-      const event = data.event
-      if (!isRecord(event) || event.type !== 'content_block_delta' || !isRecord(event.delta)) return null
-      const { delta } = event
-      return delta.type === 'text_delta' && typeof delta.text === 'string' ? [{ type: 'text', text: delta.text }] : null
-    }
-    case 'assistant': {
-      const content = isRecord(data.message) && Array.isArray(data.message.content) ? data.message.content : []
-      const tools = content.flatMap((block): AgentEvent[] =>
-        isRecord(block) && block.type === 'tool_use' && typeof block.name === 'string' ? [{ type: 'tool', name: bareTool(block.name) }] : [])
-      return tools.length > 0 ? tools : null
-    }
-    case 'result': {
-      const denials = Array.isArray(data.permission_denials)
-        ? data.permission_denials.flatMap((denial) => (isRecord(denial) && typeof denial.tool_name === 'string' ? [bareTool(denial.tool_name)] : []))
-        : []
-      return [{ type: 'done', sessionId: typeof data.session_id === 'string' ? data.session_id : null, denials, isError: data.is_error === true }]
-    }
-    default:
-      return null
+export function augmentTurn(turn: AugmentTurn): SessionTurn {
+  return {
+    prompt: turn.message,
+    ...(turn.sessionId === undefined ? {} : { sessionId: turn.sessionId }),
+    modelTier: AUGMENT_MODEL_TIER,
+    tools: AUGMENT_TOOLS,
+    systemPrompt: augmentSystemPrompt(),
   }
 }
 
@@ -136,8 +114,8 @@ export function parseAugmentBody(body: unknown): AugmentTurn {
   return { message, sessionId }
 }
 
-export function agentStatus(options: AgentOptions | undefined, pathEnv?: string): AgentStatus {
-  return { available: (options?.command?.length ?? 0) > 0 || onPath('claude', pathEnv), host: 'claude', label: 'Claude Code' }
+export function agentStatus(host: SessionHost | undefined): AgentStatus {
+  return host ? { available: host.isAvailable(), host: host.id, label: host.label } : { available: false, host: '', label: '' }
 }
 
 const stderrTail = (stderr: string) => {
@@ -147,13 +125,18 @@ const stderrTail = (stderr: string) => {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-export function createAgent(context: { home: string; workspace: string; options?: AgentOptions }): Agent {
-  const command = context.options?.command?.length ? context.options.command : DEFAULT_AGENT_COMMAND
+export function createAgent(context: { workspace: string; options?: AgentOptions }): Agent {
+  const host = context.options?.host
   const timeoutMs = context.options?.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS
   let owner: object | null = null
   const running = new Set<() => void>()
 
   const run = (turn: AugmentTurn, emit: (event: AgentEvent) => void, signal: AbortSignal) => new Promise<void>((resolve) => {
+    if (!host) {
+      emit({ type: 'error', message: NO_SESSION_HOST_MESSAGE })
+      resolve()
+      return
+    }
     const token = {}
     owner = token
     const release = () => {
@@ -194,15 +177,18 @@ export function createAgent(context: { home: string; workspace: string; options?
       resolve()
     }
 
-    const [binary, ...prefix] = command
+    let stdin: string
     try {
-      child = spawn(binary!, [...prefix, ...augmentArgs({ home: context.home, workspace: context.workspace, sessionId: turn.sessionId })], {
+      const command = host.command(augmentTurn(turn))
+      const [binary, ...args] = command.argv
+      stdin = command.stdin
+      child = spawn(binary!, args, {
         cwd: context.workspace,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
       })
     } catch (error) {
-      end({ type: 'error', message: `could not start Claude Code: ${errorText(error)}` })
+      end({ type: 'error', message: `could not start ${host.label}: ${errorText(error)}` })
       settle()
       return
     }
@@ -210,21 +196,21 @@ export function createAgent(context: { home: string; workspace: string; options?
     running.add(onAbort)
 
     timers.push(setTimeout(() => {
-      end({ type: 'error', message: `Claude Code did not finish within ${Math.round(timeoutMs / MS_PER_SECOND)}s${stderrTail(stderr)}` })
+      end({ type: 'error', message: `${host.label} did not finish within ${Math.round(timeoutMs / MS_PER_SECOND)}s${stderrTail(stderr)}` })
       kill()
     }, timeoutMs))
     if (signal.aborted) onAbort()
     else signal.addEventListener('abort', onAbort, { once: true })
 
     proc.on('error', (error) => {
-      end({ type: 'error', message: `could not start Claude Code: ${error.message}${stderrTail(stderr)}` })
+      end({ type: 'error', message: `could not start ${host.label}: ${error.message}${stderrTail(stderr)}` })
       if (proc.pid === undefined) settle()
       else kill()
     })
     proc.on('close', (code, exitSignal) => {
       exited = true
       const how = code === null ? `was stopped (${exitSignal ?? 'signal'})` : `exited with code ${code}`
-      end({ type: 'error', message: `Claude Code ${how} without a result${stderrTail(stderr)}` })
+      end({ type: 'error', message: `${host.label} ${how} without a result${stderrTail(stderr)}` })
       settle()
     })
 
@@ -234,7 +220,7 @@ export function createAgent(context: { home: string; workspace: string; options?
     })
     createInterface({ input: proc.stdout!, crlfDelay: Infinity }).on('line', (line) => {
       if (ended) return
-      for (const event of parseStreamLine(line) ?? []) {
+      for (const event of host.readLine(line) ?? []) {
         if (ended) return
         if (event.type !== 'done') {
           emit(event)
@@ -247,14 +233,14 @@ export function createAgent(context: { home: string; workspace: string; options?
     })
 
     proc.stdin!.on('error', () => undefined)
-    proc.stdin!.end(turn.message)
+    proc.stdin!.end(stdin)
   })
 
   return {
     get busy() {
       return owner !== null
     },
-    status: () => agentStatus(context.options),
+    status: () => agentStatus(host),
     run,
     stop: () => {
       for (const abort of running) abort()

@@ -40,6 +40,7 @@ export const gemini: HostAdapter<'gemini'> = {
     command: ({ prompt }) => ({ argv: ['gemini', '-p', prompt] }),
     readResult: null,
     toolNames: null,
+    streamed: null,
   },
   whatIsLeft: () => [],
 }

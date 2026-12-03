@@ -1,6 +1,8 @@
 import { resolve } from 'node:path'
 import type { HostContext } from '../host-adapter'
 
+export const TOOL_SERVER_NAME = 'jobduck'
+
 export const MCP_SERVER = { command: 'jobduck', args: ['mcp'] }
 
 export interface McpServerEntry {

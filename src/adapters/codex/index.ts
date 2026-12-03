@@ -100,6 +100,7 @@ export const codex: HostAdapter<'codex'> = {
     command: ({ prompt }) => ({ argv: ['codex', 'exec', prompt] }),
     readResult: null,
     toolNames: null,
+    streamed: null,
   },
   whatIsLeft: (ctx) => (isWorkspaceLocal(ctx) ? [{ text: CODEX_TRUST_NOTE, atInstall: true }] : []),
 }

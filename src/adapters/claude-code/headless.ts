@@ -1,7 +1,8 @@
 import type {
   BrowseCapability, BrowserOption, HeadlessField, HeadlessRequest, HeadlessResult, HeadlessRun, HeadlessSessionInit,
-  HeadlessStopReason,
+  HeadlessStopReason, SessionEvent, StreamedField, StreamedRequest, StreamedRun,
 } from '../host-adapter'
+import { CLAUDE_MODELS } from './models'
 
 export const CLAUDE_BINARY = 'claude'
 
@@ -18,9 +19,15 @@ export const CLAUDE_FLAGS = {
   appendSystemPrompt: '--append-system-prompt',
   resume: '--resume',
   endOfOptions: '--',
+  includePartialMessages: '--include-partial-messages',
+  model: '--model',
+  permissionMode: '--permission-mode',
+  tools: '--tools',
 } as const
 
 export const CLAUDE_JSON_OUTPUT = 'json'
+export const CLAUDE_STREAM_OUTPUT = 'stream-json'
+export const CLAUDE_NEVER_ASK_MODE = 'dontAsk'
 export const CLAUDE_ISOLATED_SETTING_SOURCES = 'project'
 export const CLAUDE_FILE_TOOLS = ['Read', 'Write', 'Edit', 'Glob'] as const
 export const CLAUDE_COST_CAP_SUBTYPE = 'error_max_budget_usd'
@@ -121,6 +128,80 @@ export function readClaudeResult(stdout: string): HeadlessResult {
   }
 }
 
+const STREAMED_FIELDS: readonly StreamedField[] = [
+  'prompt', 'promptOnStdin', 'timeoutMs', 'modelTier', 'neverAsk', 'isolateSettings', 'toolServers', 'builtInTools', 'allowedTools',
+  'systemNote', 'resumeSessionId',
+]
+
+function streamedOptions(request: StreamedRequest): string[] {
+  return [
+    CLAUDE_FLAGS.outputFormat, CLAUDE_STREAM_OUTPUT, CLAUDE_FLAGS.verbose, CLAUDE_FLAGS.includePartialMessages,
+    ...(request.modelTier === undefined ? [] : [CLAUDE_FLAGS.model, CLAUDE_MODELS[request.modelTier]]),
+    ...(request.neverAsk ? [CLAUDE_FLAGS.permissionMode, CLAUDE_NEVER_ASK_MODE] : []),
+    ...(request.isolateSettings ? [CLAUDE_FLAGS.settingSources, CLAUDE_ISOLATED_SETTING_SOURCES] : []),
+    ...(request.toolServers === undefined
+      ? []
+      : [CLAUDE_FLAGS.strictToolServers, CLAUDE_FLAGS.toolServerConfig, JSON.stringify({ mcpServers: request.toolServers })]),
+    ...(request.builtInTools === undefined ? [] : [CLAUDE_FLAGS.tools, request.builtInTools.join(',')]),
+    ...(request.allowedTools === undefined ? [] : [CLAUDE_FLAGS.allowedTools, request.allowedTools.join(',')]),
+    ...(request.systemNote === undefined ? [] : [CLAUDE_FLAGS.appendSystemPrompt, request.systemNote]),
+    ...(request.resumeSessionId === undefined ? [] : [CLAUDE_FLAGS.resume, request.resumeSessionId]),
+  ]
+}
+
+const isRecord = (value: unknown): value is Message =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+export function readClaudeStreamLine(line: string, toolServer: string): SessionEvent[] | null {
+  let data: unknown
+  try {
+    data = JSON.parse(line)
+  } catch {
+    return null
+  }
+  if (!isRecord(data)) return null
+  const prefix = toolServerTool(toolServer, '')
+  const bareTool = (name: string) => (name.startsWith(prefix) ? name.slice(prefix.length) : name)
+  switch (data.type) {
+    case 'system':
+      return data.subtype === 'init' && typeof data.session_id === 'string' ? [{ type: 'session', sessionId: data.session_id }] : null
+    case 'stream_event': {
+      const event = data.event
+      if (!isRecord(event) || event.type !== 'content_block_delta' || !isRecord(event.delta)) return null
+      const { delta } = event
+      return delta.type === 'text_delta' && typeof delta.text === 'string' ? [{ type: 'text', text: delta.text }] : null
+    }
+    case 'assistant': {
+      const content = isRecord(data.message) && Array.isArray(data.message.content) ? data.message.content : []
+      const tools = content.flatMap((block): SessionEvent[] =>
+        isRecord(block) && block.type === 'tool_use' && typeof block.name === 'string' ? [{ type: 'tool', name: bareTool(block.name) }] : [])
+      return tools.length > 0 ? tools : null
+    }
+    case 'result': {
+      const denials = Array.isArray(data.permission_denials)
+        ? data.permission_denials.flatMap((denial) => (isRecord(denial) && typeof denial.tool_name === 'string' ? [bareTool(denial.tool_name)] : []))
+        : []
+      return [{ type: 'done', sessionId: typeof data.session_id === 'string' ? data.session_id : null, denials, isError: data.is_error === true }]
+    }
+    default:
+      return null
+  }
+}
+
+export const claudeStreamed: StreamedRun = {
+  binary: CLAUDE_BINARY,
+  supports: STREAMED_FIELDS,
+  command: (request) => ({
+    argv: [
+      CLAUDE_BINARY, CLAUDE_FLAGS.print, ...streamedOptions(request),
+      ...(request.promptOnStdin ? [] : [CLAUDE_FLAGS.endOfOptions, request.prompt]),
+    ],
+    ...(request.promptOnStdin ? { stdin: request.prompt } : {}),
+    ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
+  }),
+  readLine: readClaudeStreamLine,
+}
+
 export const claudeHeadless: HeadlessRun = {
   supports: ALL_FIELDS,
   command: (request) => {
@@ -134,4 +215,5 @@ export const claudeHeadless: HeadlessRun = {
   },
   readResult: readClaudeResult,
   toolNames: { toolServer: toolServerTool, files: CLAUDE_FILE_TOOLS },
+  streamed: claudeStreamed,
 }

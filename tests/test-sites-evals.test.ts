@@ -964,7 +964,7 @@ describe('cases on a host that lacks a capability', () => {
   const FAKE_HOST_ID = 'fake-host'
   const promptOnlyHost: HostAdapter = {
     ...claudeCode, id: FAKE_HOST_ID, label: 'Fake Host', capabilities: ['headless'], browse: null,
-    headless: { supports: ['prompt'], command: ({ prompt }) => ({ argv: [FAKE_HOST_ID, prompt] }), readResult: null, toolNames: null },
+    headless: { supports: ['prompt'], command: ({ prompt }) => ({ argv: [FAKE_HOST_ID, prompt] }), readResult: null, toolNames: null, streamed: null },
   }
   const noResumeHost: HostAdapter = {
     ...claudeCode,
