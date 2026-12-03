@@ -5,9 +5,9 @@ import type { DashboardView } from '../dashboard/server'
 import { openDb } from '../db/client'
 import { importLegacyProfile } from '../db/profile-migration'
 import { migrate, pendingMigrations } from '../db/migrate'
-import {
-  type FileChange, type Host, type HostContext, allHosts, hostById, isWorkspaceLocal, userHomeOf,
-} from '../hosts'
+import { isWorkspaceLocal, userHomeOf } from '../adapters/common/workspace'
+import type { FileChange, HostAdapter, HostContext } from '../adapters/host-adapter'
+import { adapterById, detectedAdapters } from '../adapters/registry'
 import {
   HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, PRIVATE_FILE_MODE, dbPath, discoverHome, ensureHome, findHome, installSkills,
   installedSkillsPath, resolveWorkspace, skillNames, skillsUpToDate,
@@ -43,9 +43,9 @@ async function promptYesNo(question: string): Promise<boolean> {
   }
 }
 
-export function selectHosts(ctx: HostContext, names?: string[]): Host[] {
-  if (names && names.length > 0) return [...new Set(names)].map(hostById)
-  return allHosts().filter((host) => host.detect(ctx))
+export function selectHosts(ctx: HostContext, names?: string[]): HostAdapter[] {
+  if (names && names.length > 0) return [...new Set(names)].map(adapterById)
+  return detectedAdapters(ctx)
 }
 
 function dedupe(changes: FileChange[]): FileChange[] {
@@ -149,8 +149,6 @@ export function chooseHome(ctx: WorkspaceContext, flag?: string): string | undef
 export const workspaceLine = (given: string, workspace: string) =>
   `Workspace: ${workspace}${workspace === given ? '' : ` (holds ${HOME_DIR}/)`}`
 
-export const CODEX_TRUST_NOTE = 'Codex reads .codex/config.toml only in trusted projects: trust this folder when Codex asks.'
-
 export const DEDICATED_TIP = [
   'Tip: Job Duck works best in a folder of its own, where your CVs, cover letters, imports and the',
   "agent's notes stay together. This folder looks like a code project or your home folder, so no",
@@ -175,7 +173,7 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
   const folders = missingFolders(ctx)
   const steps = homePlan(home, local, show)
   if (folders.length > 0) steps.push(`create ${folders.map((folder) => `${folder}/`).join(', ')} for your documents`)
-  const changes = dedupe(hosts.flatMap((host) => host.register(ctx)))
+  const changes = dedupe(hosts.flatMap((host) => host.install.register(ctx)))
 
   out(`Job Duck home: ${show(home)}`)
   out(workspaceLine(given, workspace))
@@ -227,14 +225,14 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
   } finally {
     db.close()
   }
-  const written = dedupe(hosts.flatMap((host) => host.register({ ...ctx, dryRun: false })))
+  const written = dedupe(hosts.flatMap((host) => host.install.register({ ...ctx, dryRun: false })))
   for (const folder of folders) mkdirSync(join(ctx.workspace, folder), { recursive: true })
   for (const path of created) out(`created ${show(path)}`)
   out(`installed ${skills.length} skills to ${show(installedSkillsPath(home))}`)
   if (applied.length > 0) out(`applied migrations ${applied.join(', ')}`)
   for (const line of planLines(written, ctx, 'past')) out(line)
   if (folders.length > 0) out(`created ${folders.map((folder) => `${folder}/`).join(', ')}`)
-  if (local && hosts.some((host) => host.id === 'codex')) out(CODEX_TRUST_NOTE)
+  for (const step of hosts.flatMap((host) => host.whatIsLeft(ctx))) if (step.atInstall) out(step.text)
   if (hosts.length > 0) await finishSetup(ctx, isTTY, options, out)
   return 0
 }

@@ -2,7 +2,7 @@ import { accessSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, o
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import type { Subprocess } from 'bun'
-import { HOST_IDS } from '../src/hosts'
+import { HOST_IDS } from '../src/adapters/registry'
 import { HTTP_FORBIDDEN, HTTP_OK } from '../src/http-status'
 import { skillNames } from '../src/paths'
 import { SIGNAL_EXIT_CODES, createChecks, isFile, lines, show } from './lib/check'

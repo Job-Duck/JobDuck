@@ -1,5 +1,5 @@
 import { type ScheduleSettings, readStoredPermissions } from '../config/permissions'
-import { type HostId, allHosts } from '../hosts'
+import { type HostId, defaultHostId } from '../adapters/registry'
 import { permissionsPath } from '../paths'
 
 export interface EffectiveSchedule {
@@ -11,24 +11,12 @@ export interface EffectiveSchedule {
   host_set: boolean
 }
 
-/** The first host registered for the workspace (its MCP entry is in place), else Claude Code. */
-export function defaultHost(workspace: string, home: string, userHome?: string): HostId {
-  const ctx = { workspace, home, userHome, dryRun: true }
-  return allHosts().find((host) => {
-    try {
-      return host.isRegistered(ctx)
-    } catch {
-      return false
-    }
-  })?.id ?? 'claude'
-}
-
 export function effectiveSchedule(settings: ScheduleSettings, workspace: string, home: string, userHome?: string): EffectiveSchedule {
   return {
     enabled: settings.enabled,
     time: settings.time,
     mode: settings.mode,
-    host: settings.host ?? defaultHost(workspace, home, userHome),
+    host: settings.host ?? defaultHostId({ workspace, home, userHome, dryRun: true }),
     host_set: settings.host !== undefined,
   }
 }

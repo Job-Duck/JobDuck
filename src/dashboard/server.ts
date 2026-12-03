@@ -171,7 +171,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
   const db = openDb(dbPath(home))
   migrate(db)
   importLegacyProfile(db, home)
-  const agent = createAgent({ home, workspace: options.workspace ?? process.cwd(), options: options.agent })
+  const agent = createAgent({ workspace: options.workspace ?? process.cwd(), options: options.agent })
   const sync = createDashboardSync({ ...options.sync, db, home, out })
 
   let origin = ''

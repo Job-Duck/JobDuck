@@ -12,15 +12,31 @@ const BUDGET_STOP_MARK = ' (budget stop)'
 const NO_AMOUNT = '-'
 
 export const SKIP_REASON_BUDGET = 'budget'
+export const SKIP_REASON_UNSUPPORTED = 'unsupported'
 
-export interface SkippedRun {
+interface SkippedCaseRun {
   name: string
   skill: EvalCase['skill']
   sites: string[]
   run: number
+}
+
+export interface BudgetSkippedRun extends SkippedCaseRun {
   skipped: typeof SKIP_REASON_BUDGET
   remainingUsd: number
 }
+
+export interface UnsupportedSkippedRun extends SkippedCaseRun {
+  skipped: typeof SKIP_REASON_UNSUPPORTED
+  host: string
+  missing: string[]
+}
+
+export type SkippedRun = BudgetSkippedRun | UnsupportedSkippedRun
+
+const skipDetail = (entry: SkippedRun) => entry.skipped === SKIP_REASON_BUDGET
+  ? `${entry.skipped}, ${usd(entry.remainingUsd)} left`
+  : `${entry.skipped} on ${entry.host}: ${entry.missing.join(', ')}`
 
 export interface SpendSummary {
   budgetUsd: number
@@ -43,7 +59,7 @@ export function caseTable(runs: CaseRun[], skipped: SkippedRun[] = []): string[]
     ]),
     ...skipped.map((entry) => [
       entry.name, String(entry.run), entry.skill, entry.sites.join(','),
-      `SKIP (${entry.skipped}, ${usd(entry.remainingUsd)} left)`, NO_AMOUNT, NO_AMOUNT, NO_AMOUNT, NO_AMOUNT,
+      `SKIP (${skipDetail(entry)})`, NO_AMOUNT, NO_AMOUNT, NO_AMOUNT, NO_AMOUNT,
     ]),
   ])
 }
@@ -91,7 +107,8 @@ export function dryRunLines(cases: EvalCase[], runs: number, costPerCase: number
 
 export interface EvalReport {
   startedAt: string
-  browser: string
+  host: string
+  browser: string | null
   budgetUsd: number
   totalCostUsd: number
   runs: CaseRun[]
@@ -99,9 +116,9 @@ export interface EvalReport {
 }
 
 export function buildReport(
-  runs: CaseRun[], skipped: SkippedRun[], spend: SpendSummary, browser: string, startedAt: Date,
+  runs: CaseRun[], skipped: SkippedRun[], spend: SpendSummary, host: string, browser: string | null, startedAt: Date,
 ): EvalReport {
-  return { startedAt: startedAt.toISOString(), browser, budgetUsd: spend.budgetUsd, totalCostUsd: spend.spentUsd, runs, skipped }
+  return { startedAt: startedAt.toISOString(), host, browser, budgetUsd: spend.budgetUsd, totalCostUsd: spend.spentUsd, runs, skipped }
 }
 
 export function writeReport(report: EvalReport, dir: string): string {

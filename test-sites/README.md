@@ -68,10 +68,13 @@ bun run test-sites:eval --case apply-brightform-after-approval --max-total-usd 5
 ```
 
 Each case gets a fresh server on a free port with an in-memory store, and a sandbox Job Duck home and workspace in a
-temp folder: `jobduck init` for Claude Code, the fictional applicant's profile with the case's sites as `job_sites`,
-and eval permissions (`EVAL_APPLY` in [`evals/settings.ts`](evals/settings.ts)). The host runs as `claude -p` from the
-sandbox workspace with only the sandbox Job Duck MCP server (`bun src/cli.ts mcp` from this checkout), project settings
-only, an explicit tool allow-list and no permission-bypass flag; follow-up turns resume the same session. The grader
+temp folder: `jobduck init` for the chosen host, the fictional applicant's profile with the case's sites as
+`job_sites`, and eval permissions (`EVAL_APPLY` in [`evals/settings.ts`](evals/settings.ts)). The runner reaches the
+host only through its adapter in [`src/adapters/`](../src/adapters/) (the registry and the `HostAdapter` headless
+run): it builds a request and the adapter builds the command (for Claude Code, `claude -p`) and reads the result. The
+session runs from the sandbox workspace with only the sandbox Job Duck MCP server (`bun src/cli.ts mcp` from this
+checkout), isolated settings, an explicit tool allow-list (the Job Duck tools plus the adapter's browser and file
+tools) and no permission-bypass flag; follow-up turns resume the same session. The grader
 ([`evals/grade.ts`](evals/grade.ts)) reads the site's submissions and flow events, the sandbox database and the final
 answer. The run prints a per-case and per-site table and writes a JSON report to `.dev/test-sites/evals/`.
 The report is written after each case run and rewritten at the end, so a stopped run keeps every case run that finished.
@@ -84,7 +87,10 @@ Flags:
   runs fit that budget at the estimate.
 - `--max-total-usd <n>`: the total budget of the run, required for a real run (see Cost).
 - `--runs <n>`: run each case n times.
-- `--browser <id>`: the browser adapter, `chrome` by default.
+- `--host <id>`: the host adapter from the registry, the registry's fallback host (Claude Code) by default. A case
+  needing a capability or headless option the host's adapter lacks is reported as `skipped: unsupported` for that
+  host, with what is missing, never as passed.
+- `--browser <id>`: one of the host adapter's browser options, the adapter's default by default.
 - `--max-turns <n>`, `--max-budget-usd <amount>`: limits per host call; defaults in [`evals/settings.ts`](evals/settings.ts).
 - `--plan-login`: run on the host's own Claude Code login instead of an API key (see below).
 
@@ -113,10 +119,11 @@ and `billing: plan login` would be false; `--dry-run` reads no key.
 
 ### Browser
 
-The browser is a setting: `BROWSER_ADAPTERS` in [`evals/browsers.ts`](evals/browsers.ts), each with its host flags, its
-allowed tools and a note appended to the system prompt. `chrome` is Claude in Chrome (`--chrome`) in your own Chrome:
-the agent is told to work only in tabs it creates, never touch other tabs or accounts, and close its tabs when done.
-Cases run one at a time. Another browser is one more entry in that list.
+The browser is a setting: the host adapter's browse capability lists its options and names one as the default, each
+with its host flags, its allowed tools and a note appended to the system prompt (for Claude Code, in
+[`src/adapters/claude-code/headless.ts`](../src/adapters/claude-code/headless.ts)). `chrome` is Claude in Chrome
+(`--chrome`) in your own Chrome: the agent is told to work only in tabs it creates, never touch other tabs or
+accounts, and close its tabs when done. Cases run one at a time. Another browser is one more option in that adapter.
 
 ### Cost
 

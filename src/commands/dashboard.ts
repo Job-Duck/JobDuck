@@ -1,5 +1,11 @@
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { onPath } from '../adapters/common/path-lookup'
+import { TOOL_SERVER_NAME, mcpServer } from '../adapters/common/tool-server'
+import { streamedCommand } from '../adapters/headless'
+import type { HostAdapter } from '../adapters/host-adapter'
+import { allAdapters } from '../adapters/registry'
+import type { SessionHost } from '../dashboard/agent'
 import {
   DASHBOARD_HOST, DASHBOARD_VIEWS, DEFAULT_PORT, MAX_PORT, type Dashboard, type DashboardView, openBrowser, pageUrl, startDashboard,
 } from '../dashboard/server'
@@ -45,6 +51,46 @@ export interface DashboardCommandOptions {
   stop?: Promise<void>
   out?: (line: string) => void
   err?: (line: string) => void
+}
+
+export interface SessionHostOptions {
+  home: string
+  workspace: string
+  adapters?: readonly HostAdapter[]
+  command?: string[]
+  pathEnv?: string
+}
+
+export function chatSessionHost(options: SessionHostOptions): SessionHost | undefined {
+  const adapter = (options.adapters ?? allAdapters()).find((candidate) => candidate.headless.streamed && candidate.headless.toolNames)
+  const streamed = adapter?.headless.streamed
+  const toolNames = adapter?.headless.toolNames
+  if (!adapter || !streamed || !toolNames) return undefined
+  const override = options.command?.length ? options.command : undefined
+  const toolServers = { [TOOL_SERVER_NAME]: mcpServer({ home: options.home, workspace: options.workspace, dryRun: true }) }
+  return {
+    id: adapter.id,
+    label: adapter.label,
+    isAvailable: () => override !== undefined || onPath(streamed.binary, options.pathEnv),
+    command: (turn) => {
+      const built = streamedCommand(adapter, {
+        prompt: turn.prompt,
+        promptOnStdin: true,
+        modelTier: turn.modelTier,
+        neverAsk: true,
+        isolateSettings: true,
+        toolServers,
+        builtInTools: [],
+        allowedTools: turn.tools.map((tool) => toolNames.toolServer(TOOL_SERVER_NAME, tool)),
+        systemNote: turn.systemPrompt,
+        ...(turn.sessionId === undefined ? {} : { resumeSessionId: turn.sessionId }),
+      })
+      if (!built.ok) throw new Error(`${adapter.label} does not support ${built.unsupported.join(', ')} for a chat turn`)
+      const [binary, ...args] = built.command.argv
+      return { argv: override ? [...override, ...args] : [binary!, ...args], stdin: built.command.stdin ?? '' }
+    },
+    readLine: (line) => streamed.readLine(line, TOOL_SERVER_NAME),
+  }
 }
 
 const PROBE_MS = 1000
@@ -213,7 +259,8 @@ export async function runDashboard(options: DashboardCommandOptions = {}): Promi
     }
   }
 
-  const start = (listen: number) => startDashboard({ home, workspace, port: listen, open: options.open ?? true, view, out: err })
+  const agent = { host: chatSessionHost({ home, workspace }) }
+  const start = (listen: number) => startDashboard({ home, workspace, port: listen, open: options.open ?? true, view, out: err, agent })
   let dashboard: Dashboard
   try {
     dashboard = await start(port)

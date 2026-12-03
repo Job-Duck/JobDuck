@@ -1,11 +1,15 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse, stringify } from 'smol-toml'
-import {
-  type Host, type HostContext, type McpServerEntry, MCP_SERVER, applyChanges, homeLabel, isWorkspaceLocal, mcpServer, onPath,
-  planChange, readText, skillPointers, userHomeOf,
-} from './index'
-import { agentsPointer } from './claude-code'
+import { agentsPointer } from '../common/agents-file'
+import { applyChanges, planChange, readText } from '../common/files'
+import { onPath } from '../common/path-lookup'
+import { skillPointers } from '../common/skills'
+import { MCP_SERVER, type McpServerEntry, mcpServer } from '../common/tool-server'
+import { homeLabel, isWorkspaceLocal, userHomeOf } from '../common/workspace'
+import type { HostAdapter, HostContext } from '../host-adapter'
+
+export const CODEX_TRUST_NOTE = 'Codex reads .codex/config.toml only in trusted projects: trust this folder when Codex asks.'
 
 const globalConfigToml = (ctx: HostContext) => join(userHomeOf(ctx), '.codex', 'config.toml')
 const codexConfigPath = (ctx: HostContext) =>
@@ -71,20 +75,32 @@ export function mergeCodexConfig(before: string | null, entry: McpServerEntry = 
   return `${stringify({ ...config, mcp_servers: { ...servers, jobduck: entry } })}\n`
 }
 
-export const codex: Host = {
+export const codex: HostAdapter<'codex'> = {
   id: 'codex',
   label: 'Codex CLI',
-  configPath: codexConfigPath,
   detect: (ctx) => existsSync(globalConfigToml(ctx)) || existsSync(codexConfigPath(ctx)) || onPath('codex', ctx.pathEnv),
-  isRegistered: (ctx) => {
-    const config = tryParse(readText(codexConfigPath(ctx)) ?? '')
-    return config !== undefined && registeredServer(config) !== undefined
+  install: {
+    configPath: codexConfigPath,
+    isRegistered: (ctx) => {
+      const config = tryParse(readText(codexConfigPath(ctx)) ?? '')
+      return config !== undefined && registeredServer(config) !== undefined
+    },
+    register: (ctx) =>
+      applyChanges([
+        planChange(codexConfigPath(ctx), mergeCodexConfig(readText(codexConfigPath(ctx)), mcpServer(ctx))),
+        agentsPointer(ctx),
+        ...skillPointers(join(ctx.workspace, '.agents', 'skills'), homeLabel(ctx), null),
+      ], ctx.dryRun),
   },
-  register: (ctx) =>
-    applyChanges([
-      planChange(codexConfigPath(ctx), mergeCodexConfig(readText(codexConfigPath(ctx)), mcpServer(ctx))),
-      agentsPointer(ctx),
-      ...skillPointers(join(ctx.workspace, '.agents', 'skills'), homeLabel(ctx)),
-    ], ctx.dryRun),
-  headless: (prompt) => ['codex', 'exec', prompt],
+  models: null,
+  capabilities: ['headless'],
+  browse: null,
+  headless: {
+    supports: ['prompt'],
+    command: ({ prompt }) => ({ argv: ['codex', 'exec', prompt] }),
+    readResult: null,
+    toolNames: null,
+    streamed: null,
+  },
+  whatIsLeft: (ctx) => (isWorkspaceLocal(ctx) ? [{ text: CODEX_TRUST_NOTE, atInstall: true }] : []),
 }

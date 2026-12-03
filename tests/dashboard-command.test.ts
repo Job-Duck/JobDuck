@@ -4,6 +4,7 @@ import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import { type DashboardRecord, launchDashboard, liveDashboard, restartDashboard, runDashboard } from '../src/commands/dashboard'
+import { allAdapters } from '../src/adapters/registry'
 import { DEFAULT_PORT, startDashboard } from '../src/dashboard/server'
 import { dashboardStatePath, ensureHome } from '../src/paths'
 
@@ -45,6 +46,16 @@ test('a foreground dashboard records itself in dashboard.json and removes it on 
   stop()
   expect(await running).toBe(0)
   expect(existsSync(dashboardStatePath(box.home))).toBe(false)
+})
+
+test('a foreground dashboard runs its chat on the first adapter with a streamed run', async () => {
+  const { stop, stopped } = stopper()
+  const running = runDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, stop: stopped, out, err: quiet })
+  const record = await waitForRecord(box.home)
+  const streaming = allAdapters().find((adapter) => adapter.headless.streamed !== null)!
+  expect(await (await fetch(`${record.url}/api/agent`)).json()).toMatchObject({ host: streaming.id, label: streaming.label })
+  stop()
+  expect(await running).toBe(0)
 })
 
 test('--background reuses a live recorded dashboard without spawning', async () => {

@@ -2,9 +2,10 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
+import { type SessionHostOptions, chatSessionHost } from '../src/commands/dashboard'
 import {
-  AUGMENT_TOOLS, MAX_MESSAGE_CHARS, type AgentEvent, type AgentOptions, agentStatus, augmentArgs, augmentSystemPrompt, parseAugmentBody,
-  parseStreamLine,
+  AUGMENT_TOOLS, MAX_MESSAGE_CHARS, NO_SESSION_HOST_MESSAGE, type AgentEvent, type SessionHost, agentStatus, augmentSystemPrompt,
+  augmentTurn, createAgent, parseAugmentBody,
 } from '../src/dashboard/agent'
 import { ApiError } from '../src/dashboard/api'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
@@ -30,7 +31,11 @@ afterEach(async () => {
 
 const fake = (...modes: string[]) => [process.execPath, FIXTURE, `--fake-out=${out}`, ...modes]
 
-const start = async (agent: AgentOptions) => {
+const sessionHost = (options: Partial<SessionHostOptions> = {}): SessionHost =>
+  chatSessionHost({ home: box.home, workspace: box.workspace, ...options })!
+
+const start = async ({ command, timeoutMs }: { command: string[]; timeoutMs?: number }) => {
+  const agent = { host: sessionHost({ command }), timeoutMs }
   dash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined, agent })
   return dash
 }
@@ -89,9 +94,10 @@ const waitFor = async (check: () => boolean | Promise<boolean>, ms = 5000) => {
   }
 }
 
-const turnArgs = (sessionId?: string) => augmentArgs({ home: box.home, workspace: box.workspace, sessionId })
+const turnArgs = (sessionId?: string) =>
+  sessionHost().command(augmentTurn({ message: 'x', ...(sessionId === undefined ? {} : { sessionId }) })).argv.slice(1)
 
-test('augmentArgs builds exactly the allowlisted argv', () => {
+test('a chat turn builds exactly the allowlisted argv', () => {
   const args = turnArgs()
   const mcpConfig = JSON.stringify({ mcpServers: { jobduck: { command: 'jobduck', args: ['mcp'], env: { JOBDUCK_HOME: resolve(box.home) } } } })
   expect(args).toEqual([
@@ -113,7 +119,7 @@ test('augmentArgs builds exactly the allowlisted argv', () => {
   expect(args).not.toContain('--resume')
 })
 
-test('augmentArgs appends --resume only when a sessionId is given', () => {
+test('a chat turn appends --resume only when a sessionId is given', () => {
   const args = turnArgs(OTHER_SESSION_ID)
   expect(args.slice(0, -2)).toEqual(turnArgs())
   expect(args.slice(-2)).toEqual(['--resume', OTHER_SESSION_ID])
@@ -128,7 +134,9 @@ test('the system prompt is the dashboard preamble plus the augment skill without
   expect(prompt).not.toMatch(/^---$|^model: large$|^name: augment$/m)
 })
 
-test('parseStreamLine maps the stream-json lines it knows', () => {
+const parseStreamLine = (line: string) => sessionHost().readLine(line)
+
+test('the session host maps the stream-json lines it knows', () => {
   const line = (value: unknown) => parseStreamLine(JSON.stringify(value))
   expect(line({ type: 'system', subtype: 'init', session_id: FAKE_SESSION_ID })).toEqual([{ type: 'session', sessionId: FAKE_SESSION_ID }])
   expect(line({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hi' } } }))
@@ -146,7 +154,7 @@ test('parseStreamLine maps the stream-json lines it knows', () => {
   expect(line({ type: 'result', is_error: true })).toEqual([{ type: 'done', sessionId: null, denials: [], isError: true }])
 })
 
-test('parseStreamLine returns null for unknown types, assistant text and malformed JSON', () => {
+test('the session host returns null for unknown types, assistant text and malformed JSON', () => {
   const line = (value: unknown) => parseStreamLine(JSON.stringify(value))
   expect(line({ type: 'user', message: { content: [{ type: 'tool_result' }] } })).toBeNull()
   expect(line({ type: 'system', subtype: 'compact_boundary' })).toBeNull()
@@ -170,12 +178,38 @@ test('parseAugmentBody accepts only a message and an optional UUID sessionId', (
 })
 
 test('agentStatus is available with a configured command or claude on PATH', () => {
-  expect(agentStatus(undefined, '')).toEqual({ available: false, host: 'claude', label: 'Claude Code' })
-  expect(agentStatus({ command: fake() }, '').available).toBe(true)
+  expect(agentStatus(sessionHost({ pathEnv: '' }))).toEqual({ available: false, host: 'claude', label: 'Claude Code' })
+  expect(agentStatus(sessionHost({ command: fake(), pathEnv: '' })).available).toBe(true)
   const bin = join(box.root, 'bin')
   mkdirSync(bin)
   writeFileSync(join(bin, process.platform === 'win32' ? 'claude.exe' : 'claude'), '')
-  expect(agentStatus(undefined, bin).available).toBe(true)
+  expect(agentStatus(sessionHost({ pathEnv: bin })).available).toBe(true)
+})
+
+test('the chat turn writes the message to stdin', () => {
+  expect(sessionHost().command(augmentTurn({ message: 'Augment my Acme role.' })).stdin).toBe('Augment my Acme role.')
+})
+
+test('with no adapter providing a streamed run there is no session host', () => {
+  const streamless = chatSessionHost({ home: box.home, workspace: box.workspace, adapters: [] })
+  expect(streamless).toBeUndefined()
+})
+
+test('without a session host the chat reports unavailable and a turn emits an error', async () => {
+  expect(agentStatus(undefined)).toEqual({ available: false, host: '', label: '' })
+  const agent = createAgent({ workspace: box.workspace })
+  expect(agent.status()).toEqual({ available: false, host: '', label: '' })
+  const events: AgentEvent[] = []
+  await agent.run({ message: 'hi' }, (event) => events.push(event), new AbortController().signal)
+  expect(events).toEqual([{ type: 'error', message: NO_SESSION_HOST_MESSAGE }])
+  expect(agent.busy).toBe(false)
+
+  dash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined })
+  expect(await (await fetch(`${dash.url}/api/agent`)).json()).toEqual({ available: false, host: '', label: '' })
+  const res = await post({ message: 'hi' })
+  expect(res.status).toBe(200)
+  expect(await collect(res)).toEqual([{ type: 'error', message: NO_SESSION_HOST_MESSAGE }])
+  expect(existsSync(out)).toBe(false)
 })
 
 test('GET /api/agent reports the agent', async () => {
