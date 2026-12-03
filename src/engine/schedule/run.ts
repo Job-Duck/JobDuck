@@ -7,7 +7,7 @@ import {
   type ScheduledRun, finishRun, lastSuccessfulRun, runCounts, startRun,
 } from '../db/scheduled-runs'
 import { readStoredPermissions } from '../permissions/permissions'
-import { adapterById } from '../../adapters/registry'
+import { hostDirectory } from '../common/host-directory'
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, dbPath, permissionsPath } from '../common/paths'
 import { MS_PER_DAY, MS_PER_MINUTE } from '../common/time'
 import { readSchedule } from './settings'
@@ -164,7 +164,7 @@ export async function scheduledRun(options: ScheduleRunOptions): Promise<Schedul
   log(intro)
 
   const session = async (prompt: string, budgetMs: number): Promise<{ exitCode: number | null; error: string | null }> => {
-    const { argv } = adapterById(settings.host).headless.command({ prompt })
+    const argv = hostDirectory().headlessArgv(settings.host, prompt)
     log(`prompt: ${argv.at(-1)}`)
     try {
       const result = await options.runHost(argv, {

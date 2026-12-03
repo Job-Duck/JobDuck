@@ -2,7 +2,8 @@ import { parseArgs } from 'node:util'
 import { TEST_SITES_PUBLIC_DIR, buildClientIfMissing } from '../main'
 import { browserOption } from '../../src/adapters/headless'
 import type { HostAdapter } from '../../src/adapters/host-adapter'
-import { FALLBACK_HOST_ID, adapterById } from '../../src/adapters/registry'
+import { FALLBACK_HOST_ID, HOST_DIRECTORY, adapterById } from '../../src/adapters/registry'
+import { provideHostDirectory } from '../../src/engine/common/host-directory'
 import { MISSING_TOTAL_BUDGET_MESSAGE, TotalBudget } from './budget'
 import { EVAL_CASES } from './cases'
 import { BILLING_LINES, type Billing, MissingKeyError, type SecretStore, osSecretStore, resolveBilling } from './credentials'
@@ -218,6 +219,7 @@ export async function runEvals(argv: string[], deps: EvalDeps = defaultDeps()): 
 }
 
 if (import.meta.main) {
+  provideHostDirectory(HOST_DIRECTORY)
   runEvals(process.argv.slice(2)).then((code) => process.exit(code), (error: unknown) => {
     console.error(`test-sites eval: ${error instanceof Error ? error.message : String(error)}`)
     process.exit(1)

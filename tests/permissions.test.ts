@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { ZodError } from 'zod'
 import { type Sandbox, sandbox } from './helpers'
 import {
-  ApplyManifest, MODULES, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, serializePermissions,
+  ApplyManifest, MODULES, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, readStoredPermissions, serializePermissions,
+  writePermissions,
 } from '../src/engine/permissions/permissions'
 import { Profile } from '../src/engine/profile/profile'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
@@ -198,6 +200,31 @@ test('[schedule] defaults to off at 08:00 in find_only with no host, and checks 
   expect(template).toMatch(/^time = "08:00" +# HH:MM, local time$/m)
   expect(template).toMatch(/^mode = "find_only" +# find_only \| apply$/m)
   expect(parsePermissions(template).schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only' })
+})
+
+const UNREGISTERED_HOST_MESSAGE = 'Invalid option: expected one of "claude"|"codex"|"gemini"'
+
+test('a [schedule] host that is not a registered id is rejected when permissions.toml is loaded', () => {
+  ensureHome()
+  writeFileSync(permissionsPath(), '[schedule]\nhost = "cursor"\n')
+  const unregisteredHost = { code: 'invalid_value', path: ['schedule', 'host'], message: UNREGISTERED_HOST_MESSAGE }
+  for (const load of [loadPermissions, readStoredPermissions]) {
+    expect(() => load()).toThrow(ZodError)
+    try {
+      load()
+    } catch (error) {
+      expect((error as ZodError).issues).toEqual([expect.objectContaining(unregisteredHost)])
+    }
+  }
+})
+
+test('a [schedule] host that is not a registered id is rejected when permissions are written, leaving the file as it was', () => {
+  ensureHome()
+  const before = readFileSync(permissionsPath(), 'utf8')
+  const stored = readStoredPermissions()
+  const input = { ...stored.permissions, schedule: { ...stored.permissions.schedule, host: 'cursor' } }
+  expect(() => writePermissions(input, stored.revision)).toThrow(`permission schedule.host: ${UNREGISTERED_HOST_MESSAGE}`)
+  expect(readFileSync(permissionsPath(), 'utf8')).toBe(before)
 })
 
 test('the profile schema reads cv_files records, links and company stages', () => {

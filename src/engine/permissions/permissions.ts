@@ -3,7 +3,7 @@ import { parse, stringify } from 'smol-toml'
 import { z } from 'zod'
 import { TEMPLATES } from '../common/assets'
 import { SCHEDULE_MODES } from '../db/scheduled-runs'
-import { HOST_IDS } from '../../adapters/registry'
+import { hostDirectory } from '../common/host-directory'
 import { permissionsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
 import { EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
@@ -88,7 +88,7 @@ export const ScheduleSettings = z.object({
   enabled: z.boolean().default(false),
   time: z.string().regex(SCHEDULE_TIME, 'must be HH:MM (24-hour, local time)').default('08:00'),
   mode: z.enum(SCHEDULE_MODES).default('find_only'),
-  host: z.enum(HOST_IDS).optional(),
+  host: z.lazy(() => z.enum(hostDirectory().ids)).optional(),
 }).strict()
 
 export type ScheduleSettings = z.infer<typeof ScheduleSettings>
@@ -140,7 +140,10 @@ const COMMENTS: Record<string, string> = {
   'schedule.enabled': 'set by jobduck schedule install / remove; false pauses scheduled runs',
   'schedule.time': 'HH:MM, local time',
   'schedule.mode': 'find_only | apply',
-  'schedule.host': HOST_IDS.join(' | '),
+}
+
+function commentFor(path: string): string | undefined {
+  return path === 'schedule.host' ? hostDirectory().ids.join(' | ') : COMMENTS[path]
 }
 
 export function serializePermissions(permissions: Record<string, unknown>): string {
@@ -153,7 +156,7 @@ export function serializePermissions(permissions: Record<string, unknown>): stri
       if (lines.at(-1) !== '') lines.push('')
     }
     const key = /^([A-Za-z0-9_]+) = /.exec(line)?.[1]
-    const comment = key === undefined ? undefined : COMMENTS[`${table}.${key}`]
+    const comment = key === undefined ? undefined : commentFor(`${table}.${key}`)
     lines.push(comment === undefined ? line : `${line}  # ${comment}`)
   }
   return `${lines.join('\n')}\n`

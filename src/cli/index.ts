@@ -10,10 +10,13 @@ import { runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatu
 import { runSync } from './commands/sync'
 import { CHANNELS, type Channel, runUpgrade } from './commands/upgrade'
 import { SCHEDULE_MODES } from '../engine/db/scheduled-runs'
-import { FALLBACK_HOST_ID, HOST_IDS } from '../adapters/registry'
+import { FALLBACK_HOST_ID, HOST_DIRECTORY, HOST_IDS } from '../adapters/registry'
+import { provideHostDirectory } from '../engine/common/host-directory'
 import { PACKAGE_VERSION, jobduckHome, refreshStaleSkills } from '../engine/common/paths'
 import { DEFAULT_TIMEOUT_MINUTES } from '../engine/schedule/run'
 import { MS_PER_MINUTE } from '../engine/common/time'
+
+provideHostDirectory(HOST_DIRECTORY)
 
 const WORKSPACE_OPTION = '--workspace <dir>'
 
