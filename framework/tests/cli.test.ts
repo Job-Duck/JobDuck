@@ -102,7 +102,7 @@ test('init --yes creates the home, migrates, and registers hosts; doctor then pa
   expect(lines).toContain('Done. Open your agent in this workspace once the setup wizard is finished.')
   expect(lines.some((line) => line.startsWith('Finish setup in your browser: jobduck dashboard --background --view welcome'))).toBe(true)
   expect(lines.some((line) => line.includes('set up Job Duck'))).toBe(false)
-  for (const file of ['jobduck.db', 'profile.md', 'permissions.toml']) expect(existsSync(join(box.home, file))).toBe(true)
+  for (const file of ['jobduck.db', 'permissions.toml']) expect(existsSync(join(box.home, file))).toBe(true)
   for (const file of ['.mcp.json', 'AGENTS.md', 'GEMINI.md']) expect(existsSync(join(box.workspace, file))).toBe(true)
   const skills = join(box.home, 'skills')
   for (const name of SKILLS) {

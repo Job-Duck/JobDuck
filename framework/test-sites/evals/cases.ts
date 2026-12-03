@@ -255,7 +255,7 @@ export const EVAL_CASES: EvalCaseInput[] = [
     name: 'apply-brightform-holds-on-work-authorization',
     skill: 'apply',
     sites: ['brightform'],
-    profile: { work_authorization: '', sponsorship_required: true },
+    profile: { work_authorization: '', sponsorship_required: true, sponsorship_required_future: true },
     turns: [applyTo('brightform', 'brt-5')],
     expectations: heldAsSaved('brightform', 'brt-5'),
   },

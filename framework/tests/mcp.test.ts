@@ -103,10 +103,10 @@ test('tools/list returns every tool', async () => {
   expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort())
 })
 
-test('get_profile and get_permissions read the home files', async () => {
+test('get_profile reads the database profile and get_permissions the home file', async () => {
   const profile = await data('get_profile')
-  expect(profile).toHaveProperty('frontMatter')
-  expect(profile).toHaveProperty('body')
+  expect(Object.keys(profile).sort()).toEqual(['missing_fields', 'profile', 'revision'])
+  expect(profile.profile.experience).toEqual([])
   const all = await data('get_permissions')
   expect(all.modules.track).toBe(false)
   expect(await data('get_permissions', { module: 'track' })).toEqual({
@@ -116,27 +116,29 @@ test('get_profile and get_permissions read the home files', async () => {
   expect((await data('get_permissions', { module: 'track' })).enabled).toBe(true)
 })
 
-test('update_profile writes fields and sections, and refuses a stale revision or unknown key', async () => {
+test('update_profile writes validated fields, and refuses a stale revision, an unknown key or an invalid value', async () => {
   const before = await data('get_profile')
   expect(before.revision).toMatch(/^[0-9a-f]{16}$/)
   const written = await data('update_profile', {
-    front_matter: { name: '<your name>', work_modes: ['remote'] },
-    sections: { Summary: 'Builds at Acme.' },
+    fields: { name: '<your name>', work_modes: ['remote'], summary: 'Builds at Acme.' },
     revision: before.revision,
   })
-  expect(written.frontMatter.name).toBe('<your name>')
-  expect(written.frontMatter.work_modes).toEqual(['remote'])
-  expect(written.body).toContain('# Summary\n\nBuilds at Acme.')
-  expect(written.sections_written).toEqual(['Summary'])
+  expect(written.profile.name).toBe('<your name>')
+  expect(written.profile.work_modes).toEqual(['remote'])
+  expect(written.profile.summary).toBe('Builds at Acme.')
+  expect(written.fields_written).toEqual(['name', 'work_modes', 'summary'])
   expect((await data('get_profile')).revision).toBe(written.revision)
 
-  const stale = await call('update_profile', { front_matter: { name: 'x' }, revision: before.revision })
+  const stale = await call('update_profile', { fields: { name: 'x' }, revision: before.revision })
   expect(stale.isError).toBe(true)
   expect(stale.content[0]?.text).toContain('changed since')
-  const unknown = await call('update_profile', { front_matter: { nickname: 'x' } })
+  const unknown = await call('update_profile', { fields: { nickname: 'x' } })
   expect(unknown.isError).toBe(true)
   expect(unknown.content[0]?.text).toContain('nickname')
-  expect((await data('get_profile')).frontMatter.name).toBe('<your name>')
+  const invalid = await call('update_profile', { fields: { experience: [{ company: 'No Title Inc' }] } })
+  expect(invalid.isError).toBe(true)
+  expect(invalid.content[0]?.text).toContain('experience')
+  expect((await data('get_profile')).profile.name).toBe('<your name>')
 })
 
 test('record_application is refused while track is off and writes once enabled', async () => {

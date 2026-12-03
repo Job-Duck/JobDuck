@@ -135,7 +135,7 @@ test('init in a dedicated folder keeps the home and every host config in the wor
   expect(code).toBe(0)
   expect(readdirSync(box.userHome)).toEqual([])
   expect(existsSync(box.home)).toBe(false)
-  for (const file of ['jobduck.db', 'profile.md', 'permissions.toml', 'skills']) expect(existsSync(join(home, file))).toBe(true)
+  for (const file of ['jobduck.db', 'permissions.toml', 'skills']) expect(existsSync(join(home, file))).toBe(true)
   expect(readFileSync(join(home, '.gitignore'), 'utf8')).toBe('*\n')
   expect(lines).toContain('Job Duck home: .jobduck')
   expect(lines).toContain(CODEX_TRUST_NOTE)
@@ -226,11 +226,13 @@ test('the home label is .jobduck in the workspace, ~/ under the user home, else 
 })
 
 test('AGENTS.md and skill pointers name the home by its label', () => {
-  expect(TEMPLATES['AGENTS.md']).toContain('`{{home}}/profile.md`')
+  expect(TEMPLATES['AGENTS.md']).toContain('| Profile | `{{home}}/jobduck.db` (SQLite), read with `get_profile` |')
+  expect(TEMPLATES['AGENTS.md']).not.toContain('profile.md')
+  expect(TEMPLATES['AGENTS.md']).toContain('`jobduck profile export` / `jobduck profile import <file>`')
   const block = mergeAgentsMd(null, '.jobduck')
   expect(block.startsWith('<!-- jobduck:start')).toBe(true)
   expect(block.trimEnd().endsWith('<!-- jobduck:end -->')).toBe(true)
-  expect(block).toContain('`.jobduck/profile.md`')
+  expect(block).toContain('| Profile | `.jobduck/jobduck.db` (SQLite)')
   expect(block).toContain('`.jobduck` is this workspace\'s Job Duck home')
   expect(block).not.toContain('{{home}}')
 

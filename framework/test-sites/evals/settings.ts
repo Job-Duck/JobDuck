@@ -36,13 +36,29 @@ export const EVAL_APPLY: Partial<z.input<typeof ApplyManifest>> = {
   cover_letter: 'only_when_required',
   free_text: 'auto_from_profile',
   uploads: ['cv'],
+  answers: { heard_about_us: 'Company careers page' },
 }
 
-export const EVAL_PROFILE_SECTIONS: Record<string, string> = {
-  Summary: `${APPLICANT.headline}. ${APPLICANT.yearsExperience} years shipping web products end to end; `
+export const EVAL_PROFILE_ELIGIBILITY = {
+  sponsorship_required: false,
+  sponsorship_required_future: false,
+  us_person: true,
+  relocation: 'yes',
+  relocation_locations: ['Anywhere in the United States'],
+  start_date: 'Two weeks after an offer',
+  work_modes: ['remote', 'hybrid', 'onsite'],
+  countries: ['US'],
+  locations: [APPLICANT.city],
+  pay_floor: 0,
+}
+
+export const EVAL_PROFILE_BACKGROUND = {
+  summary: `${APPLICANT.headline}. ${APPLICANT.yearsExperience} years shipping web products end to end; `
     + 'looking for a product-minded engineering team.',
-  Experience: 'Full-Stack Engineer, Example Corp, Springfield (remote). Built accessible React front ends and Node '
-    + 'services; led a migration that cut page load time by a third.',
+  experience: [{
+    title: 'Full-Stack Engineer', company: 'Example Corp', location: 'Springfield (remote)',
+    bullets: ['Built accessible React front ends and Node services.', 'Led a migration that cut page load time by a third.'],
+  }],
 }
 
 export const RESUME_TEXT = `${APPLICANT.firstName} ${APPLICANT.lastName} - ${APPLICANT.headline}`

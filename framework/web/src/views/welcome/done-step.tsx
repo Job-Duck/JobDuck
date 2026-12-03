@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { go } from '@/hooks/use-hash-route'
 import type { InboxUpload } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import type { DoneSummary } from '@/lib/wizard-done'
+import { STILL_NEEDED, type DoneSummary } from '@/lib/wizard-done'
 import { StepIntro, stepMotion } from '@/views/welcome/step-parts'
 
 export function DoneStep({ uploaded, summary }: { uploaded: InboxUpload | null; summary: DoneSummary }) {
@@ -18,6 +18,17 @@ export function DoneStep({ uploaded, summary }: { uploaded: InboxUpload | null; 
       >
         {uploaded && <span className="sr-only">Uploaded {uploaded.name}</span>}
       </SectionCard>
+      {summary.missing.length > 0 && (
+        <SectionCard
+          className="w-full"
+          title={STILL_NEEDED}
+          description="Job Duck needs these before it can find or apply for you. Add them in Profile."
+        >
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {summary.missing.map((label) => <li key={label}>{label}</li>)}
+          </ul>
+        </SectionCard>
+      )}
       <div className="w-full space-y-4">
         <Button type="button" size="lg" className="w-full" onClick={() => go('applications')}>
           Open Applications <ArrowRightIcon data-icon="inline-end" />

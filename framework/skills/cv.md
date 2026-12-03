@@ -8,7 +8,7 @@ effort: high
 
 # CV
 
-Generate a CV as markdown from `profile.md` and the user's accepted profile facts only. Every line must trace to an accepted fact or a profile line; tailoring changes selection, order and emphasis, never facts.
+Generate a CV as markdown from the profile and the user's accepted profile facts only. Every line must trace to an accepted fact or a profile line; tailoring changes selection, order and emphasis, never facts.
 
 ## When
 
@@ -18,7 +18,7 @@ Generate a CV as markdown from `profile.md` and the user's accepted profile fact
 
 ## Inputs
 
-- `get_profile`: contact and `[links]` from the front matter; `# Summary`, `# Experience`, `# Projects`, `# Education`, `# Writing style`, `# Facts never to change` from the body. The profile is the only source for contact details, job titles, employers, locations, dates, education and the skill pool.
+- `get_profile` (from the local Job Duck database): the contact fields (`name`, `email`, `phone`, `location`) and `links`; `summary`, `experience` (each role's `title`, `company`, `location`, `start`, `end`, `bullets`), `projects`, `education`, `skills`, `writing_style` and `fixed_facts`. The profile is the only source for contact details, job titles, employers, locations, dates, education and the skill pool.
 - `list_profile_facts` with `status: "accepted"`: the evidence pool for experience and project bullets. Each fact has `id`, `slug`, `company`, `role`, `project`, `action`, `outcome`, `metrics`, `skills` and `tools`. Never request or use `proposed` or `archived` facts.
 - `get_permissions` (`module: "cv"`): `page_limit` (default 2).
 - Optional, a target posting:
@@ -28,34 +28,34 @@ Generate a CV as markdown from `profile.md` and the user's accepted profile fact
 
 ## Steps
 
-1. **Load** the profile, `page_limit` and the accepted facts. If `# Experience` is empty, stop and offer `setup --module cv`.
+1. **Load** the profile, `page_limit` and the accepted facts. If `experience` is empty, stop and offer `setup --module cv`.
 2. **Pick the bullet source.**
-   - With accepted facts: match each fact to a role. A fact belongs to a role when its `company` equals the role's employer (case-insensitive) and, when the fact's `role` is set, its `role` equals the role's title. Facts with no `company` belong under `# Projects`. A fact that matches no role in the profile is left out; list it in the report.
-   - A role with no matching accepted facts keeps its `# Experience` bullets from the profile.
-   - With zero accepted facts: use the profile's `# Experience` bullets for every role, and tell the user that running the `augment` skill and accepting facts in the dashboard (Experience facts tab) yields stronger, more specific bullets.
+   - With accepted facts: match each fact to a role. A fact belongs to a role when its `company` equals the role's `company` (case-insensitive) and, when the fact's `role` is set, its `role` equals the role's `title`. Facts with no `company` belong under projects. A fact that matches no role in the profile is left out; list it in the report.
+   - A role with no matching accepted facts keeps its `bullets` from the profile.
+   - With zero accepted facts: use each role's `bullets` from the profile, and tell the user that running the `augment` skill and accepting facts in the dashboard (Experience facts tab) yields stronger, more specific bullets.
 3. **Target.** With a posting: list its must-haves and nice-to-haves, then map each to an accepted fact (by its `skills`, `tools`, `action` and `outcome`) or a profile line, or mark it as a gap. Without one: target the profile's `target_titles`.
-4. **Draft** in this order: name and contact line, summary (two or three sentences, rewritten for the target from `# Summary` and the facts you use), experience (reverse chronological; for each role the title, employer, location, dates exactly as the profile writes them, then the three to five most relevant bullets), projects, education, skills (only skills the profile body shows in use; a fact's `skills` and `tools` help you pick bullets, they do not add to this list).
+4. **Draft** in this order: name and contact line, summary (two or three sentences, rewritten for the target from `summary` and the facts you use), experience (reverse chronological; for each role the title, employer, location, dates exactly as the profile writes them, then the three to five most relevant bullets), projects, education, skills (only the profile's `skills` that its `experience` or `projects` show in use; a fact's `skills` and `tools` help you pick bullets, they do not add to this list).
    - **One fact, one bullet.** Build a bullet from one fact: its `action`, then its `outcome`, then its `metrics`. You may shorten wording, but copy every number in `metrics` exactly (no rounding, converting or recomputing).
    - Never merge two facts' numbers into one claim, and never attach one fact's metric to another fact's action. Two facts from the same project may share a bullet only when each keeps its own number in its own clause.
    - Pick a role's bullets by relevance to the target, then by the facts' `sort_order` so each project still reads as a story.
    - Never add a number, tool, scope or outcome that is not in an accepted fact or the profile.
-   - Copy every item under `# Facts never to change` verbatim.
-   - Follow `# Writing style`.
+   - Copy every `fixed_facts` entry verbatim.
+   - Follow `writing_style`.
    - Gaps stay gaps: do not imply experience the facts and profile lack.
-   - While drafting, note each bullet's source: a fact `slug` (or `id` when it has no slug), or the profile section it came from. Keep these notes for the check and the report; they do not go in the CV.
+   - While drafting, note each bullet's source: a fact `slug` (or `id` when it has no slug), or the profile field it came from. Keep these notes for the check and the report; they do not go in the CV.
 5. **Fit the page limit.** Estimate about 450 words per page; cut the least relevant bullets and older roles' detail first, never a role itself or its dates.
 6. **Verify.** Re-read the draft against the facts and profile and report this checklist as pass/fail. Fix and re-check until every item passes:
-   - [ ] Every bullet traces to an accepted fact slug or id, or to a line in `profile.md` (cite the section).
+   - [ ] Every bullet traces to an accepted fact slug or id, or to a profile field (cite it, e.g. `experience` Acme).
    - [ ] No proposed or archived fact was used.
    - [ ] Job titles, employers, locations and dates are unchanged from the profile.
    - [ ] Every number is unchanged from its fact's `metrics` or the profile line: no rounding up, no new metrics, no two facts' numbers combined.
    - [ ] No employer, title, degree or certification appears that the profile does not contain, and the skills list draws only on the profile.
-   - [ ] Every `# Facts never to change` item is verbatim.
-   - [ ] Contact details match the front matter.
+   - [ ] Every `fixed_facts` entry is verbatim.
+   - [ ] Contact details match the profile's contact fields.
    - [ ] Summary and bullet order target the posting or `target_titles`; gaps are not papered over.
    - [ ] Within `page_limit`.
    - [ ] Company-specific claims, if any, were checked on the company's own site, never taken from the posting text.
-7. **Save** to `cv/<slug>.md` in the Job Duck workspace (the folder holding `AGENTS.md` with the `jobduck:start` block) with your file tools, `<slug>` = lowercase `company-role` (or `general`) with non-alphanumerics replaced by `-`. Create the folder if missing; outside a workspace, ask the user where to save. Tell the user the path, the bullet sources (fact slugs or profile sections), the gaps, any accepted facts that matched no role, and that rendering to PDF is up to them or their tools.
+7. **Save** to `cv/<slug>.md` in the Job Duck workspace (the folder holding `AGENTS.md` with the `jobduck:start` block) with your file tools, `<slug>` = lowercase `company-role` (or `general`) with non-alphanumerics replaced by `-`. Create the folder if missing; outside a workspace, ask the user where to save. Tell the user the path, the bullet sources (fact slugs or profile fields), the gaps, any accepted facts that matched no role, and that rendering to PDF is up to them or their tools.
 
 ## Example
 

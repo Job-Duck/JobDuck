@@ -24,7 +24,7 @@ Agent-run Job Duck: a CLI plus a local SQLite store that the user's coding agent
 | `src/paths.ts` | `jobduckHome()` with its `.jobduck/` walk-up and `NoHomeError`, `ensureHome()`, `installSkills()`, asset lookup |
 | `src/assets.ts` | embedded skills, templates, migrations and dashboard files (text imports) |
 | `src/db/` | client, migrations, `urlKey()`, postings, applications, outcomes and scheduled runs data layer |
-| `src/config/` | `profile.md` (TOML front matter) and `permissions.toml` schemas, readers and revision-checked writers |
+| `src/config/` | the profile field schema (`profile-fields.ts`, `profile.ts`; the profile itself lives in the database) and the `permissions.toml` schema, reader and revision-checked writer |
 | `src/hosts/` | per-host detection, MCP registration, skill pointers and headless command, unified diffs |
 | `src/commands/` | `init`, `doctor`, `dashboard`, `mcp` and `sync` implementations |
 | `src/commands/schedule.ts` | `jobduck schedule install / remove / status / run [--dry-run]`: executes the OS job plans through an injected exec and fs, and writes `[schedule] enabled` |

@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { loadPermissions } from '../config/permissions'
-import { loadProfile } from '../config/profile'
 import { openDb } from '../db/client'
 import { currentVersion, loadMigrations, migrate } from '../db/migrate'
+import { type ProfileMigrationReport, importLegacyProfile, profileMigrationReport } from '../db/profile-migration'
+import { answeredProfile, changedFieldKeys } from '../db/profile-store'
 import { type HostContext, allHosts, userHomeOf } from '../hosts'
 import {
-  HOME_DIR, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome, installedSkillsPath, permissionsPath, profilePath,
+  HOME_DIR, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome, installedSkillsPath, permissionsPath,
   resolveWorkspace, skillNames,
 } from '../paths'
 import { workspaceLine } from './init'
@@ -101,6 +102,17 @@ export function runDoctor(options: DoctorOptions = {}): number {
   return ok ? 0 : 1
 }
 
+const listed = (items: string[]) => items.length > 0 ? items.join(', ') : 'none'
+
+export function describeMigration(report: ProfileMigrationReport): string {
+  if (report.error !== undefined) return `could not import ${report.from}: ${report.error}`
+  const invalid = report.invalid_fields.map((field) => `${field.key} (${field.error})`)
+  const extras = [report.rename_error, report.note].filter((text) => text !== undefined).map((text) => `; ${text}`).join('')
+  return `imported ${report.from} on ${report.migrated_at} (kept as ${report.backup}): fields ${listed(report.fields)}; `
+    + `unknown keys ${listed(report.unknown_keys)}; invalid ${listed(invalid)}; kept verbatim ${listed(report.kept_verbatim)}`
+    + extras
+}
+
 function homeChecks(home: string): Check[] {
   const checks: Check[] = []
   checks.push(attempt('home', () => {
@@ -131,9 +143,18 @@ function homeChecks(home: string): Check[] {
     return `parses; modules enabled: ${enabled.length > 0 ? enabled.join(', ') : 'none'}`
   }))
 
-  checks.push(attempt('profile.md', () => {
-    loadProfile(profilePath(home))
-    return 'parses'
+  checks.push(attempt('profile', () => {
+    const db = openDb(dbPath(home))
+    try {
+      importLegacyProfile(db, home)
+      const answered = changedFieldKeys(answeredProfile(db)).length
+      const report = profileMigrationReport(db)
+      if (report?.error !== undefined) throw new Error(describeMigration(report))
+      const detail = `${answered} field(s) answered, all valid`
+      return report === undefined ? detail : `${detail}; ${describeMigration(report)}`
+    } finally {
+      db.close()
+    }
   }))
 
   checks.push(attempt('skills', () => {

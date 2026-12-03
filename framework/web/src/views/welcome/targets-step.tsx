@@ -2,19 +2,17 @@ import { useState } from 'react'
 import { NumberInput } from '@/components/fields/number-input'
 import { TagInput } from '@/components/fields/tag-input'
 import { Label } from '@/components/ui/label'
+import { profileField } from '@/lib/forms'
 import { inferTrack, pruneToTrack, TRACKS, type Track } from '@/lib/seniority'
 import { cn } from '@/lib/utils'
+import type { Targets } from '@/lib/wizard-targets'
 import { LocationPicker } from '@/components/fields/location-picker'
 import { SegmentedToggle } from '@/components/fields/segmented-toggle'
 import { SeniorityPicker } from '@/components/fields/seniority-picker'
 import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
 
-export interface Targets {
-  target_titles: string[]
-  locations: string[]
-  seniority: string[]
-  pay_floor: number
-}
+const PAY_FLOOR = profileField('pay_floor')
+const SALARY_STEP = 1000
 
 interface TargetsStepProps {
   targets: Targets
@@ -84,15 +82,16 @@ export function TargetsStep({ targets, onChange, onSkip, onContinue }: TargetsSt
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="wizard-pay_floor">Minimum Annual Salary (Base)</Label>
+          <Label htmlFor="wizard-pay_floor">{PAY_FLOOR.label}</Label>
           <NumberInput
             id="wizard-pay_floor"
             value={targets.pay_floor}
-            step={1000}
-            placeholder="0"
+            min={PAY_FLOOR.min}
+            step={SALARY_STEP}
+            placeholder={PAY_FLOOR.placeholder}
             onChange={(pay_floor) => onChange({ ...targets, pay_floor })}
           />
-          <p className="text-xs text-muted-foreground">Postings that pay less are skipped. Leave 0 for no minimum.</p>
+          {PAY_FLOOR.help && <p className="text-xs text-muted-foreground">{PAY_FLOOR.help}</p>}
         </div>
       </div>
 

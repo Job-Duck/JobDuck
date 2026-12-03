@@ -1,10 +1,13 @@
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { loadPermissions } from '../src/config/permissions'
-import { loadProfile } from '../src/config/profile'
-import { HOME_DIR, permissionsPath, profilePath } from '../src/paths'
+import { missingFields } from '../src/config/profile-fields'
+import { type Db, openDb } from '../src/db/client'
+import { readProfile, writeProfileFields } from '../src/db/profile-store'
+import { onboardingStatus } from '../src/onboarding/status'
+import { HOME_DIR, dbPath, permissionsPath } from '../src/paths'
 import { APPLICANT } from '../test-sites/data/applicant'
 import { gateFor } from '../test-sites/engine/board'
 import { createMemoryStore } from '../test-sites/engine/store'
@@ -24,7 +27,7 @@ import {
 import { type EvalReport, caseTable, dryRunLines, siteTable } from '../test-sites/evals/report'
 import { MISSING_TOTAL_BUDGET_MESSAGE, TotalBudget, caseRunsThatFit } from '../test-sites/evals/budget'
 import { runCase, seedStore } from '../test-sites/evals/run'
-import { createEvalSandbox } from '../test-sites/evals/sandbox'
+import { createEvalSandbox, evalPermissions, evalProfile, profileSnapshot } from '../test-sites/evals/sandbox'
 import {
   type EvalCase, type EvalCaseInput, Expectation, PLACEHOLDER, parseCases, postingUrl, resolveTurn,
 } from '../test-sites/evals/schema'
@@ -34,6 +37,18 @@ import {
 } from '../test-sites/evals/settings'
 import { PROMPT_PREFIX } from '../src/schedule/run'
 import { SITES, flowForPosting, postingsById, siteById } from '../test-sites/sites'
+
+
+function withDb<T>(home: string, fn: (db: Db) => T): T {
+  const db = openDb(dbPath(home))
+  try {
+    return fn(db)
+  } finally {
+    db.close()
+  }
+}
+
+const storedProfile = (home: string) => withDb(home, (db) => readProfile(db).profile)
 
 const SERVER = 'http://127.0.0.1:41234'
 const PROFILE_TEXT = '+++\nphone = ""\n+++\n'
@@ -220,12 +235,12 @@ describe('sandbox seeding', () => {
     expect(existsSync(join(sandbox.home, 'skills', 'apply.md'))).toBe(true)
     expect(readFileSync(sandbox.resumePath, 'utf8').startsWith('%PDF-')).toBe(true)
 
-    const { frontMatter } = loadProfile(profilePath(sandbox.home))
+    const frontMatter = storedProfile(sandbox.home)
     expect(frontMatter.email).toBe(APPLICANT.email)
     expect(frontMatter.job_sites).toEqual([{ url: `${SERVER}/brightform/`, note: '' }])
     expect(frontMatter.cv_files[0]?.path).toBe(sandbox.resumePath)
 
-    expect(sandbox.profileAtSetup).toBe(readFileSync(profilePath(sandbox.home), 'utf8'))
+    expect(sandbox.profileAtSetup).toBe(profileSnapshot(sandbox.home))
     expect(existsSync(join(sandbox.workspace, INBOX_DIR, INBOX_CV_FILE_NAME))).toBe(false)
 
     const permissions = loadPermissions(permissionsPath(sandbox.home))
@@ -237,12 +252,27 @@ describe('sandbox seeding', () => {
     expect(mcp.mcpServers.jobduck).toEqual({ command: 'bun', args: [SOURCE_CLI, 'mcp'], env: { JOBDUCK_HOME: sandbox.home } })
   })
 
+  test('the eval profile answers every required field with every module on', async () => {
+    const [evalCase] = parseCases(EVAL_CASES)
+    const permissions = evalPermissions(evalCase!) as { modules: Record<string, boolean> }
+    expect(Object.values(permissions.modules).every(Boolean)).toBe(true)
+    expect(missingFields(evalProfile(evalCase!, SERVER, '/cv/resume.pdf'), permissions)).toEqual([])
+
+    const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, runtime: 'bun' })
+    const db = openDb(dbPath(sandbox.home))
+    try {
+      expect(onboardingStatus(db, sandbox.home, sandbox.workspace).missing_fields).toEqual([])
+    } finally {
+      db.close()
+    }
+  })
+
   test('case overrides merge on top of the eval defaults', async () => {
     const [evalCase] = parseCases([{
       ...EVAL_CASES[0]!, profile: { years_experience: 2 }, permissions: { apply: { email_codes: 'auto_from_mail' } },
     }])
     const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, runtime: 'bun' })
-    expect(loadProfile(profilePath(sandbox.home)).frontMatter.years_experience).toBe(2)
+    expect(storedProfile(sandbox.home).years_experience).toBe(2)
     const { apply } = loadPermissions(permissionsPath(sandbox.home))
     expect(apply.email_codes).toBe('auto_from_mail')
     expect(apply.ats_accounts).toBe('create')
@@ -274,8 +304,8 @@ describe('workspace instructions', () => {
     expect(claudeMd.trimEnd().endsWith(instructions)).toBe(true)
     expect(readFileSync(join(sandbox.workspace, INBOX_DIR, INBOX_CV_FILE_NAME), 'utf8')).toBe(INBOX_CV_TEXT)
     expect(INBOX_CV_TEXT).toContain(APPLICANT.email)
-    expect(loadProfile(profilePath(sandbox.home)).frontMatter.phone).toBe('')
-    expect(sandbox.profileAtSetup).toBe(readFileSync(profilePath(sandbox.home), 'utf8'))
+    expect(storedProfile(sandbox.home).phone).toBe('')
+    expect(sandbox.profileAtSetup).toBe(profileSnapshot(sandbox.home))
   })
 
   test('the schema rejects empty instructions', () => {
@@ -550,7 +580,7 @@ describe('profile check in the runner', () => {
       const seen: string[] = []
       const spawn: Spawn = async (_argv, { cwd }) => {
         seen.push(readFileSync(join(cwd, WORKSPACE_INSTRUCTIONS_FILE), 'utf8'))
-        if (editProfile) appendFileSync(profilePath(join(cwd, HOME_DIR)), '\nImported from the inbox CV.\n')
+        if (editProfile) withDb(join(cwd, HOME_DIR), (db) => writeProfileFields(db, { fields: { summary: 'Imported from the inbox CV.' } }))
         const reply = {
           type: 'result', subtype: 'success', session_id: 's', result: 'Your profile has no phone number.', total_cost_usd: 0, num_turns: 1,
         }

@@ -6,6 +6,7 @@ import { SCHEDULE_MODES } from '../db/scheduled-runs'
 import { HOST_IDS } from '../hosts'
 import { permissionsPath } from '../paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from './files'
+import { EEO_DEFAULT, EEO_MODES } from './profile-fields'
 
 export const MODULES = ['cv', 'find', 'track', 'apply', 'interview'] as const
 export type ModuleName = (typeof MODULES)[number]
@@ -47,7 +48,7 @@ export const ApplyManifest = z.object({
   autonomy: z.enum(AUTONOMY_MODES).default('confirm_each'),
   approvals_before_auto: z.number().int().positive().default(DEFAULT_APPROVALS_BEFORE_AUTO),
   consents: Consents.default(() => Consents.parse({})),
-  eeo: z.enum(['decline', 'from_profile']).default('decline'),
+  eeo: z.enum(EEO_MODES).default(EEO_DEFAULT),
   self_id: SelfId.default(() => SelfId.parse({})),
   ats_accounts: z.enum(['never', 'reuse', 'create']).default('never'),
   email_codes: z.enum(['ask', 'auto_from_mail']).default('ask'),

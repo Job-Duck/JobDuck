@@ -6,7 +6,6 @@ import { SKILLS, TEMPLATES } from './assets'
 
 export const HOME_DIR = '.jobduck'
 export const DB_FILE = 'jobduck.db'
-export const PROFILE_FILE = 'profile.md'
 export const PERMISSIONS_FILE = 'permissions.toml'
 export const SKILLS_DIR = 'skills'
 export const SKILLS_VERSION_FILE = '.version'
@@ -61,7 +60,6 @@ export function resolveWorkspace(start: string, userHome = homedir()): string {
 }
 
 export const dbPath = (home = jobduckHome()) => join(home, DB_FILE)
-export const profilePath = (home = jobduckHome()) => join(home, PROFILE_FILE)
 export const permissionsPath = (home = jobduckHome()) => join(home, PERMISSIONS_FILE)
 export const installedSkillsPath = (home = jobduckHome()) => join(home, SKILLS_DIR)
 export const dashboardStatePath = (home = jobduckHome()) => join(home, DASHBOARD_STATE_FILE)
@@ -114,7 +112,7 @@ export function ensureHome(home = jobduckHome()): EnsureHomeResult {
     chmodSync(home, PRIVATE_DIR_MODE)
     created.push(home)
   }
-  for (const file of [PROFILE_FILE, PERMISSIONS_FILE]) {
+  for (const file of [PERMISSIONS_FILE]) {
     const target = join(home, file)
     if (existsSync(target)) continue
     writeFileSync(target, TEMPLATES[file]!, { mode: PRIVATE_FILE_MODE })

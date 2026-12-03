@@ -34,7 +34,6 @@ import skillSortMail from '../skills/sort-mail.md' with { type: 'text' }
 import skillTrack from '../skills/track.md' with { type: 'text' }
 import templateAgents from '../templates/AGENTS.md' with { type: 'text' }
 import templatePermissions from '../templates/permissions.toml' with { type: 'text' }
-import templateProfile from '../templates/profile.md' with { type: 'text' }
 
 export const SKILLS: Record<string, string> = {
   apply: skillApply,
@@ -52,7 +51,6 @@ export const SKILLS: Record<string, string> = {
 export const TEMPLATES: Record<string, string> = {
   'AGENTS.md': templateAgents,
   'permissions.toml': templatePermissions,
-  'profile.md': templateProfile,
 }
 
 export const MIGRATIONS: { name: string; sql: string }[] = [
