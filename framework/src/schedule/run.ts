@@ -30,6 +30,9 @@ export const UNATTENDED_NOTE = 'Nobody is watching this run: never wait for inpu
 /** The statuses an apply session works on: shortlisted by find, or stopped earlier for the user. */
 export const OPEN_APPLICATION_STATUSES = ['saved', 'pending'] as const satisfies readonly ApplicationStatus[]
 export const NO_OPEN_APPLICATIONS = 'no saved or pending applications; not starting an apply session'
+export const OPEN_APPLICATIONS_UNREADABLE = 'could not read the open applications, so no apply session is shown'
+/** How the apply skill's note on a posting it held (saved, not submitted) starts; see skills/apply.md, step 2. */
+export const HELD_NOTE_MARKER = 'Not submitted:'
 
 /**
  * The prompt of a scheduled run's find session, the first session in every mode. Its mode is always `find_only`, which
@@ -56,10 +59,17 @@ export function applyPrompt(rows: readonly ApplyPromptRow[]): string {
     + 'Do not run the find skill and do not apply to anything else. End with the apply skill\'s report.'
 }
 
-/** The open applications an apply session works on, newest first, at most `[apply] max_per_run` of them. */
+/**
+ * The open applications an apply session works on, newest first, at most `[apply] max_per_run` of them. Saved rows the
+ * apply skill held are left out: they wait for the user, and passing them back would only re-hold them.
+ */
 export function openApplications(db: Db, home: string): ApplyPromptRow[] {
   const limit = readStoredPermissions(permissionsPath(home)).permissions.apply.max_per_run
-  return listApplicationsWithPostings(db, { status: [...OPEN_APPLICATION_STATUSES], limit })
+  return listApplicationsWithPostings(db, {
+    status: [...OPEN_APPLICATION_STATUSES],
+    excludeNoted: { status: 'saved', noteContains: HELD_NOTE_MARKER },
+    limit,
+  })
     .map(({ id, url }) => ({ id, url }))
 }
 
@@ -99,8 +109,10 @@ function openMigrated(home: string) {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+const timedOutAfter = (timeoutMs: number) => `timed out after ${Math.round(timeoutMs / MS_PER_MINUTE)} min`
+
 function failure(result: { exitCode: number | null; timedOut: boolean }, timeoutMs: number): string | null {
-  if (result.timedOut) return `timed out after ${Math.round(timeoutMs / MS_PER_MINUTE)} min and was stopped`
+  if (result.timedOut) return `${timedOutAfter(timeoutMs)} and was stopped`
   if (result.exitCode === null) return 'the agent host was killed by a signal'
   if (result.exitCode !== 0) return `the agent host exited with code ${result.exitCode}`
   return null
@@ -151,14 +163,14 @@ export async function scheduledRun(options: ScheduleRunOptions): Promise<Schedul
   out(intro)
   log(intro)
 
-  const session = async (prompt: string): Promise<{ exitCode: number | null; error: string | null }> => {
+  const session = async (prompt: string, budgetMs: number): Promise<{ exitCode: number | null; error: string | null }> => {
     const argv = hostById(settings.host).headless(prompt)
     log(`prompt: ${argv.at(-1)}`)
     try {
       const result = await options.runHost(argv, {
         cwd: options.workspace,
         env: { ...(options.env ?? process.env), JOBDUCK_HOME: options.home },
-        timeoutMs,
+        timeoutMs: budgetMs,
         logPath,
       })
       return { exitCode: result.exitCode, error: failure(result, timeoutMs) }
@@ -167,20 +179,28 @@ export async function scheduledRun(options: ScheduleRunOptions): Promise<Schedul
     }
   }
 
-  let { exitCode, error } = await session(schedulePrompt('find_only', lastStartedAt, startedAt))
+  let { exitCode, error } = await session(schedulePrompt('find_only', lastStartedAt, startedAt), timeoutMs)
   if (settings.mode === 'apply' && error === null) {
-    db = openMigrated(options.home)
-    let open: ApplyPromptRow[]
+    let open: ApplyPromptRow[] | null = null
     try {
-      open = openApplications(db, options.home)
-    } finally {
-      db.close()
+      db = openMigrated(options.home)
+      try {
+        open = openApplications(db, options.home)
+      } finally {
+        db.close()
+      }
+    } catch (prepareError) {
+      exitCode = null
+      error = `could not prepare the apply session: ${message(prepareError)}`
     }
-    if (open.length === 0) {
+    const remainingMs = timeoutMs - (now().getTime() - startedAt.getTime())
+    if (open?.length === 0) {
       out(NO_OPEN_APPLICATIONS)
       log(NO_OPEN_APPLICATIONS)
-    } else {
-      ({ exitCode, error } = await session(applyPrompt(open)))
+    } else if (open !== null && remainingMs <= 0) {
+      error = `${timedOutAfter(timeoutMs)} before the apply session could start`
+    } else if (open !== null) {
+      ({ exitCode, error } = await session(applyPrompt(open), remainingMs))
     }
   }
 

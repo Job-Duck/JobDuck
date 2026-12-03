@@ -11,7 +11,7 @@ import {
   type SchedulePlatform, crontabLine, currentCrontabLine, installPlan, jobName, launchAgentPath, launchdPlist, nextRunAt,
   removePlans, schtasksQuery, systemdUnits, unitPaths, windowsScript, windowsScriptPath,
 } from '../schedule/jobs'
-import { NO_OPEN_APPLICATIONS, applyPrompt, openApplications, schedulePrompt, scheduledRun } from '../schedule/run'
+import { NO_OPEN_APPLICATIONS, OPEN_APPLICATIONS_UNREADABLE, applyPrompt, openApplications, schedulePrompt, scheduledRun } from '../schedule/run'
 import { type EffectiveSchedule, effectiveSchedule } from '../schedule/settings'
 import { type Exec, type HostRunner, type ScheduleFs, spawnHost, systemExec, systemFs } from '../schedule/system'
 
@@ -302,15 +302,22 @@ function jobState(ctx: Context, schedule: EffectiveSchedule): ScheduleStatus['jo
   return { kind: null, name: null, installed: false, current: null }
 }
 
-function readRuns<T>(home: string, read: (db: Db) => T | undefined): T | null {
+/** Reads the database read-only, or null when there is none yet; a failing read throws. */
+function readDb<T>(home: string, read: (db: Db) => T | undefined): T | null {
   if (!existsSync(dbPath(home))) return null
   const db = openDb(dbPath(home), { readonly: true })
   try {
     return read(db) ?? null
-  } catch {
-    return null
   } finally {
     db.close()
+  }
+}
+
+function readRuns<T>(home: string, read: (db: Db) => T | undefined): T | null {
+  try {
+    return readDb(home, read)
+  } catch {
+    return null
   }
 }
 
@@ -361,8 +368,12 @@ export async function runScheduleRun(options: RunOptions = {}): Promise<number> 
       ctx.out(command(schedulePrompt('find_only', last, now)))
       if (settings.mode === 'apply') {
         ctx.out(APPLY_LIST_NOTE)
-        const open = readRuns(ctx.home, (db) => openApplications(db, ctx.home)) ?? []
-        ctx.out(open.length === 0 ? NO_OPEN_APPLICATIONS : command(applyPrompt(open)))
+        try {
+          const open = readDb(ctx.home, (db) => openApplications(db, ctx.home)) ?? []
+          ctx.out(open.length === 0 ? NO_OPEN_APPLICATIONS : command(applyPrompt(open)))
+        } catch (readError) {
+          ctx.out(`${OPEN_APPLICATIONS_UNREADABLE}: ${message(readError)}`)
+        }
       }
       ctx.out(DRY_RUN_NOTE)
       return 0

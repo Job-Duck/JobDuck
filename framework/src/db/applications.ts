@@ -418,6 +418,8 @@ export const summarizeApplication = (row: ApplicationWithPosting): ApplicationSu
 export interface ListApplicationsWithPostingsFilter extends ListApplicationsFilter {
   q?: string
   limit?: number
+  /** Leaves out rows in this status whose note contains this text. */
+  excludeNoted?: { status: ApplicationStatus; noteContains: string }
 }
 
 const JOINED_SELECT = `SELECT a.*,
@@ -454,6 +456,10 @@ export function listApplicationsWithPostings(db: Db, filter: ListApplicationsWit
       "COALESCE(a.location_override, p.location, '')"]
     where.push(`(${columns.map((column) => `LOWER(${column}) LIKE ? ESCAPE '\\'`).join(' OR ')})`)
     params.push(...columns.map(() => likePattern(q)))
+  }
+  if (filter.excludeNoted !== undefined) {
+    where.push("NOT (a.status = ? AND INSTR(COALESCE(a.note, ''), ?) > 0)")
+    params.push(filter.excludeNoted.status, filter.excludeNoted.noteContains)
   }
   params.push(filter.limit ?? APPLICATIONS_LIST_DEFAULT_LIMIT)
   return db.prepare(`${JOINED_SELECT} WHERE ${where.join(' AND ')} ORDER BY a.updated_at DESC, a.id DESC LIMIT ?`)

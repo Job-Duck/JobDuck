@@ -7,7 +7,7 @@ import { parseProfile } from '../src/config/profile'
 import { skillFrontMatter } from '../src/hosts'
 import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
 import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/paths'
-import { PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/schedule/run'
+import { HELD_NOTE_MARKER, PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/schedule/run'
 
 const skillsDir = () => join(import.meta.dir, '..', 'skills')
 const templatesDir = () => join(import.meta.dir, '..', 'templates')
@@ -345,6 +345,11 @@ test('apply fits by the find shortlist under match_strictness, not every core mu
   expect(fit).toContain("find skill's strictness table")
   expect(fit).toContain('even with named gaps')
   expect(fit).not.toMatch(/\d\/\d|\d years/)
+})
+
+test('apply holds a posting with the note marker scheduled runs leave out', () => {
+  const hold = read('apply').slice(read('apply').indexOf('### 2. Fit filter'))
+  expect(hold).toContain(`a note that starts \`${HELD_NOTE_MARKER}\``)
 })
 
 test('setup documents match_strictness and its three values in the find module', () => {

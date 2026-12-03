@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import {
@@ -17,7 +17,8 @@ import {
   jobName, launchAgentPath, nextRunAt, readCrontab, scheduleHash, withCrontabJob, withoutCrontabJob,
 } from '../src/schedule/jobs'
 import {
-  MAX_WINDOW_DAYS, NO_OPEN_APPLICATIONS, applyPrompt, postedWithinDays, schedulePrompt,
+  HELD_NOTE_MARKER, MAX_WINDOW_DAYS, NO_OPEN_APPLICATIONS, OPEN_APPLICATIONS_UNREADABLE, applyPrompt, postedWithinDays,
+  schedulePrompt,
 } from '../src/schedule/run'
 import { type Exec, type ExecResult, type HostRunner, type ScheduleFs, pathOf } from '../src/schedule/system'
 import { SETTINGS_GROUPS } from '../web/src/lib/forms'
@@ -593,6 +594,101 @@ describe('run', () => {
       expect(ids(prompts[1]!)).toHaveLength(1)
     })
 
+    test('a saved row the apply skill held is left out of the apply session; a pending one with the marker is kept', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const { saved, pending } = seed()
+      const db = openDb(dbPath(box.home))
+      const posting = (n: number) => upsertPosting(db, {
+        source: 'agent', url: `https://example.com/jobs/${n}`, title: `Engineer ${n}`, company: 'Acme',
+      })
+      const held = createApplication(db, {
+        postingId: posting(4).id, note: `${HELD_NOTE_MARKER} requires US-person status; work_authorization is blank.`,
+      })
+      const heldAgain = createApplication(db, { postingId: posting(5).id, note: `Seen twice. ${HELD_NOTE_MARKER} no sponsorship.` })
+      const pendingNoted = createApplication(db, {
+        postingId: posting(6).id, status: 'pending', pendingReason: 'Enter the code.', note: `${HELD_NOTE_MARKER} earlier`,
+      })
+      db.close()
+      const { prompts, runHost } = recording()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(ids(prompts[1]!)).toEqual([saved.id, pending.id, pendingNoted.id].sort())
+      expect(ids(prompts[1]!)).not.toContain(held.id)
+      expect(ids(prompts[1]!)).not.toContain(heldAgain.id)
+    })
+
+    test('held rows do not count against [apply] max_per_run', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const stored = readStoredPermissions(permissionsPath(box.home))
+      writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+        permissionsPath(box.home))
+      const { saved } = seed()
+      const db = openDb(dbPath(box.home))
+      const posting = upsertPosting(db, { source: 'agent', url: 'https://example.com/jobs/9', title: 'Engineer 9', company: 'Acme' })
+      createApplication(db, { postingId: posting.id, note: `${HELD_NOTE_MARKER} held.` })
+      db.prepare('UPDATE applications SET updated_at = ? WHERE id = ?').run('2000-01-01T00:00:00.000Z', saved.id)
+      db.prepare("UPDATE applications SET updated_at = ? WHERE status = 'pending'").run('1999-01-01T00:00:00.000Z')
+      db.close()
+      const { prompts, runHost } = recording()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(ids(prompts[1]!)).toEqual([saved.id])
+    })
+
+    test('a malformed permissions.toml after find finishes the run with that error and no apply session', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      seed()
+      const prompts: string[] = []
+      const runHost: HostRunner = async (argv) => {
+        prompts.push(argv.at(-1)!)
+        writeFileSync(permissionsPath(box.home), '[apply\nmax_per_run = ')
+        return { exitCode: 0, timedOut: false }
+      }
+      const { options, err } = runOptions(runHost)
+      expect(await runScheduleRun(options)).toBe(1)
+      expect(prompts).toHaveLength(1)
+      const [row] = runs()
+      expect(row!.finished_at).not.toBeNull()
+      expect(row!.exit_code).toBeNull()
+      expect(row!.error).toStartWith('could not prepare the apply session: ')
+      expect(err.at(-1)).toContain('could not prepare the apply session')
+    })
+
+    const clock = () => {
+      const start = new Date('2026-06-01T09:00:00.000Z').getTime()
+      let elapsed = 0
+      return { now: () => new Date(start + elapsed), advance: (ms: number) => { elapsed += ms } }
+    }
+
+    test('the apply session gets only the time left of the run\'s timeout after find', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      seed()
+      const { now, advance } = clock()
+      const budgets: number[] = []
+      const runHost: HostRunner = async (_argv, options) => {
+        budgets.push(options.timeoutMs)
+        advance(30 * 60 * 1000)
+        return { exitCode: 0, timedOut: false }
+      }
+      const { options } = runOptions(runHost, { now, timeoutMs: 45 * 60 * 1000 })
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(budgets).toEqual([45 * 60 * 1000, 15 * 60 * 1000])
+    })
+
+    test('no time left after find skips the apply session with a timeout error', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      seed()
+      const { now, advance } = clock()
+      let calls = 0
+      const runHost: HostRunner = async () => {
+        calls++
+        advance(45 * 60 * 1000)
+        return { exitCode: 0, timedOut: false }
+      }
+      const { options } = runOptions(runHost, { now, timeoutMs: 45 * 60 * 1000 })
+      expect(await runScheduleRun(options)).toBe(1)
+      expect(calls).toBe(1)
+      expect(runs()[0]).toMatchObject({ exit_code: 0, error: 'timed out after 45 min before the apply session could start' })
+    })
+
     const dryRun = async () => {
       const { options, out } = runOptions(async () => {
         throw new Error('must not run')
@@ -630,6 +726,18 @@ describe('run', () => {
       expect(lines[0]).toStartWith('claude -p "Job Duck scheduled run, mode: find_only')
       expect(lines[1]).toBe(NO_OPEN_APPLICATIONS)
       expect(existsSync(dbPath(box.home))).toBe(false)
+    })
+
+    test('--dry-run names a read error of the open applications instead of NO_OPEN_APPLICATIONS', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      openDb(dbPath(box.home)).close()
+      const { options, out } = runOptions(async () => {
+        throw new Error('must not run')
+      }, { dryRun: true })
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(out).not.toContain(NO_OPEN_APPLICATIONS)
+      const line = out.find((entry) => entry.startsWith(OPEN_APPLICATIONS_UNREADABLE))
+      expect(line).toMatch(new RegExp(`^${OPEN_APPLICATIONS_UNREADABLE}: .*no such table`))
     })
 
     test('applyPrompt lists each id with its URL', () => {
