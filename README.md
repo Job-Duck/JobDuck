@@ -11,7 +11,7 @@ jobduck init
 
 On Windows, run `irm https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/framework/scripts/install.ts | bun run -` in PowerShell. The installer needs [Bun](https://bun.sh); without it, download the binary for your platform from [Releases](https://github.com/Job-Duck/JobDuck/releases) instead.
 
-Then open your agent (Claude Code, Codex CLI or Gemini CLI) in that folder and say "set up Job Duck". Drop your resume or LinkedIn PDF into `inbox/` to have it imported, or fill in the form at `jobduck dashboard --view profile`. A dedicated folder keeps your CVs, cover letters and the agent's notes together, away from your code; see [Use a dedicated folder](framework/README.md#use-a-dedicated-folder).
+Then open your agent (Claude Code, Codex CLI or Gemini CLI) in that folder and say "set up Job Duck". Drop your resume or LinkedIn PDF into `inbox/` to have it imported, or fill in the form at `jobduck dashboard --view profile`. Your profile lives in the local database; `jobduck profile export` and `jobduck profile import <file>` back it up or load it as JSON, and [`framework/src/config/profile-fields.ts`](framework/src/config/profile-fields.ts) defines its fields (see [Your profile](framework/README.md#your-profile)). A dedicated folder keeps your CVs, cover letters and the agent's notes together, away from your code; see [Use a dedicated folder](framework/README.md#use-a-dedicated-folder).
 
 ## Try A Dev Build
 

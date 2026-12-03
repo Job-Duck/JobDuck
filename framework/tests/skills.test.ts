@@ -162,12 +162,54 @@ test('installSkills copies the skills privately and stamps the version', () => {
   expect(readFileSync(join(dir, 'apply.md'), 'utf8')).toBe(read('apply'))
 })
 
-test('setup asks for job_sites with a url and optional note in the find module', () => {
+test('setup describes job_sites with a url and optional note in the find module', () => {
   const setup = read('setup')
   const findSection = setup.slice(setup.indexOf('## Module: find'), setup.indexOf('## Module: track'))
-  const row = findSection.split('\n').find((line) => line.endsWith('| `job_sites` |'))!
-  expect(row).toContain('`url`')
-  expect(row).toContain('`note`')
+  const line = findSection.split('\n').find((text) => text.startsWith('- `job_sites`'))!
+  expect(line).toContain('`url`')
+  expect(line).toContain('`note`')
+})
+
+test('no skill or template names profile.md, front matter or markdown sections as the profile', () => {
+  const templates = readdirSync(join(import.meta.dir, '..', 'templates'))
+    .map((file) => readFileSync(join(import.meta.dir, '..', 'templates', file), 'utf8'))
+  for (const text of [...SKILLS.map(read), ...templates]) {
+    expect(text).not.toContain('profile.md')
+    expect(text).not.toMatch(/front_matter|front matter \(|`# (Summary|Experience|Projects|Education|Writing style|Facts never to change)`/)
+  }
+})
+
+test('setup asks every missing_fields entry in one message instead of a hand-kept table', () => {
+  const setup = read('setup')
+  const missing = setup.slice(setup.indexOf('### Missing fields'), setup.indexOf('### Step 3'))
+  expect(missing).toContain('ask every entry of `missing_fields` in one message, never one by one')
+  expect(missing).toContain('its `label`, its `options` as the choices and its `help` as the hint')
+  expect(missing).toContain("A `boolean` with no default (such as `sponsorship_required` or `us_person`) is written only from the user's explicit answer; never assume `false`.")
+  expect(missing).toContain('`apply.answers.heard_about_us` → `[apply.answers] heard_about_us`')
+  expect(setup).toContain('When `profile_migration` is set, tell the user')
+  const findSection = setup.slice(setup.indexOf('## Module: find'), setup.indexOf('## Module: track'))
+  expect(findSection).not.toMatch(/^\|/m)
+  expect(findSection).toContain('come from `missing_fields`')
+})
+
+test('find and apply tell the user the missing fields they read instead of guessing', () => {
+  const find = read('find')
+  const load = find.slice(find.indexOf('1. **Load.**'), find.indexOf('2. **Search.**'))
+  expect(load).toContain('When `missing_fields` lists entries whose `skills` include `find`, tell the user their labels')
+  expect(load).toContain('never guessed')
+  expect(find).toContain('A field absent from `profile` is unknown, never `false` or 0.')
+  const apply = read('apply')
+  const gate = apply.slice(apply.indexOf('### 0. Gate'), apply.indexOf('### Stops'))
+  expect(gate).toContain('When `missing_fields` lists entries whose `skills` include `apply`, tell the user their labels')
+  expect(gate).toContain('never guess their answers')
+  const fit = apply.slice(apply.indexOf('### 2. Fit filter'), apply.indexOf('### 3. Dedupe'))
+  expect(fit).toContain('Hold, before opening any form')
+  expect(fit).toContain('`sponsorship_required` is true or unanswered')
+  expect(fit).toContain('`us_person` is false or unanswered')
+  for (const key of ['sponsorship_required_future', 'visa_transfer', 'us_person', 'relocation_locations', 'notice_period']) {
+    expect(apply).toContain(`\`${key}\``)
+  }
+  expect(apply).toContain('never answer it as "no"')
 })
 
 test('setup and track describe jobduck sync', () => {
@@ -275,7 +317,7 @@ test('find and apply recognise the scheduled run prompts and carry the unattende
 
 test('find holds one strictness table and drops only clearly wrong levels, listing a years gap under Gaps', () => {
   const find = read('find')
-  expect(find).toContain('`years_experience`, `match_strictness`; the body for fit')
+  expect(find).toContain('`years_experience`, `match_strictness`; `summary`, `experience`, `projects` and `skills` for fit')
   expect(find.match(/^\s*\| `match_strictness` \|/gm)).toHaveLength(1)
   expect(find).toContain('| `strict` | 0 years | all |')
   expect(find).toContain('| `balanced` | 3 years | 2/3 |')
@@ -333,6 +375,6 @@ test('apply holds a posting with the note marker scheduled runs leave out', () =
 test('setup documents match_strictness and its three values in the find module', () => {
   const setup = read('setup')
   const findSection = setup.slice(setup.indexOf('## Module: find'), setup.indexOf('## Module: track'))
-  const row = findSection.split('\n').find((line) => line.endsWith('| `match_strictness` |'))!
+  const row = findSection.split('\n').find((line) => line.startsWith('- `match_strictness`'))!
   for (const value of ['`strict`', '`balanced`', '`stretch`']) expect(row).toContain(value)
 })
