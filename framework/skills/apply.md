@@ -14,6 +14,7 @@ End to end: shortlist, dedupe, pick the CV, fill the form in the browser, pass t
 - `apply`: discover with the find skill, then work through the shortlist.
 - `apply <url> [<url> ...]`: skip discovery and process these postings.
 - A scheduled unattended run: the prompt starts `Job Duck scheduled run, mode: apply`. Follow Unattended below as well as every other rule here.
+- A prompt that lists application ids: work on those applications only, from step 2, with no discovery.
 
 ## Inputs
 
@@ -28,7 +29,7 @@ End to end: shortlist, dedupe, pick the CV, fill the form in the browser, pass t
 
 Call `get_permissions`. If `modules.apply` or `modules.track` is false, stop: "Apply needs the apply and track modules. Run the setup skill (`setup --module apply`)." Do nothing else.
 
-Then, before any new work, call `list_applications` with `status: ["pending", "saved"]` and list the `pending` ones first (`ID | Company | Title | pending_reason`), then the `saved` ones (started, not submitted yet). Resume each pending one the user has since cleared (code entered, question answered, approval given) from the step it stopped at; the rest stay pending. Resume the saved ones from step 4 (CV and documents) before any new posting.
+Then, before any new work, call `list_applications` with `status: ["pending", "saved"]` and list the `pending` ones first (`ID | Company | Title | pending_reason`), then the `saved` ones (started, not submitted yet). Resume each pending one the user has since cleared (code entered, question answered, approval given) from the step it stopped at; the rest stay pending. Resume the saved ones from step 4 (CV and documents) before any new posting, except a saved one whose note holds `Not submitted:` (step 2 held it): leave it unless the user asks for it by name.
 
 ### Stops
 
@@ -40,7 +41,7 @@ In a scheduled run nobody is watching:
 - Never pause for input or ask a question. Every stop (a CAPTCHA, an SMS code, an emailed code step 5 does not fill, a near-duplicate, a question the profile and manifest cannot answer, a consent whose key is false, a login wall, a free-text draft awaiting approval) is recorded as `pending` per Stops with its `pending_reason`; then move on. Save no new `[apply.answers]` entry.
 - Submit only when `autonomy` is `auto_after_approvals` and step 6's count already meets `approvals_before_auto` (with no `Approval: corrected` among the latest); record those per step 7 with `Approval: auto`. Otherwise do not open the form: save the application as `pending` with `pending_reason` `Scheduled run: review this posting, then tell me to apply.`
 - Respect `max_per_run`. CAPTCHAs and SMS codes always stop, in every mode.
-- Discover with the find skill using the prompt's `posted_within_days`, and end with step 8's report.
+- When the prompt lists application ids, work on those only (When); otherwise discover with the find skill using the prompt's `posted_within_days`. End with step 8's report.
 
 ### 1. Discover
 
@@ -49,6 +50,10 @@ Given URLs: use them. Otherwise run the find skill and take its shortlist. Prefe
 ### 2. Fit filter
 
 Fetch each posting's full text. Apply the find skill's hard filters and rubric. Apply to the postings the find skill shortlists under the profile's `match_strictness` (the core must-have share in the find skill's strictness table), even with named gaps; list as borderline for the user only those the find skill marks borderline or that are genuinely unclear. Several roles at one company are fine.
+
+Hold, before opening any form, and record the posting `saved` with a note that starts `Not submitted:` and names the reason (a new posting: `record_application` with `status: "saved"` and that `note`; one already saved: `update_status` with `status: "saved"` and that `note`). Then move on:
+- **Authorization.** The posting requires work authorization, citizenship or US-person status (export control), or says it offers no sponsorship, and the profile's `work_authorization` is blank or does not meet it, or `sponsorship_required` is true. E.g. `Not submitted: requires US-person status; work_authorization is blank in the profile.`
+- **No route.** The job site says it cannot put the user forward, introduce or submit them for this posting. Record that reason; do not look for another route (the employer's site, another board) unless the user asks.
 
 ### 3. Dedupe
 

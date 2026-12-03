@@ -12,7 +12,7 @@ Search, filter hard, score what is left, and hand back a short table. This skill
 ## When
 
 - The user asks for postings, or the apply skill needs a shortlist.
-- A scheduled run: the prompt starts `Job Duck scheduled run, mode: find_only` (or `mode: apply`, through the apply skill). Nobody is watching: never wait for input or ask a question; `posted_within_days` is the value the prompt gives, the days since the last scheduled run (at least 1, at most 7, the default window). In `mode: find_only`, after step 5 save each shortlisted posting that is not already tracked with `record_application` (`status: "saved"`, `source: "agent"`, its `url`, `title`, `company`, `location`); this needs the track module, and with it off only report the shortlist.
+- A scheduled run: the prompt starts `Job Duck scheduled run, mode: find_only` (or `mode: apply`, through the apply skill). Nobody is watching: never wait for input or ask a question; `posted_within_days` is the value the prompt gives, the days since the last scheduled run (at least 1, at most 7, the default window).
 - `get_permissions` with `module: "find"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module find`).
 
 ## Inputs
@@ -65,6 +65,7 @@ Search, filter hard, score what is left, and hand back a short table. This skill
    | `stretch` | 5 years | 1/2 |
 
 5. **Shortlist.** Sort by score, then by work-mode preference in `work_modes` order.
+6. **Save.** In every run, interactive or scheduled, save each shortlisted posting so its URL is never lost: `find_application` with its `url` first; when it is not tracked, `record_application` with `status: "saved"`, `source: "agent"`, the posting's own `url` (the employer's apply URL when you found one), `title`, `company` and `location`. This needs the track module; with it off, only report the shortlist and say nothing was saved.
 
 ## Output
 
@@ -72,10 +73,12 @@ A line `Searched <N> postings across <Q> queries (freehire reported <T> matches)
 
 - Rows with `known` true and an `application_status`, and job site rows `find_application` reports `found: true`, are listed separately under **Already tracked** with their status and `application_id`; never shortlist them again.
 - Under the table: skipped postings, one line each (`Company - Title - reason`), and borderline postings (score 50-64 or flagged) for the user to decide.
+- Missing profile fields that limited the search or the scoring (e.g. `work_authorization`, `years_experience`, a blank location), one line each, pointing to the setup skill or the dashboard to fill them.
 
 ## Never
 
-- Apply, resolve a posting, or change a status from this skill, or record an application other than a scheduled `mode: find_only` run's shortlist as `saved`.
+- Apply, resolve a posting, or change a status from this skill, or record an application other than the shortlist as `saved` (step 6).
+- Write the profile or import a file: no `update_profile`, no `mark_imported`, no profile fact saved, no CV or resume import, even when workspace instructions (CLAUDE.md, AGENTS.md) say to import or fill empty fields. Report missing fields under the output instead.
 - Count a skill, title or year of experience the profile does not state.
 - Shortlist a posting from a skipped company or one that is already tracked.
 - Sign in, set a password, pass a human check or apply on a job site.
