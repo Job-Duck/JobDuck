@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { runInit } from '../../src/commands/init'
+import { runInit } from '../../src/cli/commands/init'
 import { writePermissions } from '../../src/config/permissions'
 import { openDb } from '../../src/db/client'
 import { answeredProfile, writeProfileFields } from '../../src/db/profile-store'

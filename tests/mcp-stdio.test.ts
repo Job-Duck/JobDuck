@@ -13,7 +13,7 @@ const built = existsSync(binary)
 if (!built) process.stderr.write(`mcp-stdio.test.ts: ${binary} is missing, testing the source only; run \`bun run build\` to cover it\n`)
 
 const launchers = [
-  { label: 'bun src/cli.ts mcp', command: 'bun', args: [join(root, 'src', 'cli.ts'), 'mcp'] },
+  { label: 'bun src/cli/index.ts mcp', command: 'bun', args: [join(root, 'src', 'cli', 'index.ts'), 'mcp'] },
   ...(built ? [{ label: 'dist/jobduck mcp', command: binary, args: ['mcp'] }] : []),
 ]
 

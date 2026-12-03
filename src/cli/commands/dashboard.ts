@@ -1,18 +1,18 @@
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { onPath } from '../adapters/common/path-lookup'
-import { TOOL_SERVER_NAME, mcpServer } from '../adapters/common/tool-server'
-import { streamedCommand } from '../adapters/headless'
-import type { HostAdapter } from '../adapters/host-adapter'
-import { allAdapters } from '../adapters/registry'
-import type { SessionHost } from '../dashboard/agent'
+import { onPath } from '../../adapters/common/path-lookup'
+import { TOOL_SERVER_NAME, mcpServer } from '../../adapters/common/tool-server'
+import { streamedCommand } from '../../adapters/headless'
+import type { HostAdapter } from '../../adapters/host-adapter'
+import { allAdapters } from '../../adapters/registry'
+import type { SessionHost } from '../../dashboard/agent'
 import {
   DASHBOARD_HOST, DASHBOARD_VIEWS, DEFAULT_PORT, MAX_PORT, type Dashboard, type DashboardView, openBrowser, pageUrl, startDashboard,
-} from '../dashboard/server'
+} from '../../dashboard/server'
 import {
   NoHomeError, PRIVATE_FILE_MODE, dashboardStatePath, discoverHome, jobduckHome, resolveWorkspace,
-} from '../paths'
-import { MS_PER_SECOND } from '../time'
+} from '../../paths'
+import { MS_PER_SECOND } from '../../time'
 
 export interface DashboardRecord {
   pid: number

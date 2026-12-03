@@ -3,7 +3,7 @@ import { posix, resolve, win32 } from 'node:path'
 
 /**
  * Pure writers for the daily OS job behind `jobduck schedule`: each returns the files to write or delete and the
- * commands to run, and never touches the machine. `src/commands/schedule.ts` executes a plan through an injected
+ * commands to run, and never touches the machine. `src/cli/commands/schedule.ts` executes a plan through an injected
  * exec and file system.
  */
 
@@ -15,7 +15,7 @@ export interface JobSpec {
   home: string
   workspace: string
   time: string
-  /** The jobduck executable, plus the script when running from source (`bun src/cli.ts`). */
+  /** The jobduck executable, plus the script when running from source (`bun src/cli/index.ts`). */
   program: string[]
   userHome: string
   /** PATH for the job, so the agent host's binary is found the same way as in the installing shell. */

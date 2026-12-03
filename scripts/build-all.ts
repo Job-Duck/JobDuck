@@ -10,7 +10,7 @@ mkdirSync(dist, { recursive: true })
 
 const assets = TARGETS.map((target) => {
   const name = `jobduck-${target}${target.startsWith('windows-') ? '.exe' : ''}`
-  const build = Bun.spawnSync(['bun', 'build', '--compile', `--target=bun-${target}`, 'src/cli.ts', '--outfile', `dist/${name}`], {
+  const build = Bun.spawnSync(['bun', 'build', '--compile', `--target=bun-${target}`, 'src/cli/index.ts', '--outfile', `dist/${name}`], {
     cwd: root, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit',
   })
   if (build.exitCode !== 0) process.exit(build.exitCode ?? 1)

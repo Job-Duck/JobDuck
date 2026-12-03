@@ -1,6 +1,6 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { type JobduckServer, createServer, log } from '../mcp/server'
-import { NoHomeError } from '../paths'
+import { type JobduckServer, createServer, log } from '../../mcp/server'
+import { NoHomeError } from '../../paths'
 
 export async function runMcp(): Promise<number> {
   let created: JobduckServer

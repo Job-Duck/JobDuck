@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { type Sandbox, closeWithoutWalFiles, migratedDb, sandbox } from './helpers'
-import { runSync } from '../src/commands/sync'
+import { runSync } from '../src/cli/commands/sync'
 import { type ApplicationStatus, createApplication, getApplication, listEvents } from '../src/db/applications'
 import { type Db, openDb } from '../src/db/client'
 import { listOutcomes } from '../src/db/outcomes'
@@ -279,7 +279,7 @@ test('the client status call and unknown keys pass through', async () => {
   expect((await client.pending()).outcomes[0]).toMatchObject({ messageId: 'm1', extra: 'kept' })
 })
 
-const cli = join(import.meta.dir, '..', 'src', 'cli.ts')
+const cli = join(import.meta.dir, '..', 'src', 'cli', 'index.ts')
 
 function runCli(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {

@@ -1,4 +1,4 @@
-import type { SyncTotals } from '../commands/sync'
+import type { SyncTotals } from '../cli/commands/sync'
 import { MS_PER_MINUTE } from '../time'
 import { SyncAuthError } from './client'
 

@@ -67,7 +67,7 @@ for (const dir of [root, web]) {
 seed()
 
 const children: ChildProcess[] = [
-  spawn('bun', ['--watch', 'run', 'src/cli.ts', 'dashboard', '--port', String(apiPort), '--no-open', '--workspace', workspace], {
+  spawn('bun', ['--watch', 'run', 'src/cli/index.ts', 'dashboard', '--port', String(apiPort), '--no-open', '--workspace', workspace], {
     cwd: root, stdio: 'inherit', env: { ...process.env, JOBDUCK_HOME: home },
   }),
   spawn('bun', ['run', 'dev'], {

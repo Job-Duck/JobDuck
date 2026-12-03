@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import {
   runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatus, jobduckProgram,
-} from '../src/commands/schedule'
+} from '../src/cli/commands/schedule'
 import { loadPermissions, readStoredPermissions, writePermissions } from '../src/config/permissions'
 import { handleApi } from '../src/dashboard/api'
 import { createApplication, setStatus } from '../src/db/applications'
@@ -842,7 +842,7 @@ test('no host command or prompt carries a permission-bypass flag', () => {
 
 test('jobduckProgram is the binary alone, or bun plus the script when run from source', () => {
   expect(jobduckProgram('/opt/jobduck/bin/jobduck', '/$bunfs/root/jobduck')).toEqual(['/opt/jobduck/bin/jobduck'])
-  expect(jobduckProgram('/opt/bun/bin/bun', '/src/jobduck/src/cli.ts')).toEqual(['/opt/bun/bin/bun', '/src/jobduck/src/cli.ts'])
+  expect(jobduckProgram('/opt/bun/bin/bun', '/src/jobduck/src/cli/index.ts')).toEqual(['/opt/bun/bin/bun', '/src/jobduck/src/cli/index.ts'])
 })
 
 describe('dashboard', () => {

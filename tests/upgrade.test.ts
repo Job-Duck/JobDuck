@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DEV_TAG, RELEASE_REPO, assetName, channelOf, compareVersions, runUpgrade } from '../src/commands/upgrade'
+import { DEV_TAG, RELEASE_REPO, assetName, channelOf, compareVersions, runUpgrade } from '../src/cli/commands/upgrade'
 import type { FetchLike } from '../src/sync/client'
 
 const CURRENT_VERSION = '0.1.1'

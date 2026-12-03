@@ -4,10 +4,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
 import { type Json, type Sandbox, sandbox, snapshot } from './helpers'
-import { runDashboard } from '../src/commands/dashboard'
-import { runDoctor } from '../src/commands/doctor'
-import { DEDICATED_TIP, chooseHome, runInit } from '../src/commands/init'
-import { runSync } from '../src/commands/sync'
+import { runDashboard } from '../src/cli/commands/dashboard'
+import { runDoctor } from '../src/cli/commands/doctor'
+import { DEDICATED_TIP, chooseHome, runInit } from '../src/cli/commands/init'
+import { runSync } from '../src/cli/commands/sync'
 import { TEMPLATES } from '../src/assets'
 import { claudeCode } from '../src/adapters/claude-code'
 import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
@@ -44,7 +44,7 @@ const mark = (home: string, file = 'jobduck.db') => {
 const ctxFor = (workspace: string, home: string): HostContext =>
   ({ workspace, home, userHome: box.userHome, pathEnv: '', dryRun: true })
 
-const cli = join(import.meta.dir, '..', 'src', 'cli.ts')
+const cli = join(import.meta.dir, '..', 'src', 'cli', 'index.ts')
 
 test('jobduckHome prefers JOBDUCK_HOME, then the nearest marked .jobduck upward, else throws NoHomeError', () => {
   const deep = join(box.workspace, 'cv', 'deep')

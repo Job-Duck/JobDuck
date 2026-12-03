@@ -7,8 +7,8 @@ import { BROWSER_SITE_PERMISSION_STEP, claudeCode } from '../src/adapters/claude
 import { CODEX_TRUST_NOTE, codex } from '../src/adapters/codex'
 import { gemini } from '../src/adapters/gemini'
 import { allAdapters } from '../src/adapters/registry'
-import { TODO_HEADING, runDoctor } from '../src/commands/doctor'
-import { runInit } from '../src/commands/init'
+import { TODO_HEADING, runDoctor } from '../src/cli/commands/doctor'
+import { runInit } from '../src/cli/commands/init'
 import { DASHBOARD_VIEWS } from '../src/dashboard/server'
 import { PACKAGE_VERSION, installSkills } from '../src/paths'
 
@@ -231,7 +231,7 @@ test('doctor warns when the installed skills are from another version', () => {
 test('the cli refreshes stale skills before a command', () => {
   stampSkills('0.0.1')
   writeFileSync(join(box.home, 'skills', 'find.md'), 'stale\n')
-  const result = spawnSync('bun', [join(import.meta.dir, '..', 'src', 'cli.ts'), 'doctor', '--json'], {
+  const result = spawnSync('bun', [join(import.meta.dir, '..', 'src', 'cli', 'index.ts'), 'doctor', '--json'], {
     cwd: box.workspace,
     env: { ...process.env, JOBDUCK_HOME: box.home, HOME: box.userHome },
     encoding: 'utf8',
@@ -244,7 +244,7 @@ test('the cli refreshes stale skills before a command', () => {
 }, 20_000)
 
 test('the cli leaves a missing home alone', () => {
-  const result = spawnSync('bun', [join(import.meta.dir, '..', 'src', 'cli.ts'), '--version'], {
+  const result = spawnSync('bun', [join(import.meta.dir, '..', 'src', 'cli', 'index.ts'), '--version'], {
     cwd: box.workspace,
     env: { ...process.env, JOBDUCK_HOME: box.home, HOME: box.userHome },
     encoding: 'utf8',
@@ -254,7 +254,7 @@ test('the cli leaves a missing home alone', () => {
 }, 20_000)
 
 test('dashboard --help lists every view', () => {
-  const result = spawnSync('bun', [join(import.meta.dir, '..', 'src', 'cli.ts'), 'dashboard', '--help'], {
+  const result = spawnSync('bun', [join(import.meta.dir, '..', 'src', 'cli', 'index.ts'), 'dashboard', '--help'], {
     cwd: box.workspace,
     env: { ...process.env, JOBDUCK_HOME: box.home, HOME: box.userHome },
     encoding: 'utf8',

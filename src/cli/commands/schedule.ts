@@ -1,19 +1,19 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
-import { ScheduleSettings, readStoredPermissions, writePermissions } from '../config/permissions'
-import { type Db, openDb } from '../db/client'
-import { type ScheduledRun, lastRun, lastSuccessfulRun } from '../db/scheduled-runs'
-import { adapterById } from '../adapters/registry'
-import { NoHomeError, dbPath, discoverHome, permissionsPath, resolveWorkspace } from '../paths'
+import { ScheduleSettings, readStoredPermissions, writePermissions } from '../../config/permissions'
+import { type Db, openDb } from '../../db/client'
+import { type ScheduledRun, lastRun, lastSuccessfulRun } from '../../db/scheduled-runs'
+import { adapterById } from '../../adapters/registry'
+import { NoHomeError, dbPath, discoverHome, permissionsPath, resolveWorkspace } from '../../paths'
 import {
   CRONTAB_LIST, type JobCommand, type JobKind, type JobPlan, type JobSpec, type PlatformState, SYSTEMD_PROBE, readCrontab,
   type SchedulePlatform, crontabLine, currentCrontabLine, installPlan, jobName, launchAgentPath, launchdPlist, nextRunAt,
   removePlans, schtasksQuery, systemdUnits, unitPaths, windowsScript, windowsScriptPath,
-} from '../schedule/jobs'
-import { NO_OPEN_APPLICATIONS, OPEN_APPLICATIONS_UNREADABLE, applyPrompt, openApplications, schedulePrompt, scheduledRun } from '../schedule/run'
-import { type EffectiveSchedule, effectiveSchedule } from '../schedule/settings'
-import { type Exec, type HostRunner, type ScheduleFs, spawnHost, systemExec, systemFs } from '../schedule/system'
+} from '../../schedule/jobs'
+import { NO_OPEN_APPLICATIONS, OPEN_APPLICATIONS_UNREADABLE, applyPrompt, openApplications, schedulePrompt, scheduledRun } from '../../schedule/run'
+import { type EffectiveSchedule, effectiveSchedule } from '../../schedule/settings'
+import { type Exec, type HostRunner, type ScheduleFs, spawnHost, systemExec, systemFs } from '../../schedule/system'
 
 const DRY_RUN_NOTE = 'Dry run: nothing written or run.'
 const APPLY_LIST_NOTE = 'Then, after a successful find, a fresh apply session on the open applications; '

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { type DashboardRecord, launchDashboard, liveDashboard, restartDashboard, runDashboard } from '../src/commands/dashboard'
+import { type DashboardRecord, launchDashboard, liveDashboard, restartDashboard, runDashboard } from '../src/cli/commands/dashboard'
 import { allAdapters } from '../src/adapters/registry'
 import { DEFAULT_PORT, startDashboard } from '../src/dashboard/server'
 import { dashboardStatePath, ensureHome } from '../src/paths'

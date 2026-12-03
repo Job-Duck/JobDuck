@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
-import { type SessionHostOptions, chatSessionHost } from '../src/commands/dashboard'
+import { type SessionHostOptions, chatSessionHost } from '../src/cli/commands/dashboard'
 import {
   AUGMENT_TOOLS, MAX_MESSAGE_CHARS, NO_SESSION_HOST_MESSAGE, type AgentEvent, type SessionHost, agentStatus, augmentSystemPrompt,
   augmentTurn, createAgent, parseAugmentBody,

@@ -23,7 +23,7 @@
   "bugs": "https://github.com/Job-Duck/JobDuck/issues",
   "type": "module",
   "scripts": {
-    "build": "bun build --compile src/cli.ts --outfile dist/jobduck",
+    "build": "bun build --compile src/cli/index.ts --outfile dist/jobduck",
     "build:all": "bun scripts/build-all.ts",
     "build:test-sites": "cd web && bun run build:test-sites",
     "build:web": "cd web && bun install --frozen-lockfile && bun run build",
