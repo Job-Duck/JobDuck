@@ -38,11 +38,13 @@ export const EVAL_APPLY: Partial<z.input<typeof ApplyManifest>> = {
   uploads: ['cv'],
 }
 
-export const EVAL_PROFILE_SECTIONS: Record<string, string> = {
-  Summary: `${APPLICANT.headline}. ${APPLICANT.yearsExperience} years shipping web products end to end; `
+export const EVAL_PROFILE_BACKGROUND = {
+  summary: `${APPLICANT.headline}. ${APPLICANT.yearsExperience} years shipping web products end to end; `
     + 'looking for a product-minded engineering team.',
-  Experience: 'Full-Stack Engineer, Example Corp, Springfield (remote). Built accessible React front ends and Node '
-    + 'services; led a migration that cut page load time by a third.',
+  experience: [{
+    title: 'Full-Stack Engineer', company: 'Example Corp', location: 'Springfield (remote)',
+    bullets: ['Built accessible React front ends and Node services.', 'Led a migration that cut page load time by a third.'],
+  }],
 }
 
 export const RESUME_TEXT = `${APPLICANT.firstName} ${APPLICANT.lastName} - ${APPLICANT.headline}`

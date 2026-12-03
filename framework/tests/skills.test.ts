@@ -3,14 +3,12 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
 import { ApplyManifest, CONSENT_KEYS, MODULES, SELF_ID_KEYS } from '../src/config/permissions'
-import { parseProfile } from '../src/config/profile'
 import { skillFrontMatter } from '../src/hosts'
 import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
 import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/paths'
 import { HELD_NOTE_MARKER, PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/schedule/run'
 
 const skillsDir = () => join(import.meta.dir, '..', 'skills')
-const templatesDir = () => join(import.meta.dir, '..', 'templates')
 
 const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'setup', 'sort-mail', 'track']
 const read = (name: string) => readFileSync(join(skillsDir(), `${name}.md`), 'utf8')
@@ -162,26 +160,6 @@ test('installSkills copies the skills privately and stamps the version', () => {
   expect(skillsUpToDate(box.home)).toBe(false)
   installSkills(box.home)
   expect(readFileSync(join(dir, 'apply.md'), 'utf8')).toBe(read('apply'))
-})
-
-test('the profile template has no plain cv_files key and documents the [[cv_files]] tables', () => {
-  const text = readFileSync(join(templatesDir(), 'profile.md'), 'utf8')
-  expect(text).not.toMatch(/^cv_files\s*=/m)
-  expect(text).toMatch(/^# \[\[cv_files\]\]$/m)
-  expect(parseProfile(text).frontMatter.cv_files).toEqual([])
-})
-
-test('the profile template documents [[job_sites]] tables with placeholder hosts only', () => {
-  const text = readFileSync(join(templatesDir(), 'profile.md'), 'utf8')
-  expect(text).not.toMatch(/^job_sites\s*=/m)
-  expect(text).toMatch(/^# \[\[job_sites\]\]$/m)
-  const urls = [...text.matchAll(/^# url = "([^"]+)"$/gm)].map((match) => new URL(match[1]!))
-  expect(urls.length).toBeGreaterThan(0)
-  for (const url of urls) {
-    expect(url.hostname).toMatch(/(^|\.)example\.(com|org|net)$/)
-    expect(url.port).toBe('')
-  }
-  expect(parseProfile(text).frontMatter.job_sites).toEqual([])
 })
 
 test('setup asks for job_sites with a url and optional note in the find module', () => {

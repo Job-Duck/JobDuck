@@ -184,7 +184,7 @@ try {
   await check('init points at profile intake', () => contains('jobduck dashboard --view profile', apply))
   await check('init creates document folders', () => ['inbox', 'cv', 'cover-letters'].every((name) => isDir(join(workspace, name))))
   await check('AGENTS.md carries the managed block', () => contains('<!-- jobduck:end -->', read(join(workspace, 'AGENTS.md'))))
-  await check('home has profile, permissions and db', () => ['profile.md', 'permissions.toml', 'jobduck.db'].every((name) => isFile(join(jobduckHome, name))))
+  await check('home has permissions and db', () => ['permissions.toml', 'jobduck.db'].every((name) => isFile(join(jobduckHome, name))))
   await check('ten skills installed', () => {
     const skills = join(jobduckHome, 'skills')
     return entries(skills).filter((name) => name.endsWith('.md') && !name.startsWith('.')).length === SKILL_COUNT && isFile(join(skills, '.version'))

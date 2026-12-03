@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { parse } from 'smol-toml'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { TEMPLATES } from '../src/assets'
 import { ApplyManifest, Permissions, writePermissions } from '../src/config/permissions'
-import { ProfileFrontMatter, ProfileFrontMatterUpdate, parseProfile, updateProfile } from '../src/config/profile'
+import { Profile, ProfileUpdate } from '../src/config/profile'
 import { PROFILE_FIELDS, SKILL_MODULES, missingFields, type FieldSpec } from '../src/config/profile-fields'
 import { handleApi } from '../src/dashboard/api'
+import type { Db } from '../src/db/client'
 import { createServer } from '../src/mcp/server'
 import { onboardingStatus } from '../src/onboarding/status'
-import { ensureHome, permissionsPath, profilePath } from '../src/paths'
+import { readProfile, writeProfileFields } from '../src/db/profile-store'
+import { ensureHome, permissionsPath } from '../src/paths'
 
 const FIELDS: readonly FieldSpec[] = PROFILE_FIELDS
 const NO_DEFAULT_KEYS = [
@@ -24,7 +24,7 @@ const flatKeys = (value: Record<string, unknown>, prefix = ''): string[] => Obje
     ? flatKeys(item as Record<string, unknown>, `${prefix}${key}.`)
     : [`${prefix}${key}`])
 
-const fullProfile = () => ProfileFrontMatter.parse(Object.fromEntries(FIELDS.filter((field) => field.store === 'profile' && !field.key.includes('.'))
+const fullProfile = () => Profile.parse(Object.fromEntries(FIELDS.filter((field) => field.store === 'profile' && !field.key.includes('.'))
   .map((field) => [field.key, sample(field)])))
 
 function sample(field: FieldSpec): unknown {
@@ -41,12 +41,12 @@ const modulesOn = (...on: string[]) => Permissions.parse({ modules: Object.fromE
 const keysOf = (fields: { key: string }[]) => fields.map((field) => field.key)
 
 describe('the field schema', () => {
-  test('defines every profile front-matter key once, and ProfileFrontMatter is built from it', () => {
+  test('defines every profile key once, and the Profile schema is built from it', () => {
     const keys = FIELDS.map((field) => field.key)
     expect(new Set(keys).size).toBe(keys.length)
     const profileKeys = FIELDS.filter((field) => field.store === 'profile').map((field) => field.key)
     expect(flatKeys(fullProfile()).sort()).toEqual([...profileKeys].sort())
-    expect(Object.keys(ProfileFrontMatterUpdate.shape).sort()).toEqual([...new Set(profileKeys.map((key) => key.split('.')[0]!))].sort())
+    expect(Object.keys(ProfileUpdate.shape).sort()).toEqual([...new Set(profileKeys.map((key) => key.split('.')[0]!))].sort())
   })
 
   test('holds apply.eeo and apply.answers.heard_about_us as permissions fields matching the permissions schema', () => {
@@ -75,29 +75,21 @@ describe('the field schema', () => {
 
 describe('parsing', () => {
   test('an empty profile leaves every no-default field unset, never false, 0 or "ask"', () => {
-    const { frontMatter } = parseProfile('')
-    for (const key of [...NO_DEFAULT_KEYS, 'work_authorization']) expect(key in frontMatter).toBe(false)
+    const profile = Profile.parse({})
+    for (const key of [...NO_DEFAULT_KEYS, 'work_authorization']) expect(key in profile).toBe(false)
   })
 
   test('safe defaults stay, and answered no-default fields keep their values, including false and 0', () => {
-    const { frontMatter } = parseProfile('+++\nsponsorship_required = false\npay_floor = 0\nrelocation = "ask"\n+++\n')
-    expect(frontMatter).toMatchObject({ sponsorship_required: false, pay_floor: 0, relocation: 'ask', match_strictness: 'balanced' })
-    expect(frontMatter.links).toEqual({ linkedin: '', github: '', portfolio: '' })
-    expect(() => parseProfile('+++\nyears_experience = -1\n+++\n')).toThrow()
-    expect(() => parseProfile('+++\nus_person = "yes"\n+++\n')).toThrow()
-  })
-
-  test('the template parses to no value for any no-default field', () => {
-    const raw = parse(/^\+\+\+\n([\s\S]*?)\n\+\+\+/.exec(TEMPLATES['profile.md']!)![1]!) as Record<string, unknown>
-    const noDefault = FIELDS.filter((field) => field.store === 'profile' && field.default === undefined).map((field) => field.key)
-    expect(noDefault).toEqual(expect.arrayContaining([...NO_DEFAULT_KEYS, 'work_authorization']))
-    for (const key of noDefault) expect(key in raw).toBe(false)
-    for (const key of noDefault) expect(TEMPLATES['profile.md']).toMatch(new RegExp(`^# ${key} = `, 'm'))
+    const profile = Profile.parse({ sponsorship_required: false, pay_floor: 0, relocation: 'ask' })
+    expect(profile).toMatchObject({ sponsorship_required: false, pay_floor: 0, relocation: 'ask', match_strictness: 'balanced' })
+    expect(profile.links).toEqual({ linkedin: '', github: '', portfolio: '' })
+    expect(() => Profile.parse({ years_experience: -1 })).toThrow()
+    expect(() => Profile.parse({ us_person: 'yes' })).toThrow()
   })
 })
 
 describe('missingFields', () => {
-  const empty = () => ProfileFrontMatter.parse({})
+  const empty = () => Profile.parse({})
 
   test('reports nothing while every module is off', () => {
     expect(missingFields(empty(), modulesOn())).toEqual([])
@@ -156,32 +148,34 @@ describe('missingFields', () => {
 
 describe('missing_fields on the read surfaces', () => {
   let box: Sandbox
+  let db: Db
 
   beforeEach(() => {
     box = sandbox()
     ensureHome(box.home)
+    db = migratedDb(box.home)
     writePermissions({ modules: { find: true } }, undefined, permissionsPath(box.home))
-    updateProfile({ frontMatter: { work_authorization: 'Citizen', years_experience: 4 } }, profilePath(box.home))
+    writeProfileFields(db, { fields: { work_authorization: 'Citizen', years_experience: 4 } })
   })
 
-  afterEach(() => box.cleanup())
+  afterEach(() => {
+    db.close()
+    box.cleanup()
+  })
 
-  const expected = () => keysOf(missingFields(parseProfile(TEMPLATES['profile.md']!).frontMatter, modulesOn('find')))
+  const expected = () => keysOf(missingFields(empty(), modulesOn('find')))
     .filter((key) => key !== 'work_authorization' && key !== 'years_experience')
+  const empty = () => Profile.parse({})
 
   test('get_onboarding_status, GET /api/profile and get_profile return missing_fields', async () => {
-    expect(keysOf(onboardingStatus(box.home, box.workspace).missing_fields)).toEqual(expected())
+    expect(keysOf(onboardingStatus(db, box.home, box.workspace).missing_fields)).toEqual(expected())
+    expect(keysOf(missingFields(readProfile(db).profile, modulesOn('find')))).toEqual(expected())
 
-    const db = migratedDb(box.home)
-    try {
-      const response = handleApi(
-        { db, home: box.home, workspace: box.workspace },
-        { method: 'GET', path: '/api/profile', query: new URLSearchParams(), body: undefined },
-      )
-      expect(keysOf((response.body as { missing_fields: { key: string }[] }).missing_fields)).toEqual(expected())
-    } finally {
-      db.close()
-    }
+    const response = handleApi(
+      { db, home: box.home, workspace: box.workspace },
+      { method: 'GET', path: '/api/profile', query: new URLSearchParams(), body: undefined },
+    )
+    expect(keysOf((response.body as { missing_fields: { key: string }[] }).missing_fields)).toEqual(expected())
 
     const jobduck = createServer({ home: box.home, workspace: box.workspace })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()

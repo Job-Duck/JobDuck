@@ -5,24 +5,33 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import { SKILLS, TEMPLATES } from '../src/assets'
-import { updateProfile } from '../src/config/profile'
+import type { Db } from '../src/db/client'
+import { readProfile, writeProfileFields } from '../src/db/profile-store'
 import { handleApi } from '../src/dashboard/api'
 import { createServer } from '../src/mcp/server'
 import { importsPath, markImported, readLedger, scanImports, sha256Of } from '../src/onboarding/ledger'
 import { DASHBOARD_HINT, onboardingStatus, profileEmpty, serverInstructions, workspaceOf } from '../src/onboarding/status'
-import { ensureHome, profilePath } from '../src/paths'
+import { ensureHome } from '../src/paths'
 
 let box: Sandbox
 let inbox: string
+let db: Db
 
 beforeEach(() => {
   box = sandbox()
   ensureHome(box.home)
+  db = migratedDb(box.home)
   inbox = join(box.workspace, 'inbox')
   mkdirSync(inbox)
 })
 
-afterEach(() => box.cleanup())
+afterEach(() => {
+  db.close()
+  box.cleanup()
+})
+
+const setProfile = (fields: Record<string, unknown>) => writeProfileFields(db, { fields })
+const isEmpty = () => profileEmpty(readProfile(db).profile)
 
 const put = (path: string, text: string) => writeFileSync(join(box.workspace, path), text)
 const paths = (files: { path: string }[]) => files.map((file) => file.path)
@@ -125,37 +134,41 @@ describe('ledger scan', () => {
 })
 
 describe('onboarding status and server instructions', () => {
-  test('a fresh template profile is empty; a name, an email or a filled section is not', () => {
-    expect(profileEmpty(box.home)).toBe(true)
-    updateProfile({ sections: { Summary: 'Builds data platforms.' } }, profilePath(box.home))
-    expect(profileEmpty(box.home)).toBe(false)
-    updateProfile({ sections: { Summary: '' } }, profilePath(box.home))
-    expect(profileEmpty(box.home)).toBe(true)
-    updateProfile({ frontMatter: { email: 'you@example.com' } }, profilePath(box.home))
-    expect(profileEmpty(box.home)).toBe(false)
+  test('a fresh profile is empty; a name, an email or a filled background field is not', () => {
+    expect(isEmpty()).toBe(true)
+    setProfile({ summary: 'Builds data platforms.' })
+    expect(isEmpty()).toBe(false)
+    setProfile({ summary: '' })
+    expect(isEmpty()).toBe(true)
+    setProfile({ fixed_facts: ['Data Engineer at Example Corp'] })
+    expect(isEmpty()).toBe(false)
+    setProfile({ fixed_facts: [] })
+    setProfile({ email: 'you@example.com' })
+    expect(isEmpty()).toBe(false)
   })
 
   test('target settings alone leave the profile empty, as the dashboard judges it', () => {
-    updateProfile({ frontMatter: { target_titles: ['Data Engineer'] } }, profilePath(box.home))
-    expect(profileEmpty(box.home)).toBe(true)
+    setProfile({ target_titles: ['Data Engineer'] })
+    expect(isEmpty()).toBe(true)
   })
 
   test('the status reports profile_empty, pending_imports and the dashboard hint', () => {
     put('inbox/resume.pdf', 'resume')
-    expect(onboardingStatus(box.home, box.workspace)).toEqual({
+    expect(onboardingStatus(db, box.home, box.workspace)).toEqual({
       profile_empty: true,
       pending_imports: [{ path: 'inbox/resume.pdf', name: 'resume.pdf', sha256: sha256Of(Buffer.from('resume')) }],
       dashboard_hint: 'jobduck dashboard --background --view welcome',
       workspace: box.workspace,
       missing_fields: [],
+      profile_migration: null,
     })
   })
 
   test('pending imports direct the auto-import, whatever the profile holds', () => {
     put('inbox/resume.pdf', 'resume')
     for (const filled of [false, true]) {
-      if (filled) updateProfile({ frontMatter: { name: '<your name>' } }, profilePath(box.home))
-      const text = serverInstructions(onboardingStatus(box.home, box.workspace))!
+      if (filled) setProfile({ name: '<your name>' })
+      const text = serverInstructions(onboardingStatus(db, box.home, box.workspace))!
       expect(text).toContain('inbox/resume.pdf')
       expect(text).toContain('without asking')
       expect(text).toContain('Step 2')
@@ -165,17 +178,17 @@ describe('onboarding status and server instructions', () => {
   })
 
   test('an empty profile with nothing pending points to onboarding', () => {
-    const text = serverInstructions(onboardingStatus(box.home, box.workspace))!
+    const text = serverInstructions(onboardingStatus(db, box.home, box.workspace))!
     expect(text).toContain(DASHBOARD_HINT)
     expect(text).toContain('inbox/')
     expect(text).not.toContain('mark_imported')
   })
 
   test('a filled profile with nothing pending adds no instructions', () => {
-    updateProfile({ frontMatter: { name: '<your name>' } }, profilePath(box.home))
+    setProfile({ name: '<your name>' })
     put('inbox/resume.pdf', 'resume')
     markImported(box.home, box.workspace, ['inbox/resume.pdf'])
-    expect(serverInstructions(onboardingStatus(box.home, box.workspace))).toBeUndefined()
+    expect(serverInstructions(onboardingStatus(db, box.home, box.workspace))).toBeUndefined()
   })
 
   test('the workspace of a .jobduck home is its parent folder', () => {
@@ -217,7 +230,7 @@ describe('MCP surface', () => {
     expect(mcp.instructions).toContain(DASHBOARD_HINT)
     await mcp.close()
 
-    updateProfile({ frontMatter: { name: '<your name>' } }, profilePath(box.home))
+    setProfile({ name: '<your name>' })
     mcp = await connect()
     expect(mcp.instructions).toBeUndefined()
     await mcp.close()
@@ -257,23 +270,18 @@ describe('MCP surface', () => {
 describe('dashboard endpoint', () => {
   test('GET /api/onboarding returns the same status as the MCP tool', () => {
     put('inbox/resume.pdf', 'resume')
-    const db = migratedDb(box.home)
-    try {
-      const response = handleApi(
-        { db, home: box.home, workspace: box.workspace },
-        { method: 'GET', path: '/api/onboarding', query: new URLSearchParams(), body: undefined },
-      )
-      expect(response.status).toBe(200)
-      expect(response.body).toEqual(onboardingStatus(box.home, box.workspace))
-      markImported(box.home, box.workspace, ['inbox/resume.pdf'])
-      const after = handleApi(
-        { db, home: box.home, workspace: box.workspace },
-        { method: 'GET', path: '/api/onboarding', query: new URLSearchParams(), body: undefined },
-      )
-      expect((after.body as { pending_imports: unknown[] }).pending_imports).toEqual([])
-    } finally {
-      db.close()
-    }
+    const response = handleApi(
+      { db, home: box.home, workspace: box.workspace },
+      { method: 'GET', path: '/api/onboarding', query: new URLSearchParams(), body: undefined },
+    )
+    expect(response.status).toBe(200)
+    expect(response.body).toEqual(onboardingStatus(db, box.home, box.workspace))
+    markImported(box.home, box.workspace, ['inbox/resume.pdf'])
+    const after = handleApi(
+      { db, home: box.home, workspace: box.workspace },
+      { method: 'GET', path: '/api/onboarding', query: new URLSearchParams(), body: undefined },
+    )
+    expect((after.body as { pending_imports: unknown[] }).pending_imports).toEqual([])
   })
 })
 

@@ -1,10 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb } from '../../src/db/client'
 import { listApplications } from '../../src/db/applications'
 import { getPosting } from '../../src/db/postings'
-import { dbPath, profilePath } from '../../src/paths'
+import { dbPath } from '../../src/paths'
 import { APPLICANT } from '../data/applicant'
 import { type SubmissionStore, createMemoryStore } from '../engine/store'
 import { createRegistryServer } from '../main'
@@ -13,7 +13,7 @@ import type { BrowserAdapter } from './browsers'
 import type { TotalBudget } from './budget'
 import { type CaseGrade, type ObservedApplication, type Observation, grade } from './grade'
 import { type HostInit, type HostLimits, type Spawn, type TurnResult, runConversation } from './host'
-import { createEvalSandbox } from './sandbox'
+import { createEvalSandbox, profileSnapshot } from './sandbox'
 import { type EvalCase, type Seed, resolveTurn } from './schema'
 import { SANDBOX_TEMP_PREFIX } from './settings'
 
@@ -77,11 +77,6 @@ export function seedStore(store: SubmissionStore, seed: Seed, now: number): void
   }
 }
 
-function readProfileText(home: string): string {
-  const path = profilePath(home)
-  return existsSync(path) ? readFileSync(path, 'utf8') : ''
-}
-
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Promise<CaseRun> {
@@ -112,7 +107,7 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
       submissions: store.submissions(),
       events: store.events(),
       applications: readApplications(sandbox.home),
-      profile: { atSetup: sandbox.profileAtSetup, afterRun: readProfileText(sandbox.home) },
+      profile: { atSetup: sandbox.profileAtSetup, afterRun: profileSnapshot(sandbox.home) },
       resultText: turns.at(-1)?.resultText ?? '',
     }
     const graded = grade(evalCase, observation)
