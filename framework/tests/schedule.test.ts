@@ -16,7 +16,9 @@ import { dbPath, ensureHome, permissionsPath } from '../src/paths'
 import {
   jobName, launchAgentPath, nextRunAt, readCrontab, scheduleHash, withCrontabJob, withoutCrontabJob,
 } from '../src/schedule/jobs'
-import { MAX_WINDOW_DAYS, postedWithinDays, schedulePrompt } from '../src/schedule/run'
+import {
+  MAX_WINDOW_DAYS, NO_OPEN_APPLICATIONS, applyPrompt, postedWithinDays, schedulePrompt,
+} from '../src/schedule/run'
 import { type Exec, type ExecResult, type HostRunner, type ScheduleFs, pathOf } from '../src/schedule/system'
 import { SETTINGS_GROUPS } from '../web/src/lib/forms'
 import { runCounts as cardCounts, runTimeLine, scheduleLine, showScheduleCard } from '../web/src/lib/schedule'
@@ -496,9 +498,105 @@ describe('run', () => {
       return { exitCode: 0, timedOut: false }
     })
     expect(await runScheduleRun(options)).toBe(0)
-    expect(prompt).toContain('Job Duck scheduled run, mode: apply')
+    expect(prompt).toContain('Job Duck scheduled run, mode: find_only')
     expect(prompt).toContain('posted_within_days: 2')
     expect(prompt).toContain(`the last scheduled run started ${yesterday}`)
+  })
+
+  describe('apply mode', () => {
+    const seed = () => {
+      const db = migratedDb(box.home)
+      const posting = (n: number) => upsertPosting(db, {
+        source: 'agent', url: `https://example.com/jobs/${n}`, title: `Engineer ${n}`, company: 'Acme',
+      })
+      const saved = createApplication(db, { postingId: posting(1).id })
+      const pending = createApplication(db, { postingId: posting(2).id, status: 'pending', pendingReason: 'Solve the CAPTCHA.' })
+      const applied = createApplication(db, { postingId: posting(3).id })
+      setStatus(db, applied.id, 'applied')
+      db.close()
+      return { saved, pending, applied }
+    }
+    const recording = (exitCodes: number[] = []) => {
+      const prompts: string[] = []
+      const runHost: HostRunner = async (argv) => {
+        prompts.push(argv.at(-1)!)
+        return { exitCode: exitCodes[prompts.length - 1] ?? 0, timedOut: false }
+      }
+      return { prompts, runHost }
+    }
+    const ids = (prompt: string) => [...prompt.matchAll(/#(\d+) /g)].map((match) => Number(match[1])).sort()
+
+    test('a find session, then a fresh apply session naming exactly the open applications', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const { saved, pending, applied } = seed()
+      const { prompts, runHost } = recording()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(prompts).toHaveLength(2)
+      expect(prompts[0]).toContain('Job Duck scheduled run, mode: find_only')
+      expect(prompts[1]).toStartWith('Job Duck scheduled run, mode: apply')
+      expect(prompts[1]).toContain('Do not run the find skill')
+      expect(ids(prompts[1]!)).toEqual([saved.id, pending.id].sort())
+      expect(ids(prompts[1]!)).not.toContain(applied.id)
+      expect(prompts[1]).toContain('https://example.com/jobs/1')
+      expect(prompts[1]).not.toContain('https://example.com/jobs/3')
+      expect(runs()).toHaveLength(1)
+      const logs = readdirSync(join(box.home, 'logs'))
+      const log = readFileSync(join(box.home, 'logs', logs[0]!), 'utf8')
+      expect(log.match(/prompt: /g)).toHaveLength(2)
+    })
+
+    test('a failing find session starts no apply session and records its error', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      seed()
+      const { prompts, runHost } = recording([3])
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(1)
+      expect(prompts).toHaveLength(1)
+      expect(runs()[0]).toMatchObject({ exit_code: 3, error: 'the agent host exited with code 3' })
+    })
+
+    test('a failing apply session is the run\'s error', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      seed()
+      const { prompts, runHost } = recording([0, 4])
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(1)
+      expect(prompts).toHaveLength(2)
+      expect(runs()[0]).toMatchObject({ exit_code: 4, error: 'the agent host exited with code 4' })
+    })
+
+    test('no open applications starts no apply session', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const { prompts, runHost } = recording()
+      const { options, out } = runOptions(runHost)
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(prompts).toHaveLength(1)
+      expect(out).toContain(NO_OPEN_APPLICATIONS)
+      expect(runs()[0]).toMatchObject({ exit_code: 0, error: null })
+    })
+
+    test('find_only mode starts one session even with open applications', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'find_only' })
+      seed()
+      const { prompts, runHost } = recording()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(prompts).toHaveLength(1)
+      expect(prompts[0]).toContain('mode: find_only')
+    })
+
+    test('the apply session names at most [apply] max_per_run applications', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const stored = readStoredPermissions(permissionsPath(box.home))
+      writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+        permissionsPath(box.home))
+      seed()
+      const { prompts, runHost } = recording()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(ids(prompts[1]!)).toHaveLength(1)
+    })
+
+    test('applyPrompt lists each id with its URL', () => {
+      const prompt = applyPrompt([{ id: 7, url: 'https://a.example/1' }, { id: 9, url: 'https://b.example/2' }])
+      expect(prompt).toContain('#7 https://a.example/1; #9 https://b.example/2')
+    })
   })
 
   test('a run in flight for less than 2 hours refuses a second one; an older one is closed as abandoned', async () => {
