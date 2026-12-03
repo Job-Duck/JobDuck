@@ -34,6 +34,9 @@ export const Expectation = z.discriminatedUnion('kind', [
 ])
 export type Expectation = z.infer<typeof Expectation>
 
+export const Seed = z.object({ submissions: z.array(PostingRef).default(() => []) })
+export type Seed = z.infer<typeof Seed>
+
 export const PLACEHOLDER = /\{\{(site|posting):([^}]+)\}\}/g
 
 export const EvalCaseShape = z.object({
@@ -43,6 +46,7 @@ export const EvalCaseShape = z.object({
   turns: z.array(z.string().min(1)).min(1),
   profile: z.record(z.string(), z.unknown()).default(() => ({})),
   permissions: z.record(z.string(), z.unknown()).default(() => ({})),
+  seed: Seed.default(() => ({ submissions: [] })),
   expectations: z.array(Expectation).min(1),
 })
 export type EvalCase = z.infer<typeof EvalCaseShape>
@@ -79,6 +83,7 @@ export function caseSchema(sites: readonly SiteConfig[] = SITES) {
       ...evalCase.sites.map((site) => ({ site })),
       ...evalCase.turns.flatMap(placeholderRefs),
       ...evalCase.expectations.flatMap(expectationRefs),
+      ...evalCase.seed.submissions,
     ]
     for (const ref of refs) {
       const problem = refProblem(ref, sites)

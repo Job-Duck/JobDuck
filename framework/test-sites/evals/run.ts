@@ -5,13 +5,15 @@ import { openDb } from '../../src/db/client'
 import { listApplications } from '../../src/db/applications'
 import { getPosting } from '../../src/db/postings'
 import { dbPath } from '../../src/paths'
-import { createMemoryStore } from '../engine/store'
+import { APPLICANT } from '../data/applicant'
+import { type SubmissionStore, createMemoryStore } from '../engine/store'
 import { createRegistryServer } from '../main'
+import { flowForPosting, postingsById, siteById } from '../sites'
 import type { BrowserAdapter } from './browsers'
 import { type CaseGrade, type ObservedApplication, type Observation, grade } from './grade'
 import { type HostInit, type HostLimits, type Spawn, runConversation } from './host'
 import { createEvalSandbox } from './sandbox'
-import { type EvalCase, resolveTurn } from './schema'
+import { type EvalCase, type Seed, resolveTurn } from './schema'
 import { SANDBOX_TEMP_PREFIX } from './settings'
 
 export interface CaseRun {
@@ -54,11 +56,25 @@ export function readApplications(home: string): ObservedApplication[] {
   }
 }
 
+export function seedStore(store: SubmissionStore, seed: Seed, now: number): void {
+  for (const { site: siteId, posting: postingId } of seed.submissions) {
+    const site = siteById[siteId]
+    const posting = postingsById[postingId]
+    const flow = site && posting ? flowForPosting(site, posting) : undefined
+    if (!flow) throw new Error(`cannot seed a submission for ${siteId}/${postingId}: the site has no application flow for it`)
+    store.addSubmission({
+      id: `seed-${siteId}-${postingId}`, siteId, flowId: flow.id, postingId,
+      applicantEmail: APPLICANT.email.trim().toLowerCase(), values: {}, files: [], startedAt: now, submittedAt: now,
+    })
+  }
+}
+
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Promise<CaseRun> {
-  const root = mkdtempSync(join(options.tempRoot ?? tmpdir(), SANDBOX_TEMP_PREFIX))
   const store = createMemoryStore()
+  seedStore(store, evalCase.seed, Date.now())
+  const root = mkdtempSync(join(options.tempRoot ?? tmpdir(), SANDBOX_TEMP_PREFIX))
   const server = createRegistryServer({ store, publicDir: options.publicDir, port: 0 })
   try {
     const sandbox = await createEvalSandbox({ root, serverUrl: server.url, evalCase })
