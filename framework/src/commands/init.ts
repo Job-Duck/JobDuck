@@ -8,7 +8,7 @@ import {
   type FileChange, type Host, type HostContext, allHosts, hostById, isWorkspaceLocal, userHomeOf,
 } from '../hosts'
 import {
-  HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, PRIVATE_FILE_MODE, PROFILE_FILE, dbPath, discoverHome, ensureHome, findHome, installSkills,
+  HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, PRIVATE_FILE_MODE, dbPath, discoverHome, ensureHome, findHome, installSkills,
   installedSkillsPath, resolveWorkspace, skillNames, skillsUpToDate,
 } from '../paths'
 import { launchDashboard } from './dashboard'
@@ -100,7 +100,7 @@ function homePlan(home: string, local: boolean, show: (path: string) => string):
   const steps: string[] = []
   if (!existsSync(home)) steps.push(`create ${show(home)} (mode 0700)`)
   if (local && !existsSync(resolve(home, GITIGNORE))) steps.push(`create ${show(resolve(home, GITIGNORE))} so git ignores the home`)
-  const templates = [PROFILE_FILE, PERMISSIONS_FILE].filter((file) => !existsSync(resolve(home, file)))
+  const templates = [PERMISSIONS_FILE].filter((file) => !existsSync(resolve(home, file)))
   if (templates.length > 0) {
     steps.push(`create ${templates.map((file) => show(resolve(home, file))).join(' and ')} from templates`)
   }

@@ -16,6 +16,8 @@ export const FIELD_GROUP = {
   search: "What You're Looking For",
   cvFiles: 'CV Files',
   applications: 'Applications',
+  background: 'Background',
+  writing: 'Writing',
 } as const
 export type FieldGroup = (typeof FIELD_GROUP)[keyof typeof FIELD_GROUP]
 export const FIELD_GROUPS: readonly FieldGroup[] = Object.values(FIELD_GROUP)
@@ -25,10 +27,13 @@ export interface FieldOption<V extends string = string> {
   readonly label: string
 }
 
+export const COLUMN_TYPES = ['text', 'url', 'strings'] as const
+export type ColumnType = (typeof COLUMN_TYPES)[number]
+
 export interface FieldColumn {
   readonly key: string
   readonly label: string
-  readonly type: 'text' | 'url'
+  readonly type: ColumnType
   readonly required: boolean
   readonly placeholder: string
 }
@@ -38,7 +43,7 @@ export type FieldCondition =
   | { readonly key: string; readonly includesAny: readonly string[] }
   | { readonly key: string; readonly above: number }
 
-export type FieldValue = string | number | boolean | readonly string[] | readonly Readonly<Record<string, string>>[]
+export type FieldValue = string | number | boolean | readonly string[] | readonly Readonly<Record<string, string | readonly string[]>>[]
 
 export interface FieldSpec {
   readonly key: string
@@ -84,6 +89,12 @@ const SENIORITY_OPTIONS = optionsOf<Seniority>(SENIORITIES, {
 const EEO_OPTIONS = optionsOf(EEO_MODES, { decline: 'Decline to answer', from_profile: 'Answer from my self-identification' })
 
 const NO_MINIMUM = 0
+
+const textColumn = <K extends string>(key: K, label: string, placeholder: string, required = false) =>
+  ({ key, label, type: 'text', required, placeholder }) as const satisfies FieldColumn
+const listColumn = <K extends string>(key: K, label: string, placeholder: string) =>
+  ({ key, label, type: 'strings', required: false, placeholder }) as const satisfies FieldColumn
+const BULLETS_COLUMN = listColumn('bullets', 'Highlights', 'One result per line, with real numbers')
 const IN_PERSON_MODES: readonly WorkMode[] = ['hybrid', 'onsite']
 
 export const PROFILE_FIELDS = [
@@ -231,6 +242,58 @@ export const PROFILE_FIELDS = [
   {
     key: 'apply.eeo', store: 'permissions', label: 'Equal Opportunity Questions', type: 'select', options: EEO_OPTIONS,
     required: false, default: EEO_DEFAULT, skills: ['apply'], group: FIELD_GROUP.applications,
+  },
+  {
+    key: 'summary', store: 'profile', label: 'Summary', type: 'text', required: false, default: '',
+    skills: ['cv', 'apply', 'interview'], group: FIELD_GROUP.background,
+    placeholder: 'Two or three sentences on who you are and what you want next',
+  },
+  {
+    key: 'experience', store: 'profile', label: 'Experience', type: 'records', required: false, default: [],
+    columns: [
+      textColumn('title', 'Title', 'e.g. Software Engineer', true),
+      textColumn('company', 'Company', 'Employer'),
+      textColumn('location', 'Location', 'City, region or remote'),
+      textColumn('start', 'Start', 'e.g. 2021-03'),
+      textColumn('end', 'End', 'e.g. 2024-06, or present'),
+      BULLETS_COLUMN,
+    ],
+    skills: ['cv', 'apply', 'interview'], group: FIELD_GROUP.background, help: 'One entry per role, newest first.',
+  },
+  {
+    key: 'projects', store: 'profile', label: 'Projects', type: 'records', required: false, default: [],
+    columns: [
+      textColumn('name', 'Name', 'Project name', true),
+      textColumn('description', 'Description', 'What it is'),
+      listColumn('stack', 'Stack', 'Languages, frameworks and tools'),
+      BULLETS_COLUMN,
+    ],
+    skills: ['cv', 'apply', 'interview'], group: FIELD_GROUP.background,
+    help: 'Independent or side projects: what it is, the stack, and a measurable outcome.',
+  },
+  {
+    key: 'education', store: 'profile', label: 'Education', type: 'records', required: false, default: [],
+    columns: [
+      textColumn('degree', 'Degree', "e.g. Bachelor's in Computer Science", true),
+      textColumn('institution', 'Institution', 'School or university'),
+      textColumn('start', 'Start', 'e.g. 2015'),
+      textColumn('end', 'End', 'e.g. 2019'),
+    ],
+    skills: ['cv', 'apply'], group: FIELD_GROUP.background,
+  },
+  {
+    key: 'skills', store: 'profile', label: 'Skills', type: 'strings', required: false, default: [],
+    skills: ['cv', 'find', 'apply'], group: FIELD_GROUP.background, placeholder: 'e.g. TypeScript',
+  },
+  {
+    key: 'writing_style', store: 'profile', label: 'Writing Style', type: 'text', required: false, default: '',
+    skills: ['cv', 'apply'], group: FIELD_GROUP.writing,
+    help: 'How cover letters and free-text answers should sound: tone, length, words to avoid.',
+  },
+  {
+    key: 'fixed_facts', store: 'profile', label: 'Facts Never To Change', type: 'strings', required: false, default: [],
+    skills: ['cv', 'apply'], group: FIELD_GROUP.writing,
+    help: 'Titles, dates, numbers and names the agent must copy exactly and never reword.',
   },
 ] as const satisfies readonly FieldSpec[]
 

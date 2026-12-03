@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { DASHBOARD, DASHBOARD_FILES } from '../assets'
 import { BYTES_PER_MIB } from '../bytes'
 import { openDb } from '../db/client'
+import { importLegacyProfile } from '../db/profile-migration'
 import { migrate } from '../db/migrate'
 import {
   HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK,
@@ -169,6 +170,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
   ensureHome(home)
   const db = openDb(dbPath(home))
   migrate(db)
+  importLegacyProfile(db, home)
   const agent = createAgent({ home, workspace: options.workspace ?? process.cwd(), options: options.agent })
   const sync = createDashboardSync({ ...options.sync, db, home, out })
 

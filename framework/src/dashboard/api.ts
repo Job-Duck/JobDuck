@@ -4,7 +4,6 @@ import { z } from 'zod'
 import { BYTES_PER_MIB } from '../bytes'
 import { RevisionConflict } from '../config/files'
 import { readStoredPermissions, writePermissions } from '../config/permissions'
-import { TEMPLATE_SECTIONS, isPlaceholder, readStoredProfile, splitSections, updateProfile } from '../config/profile'
 import { missingFields } from '../config/profile-fields'
 import {
   APPLICATION_STATUSES, type ApplicationFields, PAY_FIELDS, PENDING_REASON_ONLY_PENDING, PENDING_REASON_REQUIRED,
@@ -27,11 +26,12 @@ import {
   OUTCOME_STATUSES, type Outcome, alreadyRecorded, confirmOutcome, dismissOutcome, getOutcome, isSignalKind, listOutcomes,
   matchOutcome, notAwaitingConfirm,
 } from '../db/outcomes'
+import { readProfile, writeProfileFields } from '../db/profile-store'
 import { lastRun } from '../db/scheduled-runs'
 import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK } from '../http-status'
 import { IMPORT_EXTENSIONS } from '../onboarding/ledger'
 import { onboardingStatus, workspaceOf } from '../onboarding/status'
-import { PRIVATE_FILE_MODE, permissionsPath, profilePath } from '../paths'
+import { PRIVATE_FILE_MODE, permissionsPath } from '../paths'
 import { readSchedule } from '../schedule/settings'
 
 export class ApiError extends Error {
@@ -70,8 +70,6 @@ const SLUG_MAX_LENGTH = 100
 const LABEL_MAX_LENGTH = 200
 const FACT_TEXT_MAX_LENGTH = 1000
 const RATIONALE_MAX_LENGTH = 500
-const SECTION_TITLE_MAX_LENGTH = 200
-const SECTION_MAX_LENGTH = 200_000
 const REVISION_MAX_LENGTH = 64
 
 const text = (max: number) => z.string().max(max).nullable().optional()
@@ -168,8 +166,7 @@ const factPatchSchema = z.object({
 const outcomesQuerySchema = z.object({ status: z.enum(OUTCOME_STATUSES).optional() })
 
 const profileSchema = z.object({
-  front_matter: z.record(z.string(), z.unknown()),
-  sections: z.record(z.string().max(SECTION_TITLE_MAX_LENGTH), z.string().max(SECTION_MAX_LENGTH)).default(() => ({})),
+  fields: z.record(z.string(), z.unknown()),
   revision: z.string().max(REVISION_MAX_LENGTH).optional(),
 }).strict()
 
@@ -396,25 +393,12 @@ function removeFact(db: Db, id: number, body: unknown) {
   })
 }
 
-function profileView(home: string) {
-  const stored = readStoredProfile(profilePath(home))
-  const { sections } = splitSections(stored.body)
-  const standard = new Set(TEMPLATE_SECTIONS.map((section) => section.title.toLowerCase()))
-  const find = (title: string) => sections.find((section) => section.title.toLowerCase() === title.toLowerCase())
+function profileView(db: Db, home: string) {
+  const { profile, revision } = readProfile(db)
   return {
-    front_matter: stored.frontMatter,
-    sections: [
-      ...TEMPLATE_SECTIONS.map((template) => {
-        const found = find(template.title)
-        const content = found && !isPlaceholder(found) ? found.content : ''
-        return { title: found?.title ?? template.title, content, hint: template.content, standard: true }
-      }),
-      ...sections.filter((section) => !standard.has(section.title.toLowerCase()))
-        .map((section) => ({ ...section, hint: '', standard: false })),
-    ],
-    revision: stored.revision,
-    path: profilePath(home),
-    missing_fields: missingFields(stored.frontMatter, readStoredPermissions(permissionsPath(home)).permissions),
+    fields: profile,
+    missing_fields: missingFields(profile, readStoredPermissions(permissionsPath(home)).permissions),
+    revision,
   }
 }
 
@@ -440,15 +424,13 @@ function saving<T>(fn: () => T): T {
 type Handler = (ctx: ApiContext, req: ApiRequest, id: number) => unknown
 
 const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
-  { method: 'GET', pattern: /^\/api\/profile$/, handler: ({ home }) => profileView(home) },
+  { method: 'GET', pattern: /^\/api\/profile$/, handler: ({ db, home }) => profileView(db, home) },
   {
     method: 'PUT', pattern: /^\/api\/profile$/,
-    handler: ({ home }, req) => {
+    handler: ({ db, home }, req) => {
       const input = parse(profileSchema, req.body ?? {})
-      saving(() => updateProfile(
-        { frontMatter: input.front_matter, sections: input.sections, revision: input.revision }, profilePath(home),
-      ))
-      return profileView(home)
+      saving(() => writeProfileFields(db, input))
+      return profileView(db, home)
     },
   },
   { method: 'GET', pattern: /^\/api\/permissions$/, handler: ({ home }) => permissionsView(home) },
@@ -463,7 +445,7 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   { method: 'POST', pattern: new RegExp(`^${INBOX_PATH}$`), handler: ({ workspace }, req) => saveToInbox(workspace, req.body) },
   {
     method: 'GET', pattern: /^\/api\/onboarding$/,
-    handler: ({ home, workspace }) => onboardingStatus(home, workspace ?? workspaceOf(home)),
+    handler: ({ db, home, workspace }) => onboardingStatus(db, home, workspace ?? workspaceOf(home)),
   },
   { method: 'GET', pattern: /^\/api\/summary$/, handler: ({ db }) => summary(db) },
   {

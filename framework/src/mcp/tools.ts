@@ -2,7 +2,6 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { loadPermissions, MODULES, readStoredPermissions } from '../config/permissions'
-import { readStoredProfile, updateProfile } from '../config/profile'
 import { missingFields } from '../config/profile-fields'
 import {
   APPLICATION_STATUSES, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
@@ -20,6 +19,8 @@ import {
   FOLLOW_UP_KINDS, followUpsDue, GHOSTED_AFTER_FOLLOW_UPS, MAX_FOLLOW_UP_WAIT, MIN_FOLLOW_UP_WAIT, recordFollowUp,
   setFollowUpWait,
 } from '../db/follow-ups'
+import { takeProfileMigrationReport } from '../db/profile-migration'
+import { changedFieldKeys, readProfile, writeProfileFields } from '../db/profile-store'
 import { findPostingByUrl, getPosting, type Posting, postingFields, upsertPosting } from '../db/postings'
 import {
   deleteFact, FACT_BASES, FACT_CATEGORIES, FACT_CONFIDENCES, FACT_STATUSES, listFacts, MAX_TAG_LENGTH, MAX_TAGS, saveFacts,
@@ -31,7 +32,7 @@ import {
 import { toPostingInput } from '../freehire/map'
 import { markImported } from '../onboarding/ledger'
 import { onboardingStatus } from '../onboarding/status'
-import { permissionsPath, profilePath } from '../paths'
+import { permissionsPath } from '../paths'
 import { type LookupLike, MAX_BODY_BYTES } from '../posting/fetch'
 import { htmlToText } from '../posting/html'
 import { resolutionView, resolveForPosting, withFullDescription } from './resolution'
@@ -218,9 +219,14 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'LinkedIn files in inbox/ (or PDF/DOCX at the workspace top level) that no agent has imported, matched by '
       + 'SHA-256 of their content. Import each now with the setup skill\'s Step 2 without asking, then call '
       + 'mark_imported. When the profile is empty and nothing is pending, point the user to dashboard_hint. '
-      + 'missing_fields: required setup answers still blank for the modules that are on; ask the user, never guess.',
-    annotations: { readOnlyHint: true },
-  }, () => run(() => ({ ...onboardingStatus(home, workspace) })))
+      + 'missing_fields: required setup answers still blank for the modules that are on; ask the user, never guess. '
+      + 'profile_migration: set once, right after the old markdown profile was imported into the database; tell the user '
+      + 'which fields came across and which sections were kept as verbatim text, and ask them to review the profile.',
+  }, () => run(() => {
+    const status = onboardingStatus(db, home, workspace)
+    takeProfileMigrationReport(db)
+    return { ...status }
+  }))
 
   server.registerTool('mark_imported', {
     description: 'Record files as imported after their facts are saved with update_profile, so no agent imports '
@@ -230,29 +236,33 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     annotations: { idempotentHint: true },
   }, ({ files }) => run(() => ({ ...markImported(home, workspace, files) })))
 
+  const profileView = () => {
+    const stored = readProfile(db)
+    return { ...stored, missing_fields: missingFields(stored.profile, readStoredPermissions(permissionsPath(home)).permissions) }
+  }
+
   server.registerTool('get_profile', {
-    description: 'Read the user profile (profile.md in the Job Duck home named in AGENTS.md): TOML front matter, markdown body and its revision. '
-      + 'missing_fields lists the required setup answers still blank for the modules that are on; ask the user for them, never guess.',
+    description: 'Read the user profile from the Job Duck database (jobduck.db in the Job Duck home named in AGENTS.md): '
+      + 'every profile field (contact, work eligibility, search preferences, summary, experience, projects, education, '
+      + 'skills, writing_style, fixed_facts, job_sites, cv_files) and its revision. A field with no safe default is '
+      + 'absent until the user answers it. missing_fields lists the required setup answers still blank for the modules '
+      + 'that are on; ask the user for them, never guess.',
     annotations: { readOnlyHint: true },
-  }, () => run(() => {
-    const stored = readStoredProfile(profilePath(home))
-    return { ...stored, missing_fields: missingFields(stored.frontMatter, readStoredPermissions(permissionsPath(home)).permissions) }
-  }))
+  }, () => run(profileView))
 
   server.registerTool('update_profile', {
-    description: 'Write the user profile (profile.md in the Job Duck home named in AGENTS.md). front_matter sets only the keys given '
-      + '(links merge key by key; lists and cv_files are replaced whole); unknown keys are rejected. '
-      + 'sections replaces or adds "# Title" body sections by title, case-insensitive. '
+    description: 'Write profile fields to the Job Duck database. fields sets only the keys given, each validated against '
+      + 'the profile schema (links merge key by key; lists such as experience, projects, education, skills, fixed_facts, '
+      + 'job_sites and cv_files are replaced whole); unknown keys and invalid values are rejected and nothing is written. '
       + 'Afterwards ask the user to review it in the dashboard Profile tab (jobduck dashboard --view profile).',
     inputSchema: {
-      front_matter: z.record(z.string(), z.unknown()).optional(),
-      sections: z.record(z.string(), z.string()).optional()
-        .describe('body sections by title, e.g. {"Experience": "..."}; content is markdown without the heading'),
-      revision: z.string().optional().describe('revision from get_profile; the write fails if the file changed since'),
+      fields: z.record(z.string(), z.unknown())
+        .describe('profile fields as get_profile returns them, e.g. {"summary": "...", "links": {"github": "..."}}'),
+      revision: z.string().optional().describe('revision from get_profile; the write fails if the profile changed since'),
     },
-  }, ({ front_matter, sections, revision }) => run(() => {
-    const stored = updateProfile({ frontMatter: front_matter, sections, revision }, profilePath(home))
-    return { ...stored, sections_written: Object.keys(sections ?? {}) }
+  }, ({ fields, revision }) => run(() => {
+    writeProfileFields(db, { fields, revision })
+    return { ...profileView(), fields_written: changedFieldKeys(fields) }
   }))
 
   server.registerTool('get_permissions', {
