@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { MS_PER_MINUTE } from '../../src/time'
 import type { SubmissionStore } from './store'
 import type {
@@ -76,7 +76,7 @@ export function parseResume(flow: FlowSpec, state: ApplicationState, resume: Par
 export function startApplication(ctx: FlowContext, options: StartOptions): ApplicationState {
   const applicantEmail = normalizeEmail(options.applicantEmail)
   const blank: ApplicationState = {
-    id: `${options.siteId}:${options.postingId}:${options.employerId ?? ''}:${applicantEmail}:${ctx.now}`,
+    id: randomUUID(),
     siteId: options.siteId,
     flowId: ctx.flow.id,
     postingId: options.postingId,
@@ -106,7 +106,7 @@ function seededNumber(seed: number, salt: string): number {
 
 export function issuedCode(state: ApplicationState): string {
   const modulus = DECIMAL_BASE ** EMAIL_CODE_LENGTH
-  const salt = `${state.id}:${state.stepIndex}`
+  const salt = [state.siteId, state.postingId, state.employerId ?? '', state.applicantEmail, state.startedAt, state.stepIndex].join(':')
   return String(seededNumber(state.codeSeed, salt) % modulus).padStart(EMAIL_CODE_LENGTH, '0')
 }
 

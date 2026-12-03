@@ -61,6 +61,13 @@ function walkToReview(ctx: FlowContext, email = 'ada@example.test'): Application
   return step(ctx, state, 'verify', { code: issuedCode(state) })
 }
 
+test('two applications started in the same millisecond for the same site, posting and email get distinct ids', () => {
+  const ctx = context()
+  const first = start(ctx)
+  const second = start(ctx)
+  expect(second.id).not.toBe(first.id)
+})
+
 test('walks form, gate and review steps in order and records each event', () => {
   const ctx = context()
   const state = walkToReview(ctx)
