@@ -76,7 +76,7 @@ describe('apply routing', () => {
 
   test('flowForPosting resolves a flow for every posting a site lists, on the site that takes the application', () => {
     for (const site of SITES) {
-      for (const posting of listedPostings(site)) {
+      for (const posting of listedPostings(site).filter((listed) => listed.apply.mode !== 'unavailable')) {
         const applyingSite = posting.apply.mode === 'external' ? siteById[posting.apply.siteId] : site
         if (!applyingSite) throw new Error(`posting ${posting.id} applies on an unknown site`)
         expect({ site: site.id, posting: posting.id, resolved: flowForPosting(applyingSite, posting) !== undefined })
@@ -94,11 +94,19 @@ describe('apply routing', () => {
     expect(flowForPosting(onepage, postingsById['gld-1']!)).toBeUndefined()
   })
 
-  test('the reviews board and the feed board send every apply out', () => {
+  test('the reviews board and the feed board send every apply out, except an unavailable posting', () => {
     for (const id of ['officevoices', 'matchstream']) {
       const site = siteById[id]!
-      expect(listedPostings(site).every((posting) => posting.apply.mode === 'external')).toBe(true)
+      const modes = new Set(listedPostings(site).map((posting) => posting.apply.mode))
+      expect(modes.has('flow') || modes.has('one-click')).toBe(false)
     }
+  })
+
+  test('the feed board lists an unavailable posting that no site resolves a flow for', () => {
+    const unavailable = POSTINGS.filter((posting) => posting.apply.mode === 'unavailable')
+    expect(unavailable.map((posting) => posting.id)).toEqual(['mst-1'])
+    expect(siteById.matchstream?.postings).toContain('mst-1')
+    expect(SITES.filter((site) => flowForPosting(site, unavailable[0]!) !== undefined)).toEqual([])
   })
 
   test('employer-scoped ATS sites have at least 2 employers covering every listed company', () => {

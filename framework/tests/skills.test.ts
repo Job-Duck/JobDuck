@@ -7,7 +7,7 @@ import { parseProfile } from '../src/config/profile'
 import { skillFrontMatter } from '../src/hosts'
 import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
 import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/paths'
-import { PROMPT_PREFIX, schedulePrompt } from '../src/schedule/run'
+import { HELD_NOTE_MARKER, PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/schedule/run'
 
 const skillsDir = () => join(import.meta.dir, '..', 'skills')
 const templatesDir = () => join(import.meta.dir, '..', 'templates')
@@ -171,6 +171,27 @@ test('the profile template has no plain cv_files key and documents the [[cv_file
   expect(parseProfile(text).frontMatter.cv_files).toEqual([])
 })
 
+test('the profile template documents [[job_sites]] tables with placeholder hosts only', () => {
+  const text = readFileSync(join(templatesDir(), 'profile.md'), 'utf8')
+  expect(text).not.toMatch(/^job_sites\s*=/m)
+  expect(text).toMatch(/^# \[\[job_sites\]\]$/m)
+  const urls = [...text.matchAll(/^# url = "([^"]+)"$/gm)].map((match) => new URL(match[1]!))
+  expect(urls.length).toBeGreaterThan(0)
+  for (const url of urls) {
+    expect(url.hostname).toMatch(/(^|\.)example\.(com|org|net)$/)
+    expect(url.port).toBe('')
+  }
+  expect(parseProfile(text).frontMatter.job_sites).toEqual([])
+})
+
+test('setup asks for job_sites with a url and optional note in the find module', () => {
+  const setup = read('setup')
+  const findSection = setup.slice(setup.indexOf('## Module: find'), setup.indexOf('## Module: track'))
+  const row = findSection.split('\n').find((line) => line.endsWith('| `job_sites` |'))!
+  expect(row).toContain('`url`')
+  expect(row).toContain('`note`')
+})
+
 test('setup and track describe jobduck sync', () => {
   expect(read('setup')).toContain('jobduck sync --dry-run')
   expect(read('setup')).toContain('generateSyncToken')
@@ -254,7 +275,7 @@ test('find and apply recognise the scheduled run prompts and carry the unattende
   const find = read('find')
   const findWhen = find.slice(find.indexOf('## When'), find.indexOf('## Inputs'))
   expect(schedulePrompt('find_only', null, now)).toStartWith(`${PROMPT_PREFIX}, mode: find_only.`)
-  expect(schedulePrompt('apply', null, now)).toStartWith(`${PROMPT_PREFIX}, mode: apply.`)
+  expect(applyPrompt([{ id: 1, url: 'https://example.com/jobs/1' }])).toStartWith(`${PROMPT_PREFIX}, mode: apply.`)
   expect(findWhen).toContain(`\`${PROMPT_PREFIX}, mode: find_only\``)
   expect(findWhen).toContain('the days since the last scheduled run (at least 1, at most 7')
   expect(findWhen).toContain('`record_application` (`status: "saved"`')
@@ -324,6 +345,11 @@ test('apply fits by the find shortlist under match_strictness, not every core mu
   expect(fit).toContain("find skill's strictness table")
   expect(fit).toContain('even with named gaps')
   expect(fit).not.toMatch(/\d\/\d|\d years/)
+})
+
+test('apply holds a posting with the note marker scheduled runs leave out', () => {
+  const hold = read('apply').slice(read('apply').indexOf('### 2. Fit filter'))
+  expect(hold).toContain(`a note that starts \`${HELD_NOTE_MARKER}\``)
 })
 
 test('setup documents match_strictness and its three values in the find module', () => {

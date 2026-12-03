@@ -131,10 +131,13 @@ const latestEventId = (db: Db, applicationId: number, status?: ApplicationStatus
       WHERE application_id = ? AND kind IS NULL AND (? IS NULL OR to_status = ?)`),
     applicationId, status ?? null, status ?? null)?.id ?? null
 
-function checkForward(db: Db, current: Application, target: ApplicationStatus): void {
+function checkForward(db: Db, current: Application, target: ApplicationStatus, note: string | undefined): void {
   const { id, status } = current
   if (isTerminal(status)) throw new Error(`application ${id} is closed (${status}); undo its latest entry instead`)
-  if (target === status && target !== 'pending') throw new Error(`application ${id} is already ${status}`)
+  const noteOnlyRepeat = isUnsubmitted(status) && note !== undefined && note.trim() !== ''
+  if (target === status && target !== 'pending' && !noteOnlyRepeat) {
+    throw new Error(`application ${id} is already ${status}; only a saved or pending one takes a repeat, with a note`)
+  }
   if (STATUS_RANK[target] < STATUS_RANK[status]) {
     throw new Error(`cannot move application ${id} back from ${status} to ${target}; undo the later entry instead`)
   }
@@ -185,7 +188,7 @@ export function setStatus(db: Db, id: number, status: ApplicationStatus, options
   return transaction(db, () => {
     const current = getApplication(db, id)
     if (!current) throw new Error(`application ${id} not found`)
-    checkForward(db, current, status)
+    checkForward(db, current, status, options.note)
     const now = nowIso()
     const terminal = isTerminal(status)
     const appliedAt = current.applied_at ?? (isUnsubmitted(status) ? null : (occurredAt ?? now))
@@ -415,6 +418,8 @@ export const summarizeApplication = (row: ApplicationWithPosting): ApplicationSu
 export interface ListApplicationsWithPostingsFilter extends ListApplicationsFilter {
   q?: string
   limit?: number
+  /** Leaves out rows in this status whose note contains this text. */
+  excludeNoted?: { status: ApplicationStatus; noteContains: string }
 }
 
 const JOINED_SELECT = `SELECT a.*,
@@ -451,6 +456,10 @@ export function listApplicationsWithPostings(db: Db, filter: ListApplicationsWit
       "COALESCE(a.location_override, p.location, '')"]
     where.push(`(${columns.map((column) => `LOWER(${column}) LIKE ? ESCAPE '\\'`).join(' OR ')})`)
     params.push(...columns.map(() => likePattern(q)))
+  }
+  if (filter.excludeNoted !== undefined) {
+    where.push("NOT (a.status = ? AND INSTR(COALESCE(a.note, ''), ?) > 0)")
+    params.push(filter.excludeNoted.status, filter.excludeNoted.noteContains)
   }
   params.push(filter.limit ?? APPLICATIONS_LIST_DEFAULT_LIMIT)
   return db.prepare(`${JOINED_SELECT} WHERE ${where.join(' AND ')} ORDER BY a.updated_at DESC, a.id DESC LIMIT ?`)

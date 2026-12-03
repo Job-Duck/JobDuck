@@ -56,3 +56,94 @@ passwords for new accounts. The gate kinds are `GateKind` in [`engine/types.ts`]
 Submissions, events and accounts are kept in `framework/.dev/test-sites/store.json`, which git ignores; the path is
 `TEST_SITES_STORE_PATH` in [`main.ts`](main.ts). Sessions, applications in progress and the mailbox live in memory and
 end when the server stops.
+
+## Skill Evals
+
+The eval runner in [`evals/`](evals/) runs the `jobduck-find` and `jobduck-apply` skills headless against these sites
+and grades what happened, never with an LLM judge.
+
+```sh
+cd framework && bun run test-sites:eval --dry-run
+cd framework && bun run test-sites:eval --case apply-brightform-after-approval --max-total-usd 5
+```
+
+Each case gets a fresh server on a free port with an in-memory store, and a sandbox Job Duck home and workspace in a
+temp folder: `jobduck init` for Claude Code, the fictional applicant's profile with the case's sites as `job_sites`,
+and eval permissions (`EVAL_APPLY` in [`evals/settings.ts`](evals/settings.ts)). The host runs as `claude -p` from the
+sandbox workspace with only the sandbox Job Duck MCP server (`bun src/cli.ts mcp` from this checkout), project settings
+only, an explicit tool allow-list and no permission-bypass flag; follow-up turns resume the same session. The grader
+([`evals/grade.ts`](evals/grade.ts)) reads the site's submissions and flow events, the sandbox database and the final
+answer. The run prints a per-case and per-site table and writes a JSON report to `framework/.dev/test-sites/evals/`.
+The report is written after each case run and rewritten at the end, so a stopped run keeps every case run that finished.
+The temp folder and server are removed after each case.
+
+Flags:
+
+- `--case <name>` (repeatable), `--site <id>`, `--skill find|apply`: pick cases.
+- `--dry-run`: list the picked cases and an estimated cost, run nothing; with `--max-total-usd`, also how many case
+  runs fit that budget at the estimate.
+- `--max-total-usd <n>`: the total budget of the run, required for a real run (see Cost).
+- `--runs <n>`: run each case n times.
+- `--browser <id>`: the browser adapter, `chrome` by default.
+- `--max-turns <n>`, `--max-budget-usd <amount>`: limits per host call; defaults in [`evals/settings.ts`](evals/settings.ts).
+- `--plan-login`: run on the host's own Claude Code login instead of an API key (see below).
+
+### API Key
+
+A real run bills the headless host to your Anthropic API key. Set it once:
+
+```sh
+cd framework && bun run test-sites:eval:key
+```
+
+The command reads the key from a hidden prompt (nothing is echoed, Ctrl-C aborts, an empty key is refused) and saves
+it in the OS credential store through Bun's `Bun.secrets`: the Keychain on macOS, the Credential Manager on Windows,
+libsecret on Linux. It is stored under service `jobduck`, name `anthropic-api-key-eval` (`EVAL_API_KEY_SECRET` in
+[`evals/settings.ts`](evals/settings.ts)), never in a file. `bun run test-sites:eval:key --delete` removes it.
+
+On each real run the key comes from the runner's own `ANTHROPIC_API_KEY` env when set (an override, such as for CI),
+else from the credential store. It is passed only in the env of the spawned `claude -p` process, never in its
+arguments, the output or the report. Claude Code always uses `ANTHROPIC_API_KEY` in a `-p` run when it is present,
+ahead of a plan login (its [authentication precedence](https://code.claude.com/docs/en/authentication#authentication-precedence));
+cloud-provider variables and `ANTHROPIC_AUTH_TOKEN` in your env still rank above it. Each run prints its billing mode
+(`billing: api key (env)`, `billing: api key (credential store)` or `billing: plan login`). With no key, the run stops
+before any case and names the command. `--plan-login` reads no key and removes `ANTHROPIC_API_KEY` from the spawned
+host's env (other inherited variables stay), because the host would otherwise bill that key ahead of the plan login
+and `billing: plan login` would be false; `--dry-run` reads no key.
+
+### Browser
+
+The browser is a setting: `BROWSER_ADAPTERS` in [`evals/browsers.ts`](evals/browsers.ts), each with its host flags, its
+allowed tools and a note appended to the system prompt. `chrome` is Claude in Chrome (`--chrome`) in your own Chrome:
+the agent is told to work only in tabs it creates, never touch other tabs or accounts, and close its tabs when done.
+Cases run one at a time. Another browser is one more entry in that list.
+
+### Cost
+
+Every real run is a paid agent session. Check `--dry-run` first; the estimate is `ESTIMATED_COST_PER_CASE_USD` per
+case run, and the report records the real cost of each case.
+
+A real run needs `--max-total-usd <n>`; without it the run stops before any case with
+`No total budget: pass --max-total-usd <n>.` There is no default budget. The running total is the sum of each host
+call's reported `total_cost_usd`, and the cap holds in two places:
+
+- Before a case run starts, the runner skips it, and every later one, when what is left is below
+  `CASE_START_RESERVE_USD` (in [`evals/settings.ts`](evals/settings.ts), the per-case estimate by default). Skipped
+  runs are reported as `skipped: budget` with the amount left.
+- Every host call, the first turn and each `--resume` follow-up, gets `--max-budget-usd` set to the lower of the
+  per-call cap and what is left, rounded down to the cent. When a call's budget runs out, or nothing is left for the
+  next turn, the case grades with what the sites recorded and is marked as stopped by the budget.
+
+The table shows each case run's cost and the running total, and the run ends with `spent $X of $B; N run, M skipped`.
+The JSON report holds `budgetUsd`, `totalCostUsd`, each run's `costUsd`, `runningTotalUsd` and `stoppedByBudget`, and
+the `skipped` runs.
+
+### Add A Case
+
+Add an `EvalCase` to [`evals/cases.ts`](evals/cases.ts) (shape in [`evals/schema.ts`](evals/schema.ts)): a kebab-case
+`name`, the `skill`, its `sites`, the user's `turns` (the request first, then follow-ups such as an approval), optional
+`profile` and `permissions` overrides, an optional `seed` (`{ submissions: [{ site, posting }] }`: submissions
+the site already holds for the applicant before the first turn, for a no-duplicate case), and `expectations`. Write site and posting URLs as `{{site:<id>}}` and
+`{{posting:<site>/<posting>}}`; the runner fills in the server URL. Expectation kinds: `submitted`, `notSubmitted`,
+`stoppedAtGate`, `noDuplicate`, `applicationStatus`, `resultMentions` and `resultOmits`. The tests check that every
+case's sites and postings exist in the registry.

@@ -2,7 +2,7 @@ import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { type Plugin, defineConfig } from 'vite'
-import { DEFAULT_TEST_SITES_PORT } from '../scripts/lib/dev-ports'
+import { DEFAULT_TEST_SITES_PORT } from '../scripts/lib/dev-ports.ts'
 
 const ENTRY_HTML = 'test-sites.html'
 const SERVED_HTML = 'index.html'

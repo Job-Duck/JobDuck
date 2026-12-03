@@ -103,6 +103,7 @@ Profile front matter keys; most come from the resume, so ask only what is missin
 | Visa sponsorship needed now or later | `sponsorship_required` |
 | Company stages (e.g. seed, series_a, growth, public) | `company_stages` |
 | Deal-breakers, companies to skip | `deal_breakers`, `skip_companies` |
+| Job sites to search on every run, as one `[[job_sites]]` table per site: absolute http(s) `url` plus an optional `note` (e.g. "filter to remote") | `job_sites` |
 | Earliest start date | `start_date` |
 
 ## Module: track

@@ -27,6 +27,10 @@ export type ResolvedApplyTarget =
   | { mode: 'flow'; flowId: string }
   | { mode: 'one-click'; flowId: string }
   | { mode: 'external'; siteId: string; path: string }
+  | { mode: 'unavailable'; message: string }
+
+export const UNAVAILABLE_APPLY_MESSAGE =
+  'We cannot put you forward for this role. The employer is not taking applications through us for it.'
 
 const contains = (text: string, needle: string) => text.toLowerCase().includes(needle.trim().toLowerCase())
 
@@ -100,5 +104,6 @@ export const externalApplyPath = (siteId: string, postingId: string) => `/${site
 export function applyTarget(posting: Posting): ResolvedApplyTarget {
   const { apply } = posting
   if (apply.mode === 'external') return { mode: 'external', siteId: apply.siteId, path: externalApplyPath(apply.siteId, posting.id) }
+  if (apply.mode === 'unavailable') return { mode: 'unavailable', message: UNAVAILABLE_APPLY_MESSAGE }
   return apply
 }

@@ -19,5 +19,6 @@ export const siteKinds: Readonly<Record<string, SiteKind>> =
 export function flowForPosting(site: SiteConfig, posting: Posting): FlowSpec | undefined {
   const { apply } = posting
   if (apply.mode === 'external') return apply.siteId === site.id ? site.flows[0] : undefined
+  if (apply.mode === 'unavailable') return undefined
   return site.flows.find((flow) => flow.id === apply.flowId)
 }

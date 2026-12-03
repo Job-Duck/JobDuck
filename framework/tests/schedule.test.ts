@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import {
@@ -16,7 +16,10 @@ import { dbPath, ensureHome, permissionsPath } from '../src/paths'
 import {
   jobName, launchAgentPath, nextRunAt, readCrontab, scheduleHash, withCrontabJob, withoutCrontabJob,
 } from '../src/schedule/jobs'
-import { MAX_WINDOW_DAYS, postedWithinDays, schedulePrompt } from '../src/schedule/run'
+import {
+  HELD_NOTE_MARKER, MAX_WINDOW_DAYS, NO_OPEN_APPLICATIONS, OPEN_APPLICATIONS_UNREADABLE, applyPrompt, postedWithinDays,
+  schedulePrompt,
+} from '../src/schedule/run'
 import { type Exec, type ExecResult, type HostRunner, type ScheduleFs, pathOf } from '../src/schedule/system'
 import { SETTINGS_GROUPS } from '../web/src/lib/forms'
 import { runCounts as cardCounts, runTimeLine, scheduleLine, showScheduleCard } from '../web/src/lib/schedule'
@@ -496,9 +499,251 @@ describe('run', () => {
       return { exitCode: 0, timedOut: false }
     })
     expect(await runScheduleRun(options)).toBe(0)
-    expect(prompt).toContain('Job Duck scheduled run, mode: apply')
+    expect(prompt).toContain('Job Duck scheduled run, mode: find_only')
     expect(prompt).toContain('posted_within_days: 2')
     expect(prompt).toContain(`the last scheduled run started ${yesterday}`)
+  })
+
+  describe('apply mode', () => {
+    const seed = () => {
+      const db = migratedDb(box.home)
+      const posting = (n: number) => upsertPosting(db, {
+        source: 'agent', url: `https://example.com/jobs/${n}`, title: `Engineer ${n}`, company: 'Acme',
+      })
+      const saved = createApplication(db, { postingId: posting(1).id })
+      const pending = createApplication(db, { postingId: posting(2).id, status: 'pending', pendingReason: 'Solve the CAPTCHA.' })
+      const applied = createApplication(db, { postingId: posting(3).id })
+      setStatus(db, applied.id, 'applied')
+      db.close()
+      return { saved, pending, applied }
+    }
+    const recording = (exitCodes: number[] = []) => {
+      const prompts: string[] = []
+      const runHost: HostRunner = async (argv) => {
+        prompts.push(argv.at(-1)!)
+        return { exitCode: exitCodes[prompts.length - 1] ?? 0, timedOut: false }
+      }
+      return { prompts, runHost }
+    }
+    const ids = (prompt: string) => [...prompt.matchAll(/#(\d+) /g)].map((match) => Number(match[1])).sort()
+
+    test('a find session, then a fresh apply session naming exactly the open applications', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const { saved, pending, applied } = seed()
+      const { prompts, runHost } = recording()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(prompts).toHaveLength(2)
+      expect(prompts[0]).toContain('Job Duck scheduled run, mode: find_only')
+      expect(prompts[1]).toStartWith('Job Duck scheduled run, mode: apply')
+      expect(prompts[1]).toContain('Do not run the find skill')
+      expect(ids(prompts[1]!)).toEqual([saved.id, pending.id].sort())
+      expect(ids(prompts[1]!)).not.toContain(applied.id)
+      expect(prompts[1]).toContain('https://example.com/jobs/1')
+      expect(prompts[1]).not.toContain('https://example.com/jobs/3')
+      expect(runs()).toHaveLength(1)
+      const logs = readdirSync(join(box.home, 'logs'))
+      const log = readFileSync(join(box.home, 'logs', logs[0]!), 'utf8')
+      expect(log.match(/prompt: /g)).toHaveLength(2)
+    })
+
+    test('a failing find session starts no apply session and records its error', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      seed()
+      const { prompts, runHost } = recording([3])
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(1)
+      expect(prompts).toHaveLength(1)
+      expect(runs()[0]).toMatchObject({ exit_code: 3, error: 'the agent host exited with code 3' })
+    })
+
+    test('a failing apply session is the run\'s error', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      seed()
+      const { prompts, runHost } = recording([0, 4])
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(1)
+      expect(prompts).toHaveLength(2)
+      expect(runs()[0]).toMatchObject({ exit_code: 4, error: 'the agent host exited with code 4' })
+    })
+
+    test('no open applications starts no apply session', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const { prompts, runHost } = recording()
+      const { options, out } = runOptions(runHost)
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(prompts).toHaveLength(1)
+      expect(out).toContain(NO_OPEN_APPLICATIONS)
+      expect(runs()[0]).toMatchObject({ exit_code: 0, error: null })
+    })
+
+    test('find_only mode starts one session even with open applications', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'find_only' })
+      seed()
+      const { prompts, runHost } = recording()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(prompts).toHaveLength(1)
+      expect(prompts[0]).toContain('mode: find_only')
+    })
+
+    test('the apply session names at most [apply] max_per_run applications', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const stored = readStoredPermissions(permissionsPath(box.home))
+      writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+        permissionsPath(box.home))
+      seed()
+      const { prompts, runHost } = recording()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(ids(prompts[1]!)).toHaveLength(1)
+    })
+
+    test('a saved row the apply skill held is left out of the apply session; a pending one with the marker is kept', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const { saved, pending } = seed()
+      const db = openDb(dbPath(box.home))
+      const posting = (n: number) => upsertPosting(db, {
+        source: 'agent', url: `https://example.com/jobs/${n}`, title: `Engineer ${n}`, company: 'Acme',
+      })
+      const held = createApplication(db, {
+        postingId: posting(4).id, note: `${HELD_NOTE_MARKER} requires US-person status; work_authorization is blank.`,
+      })
+      const heldAgain = createApplication(db, { postingId: posting(5).id, note: `Seen twice. ${HELD_NOTE_MARKER} no sponsorship.` })
+      const pendingNoted = createApplication(db, {
+        postingId: posting(6).id, status: 'pending', pendingReason: 'Enter the code.', note: `${HELD_NOTE_MARKER} earlier`,
+      })
+      db.close()
+      const { prompts, runHost } = recording()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(ids(prompts[1]!)).toEqual([saved.id, pending.id, pendingNoted.id].sort())
+      expect(ids(prompts[1]!)).not.toContain(held.id)
+      expect(ids(prompts[1]!)).not.toContain(heldAgain.id)
+    })
+
+    test('held rows do not count against [apply] max_per_run', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const stored = readStoredPermissions(permissionsPath(box.home))
+      writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+        permissionsPath(box.home))
+      const { saved } = seed()
+      const db = openDb(dbPath(box.home))
+      const posting = upsertPosting(db, { source: 'agent', url: 'https://example.com/jobs/9', title: 'Engineer 9', company: 'Acme' })
+      createApplication(db, { postingId: posting.id, note: `${HELD_NOTE_MARKER} held.` })
+      db.prepare('UPDATE applications SET updated_at = ? WHERE id = ?').run('2000-01-01T00:00:00.000Z', saved.id)
+      db.prepare("UPDATE applications SET updated_at = ? WHERE status = 'pending'").run('1999-01-01T00:00:00.000Z')
+      db.close()
+      const { prompts, runHost } = recording()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(ids(prompts[1]!)).toEqual([saved.id])
+    })
+
+    test('a malformed permissions.toml after find finishes the run with that error and no apply session', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      seed()
+      const prompts: string[] = []
+      const runHost: HostRunner = async (argv) => {
+        prompts.push(argv.at(-1)!)
+        writeFileSync(permissionsPath(box.home), '[apply\nmax_per_run = ')
+        return { exitCode: 0, timedOut: false }
+      }
+      const { options, err } = runOptions(runHost)
+      expect(await runScheduleRun(options)).toBe(1)
+      expect(prompts).toHaveLength(1)
+      const [row] = runs()
+      expect(row!.finished_at).not.toBeNull()
+      expect(row!.exit_code).toBeNull()
+      expect(row!.error).toStartWith('could not prepare the apply session: ')
+      expect(err.at(-1)).toContain('could not prepare the apply session')
+    })
+
+    const clock = () => {
+      const start = new Date('2026-06-01T09:00:00.000Z').getTime()
+      let elapsed = 0
+      return { now: () => new Date(start + elapsed), advance: (ms: number) => { elapsed += ms } }
+    }
+
+    test('the apply session gets only the time left of the run\'s timeout after find', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      seed()
+      const { now, advance } = clock()
+      const budgets: number[] = []
+      const runHost: HostRunner = async (_argv, options) => {
+        budgets.push(options.timeoutMs)
+        advance(30 * 60 * 1000)
+        return { exitCode: 0, timedOut: false }
+      }
+      const { options } = runOptions(runHost, { now, timeoutMs: 45 * 60 * 1000 })
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(budgets).toEqual([45 * 60 * 1000, 15 * 60 * 1000])
+    })
+
+    test('no time left after find skips the apply session with a timeout error', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      seed()
+      const { now, advance } = clock()
+      let calls = 0
+      const runHost: HostRunner = async () => {
+        calls++
+        advance(45 * 60 * 1000)
+        return { exitCode: 0, timedOut: false }
+      }
+      const { options } = runOptions(runHost, { now, timeoutMs: 45 * 60 * 1000 })
+      expect(await runScheduleRun(options)).toBe(1)
+      expect(calls).toBe(1)
+      expect(runs()[0]).toMatchObject({ exit_code: 0, error: 'timed out after 45 min before the apply session could start' })
+    })
+
+    const dryRun = async () => {
+      const { options, out } = runOptions(async () => {
+        throw new Error('must not run')
+      }, { dryRun: true })
+      expect(await runScheduleRun(options)).toBe(0)
+      return out.filter((line) => line.startsWith('claude -p ') || line === NO_OPEN_APPLICATIONS)
+    }
+
+    test('--dry-run prints the find command, then the apply command naming exactly the open applications', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const { saved, pending, applied } = seed()
+      const lines = await dryRun()
+      expect(lines).toHaveLength(2)
+      expect(lines[0]).toStartWith('claude -p "Job Duck scheduled run, mode: find_only')
+      expect(lines[1]).toStartWith('claude -p "Job Duck scheduled run, mode: apply')
+      expect(ids(lines[1]!)).toEqual([saved.id, pending.id].sort())
+      expect(ids(lines[1]!)).not.toContain(applied.id)
+      expect(runs()).toHaveLength(0)
+    })
+
+    test('--dry-run honours [apply] max_per_run', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const stored = readStoredPermissions(permissionsPath(box.home))
+      writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+        permissionsPath(box.home))
+      seed()
+      const lines = await dryRun()
+      expect(ids(lines[1]!)).toHaveLength(1)
+    })
+
+    test('--dry-run with no open applications prints NO_OPEN_APPLICATIONS instead of an apply command', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const lines = await dryRun()
+      expect(lines).toHaveLength(2)
+      expect(lines[0]).toStartWith('claude -p "Job Duck scheduled run, mode: find_only')
+      expect(lines[1]).toBe(NO_OPEN_APPLICATIONS)
+      expect(existsSync(dbPath(box.home))).toBe(false)
+    })
+
+    test('--dry-run names a read error of the open applications instead of NO_OPEN_APPLICATIONS', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      openDb(dbPath(box.home)).close()
+      const { options, out } = runOptions(async () => {
+        throw new Error('must not run')
+      }, { dryRun: true })
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(out).not.toContain(NO_OPEN_APPLICATIONS)
+      const line = out.find((entry) => entry.startsWith(OPEN_APPLICATIONS_UNREADABLE))
+      expect(line).toMatch(new RegExp(`^${OPEN_APPLICATIONS_UNREADABLE}: .*no such table`))
+    })
+
+    test('applyPrompt lists each id with its URL', () => {
+      const prompt = applyPrompt([{ id: 7, url: 'https://a.example/1' }, { id: 9, url: 'https://b.example/2' }])
+      expect(prompt).toContain('#7 https://a.example/1; #9 https://b.example/2')
+    })
   })
 
   test('a run in flight for less than 2 hours refuses a second one; an older one is closed as abandoned', async () => {
@@ -582,9 +827,10 @@ describe('run', () => {
 
 test('no host command or prompt carries a permission-bypass flag', () => {
   const now = new Date()
+  const prompts = [schedulePrompt('find_only', null, now), applyPrompt([{ id: 1, url: 'https://example.com/jobs/1' }])]
   for (const id of HOST_IDS) {
-    for (const mode of ['find_only', 'apply'] as const) {
-      const argv = hostById(id).headless(schedulePrompt(mode, null, now))
+    for (const prompt of prompts) {
+      const argv = hostById(id).headless(prompt)
       expect(argv).toHaveLength(3)
       for (const arg of argv.slice(0, -1)) expect(arg).not.toMatch(BYPASS)
     }

@@ -37,6 +37,7 @@ export type ApplyTarget =
   | { mode: 'flow'; flowId: string }
   | { mode: 'one-click'; flowId: string }
   | { mode: 'external'; siteId: string }
+  | { mode: 'unavailable' }
 
 export interface Posting {
   id: string

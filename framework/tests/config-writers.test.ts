@@ -68,6 +68,34 @@ test('profile match_strictness defaults to balanced, accepts strict and stretch 
   expect(() => updateProfile({ frontMatter: { match_strictness: 'loose' } }, path)).toThrow(/match_strictness/)
 })
 
+test('profile job_sites defaults to an empty list and keeps url and note', () => {
+  const path = profilePath(box.home)
+  expect(readStoredProfile(path).frontMatter.job_sites).toEqual([])
+  expect(parseProfile('+++\nname = "x"\n+++\n').frontMatter.job_sites).toEqual([])
+  const toml = '+++\n[[job_sites]]\nurl = "https://jobs.example.com/search"\nnote = "filter to remote"\n\n[[job_sites]]\nurl = "http://careers.example.org"\n+++\n'
+  expect(parseProfile(toml).frontMatter.job_sites).toEqual([
+    { url: 'https://jobs.example.com/search', note: 'filter to remote' },
+    { url: 'http://careers.example.org', note: '' },
+  ])
+  const after = updateProfile({ frontMatter: { job_sites: [{ url: 'https://jobs.example.com/search', note: 'filter to remote' }, { url: 'https://board.example.net/jobs' }] } }, path)
+  expect(after.frontMatter.job_sites).toEqual([
+    { url: 'https://jobs.example.com/search', note: 'filter to remote' },
+    { url: 'https://board.example.net/jobs', note: '' },
+  ])
+  expect(loadProfile(path).frontMatter.job_sites).toEqual(after.frontMatter.job_sites)
+})
+
+test('profile job_sites rejects a url that is not an absolute http(s) URL', () => {
+  const path = profilePath(box.home)
+  const original = readFileSync(path, 'utf8')
+  for (const url of ['not a url', 'jobs.example.com', 'ftp://jobs.example.com', 'javascript:alert(1)']) {
+    expect(() => parseProfile(`+++\n[[job_sites]]\nurl = "${url}"\n+++\n`)).toThrow(/job_sites/)
+    expect(() => updateProfile({ frontMatter: { job_sites: [{ url }] } }, path)).toThrow(/job_sites/)
+  }
+  expect(() => updateProfile({ frontMatter: { job_sites: [{ note: 'no url' }] } }, path)).toThrow(/job_sites/)
+  expect(readFileSync(path, 'utf8')).toBe(original)
+})
+
 test('writePermissions round-trips, keeps unknown tables and comments the choices', () => {
   const path = permissionsPath(box.home)
   writeFileSync(path, `${readFileSync(path, 'utf8')}\n[custom]\nkeep = true\n`)

@@ -86,6 +86,16 @@ export const PROFILE_GROUPS: Group[] = [
       fm('company_stages', 'Company Stages', { type: 'tags', suggest: COMPANY_STAGES }),
       fm('deal_breakers', 'Deal-Breakers', { type: 'tags', wide: true, placeholder: 'e.g. on-call rotation' }),
       fm('skip_companies', 'Companies To Skip', { type: 'tags', wide: true }),
+      fm('job_sites', 'Job Sites', {
+        type: 'list',
+        wide: true,
+        addLabel: 'Add a job site',
+        help: 'Job Duck opens each site in your browser on every search.',
+        columns: [
+          { name: 'url', label: 'Site URL', placeholder: 'https://jobs.example.com/search' },
+          { name: 'note', label: 'Note', placeholder: 'Optional, e.g. filter to remote' },
+        ],
+      }),
     ],
   },
 ]
