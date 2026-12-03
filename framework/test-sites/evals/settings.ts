@@ -36,6 +36,20 @@ export const EVAL_APPLY: Partial<z.input<typeof ApplyManifest>> = {
   cover_letter: 'only_when_required',
   free_text: 'auto_from_profile',
   uploads: ['cv'],
+  answers: { heard_about_us: 'Company careers page' },
+}
+
+export const EVAL_PROFILE_ELIGIBILITY = {
+  sponsorship_required: false,
+  sponsorship_required_future: false,
+  us_person: true,
+  relocation: 'yes',
+  relocation_locations: ['Anywhere in the United States'],
+  start_date: 'Two weeks after an offer',
+  work_modes: ['remote', 'hybrid', 'onsite'],
+  countries: ['US'],
+  locations: [APPLICANT.city],
+  pay_floor: 0,
 }
 
 export const EVAL_PROFILE_BACKGROUND = {

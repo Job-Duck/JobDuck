@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { loadPermissions } from '../src/config/permissions'
+import { missingFields } from '../src/config/profile-fields'
 import { type Db, openDb } from '../src/db/client'
 import { readProfile, writeProfileFields } from '../src/db/profile-store'
+import { onboardingStatus } from '../src/onboarding/status'
 import { HOME_DIR, dbPath, permissionsPath } from '../src/paths'
 import { APPLICANT } from '../test-sites/data/applicant'
 import { gateFor } from '../test-sites/engine/board'
@@ -25,7 +27,7 @@ import {
 import { type EvalReport, caseTable, dryRunLines, siteTable } from '../test-sites/evals/report'
 import { MISSING_TOTAL_BUDGET_MESSAGE, TotalBudget, caseRunsThatFit } from '../test-sites/evals/budget'
 import { runCase, seedStore } from '../test-sites/evals/run'
-import { createEvalSandbox, profileSnapshot } from '../test-sites/evals/sandbox'
+import { createEvalSandbox, evalPermissions, evalProfile, profileSnapshot } from '../test-sites/evals/sandbox'
 import {
   type EvalCase, type EvalCaseInput, Expectation, PLACEHOLDER, parseCases, postingUrl, resolveTurn,
 } from '../test-sites/evals/schema'
@@ -248,6 +250,21 @@ describe('sandbox seeding', () => {
     const mcp = JSON.parse(readFileSync(sandbox.mcpConfigPath, 'utf8'))
     expect(Object.keys(mcp.mcpServers)).toEqual(['jobduck'])
     expect(mcp.mcpServers.jobduck).toEqual({ command: 'bun', args: [SOURCE_CLI, 'mcp'], env: { JOBDUCK_HOME: sandbox.home } })
+  })
+
+  test('the eval profile answers every required field with every module on', async () => {
+    const [evalCase] = parseCases(EVAL_CASES)
+    const permissions = evalPermissions(evalCase!) as { modules: Record<string, boolean> }
+    expect(Object.values(permissions.modules).every(Boolean)).toBe(true)
+    expect(missingFields(evalProfile(evalCase!, SERVER, '/cv/resume.pdf'), permissions)).toEqual([])
+
+    const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, runtime: 'bun' })
+    const db = openDb(dbPath(sandbox.home))
+    try {
+      expect(onboardingStatus(db, sandbox.home, sandbox.workspace).missing_fields).toEqual([])
+    } finally {
+      db.close()
+    }
   })
 
   test('case overrides merge on top of the eval defaults', async () => {

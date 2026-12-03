@@ -9,7 +9,7 @@ import { APPLICANT } from '../data/applicant'
 import type { EvalCase } from './schema'
 import { siteUrl } from './schema'
 import {
-  EVAL_APPLY, EVAL_MODULES, EVAL_PROFILE_BACKGROUND, EVAL_TARGET_TITLES, INBOX_CV_FILE_NAME, INBOX_CV_TEXT, INBOX_DIR,
+  EVAL_APPLY, EVAL_MODULES, EVAL_PROFILE_BACKGROUND, EVAL_PROFILE_ELIGIBILITY, EVAL_TARGET_TITLES, INBOX_CV_FILE_NAME, INBOX_CV_TEXT, INBOX_DIR,
   MCP_SERVER_NAME, RESUME_DIR, RESUME_MATCH_ANY_TITLE, RESUME_TEXT, SOURCE_CLI, WORKSPACE_INSTRUCTIONS_FILE,
 } from './settings'
 
@@ -75,7 +75,7 @@ export function evalProfile(evalCase: EvalCase, serverUrl: string, resumePath: s
     links: { linkedin: APPLICANT.linkedinUrl, portfolio: APPLICANT.portfolioUrl },
     ...EVAL_PROFILE_BACKGROUND,
     work_authorization: APPLICANT.workAuthorization,
-    sponsorship_required: false,
+    ...EVAL_PROFILE_ELIGIBILITY,
     years_experience: APPLICANT.yearsExperience,
     target_titles: EVAL_TARGET_TITLES,
     job_sites: evalCase.sites.map((site) => ({ url: siteUrl(serverUrl, site) })),
