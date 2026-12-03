@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Input } from '@/components/ui/input'
+import { numberText, parseNumberText } from '@/lib/number-input'
 
 interface NumberInputProps {
   id: string
   value: unknown
-  onChange: (next: number) => void
+  onChange: (next: number | undefined) => void
   min?: number
   max?: number
   step?: number
@@ -12,7 +13,7 @@ interface NumberInputProps {
 }
 
 export function NumberInput({ id, value, onChange, min = 0, max = Infinity, step = 1, placeholder }: NumberInputProps) {
-  const [text, setText] = useState(value ? String(value) : '')
+  const [text, setText] = useState(() => numberText(value))
   return (
     <Input
       id={id}
@@ -25,7 +26,7 @@ export function NumberInput({ id, value, onChange, min = 0, max = Infinity, step
       value={text}
       onChange={(event) => {
         setText(event.target.value)
-        onChange(event.target.value === '' ? min : Math.min(max, Math.max(min, Number(event.target.value))))
+        onChange(parseNumberText(event.target.value, min, max))
       }}
     />
   )

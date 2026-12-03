@@ -129,6 +129,12 @@ export function fieldOf(spec: FieldSpec): Field {
 
 const PROFILE_SPECS: readonly FieldSpec[] = PROFILE_FIELDS.filter((field) => field.store === 'profile')
 
+export function profileField(key: string): Field {
+  const spec = PROFILE_SPECS.find((field) => field.key === key)
+  if (!spec) throw new Error(`no profile field named "${key}" in the field schema`)
+  return fieldOf(spec)
+}
+
 export const PROFILE_GROUPS: Group[] = FIELD_GROUPS
   .map((title) => ({
     title,

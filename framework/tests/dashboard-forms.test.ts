@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { SENIORITIES } from '../src/posting/fields'
 import { allChecked, setAllChecked, toggleChecked } from '../web/src/lib/checks'
+import { numberText, parseNumberText } from '../web/src/lib/number-input'
 import {
   changedFields, fieldOf, fromYesNo, PROFILE_GROUPS, SENIORITY, SETTINGS_GROUPS, visibleFields, withField, YES_NO, yesNoOf,
   type Field, type Group,
@@ -193,5 +194,35 @@ describe('check group helpers', () => {
   test('setAllChecked selects or clears every known option and keeps unknown values', () => {
     expect(setAllChecked(['legacy', 'hybrid'], MODES, true)).toEqual([...MODES, 'legacy'])
     expect(setAllChecked(['legacy', 'hybrid'], MODES, false)).toEqual(['legacy'])
+  })
+})
+
+describe('number boxes', () => {
+  const NO_MAX = Infinity
+
+  test('clearing the box unsets the field', () => {
+    expect(parseNumberText('', 0, NO_MAX)).toBeUndefined()
+    expect(parseNumberText('  ', 1, NO_MAX)).toBeUndefined()
+  })
+
+  test('a typed 0 is kept as 0', () => {
+    expect(parseNumberText('0', 0, NO_MAX)).toBe(0)
+  })
+
+  test('typed values are clamped to the bounds', () => {
+    expect(parseNumberText('-5', 0, NO_MAX)).toBe(0)
+    expect(parseNumberText('12', 1, 10)).toBe(10)
+    expect(parseNumberText('7', 1, 10)).toBe(7)
+  })
+
+  test('a stored 0 shows as 0 and an unset value shows empty', () => {
+    expect(numberText(0)).toBe('0')
+    expect(numberText(42000)).toBe('42000')
+    expect(numberText(undefined)).toBe('')
+    expect(numberText('12')).toBe('')
+  })
+
+  test('a cleared profile number is not sent as a change', () => {
+    expect(changedFields({ years_experience: undefined }, { years_experience: 3 })).toEqual({})
   })
 })

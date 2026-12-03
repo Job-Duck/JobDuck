@@ -3,6 +3,7 @@ import {
   type FieldSpec, type FieldStore, type FieldStores,
 } from '../../../src/config/profile-fields'
 import { clone, setPath } from './paths'
+import type { Permissions, PermissionsView, ProfileView } from './types'
 
 const FIELDS: readonly FieldSpec[] = PROFILE_FIELDS
 const PROFILE_STORE: FieldStore = 'profile'
@@ -33,5 +34,20 @@ export function profileChanges(fields: readonly FieldSpec[], current: FieldStore
   return changes
 }
 
-export const permissionsChanged = (initial: FieldStores, current: FieldStores) =>
+export interface BasicsRevisions {
+  savedPermissions: Permissions
+  permissionsRevision: string
+  profileRevision: string
+}
+
+export const BASICS_CONFLICT_MESSAGE =
+  'This changed elsewhere since you opened it, perhaps by your agent. Press Continue again to save your answers over the latest.'
+
+export const latestRevisions = (profile: ProfileView, permissions: PermissionsView): BasicsRevisions => ({
+  savedPermissions: permissions.permissions,
+  permissionsRevision: permissions.revision,
+  profileRevision: profile.revision,
+})
+
+export const permissionsChanged =(initial: FieldStores, current: FieldStores) =>
   JSON.stringify(initial.permissions) !== JSON.stringify(current.permissions)

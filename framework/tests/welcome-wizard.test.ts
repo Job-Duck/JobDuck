@@ -5,7 +5,12 @@ import { LOCATION_LIMIT, LOCATIONS, searchLocations } from '../web/src/lib/locat
 import { inferTrack, levelsFor, pruneToTrack, SENIORITY_LABELS, toggleLevel, TRACKS } from '../web/src/lib/seniority'
 import { EEO_DEFAULT, missingFields, PROFILE_FIELDS, type FieldSpec } from '../src/config/profile-fields'
 import { careerDna, DEFAULT_QUIZ, isToggle, modeOf, QUIZ, WIZARD_STEPS, workModesOf } from '../web/src/lib/wizard'
-import { basicsFields, basicsValue, permissionsChanged, profileChanges, storedValue, withBasic, type BasicsStores } from '../web/src/lib/wizard-basics'
+import {
+  basicsFields, basicsValue, latestRevisions, permissionsChanged, profileChanges, storedValue, withBasic, type BasicsStores,
+} from '../web/src/lib/wizard-basics'
+import { profileField } from '../web/src/lib/forms'
+import { targetChanges, targetsOf } from '../web/src/lib/wizard-targets'
+import type { Permissions, PermissionsView, ProfileView } from '../web/src/lib/types'
 import { doneSummary, nextStep, NOTHING_SAVED, STILL_NEEDED } from '../web/src/lib/wizard-done'
 
 const titleCased = (text: string) =>
@@ -258,5 +263,54 @@ describe('Done after Application Basics', () => {
     const summary = doneSummary({ uploaded: null, saved: { ...NOTHING_SAVED, basics: true }, modulesOn: 1, missing: [] })
     expect(summary.body).toContain('your application basics')
     expect(summary.missing).toEqual([])
+  })
+})
+
+describe('Targets salary', () => {
+  const FIND_ON = { modules: { find: true } } as unknown as Permissions
+  const askedAfterTargets = (stored: Record<string, unknown>) => {
+    const profile = { ...stored, ...targetChanges(targetsOf(stored)) }
+    const stores = { profile, permissions: FIND_ON }
+    return basicsFields(stores, stores).map((field) => field.key)
+  }
+
+  test('a blank salary is left unset, so Application Basics still asks it', () => {
+    const targets = targetsOf({ target_titles: ['Lighthouse Keeper'] })
+    expect(targets.pay_floor).toBeUndefined()
+    expect(targetChanges(targets)).not.toHaveProperty('pay_floor')
+    expect(askedAfterTargets({ target_titles: ['Lighthouse Keeper'] })).toContain('pay_floor')
+  })
+
+  test('a typed salary, 0 included, is saved and not asked again', () => {
+    for (const pay_floor of [0, 85000]) {
+      expect(targetChanges({ ...targetsOf({}), pay_floor })).toMatchObject({ pay_floor })
+      expect(askedAfterTargets({ pay_floor })).not.toContain('pay_floor')
+    }
+  })
+
+  test('a non-number stored salary reads as unanswered', () => {
+    expect(targetsOf({ pay_floor: 'lots' }).pay_floor).toBeUndefined()
+  })
+
+  test('the label and help come from the pay_floor schema field', () => {
+    const spec = PROFILE_FIELDS.find((field) => field.key === 'pay_floor')!
+    expect(profileField('pay_floor')).toMatchObject({ label: spec.label, help: spec.help, min: spec.min })
+  })
+
+  test('an unknown profile field names itself', () => {
+    expect(() => profileField('no_such_field')).toThrow('no_such_field')
+  })
+})
+
+describe('Application Basics save conflict', () => {
+  test('a retry uses the revisions read after the conflict', () => {
+    const permissions = { modules: { apply: true } } as unknown as Permissions
+    const profile: ProfileView = { fields: {}, missing_fields: [], revision: 'profile-rev-2' }
+    const settings: PermissionsView = { permissions, revision: 'permissions-rev-2', path: 'permissions.json' }
+    expect(latestRevisions(profile, settings)).toEqual({
+      savedPermissions: permissions,
+      permissionsRevision: 'permissions-rev-2',
+      profileRevision: 'profile-rev-2',
+    })
   })
 })

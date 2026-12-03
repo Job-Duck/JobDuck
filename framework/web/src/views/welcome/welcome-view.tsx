@@ -5,17 +5,20 @@ import { errorMessage, fetchJSON, isConflict, putJSON } from '@/lib/api'
 import { PROFILE_DOC, SETTINGS_DOC } from '@/lib/docs'
 import { MODULES } from '@/lib/forms'
 import { clone } from '@/lib/paths'
-import type { InboxUpload, Permissions, PermissionsView, ProfileFields, ProfileView } from '@/lib/types'
+import type { InboxUpload, PermissionsView, ProfileFields, ProfileView } from '@/lib/types'
 import { uploadToInbox } from '@/lib/upload'
 import { careerDna, companyStages, DEFAULT_QUIZ, modeOf, WIZARD_STEPS, workModesOf, type Quiz } from '@/lib/wizard'
-import { basicsFields, permissionsChanged, profileChanges } from '@/lib/wizard-basics'
+import {
+  BASICS_CONFLICT_MESSAGE, basicsFields, latestRevisions, permissionsChanged, profileChanges, type BasicsRevisions,
+} from '@/lib/wizard-basics'
 import { doneSummary, NOTHING_SAVED, type SavedSteps } from '@/lib/wizard-done'
+import { targetChanges, targetsOf, type Targets } from '@/lib/wizard-targets'
 import { cn } from '@/lib/utils'
 import { BasicsStep, type WizardStores } from '@/views/welcome/basics-step'
 import { DoneStep } from '@/views/welcome/done-step'
 import { ModulesStep } from '@/views/welcome/modules-step'
 import { QuizStep } from '@/views/welcome/quiz-step'
-import { TargetsStep, type Targets } from '@/views/welcome/targets-step'
+import { TargetsStep } from '@/views/welcome/targets-step'
 import { WelcomeStep } from '@/views/welcome/welcome-step'
 
 interface WelcomeViewProps {
@@ -33,20 +36,10 @@ const DONE_STEP = WIZARD_STEPS.indexOf('Done')
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])
 
-interface Basics {
+interface Basics extends BasicsRevisions {
   initial: WizardStores
   current: WizardStores
-  savedPermissions: Permissions
-  permissionsRevision: string
-  profileRevision: string
 }
-
-const targetsOf = (front: ProfileFields): Targets => ({
-  target_titles: list(front.target_titles),
-  locations: list(front.locations),
-  seniority: list(front.seniority),
-  pay_floor: Number(front.pay_floor) || 0,
-})
 
 function Progress({ step }: { step: number }) {
   return (
@@ -129,19 +122,15 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
     return saved
   }
 
+  const fetchStores = () => Promise.all([
+    fetchJSON<ProfileView>(PROFILE_DOC.url),
+    fetchJSON<PermissionsView>(SETTINGS_DOC.url),
+  ])
+
   const enterBasics = async () => {
-    const [profile, permissions] = await Promise.all([
-      fetchJSON<ProfileView>(PROFILE_DOC.url),
-      fetchJSON<PermissionsView>(SETTINGS_DOC.url),
-    ])
+    const [profile, permissions] = await fetchStores()
     const stores: WizardStores = { profile: profile.fields, permissions: permissions.permissions }
-    setBasics({
-      initial: stores,
-      current: clone(stores),
-      savedPermissions: permissions.permissions,
-      permissionsRevision: permissions.revision,
-      profileRevision: profile.revision,
-    })
+    setBasics({ initial: stores, current: clone(stores), ...latestRevisions(profile, permissions) })
     goTo(BASICS_STEP)
   }
 
@@ -177,7 +166,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
 
   const saveTargets = () => guarded(async () => {
     if (targets) {
-      await saveProfile({ ...targets })
+      await saveProfile(targetChanges(targets))
       setSaved((prev) => ({ ...prev, targets: true }))
     }
     goTo(MODULES_STEP)
@@ -197,7 +186,22 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
 
   const skipBasics = () => guarded(async () => finish(await fetchJSON<ProfileView>(PROFILE_DOC.url)))
 
+  const rebaseBasics = async () => {
+    const [profile, permissions] = await fetchStores()
+    setBasics((prev) => prev && { ...prev, ...latestRevisions(profile, permissions) })
+    flash(BASICS_CONFLICT_MESSAGE, true)
+  }
+
   const saveBasics = () => guarded(async () => {
+    try {
+      await saveBasicsOnce()
+    } catch (error) {
+      if (!isConflict(error)) throw error
+      await rebaseBasics()
+    }
+  })
+
+  const saveBasicsOnce = async () => {
     if (!basics) return
     const { initial, current } = basics
     if (permissionsChanged({ ...initial, permissions: basics.savedPermissions }, current)) {
@@ -211,7 +215,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
     const profile = await saveProfile(changes, basics.profileRevision)
     setSaved((prev) => ({ ...prev, basics: true }))
     finish(profile)
-  })
+  }
 
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-background p-6">
