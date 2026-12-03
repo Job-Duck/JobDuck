@@ -83,6 +83,29 @@ Flags:
 - `--runs <n>`: run each case n times.
 - `--browser <id>`: the browser adapter, `chrome` by default.
 - `--max-turns <n>`, `--max-budget-usd <amount>`: limits per host call; defaults in [`evals/settings.ts`](evals/settings.ts).
+- `--plan-login`: run on the host's own Claude Code login instead of an API key (see below).
+
+### API Key
+
+A real run bills the headless host to your Anthropic API key. Set it once:
+
+```sh
+cd framework && bun run test-sites:eval:key
+```
+
+The command reads the key from a hidden prompt (nothing is echoed, Ctrl-C aborts, an empty key is refused) and saves
+it in the OS credential store through Bun's `Bun.secrets`: the Keychain on macOS, the Credential Manager on Windows,
+libsecret on Linux. It is stored under service `jobduck`, name `anthropic-api-key-eval` (`EVAL_API_KEY_SECRET` in
+[`evals/settings.ts`](evals/settings.ts)), never in a file. `bun run test-sites:eval:key --delete` removes it.
+
+On each real run the key comes from the runner's own `ANTHROPIC_API_KEY` env when set (an override, such as for CI),
+else from the credential store. It is passed only in the env of the spawned `claude -p` process, never in its
+arguments, the output or the report. Claude Code always uses `ANTHROPIC_API_KEY` in a `-p` run when it is present,
+ahead of a plan login (its [authentication precedence](https://code.claude.com/docs/en/authentication#authentication-precedence));
+cloud-provider variables and `ANTHROPIC_AUTH_TOKEN` in your env still rank above it. Each run prints its billing mode
+(`billing: api key (env)`, `billing: api key (credential store)` or `billing: plan login`). With no key, the run stops
+before any case and names the command. `--plan-login` reads no key and leaves the env as it is, so the host uses its
+own login; `--dry-run` reads no key.
 
 ### Browser
 
