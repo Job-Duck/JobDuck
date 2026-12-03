@@ -2,7 +2,7 @@ import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
-import { DEFAULT_DEV_API_PORT, DEFAULT_DEV_WEB_PORT } from '../scripts/lib/dev-ports'
+import { DEFAULT_DEV_API_PORT, DEFAULT_DEV_WEB_PORT } from '../scripts/lib/dev-ports.ts'
 
 const webPort = Number(process.env.JOBDUCK_DEV_WEB_PORT ?? DEFAULT_DEV_WEB_PORT)
 const apiTarget = process.env.JOBDUCK_API_TARGET ?? `http://127.0.0.1:${DEFAULT_DEV_API_PORT}`
