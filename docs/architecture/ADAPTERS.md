@@ -2,7 +2,7 @@
 
 How Job Duck fits a host, what an adapter must provide, and how a new vendor is added. Claude Code is the first host and the only one supported in full today.
 
-Planned (issue: Restructure the repo): today's code has one flat file per host under `src/hosts/`, and the scheduled run and the evaluation runner name Claude directly. This page is the contract they move to.
+Built: `src/adapters/` holds the contract, the registry and one folder per vendor, and the scheduled run, the evaluation runner and the dashboard's profile chat reach the host through it. Planned (issue: Restructure the repo): install does not yet skip a skill by capability, and init does not yet record the workspace's host; the registry picks the first installed one.
 
 ```mermaid
 flowchart LR
