@@ -36,6 +36,8 @@ export interface RunCaseOptions extends HostLimits {
   spawn: Spawn
   run?: number
   tempRoot?: string
+  env?: Record<string, string | undefined>
+  hostEnv?: Record<string, string>
 }
 
 export function readApplications(home: string): ObservedApplication[] {
@@ -85,6 +87,8 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
         turns: evalCase.turns.map((turn) => resolveTurn(turn, server.url)),
         workspace: sandbox.workspace, home: sandbox.home, mcpConfigPath: sandbox.mcpConfigPath,
         browser: options.browser, maxTurns: options.maxTurns, maxBudgetUsd: options.maxBudgetUsd, spawn: options.spawn,
+        ...(options.env ? { env: options.env } : {}),
+        ...(options.hostEnv ? { hostEnv: options.hostEnv } : {}),
       })
     } catch (caught) {
       error = errorText(caught)

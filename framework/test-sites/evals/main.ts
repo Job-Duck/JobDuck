@@ -2,13 +2,14 @@ import { parseArgs } from 'node:util'
 import { TEST_SITES_PUBLIC_DIR, buildClientIfMissing } from '../main'
 import { browserById } from './browsers'
 import { EVAL_CASES } from './cases'
-import { bunSpawn } from './host'
+import { BILLING_LINES, type Billing, MissingKeyError, type SecretStore, osSecretStore, resolveBilling } from './credentials'
+import { type Spawn, bunSpawn } from './host'
 import { buildReport, caseTable, detailLines, dryRunLines, siteTable, writeReport } from './report'
 import { type CaseRun, runCase } from './run'
 import { type EvalCase, SKILLS, parseCases } from './schema'
 import {
   DEFAULT_BROWSER_ID, DEFAULT_MAX_BUDGET_USD, DEFAULT_MAX_TURNS, DEFAULT_RUNS, ESTIMATED_COST_PER_CASE_USD,
-  EVAL_REPORT_DIR,
+  EVAL_REPORT_DIR, PLAN_LOGIN_OPTION,
 } from './settings'
 
 export interface EvalFlags {
@@ -20,6 +21,7 @@ export interface EvalFlags {
   browser: string
   maxTurns: number
   maxBudgetUsd: number
+  planLogin: boolean
 }
 
 function positiveNumber(raw: string | undefined, flag: string, fallback: number, integer: boolean): number {
@@ -43,6 +45,7 @@ export function parseEvalFlags(argv: string[]): EvalFlags {
       'browser': { type: 'string', default: DEFAULT_BROWSER_ID },
       'max-turns': { type: 'string' },
       'max-budget-usd': { type: 'string' },
+      [PLAN_LOGIN_OPTION]: { type: 'boolean', default: false },
     },
     strict: true,
   })
@@ -58,6 +61,7 @@ export function parseEvalFlags(argv: string[]): EvalFlags {
     browser: values.browser,
     maxTurns: positiveNumber(values['max-turns'], '--max-turns', DEFAULT_MAX_TURNS, true),
     maxBudgetUsd: positiveNumber(values['max-budget-usd'], '--max-budget-usd', DEFAULT_MAX_BUDGET_USD, false),
+    planLogin: values[PLAN_LOGIN_OPTION],
   }
 }
 
@@ -70,39 +74,72 @@ export function selectCases(cases: EvalCase[], flags: Pick<EvalFlags, 'cases' | 
     && (flags.skill === undefined || evalCase.skill === flags.skill))
 }
 
-async function main(): Promise<number> {
-  const flags = parseEvalFlags(process.argv.slice(2))
+export interface EvalDeps {
+  store: SecretStore
+  spawn: Spawn
+  env: Record<string, string | undefined>
+  log: (line: string) => void
+  error: (line: string) => void
+  prepare: () => void
+  publicDir: string
+  reportDir: string
+  tempRoot?: string
+}
+
+const defaultDeps = (): EvalDeps => ({
+  store: osSecretStore,
+  spawn: bunSpawn,
+  env: process.env,
+  log: (line) => console.log(line),
+  error: (line) => console.error(line),
+  prepare: () => buildClientIfMissing(false),
+  publicDir: TEST_SITES_PUBLIC_DIR,
+  reportDir: EVAL_REPORT_DIR,
+})
+
+export async function runEvals(argv: string[], deps: EvalDeps = defaultDeps()): Promise<number> {
+  const flags = parseEvalFlags(argv)
   const browser = browserById(flags.browser)
   const cases = selectCases(parseCases(EVAL_CASES), flags)
   if (flags.dryRun) {
-    for (const line of dryRunLines(cases, flags.runs, ESTIMATED_COST_PER_CASE_USD)) console.log(line)
+    for (const line of dryRunLines(cases, flags.runs, ESTIMATED_COST_PER_CASE_USD)) deps.log(line)
     return 0
   }
   if (cases.length === 0) {
-    console.error('test-sites eval: no case matches the filters')
+    deps.error('test-sites eval: no case matches the filters')
     return 1
   }
-  buildClientIfMissing(false)
+  let billing: Billing
+  try {
+    billing = await resolveBilling({ planLogin: flags.planLogin, env: deps.env, store: deps.store })
+  } catch (caught) {
+    if (!(caught instanceof MissingKeyError)) throw caught
+    deps.error(caught.message)
+    return 1
+  }
+  deps.log(BILLING_LINES[billing.mode])
+  deps.prepare()
   const startedAt = new Date()
   const runs: CaseRun[] = []
   for (const evalCase of cases) {
     for (let run = 1; run <= flags.runs; run++) {
-      console.log(`test-sites eval: ${evalCase.name} (run ${run}/${flags.runs}) on ${browser.id}`)
+      deps.log(`test-sites eval: ${evalCase.name} (run ${run}/${flags.runs}) on ${browser.id}`)
       runs.push(await runCase(evalCase, {
-        browser, publicDir: TEST_SITES_PUBLIC_DIR, spawn: bunSpawn, run,
+        browser, publicDir: deps.publicDir, spawn: deps.spawn, run, env: deps.env, hostEnv: billing.hostEnv,
         maxTurns: flags.maxTurns, maxBudgetUsd: flags.maxBudgetUsd,
+        ...(deps.tempRoot === undefined ? {} : { tempRoot: deps.tempRoot }),
       }))
     }
   }
-  const path = writeReport(buildReport(runs, browser.id, startedAt), EVAL_REPORT_DIR)
+  const path = writeReport(buildReport(runs, browser.id, startedAt), deps.reportDir)
   for (const line of [...detailLines(runs), '', ...caseTable(runs), '', ...siteTable(runs), '', `report: ${path}`]) {
-    console.log(line)
+    deps.log(line)
   }
   return runs.every((run) => run.pass) ? 0 : 1
 }
 
 if (import.meta.main) {
-  main().then((code) => process.exit(code), (error: unknown) => {
+  runEvals(process.argv.slice(2)).then((code) => process.exit(code), (error: unknown) => {
     console.error(`test-sites eval: ${error instanceof Error ? error.message : String(error)}`)
     process.exit(1)
   })

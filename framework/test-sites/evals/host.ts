@@ -103,6 +103,7 @@ export interface ConversationOptions extends HostLimits {
   browser: BrowserAdapter
   spawn: Spawn
   env?: Record<string, string | undefined>
+  hostEnv?: Record<string, string>
 }
 
 export async function runConversation(options: ConversationOptions): Promise<TurnResult[]> {
@@ -114,7 +115,7 @@ export async function runConversation(options: ConversationOptions): Promise<Tur
       maxTurns: options.maxTurns, maxBudgetUsd: options.maxBudgetUsd,
       ...(previous ? { resumeSessionId: previous.sessionId } : {}),
     })
-    const env = { ...(options.env ?? process.env), JOBDUCK_HOME: options.home }
+    const env = { ...(options.env ?? process.env), ...options.hostEnv, JOBDUCK_HOME: options.home }
     const output = await options.spawn(argv, { cwd: options.workspace, env })
     if (output.stdout.trim() === '') {
       throw new Error(`the host exited ${output.exitCode} with no output: ${output.stderr.trim().slice(0, OUTPUT_EXCERPT_CHARS)}`)

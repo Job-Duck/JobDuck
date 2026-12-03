@@ -35,6 +35,7 @@
     "test": "bun test",
     "test-sites": "bun test-sites/main.ts",
     "test-sites:eval": "bun test-sites/evals/main.ts",
+    "test-sites:eval:key": "bun test-sites/evals/key.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

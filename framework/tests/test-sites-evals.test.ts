@@ -13,14 +13,21 @@ import { BROWSER_ADAPTERS, browserById } from '../test-sites/evals/browsers'
 import { EVAL_CASES } from '../test-sites/evals/cases'
 import { type Observation, grade, gradeExpectation } from '../test-sites/evals/grade'
 import { type Spawn, hostArgv, parseHostOutput, runConversation } from '../test-sites/evals/host'
-import { parseEvalFlags, selectCases } from '../test-sites/evals/main'
+import { parseEvalFlags, runEvals, selectCases } from '../test-sites/evals/main'
+import {
+  BILLING_LINES, MISSING_KEY_MESSAGE, MissingKeyError, type SecretId, type SecretStore, resolveBilling,
+} from '../test-sites/evals/credentials'
+import {
+  KEY_ABORTED_MESSAGE, KEY_DELETED_MESSAGE, KEY_EMPTY_MESSAGE, KEY_PROMPT, KEY_SAVED_MESSAGE, PromptAbortedError,
+  runKeyCommand,
+} from '../test-sites/evals/key'
 import { caseTable, dryRunLines, siteTable } from '../test-sites/evals/report'
 import { runCase, seedStore } from '../test-sites/evals/run'
 import { createEvalSandbox } from '../test-sites/evals/sandbox'
 import {
   type EvalCase, type EvalCaseInput, Expectation, PLACEHOLDER, parseCases, postingUrl, resolveTurn,
 } from '../test-sites/evals/schema'
-import { SOURCE_CLI } from '../test-sites/evals/settings'
+import { API_KEY_ENV, EVAL_API_KEY_SECRET, EVAL_KEY_COMMAND, SOURCE_CLI } from '../test-sites/evals/settings'
 import { PROMPT_PREFIX } from '../src/schedule/run'
 import { SITES, flowForPosting, postingsById, siteById } from '../test-sites/sites'
 
@@ -453,5 +460,187 @@ describe('flags and report', () => {
     const runs = [run('a', ['brightform'], true), run('b', ['brightform', 'stepwise'], false)]
     expect(caseTable(runs).join('\n')).toContain('FAIL')
     expect(siteTable(runs).slice(2)).toEqual(['brightform  1/2', 'stepwise    0/1'])
+  })
+})
+
+const FICTIONAL_KEY = 'sk-ant-test-fictional-0000'
+const FICTIONAL_ENV_KEY = 'sk-ant-test-fictional-env-1111'
+
+interface FakeStore extends SecretStore {
+  calls: string[]
+  entries: Map<string, string>
+}
+
+function fakeStore(initial?: string): FakeStore {
+  const entries = new Map<string, string>()
+  const keyOf = (id: SecretId) => `${id.service}/${id.name}`
+  if (initial !== undefined) entries.set(keyOf(EVAL_API_KEY_SECRET), initial)
+  const calls: string[] = []
+  return {
+    calls, entries,
+    async get(id) { calls.push('get'); return entries.get(keyOf(id)) ?? null },
+    async set(entry) { calls.push('set'); entries.set(keyOf(entry), entry.value) },
+    async delete(id) { calls.push('delete'); return entries.delete(keyOf(id)) },
+  }
+}
+
+describe('eval api key', () => {
+  test('the env key wins over the stored key', async () => {
+    const store = fakeStore(FICTIONAL_KEY)
+    const billing = await resolveBilling({ planLogin: false, env: { [API_KEY_ENV]: FICTIONAL_ENV_KEY }, store })
+    expect(billing).toEqual({ mode: 'env', hostEnv: { [API_KEY_ENV]: FICTIONAL_ENV_KEY } })
+    expect(store.calls).toEqual([])
+  })
+
+  test('the stored key loads when the env has none', async () => {
+    const store = fakeStore(FICTIONAL_KEY)
+    const billing = await resolveBilling({ planLogin: false, env: {}, store })
+    expect(billing).toEqual({ mode: 'store', hostEnv: { [API_KEY_ENV]: FICTIONAL_KEY } })
+    expect(store.calls).toEqual(['get'])
+  })
+
+  test('a missing key names the set-key command and holds no key', async () => {
+    const store = fakeStore()
+    const missing = resolveBilling({ planLogin: false, env: { [API_KEY_ENV]: '  ' }, store })
+    await expect(missing).rejects.toBeInstanceOf(MissingKeyError)
+    expect(MISSING_KEY_MESSAGE).toBe(`No eval API key: run "${EVAL_KEY_COMMAND}" (or pass --plan-login).`)
+    expect(MISSING_KEY_MESSAGE).not.toContain('sk-ant')
+  })
+
+  test('plan login reads no secret and adds nothing to the host env', async () => {
+    const store = fakeStore(FICTIONAL_KEY)
+    expect(await resolveBilling({ planLogin: true, env: {}, store })).toEqual({ mode: 'plan', hostEnv: {} })
+    expect(store.calls).toEqual([])
+  })
+})
+
+describe('eval billing in the runner', () => {
+  const CASE = 'apply-stepwise-stops-at-email-code'
+  let tempRoot: string
+  let savedHome: string | undefined
+
+  beforeEach(() => {
+    tempRoot = mkdtempSync(join(tmpdir(), 'jobduck-eval-billing-'))
+    savedHome = process.env.HOME
+    process.env.HOME = tempRoot
+  })
+
+  afterEach(() => {
+    process.env.HOME = savedHome
+    rmSync(tempRoot, { recursive: true, force: true })
+  })
+
+  function harness(store: FakeStore, env: Record<string, string | undefined>) {
+    const spawned: Array<{ argv: string[]; env: Record<string, string | undefined> }> = []
+    const output: string[] = []
+    const reportDir = join(tempRoot, 'reports')
+    const sandboxRoot = join(tempRoot, 'sandboxes')
+    mkdirSync(sandboxRoot)
+    const spawn: Spawn = async (argv, options) => {
+      spawned.push({ argv, env: options.env })
+      const reply = { type: 'result', subtype: 'success', session_id: 's', result: 'Stopped.', total_cost_usd: 0, num_turns: 1 }
+      return { exitCode: 0, stdout: JSON.stringify(reply), stderr: '' }
+    }
+    const deps = {
+      store, spawn, env, reportDir, publicDir: tempRoot, tempRoot: sandboxRoot,
+      log: (line: string) => output.push(line), error: (line: string) => output.push(line), prepare: () => {},
+    }
+    const report = () => readdirSync(reportDir).map((file) => readFileSync(join(reportDir, file), 'utf8')).join('\n')
+    return { spawned, output, deps, report }
+  }
+
+  test('the stored key reaches only the spawned host env, never argv, output or the report', async () => {
+    const store = fakeStore(FICTIONAL_KEY)
+    const { spawned, output, deps, report } = harness(store, { PATH: '/usr/bin' })
+    await runEvals(['--case', CASE], deps)
+    expect(spawned.length).toBeGreaterThan(0)
+    expect(spawned.every((call) => call.env[API_KEY_ENV] === FICTIONAL_KEY && call.env.PATH === '/usr/bin')).toBe(true)
+    expect(spawned.some((call) => call.argv.some((arg) => arg.includes(FICTIONAL_KEY)))).toBe(false)
+    expect(output[0]).toBe(BILLING_LINES.store)
+    expect(output.join('\n')).not.toContain(FICTIONAL_KEY)
+    expect(report()).not.toContain(FICTIONAL_KEY)
+  })
+
+  test('the env key is billed as env without reading the store', async () => {
+    const store = fakeStore(FICTIONAL_KEY)
+    const { spawned, output, deps } = harness(store, { [API_KEY_ENV]: FICTIONAL_ENV_KEY })
+    await runEvals(['--case', CASE], deps)
+    expect(store.calls).toEqual([])
+    expect(output[0]).toBe(BILLING_LINES.env)
+    expect(spawned[0]!.env[API_KEY_ENV]).toBe(FICTIONAL_ENV_KEY)
+    expect(output.join('\n')).not.toContain(FICTIONAL_ENV_KEY)
+  })
+
+  test('a missing key stops before any case with one line and a non-zero exit', async () => {
+    const { spawned, output, deps } = harness(fakeStore(), {})
+    expect(await runEvals(['--case', CASE], deps)).not.toBe(0)
+    expect(output).toEqual([MISSING_KEY_MESSAGE])
+    expect(spawned).toEqual([])
+  })
+
+  test('--plan-login never calls the store and leaves the inherited env untouched', async () => {
+    const store = fakeStore(FICTIONAL_KEY)
+    const { spawned, output, deps } = harness(store, { PATH: '/usr/bin' })
+    await runEvals(['--case', CASE, '--plan-login'], deps)
+    expect(store.calls).toEqual([])
+    expect(output[0]).toBe(BILLING_LINES.plan)
+    expect(spawned[0]!.env[API_KEY_ENV]).toBeUndefined()
+    expect(spawned[0]!.env.PATH).toBe('/usr/bin')
+  })
+
+  test('--dry-run never calls the store', async () => {
+    const store = fakeStore()
+    const { spawned, deps } = harness(store, {})
+    expect(await runEvals(['--dry-run'], deps)).toBe(0)
+    expect(store.calls).toEqual([])
+    expect(spawned).toEqual([])
+  })
+})
+
+describe('eval key command', () => {
+  function keyHarness(store: FakeStore, answer: () => Promise<string>) {
+    const output: string[] = []
+    const prompts: string[] = []
+    const deps = {
+      store,
+      readSecret: (prompt: string) => { prompts.push(prompt); return answer() },
+      log: (line: string) => output.push(line), error: (line: string) => output.push(line),
+    }
+    return { output, prompts, deps }
+  }
+
+  test('saves the prompted key under the eval service and name without printing it', async () => {
+    const store = fakeStore()
+    const { output, prompts, deps } = keyHarness(store, async () => `${FICTIONAL_KEY}\n`)
+    expect(await runKeyCommand([], deps)).toBe(0)
+    expect(store.entries.get(`${EVAL_API_KEY_SECRET.service}/${EVAL_API_KEY_SECRET.name}`)).toBe(FICTIONAL_KEY)
+    expect(prompts).toEqual([KEY_PROMPT])
+    expect(output).toEqual([KEY_SAVED_MESSAGE])
+    expect(output.join('\n')).not.toContain(FICTIONAL_KEY)
+  })
+
+  test('--delete removes the stored key', async () => {
+    const store = fakeStore(FICTIONAL_KEY)
+    const { output, prompts, deps } = keyHarness(store, async () => FICTIONAL_KEY)
+    expect(await runKeyCommand(['--delete'], deps)).toBe(0)
+    expect(store.entries.size).toBe(0)
+    expect(prompts).toEqual([])
+    expect(output).toEqual([KEY_DELETED_MESSAGE])
+  })
+
+  test('refuses an empty key and saves nothing', async () => {
+    const store = fakeStore()
+    const { output, deps } = keyHarness(store, async () => '   ')
+    expect(await runKeyCommand([], deps)).not.toBe(0)
+    expect(store.calls).toEqual([])
+    expect(output).toEqual([KEY_EMPTY_MESSAGE])
+  })
+
+  test('an aborted prompt saves nothing', async () => {
+    const store = fakeStore()
+    const { output, deps } = keyHarness(store, async () => { throw new PromptAbortedError() })
+    expect(await runKeyCommand([], deps)).not.toBe(0)
+    expect(store.calls).toEqual([])
+    expect(output).toEqual([KEY_ABORTED_MESSAGE])
   })
 })
