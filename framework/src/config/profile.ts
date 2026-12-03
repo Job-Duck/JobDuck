@@ -2,56 +2,90 @@ import { readFileSync } from 'node:fs'
 import { parse, stringify } from 'smol-toml'
 import { z } from 'zod'
 import { TEMPLATES } from '../assets'
+import { PROFILE_FIELDS, type FieldColumn, type FieldOption, type FieldSpec, type ProfileFieldSpec } from './profile-fields'
 import { profilePath } from '../paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from './files'
 
-const strings = () => z.array(z.string()).default(() => [])
+export { MATCH_STRICTNESS } from './profile-fields'
 
-const Links = z.object({
-  linkedin: z.string().default(''),
-  github: z.string().default(''),
-  portfolio: z.string().default(''),
-})
+const RECORD_URL_ERROR = 'must be an absolute http(s) URL'
 
-const CvFile = z.object({ match: z.string(), path: z.string() })
+type Simplify<T> = { [K in keyof T]: T[K] } & {}
 
-export const JobSite = z.object({
-  url: z.url({ protocol: /^https?$/, error: 'must be an absolute http(s) URL' }),
-  note: z.string().default(''),
-})
+type ValueOf<F> = F extends { type: 'boolean' } ? boolean
+  : F extends { type: 'number' } ? number
+  : F extends { type: 'select'; options: readonly FieldOption<infer V>[] } ? V
+  : F extends { type: 'multi-select' | 'strings' } ? string[]
+  : F extends { type: 'records'; columns: readonly { key: infer C extends string }[] } ? Record<C, string>[]
+  : string
 
-export type JobSite = z.infer<typeof JobSite>
+type Unprefixed<K, P extends string> = K extends `${P}${infer Rest}` ? Rest extends `${string}.${string}` ? never : Rest : never
 
-export const MATCH_STRICTNESS = ['strict', 'balanced', 'stretch'] as const
+type Level<Fs, P extends string> = Simplify<
+  { [F in Fs as F extends { default: unknown; key: infer K } ? Unprefixed<K, P> : never]: ValueOf<F> }
+  & { [F in Fs as F extends { default: unknown } ? never : F extends { key: infer K } ? Unprefixed<K, P> : never]?: ValueOf<F> }
+>
 
-export const ProfileFrontMatter = z.object({
-  name: z.string().default(''),
-  email: z.string().default(''),
-  phone: z.string().default(''),
-  location: z.string().default(''),
-  links: Links.default(() => Links.parse({})),
-  work_authorization: z.string().default(''),
-  sponsorship_required: z.boolean().default(false),
-  relocation: z.enum(['yes', 'no', 'ask']).default('ask'),
-  target_titles: strings(),
-  seniority: strings(),
-  work_modes: strings(),
-  countries: strings(),
-  locations: strings(),
-  pay_floor: z.number().nonnegative().default(0),
-  currency: z.string().default(''),
-  start_date: z.string().default(''),
-  education_level: z.string().default(''),
-  years_experience: z.number().nonnegative().default(0),
-  match_strictness: z.enum(MATCH_STRICTNESS).default('balanced'),
-  company_stages: strings(),
-  deal_breakers: strings(),
-  skip_companies: strings(),
-  job_sites: z.array(JobSite).default(() => []),
-  cv_files: z.array(CvFile).default(() => []),
-})
+type GroupOf<K> = K extends `${infer G}.${string}` ? G : never
 
-export type ProfileFrontMatter = z.infer<typeof ProfileFrontMatter>
+type FrontMatterOf<Fs extends { key: string }> = Simplify<
+  Level<Fs, ''> & { [G in GroupOf<Fs['key']>]: Level<Extract<Fs, { key: `${G}.${string}` }>, `${G}.`> }
+>
+
+const groupOf = (key: string) => key.includes('.') ? key.slice(0, key.indexOf('.')) : undefined
+const leafOf = (key: string) => key.slice(key.indexOf('.') + 1)
+
+function recordSchema(columns: readonly FieldColumn[]) {
+  return z.object(Object.fromEntries(columns.map((column) => {
+    const text = column.type === 'url' ? z.url({ protocol: /^https?$/, error: RECORD_URL_ERROR }) : z.string()
+    return [column.key, column.required ? text : text.default('')]
+  })))
+}
+
+function valueSchema(field: FieldSpec): z.ZodType {
+  switch (field.type) {
+    case 'boolean': return z.boolean()
+    case 'number': return field.min === undefined ? z.number() : z.number().min(field.min)
+    case 'select': return z.enum((field.options ?? []).map((option) => option.value) as [string, ...string[]])
+    case 'multi-select':
+    case 'strings': return z.array(z.string())
+    case 'records': return z.array(recordSchema(field.columns ?? []))
+    default: return z.string()
+  }
+}
+
+const withDefault = (field: FieldSpec) => {
+  const schema = valueSchema(field)
+  return field.default === undefined ? schema.optional() : schema.default(() => structuredClone(field.default))
+}
+
+const PROFILE_SPECS: readonly FieldSpec[] = PROFILE_FIELDS.filter((field) => field.store === 'profile')
+
+function frontMatterShape(fieldSchema: (field: FieldSpec) => z.ZodType, group: (shape: z.ZodRawShape) => z.ZodType) {
+  const shape: Record<string, z.ZodType> = {}
+  const groups = new Map<string, Record<string, z.ZodType>>()
+  for (const field of PROFILE_SPECS) {
+    const name = groupOf(field.key)
+    if (name === undefined) shape[field.key] = fieldSchema(field)
+    else groups.set(name, { ...groups.get(name), [leafOf(field.key)]: fieldSchema(field) })
+  }
+  for (const [name, members] of groups) shape[name] = group(members)
+  return shape
+}
+
+const defaultedGroup = (members: z.ZodRawShape) => {
+  const schema = z.object(members)
+  return schema.default(() => schema.parse({}))
+}
+
+export type ProfileFrontMatter = FrontMatterOf<ProfileFieldSpec>
+
+export const ProfileFrontMatter = z.object(frontMatterShape(withDefault, defaultedGroup)) as unknown as z.ZodType<ProfileFrontMatter>
+
+export const JobSite = recordSchema(PROFILE_SPECS.find((field) => field.key === 'job_sites')?.columns ?? [])
+
+export type JobSite = ProfileFrontMatter['job_sites'][number]
+
 
 export interface Profile {
   frontMatter: ProfileFrontMatter
@@ -128,13 +162,10 @@ export function isPlaceholder(section: Section): boolean {
   return template !== undefined && template.content === section.content
 }
 
-const optionalShape = (shape: z.ZodRawShape) => Object.fromEntries(Object.entries(shape).map(([key, field]) =>
-  [key, (field instanceof z.ZodDefault ? field.unwrap() as z.ZodType : field as z.ZodType).optional()]))
-
-export const ProfileFrontMatterUpdate = z.object({
-  ...optionalShape(ProfileFrontMatter.shape),
-  links: z.object(optionalShape(Links.shape)).strict().optional(),
-}).strict()
+export const ProfileFrontMatterUpdate = z.object(frontMatterShape(
+  (field) => valueSchema(field).optional(),
+  (members) => z.object(members).strict().optional(),
+)).strict()
 
 export interface ProfileUpdate {
   frontMatter?: Record<string, unknown>

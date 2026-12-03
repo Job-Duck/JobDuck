@@ -1,8 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { loadPermissions, MODULES } from '../config/permissions'
+import { loadPermissions, MODULES, readStoredPermissions } from '../config/permissions'
 import { readStoredProfile, updateProfile } from '../config/profile'
+import { missingFields } from '../config/profile-fields'
 import {
   APPLICATION_STATUSES, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
   APPLICATIONS_LIST_DEFAULT_LIMIT, APPLICATIONS_LIST_MAX_LIMIT, getLiveApplicationForPosting, getPostingDescription,
@@ -216,7 +217,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     description: 'Call at session start. profile_empty: the profile holds no facts yet. pending_imports: resumes and '
       + 'LinkedIn files in inbox/ (or PDF/DOCX at the workspace top level) that no agent has imported, matched by '
       + 'SHA-256 of their content. Import each now with the setup skill\'s Step 2 without asking, then call '
-      + 'mark_imported. When the profile is empty and nothing is pending, point the user to dashboard_hint.',
+      + 'mark_imported. When the profile is empty and nothing is pending, point the user to dashboard_hint. '
+      + 'missing_fields: required setup answers still blank for the modules that are on; ask the user, never guess.',
     annotations: { readOnlyHint: true },
   }, () => run(() => ({ ...onboardingStatus(home, workspace) })))
 
@@ -229,9 +231,13 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }, ({ files }) => run(() => ({ ...markImported(home, workspace, files) })))
 
   server.registerTool('get_profile', {
-    description: 'Read the user profile (profile.md in the Job Duck home named in AGENTS.md): TOML front matter, markdown body and its revision.',
+    description: 'Read the user profile (profile.md in the Job Duck home named in AGENTS.md): TOML front matter, markdown body and its revision. '
+      + 'missing_fields lists the required setup answers still blank for the modules that are on; ask the user for them, never guess.',
     annotations: { readOnlyHint: true },
-  }, () => run(() => ({ ...readStoredProfile(profilePath(home)) })))
+  }, () => run(() => {
+    const stored = readStoredProfile(profilePath(home))
+    return { ...stored, missing_fields: missingFields(stored.frontMatter, readStoredPermissions(permissionsPath(home)).permissions) }
+  }))
 
   server.registerTool('update_profile', {
     description: 'Write the user profile (profile.md in the Job Duck home named in AGENTS.md). front_matter sets only the keys given '

@@ -1,7 +1,9 @@
 import { homedir } from 'node:os'
 import { basename, dirname, resolve } from 'node:path'
+import { readStoredPermissions } from '../config/permissions'
 import { isPlaceholder, readStoredProfile, splitSections } from '../config/profile'
-import { HOME_DIR, profilePath } from '../paths'
+import { missingFields, type MissingField } from '../config/profile-fields'
+import { HOME_DIR, permissionsPath, profilePath } from '../paths'
 import { type ImportCandidate, scanImports } from './ledger'
 
 export const DASHBOARD_HINT = 'jobduck dashboard --background --view welcome'
@@ -9,6 +11,7 @@ export const DASHBOARD_HINT = 'jobduck dashboard --background --view welcome'
 export interface OnboardingStatus {
   profile_empty: boolean
   pending_imports: ImportCandidate[]
+  missing_fields: MissingField[]
   dashboard_hint: string
   workspace: string
 }
@@ -28,6 +31,9 @@ export function onboardingStatus(home: string, workspace: string): OnboardingSta
   return {
     profile_empty: profileEmpty(home),
     pending_imports: scanImports(home, workspace).pending,
+    missing_fields: missingFields(
+      readStoredProfile(profilePath(home)).frontMatter, readStoredPermissions(permissionsPath(home)).permissions,
+    ),
     dashboard_hint: DASHBOARD_HINT,
     workspace,
   }

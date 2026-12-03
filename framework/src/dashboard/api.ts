@@ -5,6 +5,7 @@ import { BYTES_PER_MIB } from '../bytes'
 import { RevisionConflict } from '../config/files'
 import { readStoredPermissions, writePermissions } from '../config/permissions'
 import { TEMPLATE_SECTIONS, isPlaceholder, readStoredProfile, splitSections, updateProfile } from '../config/profile'
+import { missingFields } from '../config/profile-fields'
 import {
   APPLICATION_STATUSES, type ApplicationFields, PAY_FIELDS, PENDING_REASON_ONLY_PENDING, PENDING_REASON_REQUIRED,
   PendingReasonSchema, type PayField, TERMINAL_STATUSES, deleteEvent, getApplication,
@@ -413,6 +414,7 @@ function profileView(home: string) {
     ],
     revision: stored.revision,
     path: profilePath(home),
+    missing_fields: missingFields(stored.frontMatter, readStoredPermissions(permissionsPath(home)).permissions),
   }
 }
 

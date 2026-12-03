@@ -28,7 +28,7 @@ test('updateProfile sets only the given fields, merges links and keeps other sec
   expect(after.frontMatter.name).toBe('<your name>')
   expect(after.frontMatter.target_titles).toEqual(['Staff Engineer'])
   expect(after.frontMatter.links).toEqual({ linkedin: '', github: 'https://github.com/example', portfolio: '' })
-  expect(after.frontMatter.relocation).toBe('ask')
+  expect(after.frontMatter.relocation).toBeUndefined()
   const sections = splitSections(after.body).sections
   expect(sections.find((s) => s.title === 'Summary')?.content.trim()).toBe('Builds things at Acme.')
   expect(sections.find((s) => s.title === 'Experience')?.content).toContain('One entry per role')

@@ -204,7 +204,7 @@ test('profile template parses front matter and keeps the body', () => {
   ensureHome()
   const profile = loadProfile(profilePath())
   expect(profile.frontMatter).toEqual(ProfileFrontMatter.parse({}))
-  expect(profile.frontMatter.relocation).toBe('ask')
+  expect(profile.frontMatter.relocation).toBeUndefined()
   expect(profile.frontMatter.links).toEqual({ linkedin: '', github: '', portfolio: '' })
   for (const section of ['Summary', 'Experience', 'Projects', 'Education', 'Writing style', 'Facts never to change']) {
     expect(profile.body).toContain(`# ${section}\n`)

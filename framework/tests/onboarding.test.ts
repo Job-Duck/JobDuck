@@ -147,6 +147,7 @@ describe('onboarding status and server instructions', () => {
       pending_imports: [{ path: 'inbox/resume.pdf', name: 'resume.pdf', sha256: sha256Of(Buffer.from('resume')) }],
       dashboard_hint: 'jobduck dashboard --background --view welcome',
       workspace: box.workspace,
+      missing_fields: [],
     })
   })
 
