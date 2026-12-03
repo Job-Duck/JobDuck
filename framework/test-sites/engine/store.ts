@@ -8,6 +8,7 @@ export interface SubmissionStore {
   addEvent(event: FlowEvent): void
   accounts(): Account[]
   addAccount(account: Account): void
+  reset(): void
 }
 
 interface StoreData {
@@ -37,6 +38,11 @@ class DataStore implements SubmissionStore {
 
   addAccount(account: Account): void {
     this.data.accounts.push(account)
+    this.persist(this.data)
+  }
+
+  reset(): void {
+    Object.assign(this.data, emptyData())
     this.persist(this.data)
   }
 }
