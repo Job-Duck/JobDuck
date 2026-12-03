@@ -3,9 +3,9 @@ import type { z } from 'zod'
 import type { ApplyManifest } from '../../src/config/permissions'
 import { APPLICANT } from '../data/applicant'
 
-export const FRAMEWORK_DIR = resolve(import.meta.dir, '..', '..')
-export const EVAL_REPORT_DIR = join(FRAMEWORK_DIR, '.dev', 'test-sites', 'evals')
-export const SOURCE_CLI = join(FRAMEWORK_DIR, 'src', 'cli.ts')
+export const PACKAGE_DIR = resolve(import.meta.dir, '..', '..')
+export const EVAL_REPORT_DIR = join(PACKAGE_DIR, '.dev', 'test-sites', 'evals')
+export const SOURCE_CLI = join(PACKAGE_DIR, 'src', 'cli.ts')
 
 export const DEFAULT_BROWSER_ID = 'chrome'
 export const DEFAULT_MAX_TURNS = 60

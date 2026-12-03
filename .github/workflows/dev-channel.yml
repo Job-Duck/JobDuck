@@ -38,9 +38,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SHA: ${{ needs.check.outputs.sha }}
-    defaults:
-      run:
-        working-directory: framework
     steps:
       - uses: actions/checkout@v4
         with:

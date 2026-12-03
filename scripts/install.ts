@@ -1,6 +1,6 @@
 // Install the jobduck binary from GitHub Releases into a user directory (no root needed).
-// macOS/Linux: curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/main/framework/scripts/install.ts | bun run -
-// Windows:     irm https://raw.githubusercontent.com/Job-Duck/JobDuck/main/framework/scripts/install.ts | bun run -
+// macOS/Linux: curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/main/scripts/install.ts | bun run -
+// Windows:     irm https://raw.githubusercontent.com/Job-Duck/JobDuck/main/scripts/install.ts | bun run -
 // Env: JOBDUCK_VERSION (default: latest release), JOBDUCK_CHANNEL (stable, rc or dev; default: stable),
 //      JOBDUCK_INSTALL_DIR (default: ~/.local/bin)
 // Self-contained on purpose: a piped script cannot resolve relative imports.

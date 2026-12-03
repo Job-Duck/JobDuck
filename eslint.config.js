@@ -5,7 +5,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 
 export default tseslint.config(
   {
-    ignores: ["node_modules", "dist", "src/dashboard/public", "web/dist", "web/node_modules", "test-sites/public"],
+    ignores: ["node_modules", "dist", "src/dashboard/public", "web/dist", "web/node_modules", "test-sites/public", "integrations", ".claude"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

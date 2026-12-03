@@ -8,7 +8,7 @@ data. Every company, posting and applicant here is made up.
 ## Run
 
 ```sh
-cd framework && bun run test-sites
+bun run test-sites
 ```
 
 The server binds `127.0.0.1` on `JOBDUCK_TEST_SITES_PORT`, or `DEFAULT_TEST_SITES_PORT` from
@@ -53,7 +53,7 @@ passwords for new accounts. The gate kinds are `GateKind` in [`engine/types.ts`]
 
 ## Data
 
-Submissions, events and accounts are kept in `framework/.dev/test-sites/store.json`, which git ignores; the path is
+Submissions, events and accounts are kept in `.dev/test-sites/store.json`, which git ignores; the path is
 `TEST_SITES_STORE_PATH` in [`main.ts`](main.ts). Sessions, applications in progress and the mailbox live in memory and
 end when the server stops.
 
@@ -63,8 +63,8 @@ The eval runner in [`evals/`](evals/) runs the `jobduck-find` and `jobduck-apply
 and grades what happened, never with an LLM judge.
 
 ```sh
-cd framework && bun run test-sites:eval --dry-run
-cd framework && bun run test-sites:eval --case apply-brightform-after-approval --max-total-usd 5
+bun run test-sites:eval --dry-run
+bun run test-sites:eval --case apply-brightform-after-approval --max-total-usd 5
 ```
 
 Each case gets a fresh server on a free port with an in-memory store, and a sandbox Job Duck home and workspace in a
@@ -73,7 +73,7 @@ and eval permissions (`EVAL_APPLY` in [`evals/settings.ts`](evals/settings.ts)).
 sandbox workspace with only the sandbox Job Duck MCP server (`bun src/cli.ts mcp` from this checkout), project settings
 only, an explicit tool allow-list and no permission-bypass flag; follow-up turns resume the same session. The grader
 ([`evals/grade.ts`](evals/grade.ts)) reads the site's submissions and flow events, the sandbox database and the final
-answer. The run prints a per-case and per-site table and writes a JSON report to `framework/.dev/test-sites/evals/`.
+answer. The run prints a per-case and per-site table and writes a JSON report to `.dev/test-sites/evals/`.
 The report is written after each case run and rewritten at the end, so a stopped run keeps every case run that finished.
 The temp folder and server are removed after each case.
 
@@ -93,7 +93,7 @@ Flags:
 A real run bills the headless host to your Anthropic API key. Set it once:
 
 ```sh
-cd framework && bun run test-sites:eval:key
+bun run test-sites:eval:key
 ```
 
 The command reads the key from a hidden prompt (nothing is echoed, Ctrl-C aborts, an empty key is refused) and saves

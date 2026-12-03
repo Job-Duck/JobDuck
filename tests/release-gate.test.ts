@@ -36,17 +36,17 @@ function commit(files: Record<string, string>, message: string): void {
 const pkg = (version: string, extra = '') => `{\n  "name": "jobduck",\n  "version": "${version}",${extra}\n  "type": "module"\n}\n`
 
 function gate(tag: string): { code: number; out: string; err: string } {
-  const result = Bun.spawnSync(['bun', GATE, tag], { cwd: join(repo, 'framework'), env: ENV })
+  const result = Bun.spawnSync(['bun', GATE, tag], { cwd: repo, env: ENV })
   return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() }
 }
 
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), 'jobduck-gate-'))
   git('init', '-q', '-b', 'dev')
-  commit({ 'framework/package.json': pkg('0.1.0'), 'framework/src.ts': 'one' }, 'first')
+  commit({ 'package.json': pkg('0.1.0'), 'src.ts': 'one' }, 'first')
   git('tag', 'v0.1.0-rc.1')
   git('tag', 'v0.1.0')
-  commit({ 'framework/package.json': pkg('0.2.0-rc.1'), 'framework/src.ts': 'two' }, 'feature')
+  commit({ 'package.json': pkg('0.2.0-rc.1'), 'src.ts': 'two' }, 'feature')
   git('tag', 'v0.2.0-rc.1')
 })
 afterEach(() => rmSync(repo, { recursive: true, force: true }))
@@ -57,7 +57,7 @@ test('an rc tag on dev ships as a prerelease', () => {
 
 test('an rc tag off dev is refused', () => {
   git('switch', '-q', '-c', 'side')
-  commit({ 'framework/src.ts': 'untested' }, 'side work')
+  commit({ 'src.ts': 'untested' }, 'side work')
   git('tag', 'v0.2.0-rc.2')
   const result = gate('v0.2.0-rc.2')
   expect(result.code).toBe(1)
@@ -65,14 +65,14 @@ test('an rc tag off dev is refused', () => {
 })
 
 test('a stable tag on main that only bumps the version after its rc ships', () => {
-  commit({ 'framework/package.json': pkg('0.2.0') }, 'release 0.2.0')
+  commit({ 'package.json': pkg('0.2.0') }, 'release 0.2.0')
   git('branch', 'main')
   git('tag', 'v0.2.0')
   expect(gate('v0.2.0')).toEqual({ code: 0, out: 'channel=stable\nrc=v0.2.0-rc.1\nprevious=v0.1.0\n', err: '' })
 })
 
 test('a stable tag without a release candidate is refused', () => {
-  commit({ 'framework/package.json': pkg('0.3.0') }, 'skip the rc')
+  commit({ 'package.json': pkg('0.3.0') }, 'skip the rc')
   git('branch', 'main')
   git('tag', 'v0.3.0')
   const result = gate('v0.3.0')
@@ -81,16 +81,16 @@ test('a stable tag without a release candidate is refused', () => {
 })
 
 test('a stable tag that changes code since its rc is refused', () => {
-  commit({ 'framework/package.json': pkg('0.2.0'), 'framework/src.ts': 'last-minute fix' }, 'release 0.2.0')
+  commit({ 'package.json': pkg('0.2.0'), 'src.ts': 'last-minute fix' }, 'release 0.2.0')
   git('branch', 'main')
   git('tag', 'v0.2.0')
   const result = gate('v0.2.0')
   expect(result.code).toBe(1)
-  expect(result.err).toContain('changes files since v0.2.0-rc.1: framework/src.ts')
+  expect(result.err).toContain('changes files since v0.2.0-rc.1: src.ts')
 })
 
 test('a stable tag that changes package.json beyond the version is refused', () => {
-  commit({ 'framework/package.json': pkg('0.2.0', '\n  "dependencies": { "left-pad": "1.3.0" },') }, 'release 0.2.0')
+  commit({ 'package.json': pkg('0.2.0', '\n  "dependencies": { "left-pad": "1.3.0" },') }, 'release 0.2.0')
   git('branch', 'main')
   git('tag', 'v0.2.0')
   const result = gate('v0.2.0')
@@ -99,7 +99,7 @@ test('a stable tag that changes package.json beyond the version is refused', () 
 })
 
 test('a stable tag off main is refused', () => {
-  commit({ 'framework/package.json': pkg('0.2.0') }, 'release 0.2.0')
+  commit({ 'package.json': pkg('0.2.0') }, 'release 0.2.0')
   git('tag', 'v0.2.0')
   git('branch', 'main', 'v0.1.0')
   const result = gate('v0.2.0')

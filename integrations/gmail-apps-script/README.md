@@ -223,7 +223,7 @@ Real mail for local testing (for example a Google Takeout mbox) and anything der
 which is gitignored and never committed. This repo is public: never copy real mail elsewhere in the repo or quote it in
 commits, PRs or issues. The other files in `test/` are synthetic.
 
-An LLM alternative to this script is Job Duck's opt-in `sort-mail` skill (`framework/skills/sort-mail.md`): the
+An LLM alternative to this script is Job Duck's opt-in `sort-mail` skill (`prompts/skills/sort-mail.md`): the
 agent host's smallest model classifies each Inbox thread with the skill's rubric and moves it only on a verbatim
 evidence sentence. `node test/llm-eval.ts <corpusDir> [model=haiku] [concurrency=6]` (with `JOBDUCK_ME` set to your
 address) scores that rubric on a local labelled corpus in `test/email/` and prints counts only; `--check` just

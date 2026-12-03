@@ -8,15 +8,15 @@ const filesIn = (dir: string) => readdirSync(join(root, dir)).sort()
 const read = (dir: string, name: string) => readFileSync(join(root, dir, name), 'utf8')
 
 test('every skill on disk is embedded byte-identical', () => {
-  const names = filesIn('skills').filter((file) => file.endsWith('.md'))
+  const names = filesIn('prompts/skills').filter((file) => file.endsWith('.md'))
   expect(Object.keys(SKILLS).sort()).toEqual(names.map((file) => file.slice(0, -3)).sort())
-  for (const file of names) expect(SKILLS[file.slice(0, -3)]).toBe(read('skills', file))
+  for (const file of names) expect(SKILLS[file.slice(0, -3)]).toBe(read('prompts/skills', file))
 })
 
 test('every template on disk is embedded byte-identical', () => {
-  const names = filesIn('templates')
-  expect(Object.keys(TEMPLATES).sort()).toEqual(names)
-  for (const file of names) expect(TEMPLATES[file]).toBe(read('templates', file))
+  const sources = ['templates', 'prompts/rules'].flatMap((dir) => filesIn(dir).map((name) => ({ dir, name })))
+  expect(Object.keys(TEMPLATES).sort()).toEqual(sources.map((source) => source.name).sort())
+  for (const { dir, name } of sources) expect(TEMPLATES[name]).toBe(read(dir, name))
 })
 
 test('every migration on disk is embedded byte-identical and in order', () => {

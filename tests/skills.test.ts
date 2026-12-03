@@ -8,7 +8,7 @@ import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
 import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/paths'
 import { HELD_NOTE_MARKER, PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/schedule/run'
 
-const skillsDir = () => join(import.meta.dir, '..', 'skills')
+const skillsDir = () => join(import.meta.dir, '..', 'prompts', 'skills')
 
 const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'setup', 'sort-mail', 'track']
 const read = (name: string) => readFileSync(join(skillsDir(), `${name}.md`), 'utf8')
@@ -171,8 +171,8 @@ test('setup describes job_sites with a url and optional note in the find module'
 })
 
 test('no skill or template names profile.md, front matter or markdown sections as the profile', () => {
-  const templates = readdirSync(join(import.meta.dir, '..', 'templates'))
-    .map((file) => readFileSync(join(import.meta.dir, '..', 'templates', file), 'utf8'))
+  const templates = [join(import.meta.dir, '..', 'templates'), join(import.meta.dir, '..', 'prompts', 'rules')]
+    .flatMap((dir) => readdirSync(dir).map((file) => readFileSync(join(dir, file), 'utf8')))
   for (const text of [...SKILLS.map(read), ...templates]) {
     expect(text).not.toContain('profile.md')
     expect(text).not.toMatch(/front_matter|front matter \(|`# (Summary|Experience|Projects|Education|Writing style|Facts never to change)`/)
