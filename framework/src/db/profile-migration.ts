@@ -44,6 +44,9 @@ export interface ProfileMigrationReport {
   invalid_fields: InvalidField[]
   kept_verbatim: string[]
   migrated_at: string
+  error?: string
+  rename_error?: string
+  note?: string
 }
 
 interface Section {
@@ -147,6 +150,14 @@ function sectionValue(field: FieldSpec, content: string): { value: unknown; verb
 
 const isPlaceholder = (section: Section) => TEMPLATE_PLACEHOLDERS[section.title.toLowerCase()] === section.content
 
+const TEMPLATE_PLACEHOLDER_VALUES: Readonly<Record<string, unknown>> = {
+  years_experience: 0,
+  pay_floor: 0,
+}
+
+const isPlaceholderValue = (key: string, value: unknown) =>
+  key in TEMPLATE_PLACEHOLDER_VALUES && TEMPLATE_PLACEHOLDER_VALUES[key] === value
+
 export function convertLegacyProfile(text: string): {
   fields: Record<string, unknown>
   report: Pick<ProfileMigrationReport, 'fields' | 'unknown_keys' | 'invalid_fields' | 'kept_verbatim'>
@@ -161,7 +172,7 @@ export function convertLegacyProfile(text: string): {
   }
   for (const field of PROFILE_SPECS) {
     const value = fieldValue(raw, field.key)
-    if (isAnswered(value)) keep(field, value)
+    if (isAnswered(value) && !isPlaceholderValue(field.key, value)) keep(field, value)
   }
 
   const { preamble, sections } = splitSections(body)
@@ -201,18 +212,93 @@ export function convertLegacyProfile(text: string): {
   }
 }
 
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+const isMissingFile = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
+
+function freeBackupPath(home: string): string {
+  const first = join(home, LEGACY_PROFILE_BACKUP)
+  if (!existsSync(first)) return first
+  for (let suffix = 1; ; suffix += 1) {
+    const candidate = `${first}.${suffix}`
+    if (!existsSync(candidate)) return candidate
+  }
+}
+
+function withNote(report: ProfileMigrationReport): ProfileMigrationReport {
+  const notImported = [...report.unknown_keys, ...report.invalid_fields.map((field) => field.key)]
+  const note = notImported.length === 0 ? undefined : `Not imported: ${notImported.join(', ')}. They are kept in ${report.backup}.`
+  return { ...report, note }
+}
+
+function failureReport(from: string, error: unknown): ProfileMigrationReport {
+  return {
+    from, backup: from, fields: [], unknown_keys: [], invalid_fields: [], kept_verbatim: [], migrated_at: nowIso(),
+    error: `${errorMessage(error)}; ${from} was left in place and nothing was imported. Fix it and restart Job Duck.`,
+  }
+}
+
+function saveReport(db: Db, report: ProfileMigrationReport): ProfileMigrationReport {
+  putSetting(db, PROFILE_MIGRATION_KEY, JSON.stringify(report))
+  return report
+}
+
+function importInTransaction(db: Db, home: string, from: string): ProfileMigrationReport | undefined {
+  if (hasProfileRows(db)) return undefined
+  let text: string
+  try {
+    text = readFileSync(from, 'utf8')
+  } catch (error) {
+    if (isMissingFile(error)) return undefined
+    throw error
+  }
+  let converted: ReturnType<typeof convertLegacyProfile>
+  try {
+    converted = convertLegacyProfile(text)
+  } catch (error) {
+    return saveReport(db, failureReport(from, error))
+  }
+  writeProfileFields(db, { fields: converted.fields })
+  const report = { from, backup: freeBackupPath(home), ...converted.report, migrated_at: nowIso() }
+  return saveReport(db, withNote(report))
+}
+
+function moveToBackup(db: Db, home: string, report: ProfileMigrationReport): ProfileMigrationReport {
+  const backup = freeBackupPath(home)
+  let moved: ProfileMigrationReport
+  try {
+    renameSync(report.from, backup)
+    moved = withNote({ ...report, backup })
+  } catch (error) {
+    moved = withNote({
+      ...report, backup: report.from,
+      rename_error: `${errorMessage(error)}; the profile was imported but ${report.from} could not be renamed`,
+    })
+  }
+  if (moved.backup === report.backup && moved.rename_error === undefined) return moved
+  try {
+    return saveReport(db, moved)
+  } catch {
+    return moved
+  }
+}
+
 export function importLegacyProfile(db: Db, home: string): ProfileMigrationReport | undefined {
   const from = join(home, LEGACY_PROFILE_FILE)
-  if (!existsSync(from) || hasProfileRows(db)) return undefined
-  const backup = join(home, LEGACY_PROFILE_BACKUP)
-  const { fields, report: converted } = convertLegacyProfile(readFileSync(from, 'utf8'))
-  const report: ProfileMigrationReport = { from, backup, ...converted, migrated_at: nowIso() }
-  transaction(db, () => {
-    writeProfileFields(db, { fields })
-    putSetting(db, PROFILE_MIGRATION_KEY, JSON.stringify(report))
-    renameSync(from, backup)
-  })
-  return report
+  if (!existsSync(from)) return undefined
+  let report: ProfileMigrationReport | undefined
+  try {
+    report = transaction(db, () => importInTransaction(db, home, from))
+  } catch (error) {
+    const failed = failureReport(from, error)
+    try {
+      return saveReport(db, failed)
+    } catch {
+      return failed
+    }
+  }
+  if (report === undefined || report.error !== undefined) return report
+  return moveToBackup(db, home, report)
 }
 
 export function profileMigrationReport(db: Db): ProfileMigrationReport | undefined {

@@ -105,9 +105,12 @@ export function runDoctor(options: DoctorOptions = {}): number {
 const listed = (items: string[]) => items.length > 0 ? items.join(', ') : 'none'
 
 export function describeMigration(report: ProfileMigrationReport): string {
+  if (report.error !== undefined) return `could not import ${report.from}: ${report.error}`
   const invalid = report.invalid_fields.map((field) => `${field.key} (${field.error})`)
+  const extras = [report.rename_error, report.note].filter((text) => text !== undefined).map((text) => `; ${text}`).join('')
   return `imported ${report.from} on ${report.migrated_at} (kept as ${report.backup}): fields ${listed(report.fields)}; `
     + `unknown keys ${listed(report.unknown_keys)}; invalid ${listed(invalid)}; kept verbatim ${listed(report.kept_verbatim)}`
+    + extras
 }
 
 function homeChecks(home: string): Check[] {
@@ -146,6 +149,7 @@ function homeChecks(home: string): Check[] {
       importLegacyProfile(db, home)
       const answered = changedFieldKeys(answeredProfile(db)).length
       const report = profileMigrationReport(db)
+      if (report?.error !== undefined) throw new Error(describeMigration(report))
       const detail = `${answered} field(s) answered, all valid`
       return report === undefined ? detail : `${detail}; ${describeMigration(report)}`
     } finally {

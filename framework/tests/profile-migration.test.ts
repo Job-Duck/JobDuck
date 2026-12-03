@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -10,9 +10,11 @@ import {
   LEGACY_PROFILE_BACKUP, LEGACY_PROFILE_FILE, importLegacyProfile, profileMigrationReport,
 } from '../src/db/profile-migration'
 import { readProfile, writeProfileFields } from '../src/db/profile-store'
+import { runInit } from '../src/commands/init'
+import { startDashboard } from '../src/dashboard/server'
 import { createServer } from '../src/mcp/server'
 import { onboardingStatus } from '../src/onboarding/status'
-import { ensureHome } from '../src/paths'
+import { dbPath, ensureHome } from '../src/paths'
 
 const FIXTURE = join(import.meta.dir, 'fixtures', 'legacy-profile', LEGACY_PROFILE_FILE)
 
@@ -34,6 +36,13 @@ const legacyPath = () => join(box.home, LEGACY_PROFILE_FILE)
 const backupPath = () => join(box.home, LEGACY_PROFILE_BACKUP)
 const placeLegacy = () => copyFileSync(FIXTURE, legacyPath())
 const settingsRows = () => db.prepare('SELECT key, value FROM settings ORDER BY key').all()
+const profileRowCount = () => (db.prepare("SELECT count(*) AS n FROM settings WHERE key LIKE 'profile.%'").get() as { n: number }).n
+const MALFORMED_FRONT_MATTER = '+++\nname = \n+++\n\n# Summary\n\nStill here.\n'
+const MIGRATION_MODULE = join(import.meta.dir, '..', 'src', 'db', 'profile-migration.ts')
+const CLIENT_MODULE = join(import.meta.dir, '..', 'src', 'db', 'client.ts')
+const HOLD_MS = 300
+const PRIVATE_READ_ONLY_DIR = 0o500
+const PRIVATE_DIR = 0o700
 
 describe('importing an old profile.md', () => {
   test('front matter fields land in the database and the no-default answers keep their values', () => {
@@ -119,6 +128,123 @@ describe('importing an old profile.md', () => {
     const report = importLegacyProfile(db, box.home)!
     expect(readProfile(db).profile.summary).toBe('Just a paragraph about me.')
     expect(report.kept_verbatim).toEqual(['(text before the first heading)'])
+  })
+})
+
+describe('an import that cannot finish', () => {
+  test('a malformed profile.md is left in place, nothing is imported and the error is reported', () => {
+    writeFileSync(legacyPath(), MALFORMED_FRONT_MATTER)
+    const report = importLegacyProfile(db, box.home)!
+    expect(report.error).toContain(legacyPath())
+    expect(readFileSync(legacyPath(), 'utf8')).toBe(MALFORMED_FRONT_MATTER)
+    expect(existsSync(backupPath())).toBe(false)
+    expect(profileRowCount()).toBe(0)
+    expect(onboardingStatus(db, box.home, box.workspace).profile_migration?.error).toBe(report.error)
+  })
+
+  test('a malformed profile.md does not stop jobduck mcp, dashboard or init, and doctor shows the error', async () => {
+    writeFileSync(legacyPath(), MALFORMED_FRONT_MATTER)
+    const jobduck = createServer({ home: box.home, workspace: box.workspace })
+    await jobduck.close()
+    const dashboard = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined })
+    await dashboard.close()
+    const init = await runInit({
+      workspace: box.workspace, home: box.home, hosts: ['claude'], yes: true, isTTY: false, dashboard: false,
+      userHome: box.userHome, pathEnv: '', out: () => undefined,
+    })
+    expect(init).toBe(0)
+    const lines: string[] = []
+    runDoctor({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', out: (line) => lines.push(line) })
+    const profileLine = lines.find((line) => line.includes(' profile: '))!
+    expect(profileLine).not.toStartWith('ok  ')
+    expect(profileLine).toContain(`could not import ${legacyPath()}`)
+    expect(existsSync(legacyPath())).toBe(true)
+  })
+
+  test('an existing profile.md.bak is never overwritten', () => {
+    writeFileSync(backupPath(), 'an older backup')
+    writeFileSync(`${backupPath()}.1`, 'another older backup')
+    placeLegacy()
+    const original = readFileSync(legacyPath(), 'utf8')
+    const report = importLegacyProfile(db, box.home)!
+    expect(report.backup).toBe(`${backupPath()}.2`)
+    expect(readFileSync(backupPath(), 'utf8')).toBe('an older backup')
+    expect(readFileSync(`${backupPath()}.1`, 'utf8')).toBe('another older backup')
+    expect(readFileSync(report.backup, 'utf8')).toBe(original)
+    expect(profileMigrationReport(db)?.backup).toBe(report.backup)
+  })
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'when the rename fails the data stays imported and the report says so',
+    () => {
+      placeLegacy()
+      chmodSync(box.home, PRIVATE_READ_ONLY_DIR)
+      let report
+      try {
+        report = importLegacyProfile(db, box.home)!
+      } finally {
+        chmodSync(box.home, PRIVATE_DIR)
+      }
+      expect(report.rename_error).toContain(legacyPath())
+      expect(report.backup).toBe(legacyPath())
+      expect(readProfile(db).profile.name).toBe('Robin Example')
+      expect(existsSync(legacyPath())).toBe(true)
+      expect(profileMigrationReport(db)?.rename_error).toBe(report.rename_error)
+    },
+  )
+
+  test('two processes starting together import once with no error, renaming after the commit', async () => {
+    placeLegacy()
+    const child = `
+      import { openDb } from ${JSON.stringify(CLIENT_MODULE)}
+      import { importLegacyProfile } from ${JSON.stringify(MIGRATION_MODULE)}
+      const [path, home] = process.argv.slice(-2)
+      const db = openDb(path)
+      console.log('ready')
+      const report = importLegacyProfile(db, home)
+      db.close()
+      console.log(JSON.stringify({ imported: report !== undefined, report: report ?? null }))
+    `
+    db.exec('BEGIN IMMEDIATE')
+    const children = [0, 1].map(() => Bun.spawn([process.execPath, '-e', child, dbPath(box.home), box.home], {
+      stdout: 'pipe', stderr: 'pipe',
+    }))
+    await Bun.sleep(HOLD_MS)
+    db.exec('COMMIT')
+    const results = await Promise.all(children.map(async (proc) => {
+      const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+      expect(stderr).toBe('')
+      expect(code).toBe(0)
+      return JSON.parse(stdout.trim().split('\n').at(-1)!) as { imported: boolean; report: { error?: string; rename_error?: string } | null }
+    }))
+    const imported = results.filter((result) => result.imported)
+    expect(imported).toHaveLength(1)
+    expect(imported[0]!.report?.error).toBeUndefined()
+    expect(imported[0]!.report?.rename_error).toBeUndefined()
+    expect(existsSync(legacyPath())).toBe(false)
+    expect(existsSync(backupPath())).toBe(true)
+    expect(existsSync(`${backupPath()}.1`)).toBe(false)
+    expect(readProfile(db).profile.name).toBe('Robin Example')
+  })
+})
+
+describe('template placeholders', () => {
+  test('imported years_experience 0 and pay_floor 0 stay unanswered', () => {
+    writeFileSync(legacyPath(), '+++\nname = "Sam Sample"\nyears_experience = 0\npay_floor = 0\n+++\n')
+    const report = importLegacyProfile(db, box.home)!
+    const { profile } = readProfile(db)
+    expect(profile.name).toBe('Sam Sample')
+    expect('years_experience' in profile).toBe(false)
+    expect('pay_floor' in profile).toBe(false)
+    expect(report.fields).toEqual(['name'])
+    expect(report.invalid_fields).toEqual([])
+  })
+
+  test('unknown keys and invalid values are named as kept in the backup', () => {
+    placeLegacy()
+    const report = importLegacyProfile(db, box.home)!
+    expect(report.note).toBe(`Not imported: favorite_color, links.mastodon, relocation. They are kept in ${backupPath()}.`)
+    expect(onboardingStatus(db, box.home, box.workspace).profile_migration?.note).toBe(report.note)
   })
 })
 
