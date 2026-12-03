@@ -94,6 +94,12 @@ export const codex: HostAdapter<'codex'> = {
   },
   models: null,
   capabilities: ['headless'],
-  headless: (prompt) => ['codex', 'exec', prompt],
+  browse: null,
+  headless: {
+    supports: ['prompt'],
+    command: ({ prompt }) => ({ argv: ['codex', 'exec', prompt] }),
+    readResult: null,
+    toolNames: null,
+  },
   whatIsLeft: (ctx) => (isWorkspaceLocal(ctx) ? [{ text: CODEX_TRUST_NOTE, atInstall: true }] : []),
 }

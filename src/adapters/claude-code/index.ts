@@ -8,6 +8,9 @@ import { skillPointers } from '../common/skills'
 import { mcpServer } from '../common/tool-server'
 import { homeLabel, userHomeOf } from '../common/workspace'
 import type { FileChange, HostAdapter, HostContext, ModelTiers } from '../host-adapter'
+import { CLAUDE_BINARY, CLAUDE_BROWSE, claudeHeadless } from './headless'
+
+export * from './headless'
 
 function claudeMdPointer(ctx: HostContext): FileChange | null {
   const path = join(ctx.workspace, 'CLAUDE.md')
@@ -28,7 +31,7 @@ export const claudeCode: HostAdapter<'claude'> = {
   id: 'claude',
   label: 'Claude Code',
   detect: (ctx) =>
-    existsSync(mcpJson(ctx)) || existsSync(join(userHomeOf(ctx), '.claude.json')) || onPath('claude', ctx.pathEnv),
+    existsSync(mcpJson(ctx)) || existsSync(join(userHomeOf(ctx), '.claude.json')) || onPath(CLAUDE_BINARY, ctx.pathEnv),
   install: {
     configPath: mcpJson,
     isRegistered: (ctx) => hasJsonMcpServer(mcpJson(ctx)),
@@ -42,6 +45,7 @@ export const claudeCode: HostAdapter<'claude'> = {
   },
   models: CLAUDE_MODELS,
   capabilities: ['browse', 'mail', 'headless', 'ask'],
-  headless: (prompt) => ['claude', '-p', prompt],
+  browse: CLAUDE_BROWSE,
+  headless: claudeHeadless,
   whatIsLeft: () => [{ text: BROWSER_SITE_PERMISSION_STEP, atInstall: false }],
 }

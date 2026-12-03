@@ -1,7 +1,8 @@
+import { headlessCommand } from '../../src/adapters/headless'
+import type { HeadlessField, HeadlessRequest, HeadlessResult, HostAdapter } from '../../src/adapters/host-adapter'
 import { TOOL_NAMES } from '../../src/mcp/tools'
-import type { BrowserAdapter } from './browsers'
 import type { TotalBudget } from './budget'
-import { HOST_BINARY, HOST_BUDGET_EXCEEDED_SUBTYPE, MCP_SERVER_NAME, SANDBOX_FILE_TOOLS, SANDBOX_SETTING_SOURCES } from './settings'
+import { MCP_SERVER_NAME } from './settings'
 
 export interface HostLimits {
   maxTurns: number
@@ -11,24 +12,11 @@ export interface HostLimits {
 export interface HostInvocation extends HostLimits {
   prompt: string
   mcpConfigPath: string
-  browser: BrowserAdapter
+  browser?: string
   resumeSessionId?: string
 }
 
-export interface HostInit {
-  skills: string[]
-  mcpServers: Array<{ name: string; status: string }>
-}
-
-export interface TurnResult {
-  sessionId: string
-  resultText: string
-  costUsd: number
-  numTurns: number
-  isError: boolean
-  subtype: string
-  init?: HostInit
-}
+export type TurnResult = HeadlessResult
 
 export interface SpawnResult {
   exitCode: number
@@ -38,70 +26,72 @@ export interface SpawnResult {
 
 export type Spawn = (argv: string[], options: { cwd: string; env: Record<string, string | undefined> }) => Promise<SpawnResult>
 
-export const jobduckTools = () => TOOL_NAMES.map((name) => `mcp__${MCP_SERVER_NAME}__${name}`)
+export const EVAL_CAPABILITIES = ['headless', 'browse'] as const
 
-export function allowedTools(browser: BrowserAdapter): string[] {
-  return [...jobduckTools(), ...browser.allowedTools, ...SANDBOX_FILE_TOOLS]
+const STRUCTURED_RESULT: HeadlessField = 'structuredResult'
+const ALLOWED_TOOLS: HeadlessField = 'allowedTools'
+
+export function allowedTools(adapter: HostAdapter, browser: string | undefined): string[] | undefined {
+  const names = adapter.headless.toolNames
+  if (names === null) return undefined
+  const browserTools = adapter.browse?.options.find((option) => option.id === browser)?.tools ?? []
+  return [...TOOL_NAMES.map((tool) => names.toolServer(MCP_SERVER_NAME, tool)), ...browserTools, ...names.files]
 }
 
-export function hostArgv(invocation: HostInvocation): string[] {
-  return [
-    HOST_BINARY, '-p',
-    '--output-format', 'json', '--verbose',
-    '--strict-mcp-config', '--mcp-config', invocation.mcpConfigPath,
-    '--setting-sources', SANDBOX_SETTING_SOURCES,
-    '--allowedTools', allowedTools(invocation.browser).join(','),
-    '--max-turns', String(invocation.maxTurns),
-    '--max-budget-usd', String(invocation.maxBudgetUsd),
-    '--append-system-prompt', invocation.browser.systemNote,
-    ...invocation.browser.hostArgs,
-    ...(invocation.resumeSessionId === undefined ? [] : ['--resume', invocation.resumeSessionId]),
-    '--', invocation.prompt,
-  ]
+export function evalRequest(adapter: HostAdapter, invocation: HostInvocation): HeadlessRequest {
+  const tools = allowedTools(adapter, invocation.browser)
+  return {
+    prompt: invocation.prompt,
+    structuredResult: true,
+    toolServerConfigPath: invocation.mcpConfigPath,
+    isolateSettings: true,
+    maxTurns: invocation.maxTurns,
+    maxCostUsd: invocation.maxBudgetUsd,
+    ...(tools === undefined ? {} : { allowedTools: tools }),
+    ...(invocation.browser === undefined ? {} : { browser: invocation.browser }),
+    ...(invocation.resumeSessionId === undefined ? {} : { resumeSessionId: invocation.resumeSessionId }),
+  }
 }
 
-type Message = Record<string, unknown>
+const unsupportedMessage = (adapter: HostAdapter, fields: readonly string[]) =>
+  `${adapter.label} cannot run this headless session: it does not support ${fields.join(', ')}`
+
+export function hostArgv(adapter: HostAdapter, invocation: HostInvocation): string[] {
+  const built = headlessCommand(adapter, evalRequest(adapter, invocation))
+  if (!built.ok) throw new Error(unsupportedMessage(adapter, built.unsupported))
+  return built.command.argv
+}
+
+export function parseHostOutput(adapter: HostAdapter, stdout: string): TurnResult {
+  if (adapter.headless.readResult === null) throw new Error(unsupportedMessage(adapter, [STRUCTURED_RESULT]))
+  return adapter.headless.readResult(stdout)
+}
+
+export function missingForCase(adapter: HostAdapter, turnCount: number, browser: string | undefined): string[] {
+  const missingCapabilities = EVAL_CAPABILITIES.filter((capability) => !adapter.capabilities.includes(capability))
+  const probe = evalRequest(adapter, {
+    prompt: '', mcpConfigPath: '', maxTurns: 1, maxBudgetUsd: 1,
+    ...(browser === undefined ? {} : { browser }),
+    ...(turnCount > 1 ? { resumeSessionId: '' } : {}),
+  })
+  const built = headlessCommand(adapter, probe)
+  return [...new Set<string>([
+    ...missingCapabilities,
+    ...(built.ok ? [] : built.unsupported),
+    ...(adapter.headless.toolNames === null ? [ALLOWED_TOOLS] : []),
+    ...(adapter.headless.readResult === null ? [STRUCTURED_RESULT] : []),
+  ])]
+}
 
 const OUTPUT_EXCERPT_CHARS = 500
-
-const asString = (value: unknown) => typeof value === 'string' ? value : ''
-const asNumber = (value: unknown) => typeof value === 'number' ? value : 0
-
-function readInit(message: Message | undefined): HostInit | undefined {
-  if (!message) return undefined
-  const skills = Array.isArray(message.skills) ? message.skills.map(String) : []
-  const servers = Array.isArray(message.mcp_servers) ? message.mcp_servers as Message[] : []
-  return { skills, mcpServers: servers.map((server) => ({ name: asString(server.name), status: asString(server.status) })) }
-}
-
-export function parseHostOutput(stdout: string): TurnResult {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(stdout)
-  } catch {
-    throw new Error(`the host did not print JSON: ${stdout.slice(0, OUTPUT_EXCERPT_CHARS)}`)
-  }
-  const messages = (Array.isArray(parsed) ? parsed : [parsed]) as Message[]
-  const result = [...messages].reverse().find((message) => message.type === 'result')
-  if (!result) throw new Error('the host printed no result message')
-  const init = readInit(messages.find((message) => message.type === 'system' && message.subtype === 'init'))
-  return {
-    sessionId: asString(result.session_id),
-    resultText: asString(result.result),
-    costUsd: asNumber(result.total_cost_usd),
-    numTurns: asNumber(result.num_turns),
-    isError: result.is_error === true,
-    subtype: asString(result.subtype),
-    ...(init ? { init } : {}),
-  }
-}
 
 export interface ConversationOptions extends HostLimits {
   turns: string[]
   workspace: string
   home: string
   mcpConfigPath: string
-  browser: BrowserAdapter
+  adapter: HostAdapter
+  browser?: string
   spawn: Spawn
   env?: Record<string, string | undefined>
   hostEnv?: Record<string, string>
@@ -126,19 +116,19 @@ export async function runConversation(options: ConversationOptions): Promise<Con
     const callBudgetUsd = options.budget ? options.budget.callCapUsd(options.maxBudgetUsd) : options.maxBudgetUsd
     if (callBudgetUsd <= 0) return { turns, stoppedByBudget: true }
     const previous = turns.at(-1)
-    const argv = hostArgv({
-      prompt, mcpConfigPath: options.mcpConfigPath, browser: options.browser,
-      maxTurns: options.maxTurns, maxBudgetUsd: callBudgetUsd,
+    const argv = hostArgv(options.adapter, {
+      prompt, mcpConfigPath: options.mcpConfigPath, maxTurns: options.maxTurns, maxBudgetUsd: callBudgetUsd,
+      ...(options.browser === undefined ? {} : { browser: options.browser }),
       ...(previous ? { resumeSessionId: previous.sessionId } : {}),
     })
     const output = await options.spawn(argv, { cwd: options.workspace, env: hostProcessEnv(options) })
     if (output.stdout.trim() === '') {
       throw new Error(`the host exited ${output.exitCode} with no output: ${output.stderr.trim().slice(0, OUTPUT_EXCERPT_CHARS)}`)
     }
-    const turn = parseHostOutput(output.stdout)
+    const turn = parseHostOutput(options.adapter, output.stdout)
     turns.push(turn)
     options.budget?.spend(turn.costUsd)
-    if (turn.subtype === HOST_BUDGET_EXCEEDED_SUBTYPE) return { turns, stoppedByBudget: true }
+    if (turn.stopReason === 'cost_cap') return { turns, stoppedByBudget: true }
     if (turn.sessionId === '') break
   }
   return { turns, stoppedByBudget: false }

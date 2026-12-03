@@ -830,14 +830,14 @@ test('no host command or prompt carries a permission-bypass flag', () => {
   const prompts = [schedulePrompt('find_only', null, now), applyPrompt([{ id: 1, url: 'https://example.com/jobs/1' }])]
   for (const id of HOST_IDS) {
     for (const prompt of prompts) {
-      const argv = adapterById(id).headless(prompt)
+      const { argv } = adapterById(id).headless.command({ prompt })
       expect(argv).toHaveLength(3)
       for (const arg of argv.slice(0, -1)) expect(arg).not.toMatch(BYPASS)
     }
   }
-  expect(adapterById('claude').headless('x')).toEqual(['claude', '-p', 'x'])
-  expect(adapterById('codex').headless('x')).toEqual(['codex', 'exec', 'x'])
-  expect(adapterById('gemini').headless('x')).toEqual(['gemini', '-p', 'x'])
+  expect(adapterById('claude').headless.command({ prompt: 'x' }).argv).toEqual(['claude', '-p', 'x'])
+  expect(adapterById('codex').headless.command({ prompt: 'x' }).argv).toEqual(['codex', 'exec', 'x'])
+  expect(adapterById('gemini').headless.command({ prompt: 'x' }).argv).toEqual(['gemini', '-p', 'x'])
 })
 
 test('jobduckProgram is the binary alone, or bun plus the script when run from source', () => {

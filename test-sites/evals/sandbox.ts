@@ -27,6 +27,7 @@ export interface SandboxOptions {
   root: string
   serverUrl: string
   evalCase: EvalCase
+  hostId: string
   runtime?: string
 }
 
@@ -126,7 +127,7 @@ export async function createEvalSandbox(options: SandboxOptions): Promise<EvalSa
   const lines: string[] = []
   const collect = (line: string) => lines.push(line)
   const status = await runInit({
-    workspace, home, hosts: ['claude'], yes: true, isTTY: false, dashboard: false, userHome, pathEnv: '',
+    workspace, home, hosts: [options.hostId], yes: true, isTTY: false, dashboard: false, userHome, pathEnv: '',
     out: collect, err: collect,
   })
   if (status !== 0) throw new Error(`jobduck init failed in the eval sandbox:\n${lines.join('\n')}`)

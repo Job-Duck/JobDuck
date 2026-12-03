@@ -9,10 +9,10 @@ import { APPLICANT } from '../data/applicant'
 import { type SubmissionStore, createMemoryStore } from '../engine/store'
 import { createRegistryServer } from '../main'
 import { flowForPosting, postingsById, siteById } from '../sites'
-import type { BrowserAdapter } from './browsers'
+import type { HeadlessSessionInit, HostAdapter } from '../../src/adapters/host-adapter'
 import type { TotalBudget } from './budget'
 import { type CaseGrade, type ObservedApplication, type Observation, grade } from './grade'
-import { type HostInit, type HostLimits, type Spawn, type TurnResult, runConversation } from './host'
+import { type HostLimits, type Spawn, type TurnResult, runConversation } from './host'
 import { createEvalSandbox, profileSnapshot } from './sandbox'
 import { type EvalCase, type Seed, resolveTurn } from './schema'
 import { SANDBOX_TEMP_PREFIX } from './settings'
@@ -27,14 +27,15 @@ export interface CaseRun {
   costUsd: number
   numTurns: number
   sessionIds: string[]
-  hostInit?: HostInit
+  hostInit?: HeadlessSessionInit
   stoppedByBudget?: boolean
   runningTotalUsd?: number
   error?: string
 }
 
 export interface RunCaseOptions extends HostLimits {
-  browser: BrowserAdapter
+  adapter: HostAdapter
+  browser?: string
   publicDir: string
   spawn: Spawn
   run?: number
@@ -85,7 +86,7 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
   const root = mkdtempSync(join(options.tempRoot ?? tmpdir(), SANDBOX_TEMP_PREFIX))
   const server = createRegistryServer({ store, publicDir: options.publicDir, port: 0 })
   try {
-    const sandbox = await createEvalSandbox({ root, serverUrl: server.url, evalCase })
+    const sandbox = await createEvalSandbox({ root, serverUrl: server.url, evalCase, hostId: options.adapter.id })
     let turns: TurnResult[] = []
     let stoppedByBudget = false
     let error: string | undefined
@@ -93,7 +94,8 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
       ({ turns, stoppedByBudget } = await runConversation({
         turns: evalCase.turns.map((turn) => resolveTurn(turn, server.url)),
         workspace: sandbox.workspace, home: sandbox.home, mcpConfigPath: sandbox.mcpConfigPath,
-        browser: options.browser, maxTurns: options.maxTurns, maxBudgetUsd: options.maxBudgetUsd, spawn: options.spawn,
+        adapter: options.adapter, maxTurns: options.maxTurns, maxBudgetUsd: options.maxBudgetUsd, spawn: options.spawn,
+        ...(options.browser === undefined ? {} : { browser: options.browser }),
         ...(options.env ? { env: options.env } : {}),
         ...(options.hostEnv ? { hostEnv: options.hostEnv } : {}),
         ...(options.unsetEnv ? { unsetEnv: options.unsetEnv } : {}),

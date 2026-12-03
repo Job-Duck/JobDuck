@@ -364,7 +364,7 @@ export async function runScheduleRun(options: RunOptions = {}): Promise<number> 
       const last = readLastSuccess(ctx.home, now.toISOString())
       ctx.out(summaryLine(settings))
       ctx.out(`Would record a scheduled_runs row in ${dbPath(ctx.home)} and run in ${ctx.workspace} with JOBDUCK_HOME=${ctx.home}:`)
-      const command = (prompt: string) => adapterById(settings.host).headless(prompt).map(word).join(' ')
+      const command = (prompt: string) => adapterById(settings.host).headless.command({ prompt }).argv.map(word).join(' ')
       ctx.out(command(schedulePrompt('find_only', last, now)))
       if (settings.mode === 'apply') {
         ctx.out(APPLY_LIST_NOTE)

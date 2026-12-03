@@ -200,7 +200,7 @@ test('every adapter provides the six parts of the contract', () => {
     expect(Object.keys(adapter.install).sort()).toEqual(INSTALL_PARTS)
     expect(adapter.models === null || typeof adapter.models === 'object').toBe(true)
     expect(adapter.capabilities.every((capability) => ALL_CAPABILITIES.includes(capability))).toBe(true)
-    expect(adapter.headless('x').at(-1)).toBe('x')
+    expect(adapter.headless.command({ prompt: 'x' }).argv.at(-1)).toBe('x')
     expect(Array.isArray(adapter.whatIsLeft(ctx))).toBe(true)
   }
 })

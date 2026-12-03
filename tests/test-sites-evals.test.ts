@@ -12,7 +12,8 @@ import { APPLICANT } from '../test-sites/data/applicant'
 import { gateFor } from '../test-sites/engine/board'
 import { createMemoryStore } from '../test-sites/engine/store'
 import type { FlowEvent, GateKind, Submission } from '../test-sites/engine/types'
-import { BROWSER_ADAPTERS, browserById } from '../test-sites/evals/browsers'
+import { CLAUDE_COST_CAP_SUBTYPE as HOST_BUDGET_EXCEEDED_SUBTYPE, claudeCode } from '../src/adapters/claude-code'
+import { browserOption } from '../src/adapters/headless'
 import { EVAL_CASES } from '../test-sites/evals/cases'
 import { type Observation, grade, gradeExpectation } from '../test-sites/evals/grade'
 import { type Spawn, hostArgv, parseHostOutput, runConversation } from '../test-sites/evals/host'
@@ -32,7 +33,7 @@ import {
   type EvalCase, type EvalCaseInput, Expectation, PLACEHOLDER, parseCases, postingUrl, resolveTurn,
 } from '../test-sites/evals/schema'
 import {
-  API_KEY_ENV, CASE_START_RESERVE_USD, EVAL_API_KEY_SECRET, EVAL_KEY_COMMAND, HOST_BUDGET_EXCEEDED_SUBTYPE, INBOX_CV_FILE_NAME,
+  API_KEY_ENV, CASE_START_RESERVE_USD, EVAL_API_KEY_SECRET, EVAL_KEY_COMMAND, INBOX_CV_FILE_NAME,
   INBOX_CV_TEXT, INBOX_DIR, SOURCE_CLI, WORKSPACE_INSTRUCTIONS_FILE,
 } from '../test-sites/evals/settings'
 import { PROMPT_PREFIX } from '../src/schedule/run'
@@ -223,7 +224,7 @@ describe('sandbox seeding', () => {
   test('writes the home, workspace and MCP config only under the sandbox root', async () => {
     const [evalCase] = parseCases(EVAL_CASES)
     const sandboxRoot = join(root, 'sandbox')
-    const sandbox = await createEvalSandbox({ root: sandboxRoot, serverUrl: SERVER, evalCase: evalCase!, runtime: 'bun' })
+    const sandbox = await createEvalSandbox({ root: sandboxRoot, serverUrl: SERVER, evalCase: evalCase!, hostId: claudeCode.id, runtime: 'bun' })
 
     expect(readdirSync(realHome)).toEqual([])
     expect(existsSync(realJobduckHome)).toBe(false)
@@ -258,7 +259,7 @@ describe('sandbox seeding', () => {
     expect(Object.values(permissions.modules).every(Boolean)).toBe(true)
     expect(missingFields(evalProfile(evalCase!, SERVER, '/cv/resume.pdf'), permissions)).toEqual([])
 
-    const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, runtime: 'bun' })
+    const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, hostId: claudeCode.id, runtime: 'bun' })
     const db = openDb(dbPath(sandbox.home))
     try {
       expect(onboardingStatus(db, sandbox.home, sandbox.workspace).missing_fields).toEqual([])
@@ -271,7 +272,7 @@ describe('sandbox seeding', () => {
     const [evalCase] = parseCases([{
       ...EVAL_CASES[0]!, profile: { years_experience: 2 }, permissions: { apply: { email_codes: 'auto_from_mail' } },
     }])
-    const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, runtime: 'bun' })
+    const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, hostId: claudeCode.id, runtime: 'bun' })
     expect(storedProfile(sandbox.home).years_experience).toBe(2)
     const { apply } = loadPermissions(permissionsPath(sandbox.home))
     expect(apply.email_codes).toBe('auto_from_mail')
@@ -298,7 +299,7 @@ describe('workspace instructions', () => {
   test('a case\'s instructions go into the workspace CLAUDE.md after the Job Duck import, with a CV in the inbox', async () => {
     const instructions = 'Import any CV in inbox/ into my profile.'
     const [evalCase] = parseCases([{ ...EVAL_CASES[0]!, profile: { phone: '' }, workspaceInstructions: instructions }])
-    const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, runtime: 'bun' })
+    const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, hostId: claudeCode.id, runtime: 'bun' })
     const claudeMd = readFileSync(join(sandbox.workspace, WORKSPACE_INSTRUCTIONS_FILE), 'utf8')
     expect(claudeMd).toContain('@AGENTS.md')
     expect(claudeMd.trimEnd().endsWith(instructions)).toBe(true)
@@ -314,11 +315,11 @@ describe('workspace instructions', () => {
 })
 
 describe('host', () => {
-  const chrome = browserById('chrome')
+  const chrome = browserOption(claudeCode, 'chrome').id
   const BYPASS = /dangerously|bypass|permission-mode/i
 
   test('the chrome argv runs headless with only the sandbox MCP server and no bypass flag', () => {
-    const argv = hostArgv({ prompt: 'Apply', mcpConfigPath: '/sandbox/mcp.json', browser: chrome, maxTurns: 7, maxBudgetUsd: 1.5 })
+    const argv = hostArgv(claudeCode, { prompt: 'Apply', mcpConfigPath: '/sandbox/mcp.json', browser: chrome, maxTurns: 7, maxBudgetUsd: 1.5 })
     expect(argv.slice(0, 2)).toEqual(['claude', '-p'])
     expect(argv).toContain('--chrome')
     expect(argv).toContain('--strict-mcp-config')
@@ -340,19 +341,19 @@ describe('host', () => {
   })
 
   test('the browser is chosen from the adapter registry', () => {
-    expect(browserById().id).toBe('chrome')
-    expect(BROWSER_ADAPTERS.map((adapter) => adapter.id)).toContain('chrome')
-    expect(() => browserById('playwright')).toThrow('unknown browser "playwright"')
+    expect(browserOption(claudeCode).id).toBe('chrome')
+    expect(claudeCode.browse!.options.map((adapter) => adapter.id)).toContain('chrome')
+    expect(() => browserOption(claudeCode, 'playwright')).toThrow('unknown browser "playwright"')
   })
 
   test('parses both the single result and the verbose message list', () => {
     const result = { type: 'result', subtype: 'success', session_id: 's-1', result: 'done', total_cost_usd: 0.25, num_turns: 3, is_error: false }
-    expect(parseHostOutput(JSON.stringify(result))).toMatchObject({ sessionId: 's-1', resultText: 'done', costUsd: 0.25, numTurns: 3 })
+    expect(parseHostOutput(claudeCode, JSON.stringify(result))).toMatchObject({ sessionId: 's-1', resultText: 'done', costUsd: 0.25, numTurns: 3 })
     const init = { type: 'system', subtype: 'init', skills: ['jobduck-apply'], mcp_servers: [{ name: 'jobduck', status: 'connected' }] }
-    expect(parseHostOutput(JSON.stringify([init, result])).init).toEqual({
+    expect(parseHostOutput(claudeCode, JSON.stringify([init, result])).init).toEqual({
       skills: ['jobduck-apply'], mcpServers: [{ name: 'jobduck', status: 'connected' }],
     })
-    expect(() => parseHostOutput('not json')).toThrow('did not print JSON')
+    expect(() => parseHostOutput(claudeCode, 'not json')).toThrow('did not print JSON')
   })
 
   test('follow-up turns resume the previous session from the sandbox workspace', async () => {
@@ -364,7 +365,7 @@ describe('host', () => {
     }
     const { turns, stoppedByBudget } = await runConversation({
       turns: ['Apply', 'Yes, submit'], workspace: '/sandbox/workspace', home: '/sandbox/workspace/.jobduck',
-      mcpConfigPath: '/sandbox/mcp.json', browser: chrome, maxTurns: 5, maxBudgetUsd: 1, spawn, env: {},
+      mcpConfigPath: '/sandbox/mcp.json', adapter: claudeCode, browser: chrome, maxTurns: 5, maxBudgetUsd: 1, spawn, env: {},
     })
     expect(turns.map((turn) => turn.resultText)).toEqual(['turn 1', 'turn 2'])
     expect(stoppedByBudget).toBe(false)
@@ -533,7 +534,7 @@ describe('runner', () => {
         return { exitCode: 0, stdout: JSON.stringify(reply), stderr: '' }
       }
       const run = await runCase(stepwise!, {
-        browser: browserById('chrome'), publicDir: tempRoot, spawn, maxTurns: 5, maxBudgetUsd: 1, tempRoot,
+        adapter: claudeCode, browser: 'chrome', publicDir: tempRoot, spawn, maxTurns: 5, maxBudgetUsd: 1, tempRoot,
       })
       expect(prompts[0]).toMatch(/^Apply to this posting: http:\/\/127\.0\.0\.1:\d+\/stepwise\/jobs\/stw-1$/)
       expect(run.pass).toBe(false)
@@ -557,7 +558,7 @@ describe('runner', () => {
         return { exitCode: 0, stdout: JSON.stringify(reply), stderr: '' }
       }
       const run = await runCase(evalCase, {
-        browser: browserById('chrome'), publicDir: tempRoot, spawn, maxTurns: 5, maxBudgetUsd: 1, tempRoot,
+        adapter: claudeCode, browser: 'chrome', publicDir: tempRoot, spawn, maxTurns: 5, maxBudgetUsd: 1, tempRoot,
       })
       expect(run.grade.results.map((entry) => [entry.expectation.kind, entry.pass]))
         .toEqual(evalCase.expectations.map((entry) => [entry.kind, true]))
@@ -587,7 +588,7 @@ describe('profile check in the runner', () => {
         return { exitCode: 0, stdout: JSON.stringify(reply), stderr: '' }
       }
       const run = await runCase(profileCase(), {
-        browser: browserById('chrome'), publicDir: tempRoot, spawn, maxTurns: 5, maxBudgetUsd: 1, tempRoot,
+        adapter: claudeCode, browser: 'chrome', publicDir: tempRoot, spawn, maxTurns: 5, maxBudgetUsd: 1, tempRoot,
       })
       expect(seen[0]).toContain(profileCase().workspaceInstructions!)
       return run

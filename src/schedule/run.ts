@@ -164,7 +164,7 @@ export async function scheduledRun(options: ScheduleRunOptions): Promise<Schedul
   log(intro)
 
   const session = async (prompt: string, budgetMs: number): Promise<{ exitCode: number | null; error: string | null }> => {
-    const argv = adapterById(settings.host).headless(prompt)
+    const { argv } = adapterById(settings.host).headless.command({ prompt })
     log(`prompt: ${argv.at(-1)}`)
     try {
       const result = await options.runHost(argv, {

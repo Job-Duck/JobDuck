@@ -34,6 +34,12 @@ export const gemini: HostAdapter<'gemini'> = {
   },
   models: null,
   capabilities: ['headless'],
-  headless: (prompt) => ['gemini', '-p', prompt],
+  browse: null,
+  headless: {
+    supports: ['prompt'],
+    command: ({ prompt }) => ({ argv: ['gemini', '-p', prompt] }),
+    readResult: null,
+    toolNames: null,
+  },
   whatIsLeft: () => [],
 }
