@@ -4,13 +4,17 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { parse } from 'smol-toml'
 import { type Json, type Sandbox, sandbox, snapshot } from './helpers'
 import { TEMPLATES } from '../src/assets'
-import { BROWSER_SITE_PERMISSION_STEP, CLAUDE_MODELS, claudeCode } from '../src/adapters/claude-code'
+import {
+  BROWSER_SITE_PERMISSION_STEP, CLAUDE_BINARY, CLAUDE_CHROME, CLAUDE_COST_CAP_SUBTYPE, CLAUDE_FILE_TOOLS, CLAUDE_FLAGS,
+  CLAUDE_ISOLATED_SETTING_SOURCES, CLAUDE_MODELS, CLAUDE_TURN_LIMIT_SUBTYPE, claudeCode,
+} from '../src/adapters/claude-code'
 import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
 import { mergeAgentsMd } from '../src/adapters/common/agents-file'
 import { unifiedDiff } from '../src/adapters/common/diff'
 import { skillFrontMatter } from '../src/adapters/common/skills'
 import { gemini } from '../src/adapters/gemini'
-import type { Capability, HostContext } from '../src/adapters/host-adapter'
+import { browserOption, headlessCommand, unsupportedFields } from '../src/adapters/headless'
+import type { Capability, HeadlessField, HeadlessRequest, HostContext } from '../src/adapters/host-adapter'
 import {
   FALLBACK_HOST_ID, HOST_IDS, adapterById, allAdapters, defaultHostId, detectedAdapters,
 } from '../src/adapters/registry'
@@ -201,6 +205,12 @@ test('every adapter provides the six parts of the contract', () => {
     expect(adapter.models === null || typeof adapter.models === 'object').toBe(true)
     expect(adapter.capabilities.every((capability) => ALL_CAPABILITIES.includes(capability))).toBe(true)
     expect(adapter.headless.command({ prompt: 'x' }).argv.at(-1)).toBe('x')
+    expect(adapter.headless.supports).toContain('prompt')
+    expect(adapter.headless.supports.includes('structuredResult')).toBe(adapter.headless.readResult !== null)
+    expect(adapter.headless.supports.includes('allowedTools')).toBe(adapter.headless.toolNames !== null)
+    expect(adapter.headless.supports.includes('browser')).toBe(adapter.browse !== null)
+    expect(adapter.capabilities.includes('browse')).toBe(adapter.browse !== null)
+    if (adapter.browse) expect(adapter.browse.options.map((option) => option.id)).toContain(adapter.browse.defaultOption)
     expect(Array.isArray(adapter.whatIsLeft(ctx))).toBe(true)
   }
 })
@@ -242,8 +252,86 @@ test('the registry detects adapters and picks the first registered one as the de
   expect(defaultHostId(ctx)).toBe(gemini.id)
 })
 
+const FULL_REQUEST: Required<HeadlessRequest> = {
+  prompt: 'Apply', allowedTools: ['a', 'b'], maxTurns: 7, timeoutMs: 60_000, maxCostUsd: 1.5,
+  toolServerConfigPath: '/sandbox/mcp.json', isolateSettings: true, systemNote: 'Be brief.', resumeSessionId: 'session-a',
+  browser: CLAUDE_CHROME.id, structuredResult: true,
+}
+const REQUEST_FIELDS = Object.keys(FULL_REQUEST) as HeadlessField[]
+
+test('a prompt-only request gives each host its plain headless command', () => {
+  expect(claudeCode.headless.command({ prompt: 'x' })).toEqual({ argv: ['claude', '-p', 'x'] })
+  expect(codex.headless.command({ prompt: 'x' })).toEqual({ argv: ['codex', 'exec', 'x'] })
+  expect(gemini.headless.command({ prompt: 'x' })).toEqual({ argv: ['gemini', '-p', 'x'] })
+})
+
+test('Claude Code supports every request field and builds the full command from it', () => {
+  expect([...claudeCode.headless.supports].sort()).toEqual([...REQUEST_FIELDS].sort())
+  const built = headlessCommand(claudeCode, FULL_REQUEST)
+  if (!built.ok) throw new Error(`unsupported: ${built.unsupported.join(', ')}`)
+  expect(built.command).toEqual({
+    argv: [
+      'claude', '-p', '--output-format', 'json', '--verbose', '--strict-mcp-config', '--mcp-config', '/sandbox/mcp.json',
+      '--setting-sources', 'project', '--allowedTools', 'a,b', '--max-turns', '7', '--max-budget-usd', '1.5',
+      '--append-system-prompt', `Be brief. ${CLAUDE_CHROME.systemNote}`, '--chrome', '--resume', 'session-a', '--', 'Apply',
+    ],
+    timeoutMs: 60_000,
+  })
+})
+
+test('Claude Code names its file tools, tool-server tools and browser tools', () => {
+  expect(claudeCode.headless.toolNames!.files).toEqual(['Read', 'Write', 'Edit', 'Glob'])
+  expect(claudeCode.headless.toolNames!.toolServer('jobduck', 'record_application')).toBe('mcp__jobduck__record_application')
+  expect(browserOption(claudeCode).id).toBe('chrome')
+  expect(browserOption(claudeCode).tools).toContain('mcp__claude-in-chrome__tabs_create_mcp')
+})
+
+const claudeResult = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+  type: 'result', subtype: 'success', session_id: 's-1', result: 'done', total_cost_usd: 0.25, num_turns: 3, is_error: false,
+  ...overrides,
+})
+
+test('Claude Code reads the result text, cost, session, turns and the reported skills and tool servers', () => {
+  const read = claudeCode.headless.readResult!
+  expect(read(claudeResult())).toEqual({
+    sessionId: 's-1', resultText: 'done', costUsd: 0.25, numTurns: 3, isError: false, stopReason: 'completed',
+  })
+  const init = { type: 'system', subtype: 'init', skills: ['jobduck-apply'], mcp_servers: [{ name: 'jobduck', status: 'connected' }] }
+  expect(read(`[${JSON.stringify(init)},${claudeResult()}]`).init).toEqual({
+    skills: ['jobduck-apply'], mcpServers: [{ name: 'jobduck', status: 'connected' }],
+  })
+  expect(() => read('not json')).toThrow('did not print JSON')
+  expect(() => read(JSON.stringify({ type: 'system' }))).toThrow('no result message')
+})
+
+test('Claude Code maps why the session stopped to a vendor-neutral reason', () => {
+  const read = claudeCode.headless.readResult!
+  expect(read(claudeResult({ subtype: CLAUDE_COST_CAP_SUBTYPE, is_error: true })).stopReason).toBe('cost_cap')
+  expect(read(claudeResult({ subtype: CLAUDE_TURN_LIMIT_SUBTYPE, is_error: true })).stopReason).toBe('turn_limit')
+  expect(read(claudeResult({ subtype: 'error_during_execution', is_error: true })).stopReason).toBe('error')
+})
+
+test('Codex and Gemini declare every field but the prompt unsupported, and a request using them builds no command', () => {
+  for (const adapter of [codex, gemini]) {
+    expect(adapter.headless.supports).toEqual(['prompt'])
+    expect(adapter.headless.readResult).toBeNull()
+    expect(adapter.headless.toolNames).toBeNull()
+    expect(adapter.browse).toBeNull()
+    expect(unsupportedFields(adapter, FULL_REQUEST).sort()).toEqual(REQUEST_FIELDS.filter((field) => field !== 'prompt').sort())
+    expect(headlessCommand(adapter, { prompt: 'x', maxTurns: 3 })).toEqual({ ok: false, unsupported: ['maxTurns'] })
+    expect(headlessCommand(adapter, { prompt: 'x' })).toEqual({ ok: true, command: adapter.headless.command({ prompt: 'x' }) })
+    expect(() => browserOption(adapter)).toThrow('unknown browser')
+  }
+})
+
+test('a browser option the adapter does not list is reported unsupported', () => {
+  expect(headlessCommand(claudeCode, { prompt: 'x', browser: 'playwright' })).toEqual({ ok: false, unsupported: ['browser'] })
+  expect(() => browserOption(claudeCode, 'playwright')).toThrow('unknown browser "playwright"')
+})
+
 const SRC = resolve(import.meta.dir, '..', 'src')
 const SCRIPTS = resolve(import.meta.dir, '..', 'scripts')
+const EVALS = resolve(import.meta.dir, '..', 'test-sites', 'evals')
 const ADAPTERS_DIR = join(SRC, 'adapters')
 const SHARED_ADAPTER_DIRS = new Set(['common'])
 const VENDOR_DIRS = readdirSync(ADAPTERS_DIR, { withFileTypes: true })
@@ -286,7 +374,7 @@ test('no vendor folder imports another vendor folder or the registry', () => {
 })
 
 test('outside src/adapters/ no file imports a vendor folder or names a vendor id', () => {
-  const files = [...sourceFiles(SRC), ...sourceFiles(SCRIPTS)]
+  const files = [...sourceFiles(SRC), ...sourceFiles(SCRIPTS), ...sourceFiles(EVALS)]
     .filter((file) => !isInside(file, ADAPTERS_DIR) && !isInside(file, BUILT_DASHBOARD) && file !== VENDOR_CHAT_EXCEPTION)
   const idLiteral = new RegExp(`(['"\`])(?:${HOST_IDS.join('|')})\\1`)
   const offenders: string[] = []
@@ -295,5 +383,28 @@ test('outside src/adapters/ no file imports a vendor folder or names a vendor id
     if (idLiteral.test(readFileSync(file, 'utf8'))) offenders.push(`${relative(SRC, file)} names a vendor id`)
   }
   expect(files.length).toBeGreaterThan(0)
+  expect(files.some((file) => isInside(file, EVALS))).toBe(true)
+  expect(offenders).toEqual([])
+})
+
+const CLAUDE_HEADLESS_LITERALS = [
+  CLAUDE_BINARY, ...Object.values(CLAUDE_FLAGS), CLAUDE_ISOLATED_SETTING_SOURCES, ...CLAUDE_FILE_TOOLS, CLAUDE_COST_CAP_SUBTYPE,
+  CLAUDE_TURN_LIMIT_SUBTYPE, CLAUDE_CHROME.id, ...CLAUDE_CHROME.argv, ...CLAUDE_CHROME.tools,
+]
+const SAMPLE_SERVER = 'server'
+const sampleToolName = claudeCode.headless.toolNames!.toolServer(SAMPLE_SERVER, 'tool')
+const TOOL_SERVER_TOOL_PREFIX = sampleToolName.slice(0, sampleToolName.indexOf(SAMPLE_SERVER))
+const quoted = (value: string) => new RegExp(`(['"\`])${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`)
+
+test('test-sites/evals names no Claude Code binary, flag, setting, subtype, browser option or tool name', () => {
+  const offenders: string[] = []
+  for (const file of sourceFiles(EVALS)) {
+    const text = readFileSync(file, 'utf8')
+    for (const literal of CLAUDE_HEADLESS_LITERALS) {
+      if (quoted(literal).test(text)) offenders.push(`${relative(EVALS, file)} names ${literal}`)
+    }
+    if (text.includes(TOOL_SERVER_TOOL_PREFIX)) offenders.push(`${relative(EVALS, file)} builds tool names with ${TOOL_SERVER_TOOL_PREFIX}`)
+    for (const target of relativeImports(file)) if (vendorOf(target)) offenders.push(imports(file, target))
+  }
   expect(offenders).toEqual([])
 })

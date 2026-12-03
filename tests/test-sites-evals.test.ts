@@ -14,10 +14,11 @@ import { createMemoryStore } from '../test-sites/engine/store'
 import type { FlowEvent, GateKind, Submission } from '../test-sites/engine/types'
 import { CLAUDE_COST_CAP_SUBTYPE as HOST_BUDGET_EXCEEDED_SUBTYPE, claudeCode } from '../src/adapters/claude-code'
 import { browserOption } from '../src/adapters/headless'
+import type { HostAdapter } from '../src/adapters/host-adapter'
 import { EVAL_CASES } from '../test-sites/evals/cases'
 import { type Observation, grade, gradeExpectation } from '../test-sites/evals/grade'
-import { type Spawn, hostArgv, parseHostOutput, runConversation } from '../test-sites/evals/host'
-import { parseEvalFlags, runEvals, selectCases } from '../test-sites/evals/main'
+import { type Spawn, hostArgv, missingForCase, parseHostOutput, runConversation } from '../test-sites/evals/host'
+import { casesForHost, parseEvalFlags, runEvals, selectCases } from '../test-sites/evals/main'
 import {
   BILLING_LINES, MISSING_KEY_MESSAGE, MissingKeyError, type SecretId, type SecretStore, resolveBilling,
 } from '../test-sites/evals/credentials'
@@ -954,5 +955,103 @@ describe('eval key command', () => {
     expect(await runKeyCommand([], deps)).not.toBe(0)
     expect(store.calls).toEqual([])
     expect(output).toEqual([KEY_ABORTED_MESSAGE])
+  })
+})
+
+describe('cases on a host that lacks a capability', () => {
+  const ONE_TURN_CASE = 'apply-stepwise-stops-at-email-code'
+  const TWO_TURN_CASE = 'apply-brightform-after-approval'
+  const FAKE_HOST_ID = 'fake-host'
+  const promptOnlyHost: HostAdapter = {
+    ...claudeCode, id: FAKE_HOST_ID, label: 'Fake Host', capabilities: ['headless'], browse: null,
+    headless: { supports: ['prompt'], command: ({ prompt }) => ({ argv: [FAKE_HOST_ID, prompt] }), readResult: null, toolNames: null },
+  }
+  const noResumeHost: HostAdapter = {
+    ...claudeCode,
+    headless: { ...claudeCode.headless, supports: claudeCode.headless.supports.filter((field) => field !== 'resumeSessionId') },
+  }
+  const byName = (names: string[]) => parseCases(EVAL_CASES).filter((evalCase) => names.includes(evalCase.name))
+  let tempRoot: string
+  let savedHome: string | undefined
+
+  beforeEach(() => {
+    tempRoot = mkdtempSync(join(tmpdir(), 'jobduck-eval-host-'))
+    savedHome = process.env.HOME
+    process.env.HOME = tempRoot
+  })
+
+  afterEach(() => {
+    process.env.HOME = savedHome
+    rmSync(tempRoot, { recursive: true, force: true })
+  })
+
+  function harness(adapter: HostAdapter) {
+    const spawned: string[][] = []
+    const output: string[] = []
+    const reportDir = join(tempRoot, 'reports')
+    const sandboxRoot = join(tempRoot, 'sandboxes')
+    mkdirSync(sandboxRoot)
+    const spawn: Spawn = async (argv) => {
+      spawned.push(argv)
+      const reply = { type: 'result', subtype: 'success', session_id: 's', result: 'Stopped.', total_cost_usd: 0, num_turns: 1 }
+      return { exitCode: 0, stdout: JSON.stringify(reply), stderr: '' }
+    }
+    const store = fakeStore(FICTIONAL_KEY)
+    const deps = {
+      store, spawn, env: {}, reportDir, publicDir: tempRoot, tempRoot: sandboxRoot, adapterById: () => adapter,
+      log: (line: string) => output.push(line), error: (line: string) => output.push(line), prepare: () => {},
+    }
+    const report = () => JSON.parse(readFileSync(join(reportDir, readdirSync(reportDir)[0]!), 'utf8')) as EvalReport
+    return { spawned, output, deps, store, report }
+  }
+
+  test('Claude Code lacks nothing any case needs', () => {
+    for (const evalCase of parseCases(EVAL_CASES)) expect(missingForCase(claudeCode, evalCase.turns.length, 'chrome')).toEqual([])
+  })
+
+  test('every case is skipped on a host with neither browse nor a readable result, once per run', () => {
+    const cases = parseCases(EVAL_CASES)
+    const { runnable, unsupported } = casesForHost(cases, promptOnlyHost, undefined, 2)
+    expect(runnable).toEqual([])
+    expect(unsupported).toHaveLength(cases.length * 2)
+    expect(unsupported[0]).toMatchObject({ name: cases[0]!.name, run: 1, skipped: 'unsupported', host: FAKE_HOST_ID })
+    expect(unsupported[0]!.missing).toEqual(expect.arrayContaining(['browse', 'structuredResult', 'allowedTools', 'maxTurns']))
+  })
+
+  test('only the cases needing the missing option are skipped', () => {
+    const { runnable, unsupported } = casesForHost(byName([ONE_TURN_CASE, TWO_TURN_CASE]), noResumeHost, 'chrome', 1)
+    expect(runnable.map((evalCase) => evalCase.name)).toEqual([ONE_TURN_CASE])
+    expect(unsupported).toEqual([{
+      name: TWO_TURN_CASE, skill: 'apply', sites: ['brightform'], run: 1, skipped: 'unsupported', host: claudeCode.id,
+      missing: ['resumeSessionId'],
+    }])
+  })
+
+  test('a run on a host that can run no case starts no session, reads no key and fails with the skips', async () => {
+    const { spawned, output, deps, store } = harness(promptOnlyHost)
+    expect(parseEvalFlags(['--dry-run'], () => promptOnlyHost).browser).toBeUndefined()
+    expect(await runEvals(['--case', ONE_TURN_CASE, '--max-total-usd', '10'], deps)).not.toBe(0)
+    expect(spawned).toEqual([])
+    expect(store.calls).toEqual([])
+    expect(output.join('\n')).toContain(`SKIP (unsupported on ${FAKE_HOST_ID}: `)
+    expect(output.join('\n')).not.toContain('PASS')
+  })
+
+  test('a skipped case is in the report and the run fails while the supported case runs', async () => {
+    const { spawned, deps, report } = harness(noResumeHost)
+    expect(await runEvals(['--case', TWO_TURN_CASE, '--case', ONE_TURN_CASE, '--max-total-usd', '10'], deps)).not.toBe(0)
+    expect(spawned).toHaveLength(1)
+    const saved = report()
+    expect(saved.runs.map((run) => run.name)).toEqual([ONE_TURN_CASE])
+    expect(saved.skipped).toEqual([expect.objectContaining({ name: TWO_TURN_CASE, skipped: 'unsupported', missing: ['resumeSessionId'] })])
+    expect(saved).toMatchObject({ host: claudeCode.id, browser: 'chrome' })
+  })
+
+  test('the dry run lists the skipped cases apart from the ones it would run', async () => {
+    const { output, deps } = harness(noResumeHost)
+    expect(await runEvals(['--dry-run', '--case', TWO_TURN_CASE, '--case', ONE_TURN_CASE], deps)).toBe(0)
+    const text = output.join('\n')
+    expect(text).toContain('1 case(s) x 1 run(s)')
+    expect(text).toContain(`SKIP (unsupported on ${claudeCode.id}: resumeSessionId)`)
   })
 })
