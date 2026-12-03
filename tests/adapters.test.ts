@@ -8,13 +8,15 @@ import {
   BROWSER_SITE_PERMISSION_STEP, CLAUDE_BINARY, CLAUDE_CHROME, CLAUDE_COST_CAP_SUBTYPE, CLAUDE_FILE_TOOLS, CLAUDE_FLAGS,
   CLAUDE_ISOLATED_SETTING_SOURCES, CLAUDE_MODELS, CLAUDE_TURN_LIMIT_SUBTYPE, claudeCode,
 } from '../src/adapters/claude-code'
+import { TOOL_SERVER_NAME } from '../src/adapters/common/tool-server'
 import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
 import { mergeAgentsMd } from '../src/adapters/common/agents-file'
 import { unifiedDiff } from '../src/adapters/common/diff'
 import { skillFrontMatter } from '../src/adapters/common/skills'
 import { gemini } from '../src/adapters/gemini'
-import { browserOption, headlessCommand, unsupportedFields } from '../src/adapters/headless'
-import type { Capability, HeadlessField, HeadlessRequest, HostContext } from '../src/adapters/host-adapter'
+import { browserOption, headlessCommand, streamedCommand, unsupportedFields } from '../src/adapters/headless'
+import type { Capability, HeadlessField, HeadlessRequest, HostContext, SessionEvent, StreamedRequest } from '../src/adapters/host-adapter'
+import type { SessionEvent as ChatSessionEvent } from '../src/dashboard/agent'
 import {
   FALLBACK_HOST_ID, HOST_IDS, adapterById, allAdapters, defaultHostId, detectedAdapters,
 } from '../src/adapters/registry'
@@ -329,6 +331,64 @@ test('a browser option the adapter does not list is reported unsupported', () =>
   expect(() => browserOption(claudeCode, 'playwright')).toThrow('unknown browser "playwright"')
 })
 
+type Assert<T extends true> = T
+export type SessionEventsFitTheChat = Assert<SessionEvent extends ChatSessionEvent ? true : false>
+
+const STREAMED_REQUEST: StreamedRequest = {
+  prompt: 'Augment my Acme role.', promptOnStdin: true, modelTier: 'large', neverAsk: true, isolateSettings: true,
+  toolServers: { [TOOL_SERVER_NAME]: { command: 'jobduck', args: ['mcp'] } }, builtInTools: [], allowedTools: ['a', 'b'],
+  systemNote: 'Be brief.', resumeSessionId: 'session-a',
+}
+
+test('the streamed run is an optional part: Claude Code provides it, Codex and Gemini declare it missing', () => {
+  expect(claudeCode.headless.streamed).not.toBeNull()
+  expect(claudeCode.headless.streamed!.binary).toBe(CLAUDE_BINARY)
+  for (const adapter of [codex, gemini]) {
+    expect(adapter.headless.streamed).toBeNull()
+    expect(() => streamedCommand(adapter, { prompt: 'x' })).toThrow(`${adapter.label} has no streamed headless run`)
+  }
+})
+
+test('Claude Code builds the streamed command with the prompt on stdin and the large-tier model', () => {
+  const built = streamedCommand(claudeCode, STREAMED_REQUEST)
+  if (!built.ok) throw new Error(`unsupported: ${built.unsupported.join(', ')}`)
+  expect(built.command).toEqual({
+    argv: [
+      'claude', '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--model', CLAUDE_MODELS.large,
+      '--permission-mode', 'dontAsk', '--setting-sources', 'project', '--strict-mcp-config',
+      '--mcp-config', JSON.stringify({ mcpServers: STREAMED_REQUEST.toolServers }), '--tools', '', '--allowedTools', 'a,b',
+      '--append-system-prompt', 'Be brief.', '--resume', 'session-a',
+    ],
+    stdin: 'Augment my Acme role.',
+  })
+})
+
+test('Claude Code puts the streamed prompt after the options when it is not on stdin', () => {
+  expect(claudeCode.headless.streamed!.command({ prompt: 'x' })).toEqual({
+    argv: ['claude', '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--', 'x'],
+  })
+})
+
+test('a streamed request with a field the streamed run does not support builds no command', () => {
+  expect(streamedCommand(claudeCode, { prompt: 'x', maxTurns: 3, browser: CLAUDE_CHROME.id })).toEqual({
+    ok: false, unsupported: ['maxTurns', 'browser'],
+  })
+})
+
+test('Claude Code reads stream lines into vendor-neutral session events with the tool server prefix removed', () => {
+  const read = (value: unknown) => claudeCode.headless.streamed!.readLine(JSON.stringify(value), TOOL_SERVER_NAME)
+  const tool = (name: string) => claudeCode.headless.toolNames!.toolServer(TOOL_SERVER_NAME, name)
+  expect(read({ type: 'system', subtype: 'init', session_id: 's-1' })).toEqual([{ type: 'session', sessionId: 's-1' }])
+  expect(read({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hi' } } }))
+    .toEqual([{ type: 'text', text: 'Hi' }])
+  expect(read({ type: 'assistant', message: { content: [{ type: 'tool_use', name: tool('get_profile') }] } }))
+    .toEqual([{ type: 'tool', name: 'get_profile' }])
+  expect(read({ type: 'result', is_error: true, session_id: 's-1', permission_denials: [{ tool_name: tool('get_profile') }, { tool_name: 'Bash' }] }))
+    .toEqual([{ type: 'done', sessionId: 's-1', denials: ['get_profile', 'Bash'], isError: true }])
+  expect(claudeCode.headless.streamed!.readLine('not json', TOOL_SERVER_NAME)).toBeNull()
+  expect(read({ type: 'user' })).toBeNull()
+})
+
 const SRC = resolve(import.meta.dir, '..', 'src')
 const SCRIPTS = resolve(import.meta.dir, '..', 'scripts')
 const EVALS = resolve(import.meta.dir, '..', 'test-sites', 'evals')
@@ -338,7 +398,7 @@ const VENDOR_DIRS = readdirSync(ADAPTERS_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory() && !SHARED_ADAPTER_DIRS.has(entry.name))
   .map((entry) => join(ADAPTERS_DIR, entry.name))
 const REGISTRY = join(ADAPTERS_DIR, 'registry')
-const VENDOR_CHAT_EXCEPTION = join(SRC, 'dashboard', 'agent.ts')
+const ADAPTER_FREE_DIRS = [join(SRC, 'dashboard'), join(SRC, 'mcp')]
 const BUILT_DASHBOARD = join(SRC, 'dashboard', 'public')
 
 function sourceFiles(dir: string): string[] {
@@ -375,7 +435,7 @@ test('no vendor folder imports another vendor folder or the registry', () => {
 
 test('outside src/adapters/ no file imports a vendor folder or names a vendor id', () => {
   const files = [...sourceFiles(SRC), ...sourceFiles(SCRIPTS), ...sourceFiles(EVALS)]
-    .filter((file) => !isInside(file, ADAPTERS_DIR) && !isInside(file, BUILT_DASHBOARD) && file !== VENDOR_CHAT_EXCEPTION)
+    .filter((file) => !isInside(file, ADAPTERS_DIR) && !isInside(file, BUILT_DASHBOARD))
   const idLiteral = new RegExp(`(['"\`])(?:${HOST_IDS.join('|')})\\1`)
   const offenders: string[] = []
   for (const file of files) {
@@ -384,6 +444,14 @@ test('outside src/adapters/ no file imports a vendor folder or names a vendor id
   }
   expect(files.length).toBeGreaterThan(0)
   expect(files.some((file) => isInside(file, EVALS))).toBe(true)
+  expect(offenders).toEqual([])
+})
+
+test('no file under src/dashboard/ or src/mcp/ imports from src/adapters/', () => {
+  const files = ADAPTER_FREE_DIRS.flatMap(sourceFiles)
+  const offenders = files.flatMap((file) =>
+    relativeImports(file).filter((target) => isInside(target, ADAPTERS_DIR)).map((target) => imports(file, target)))
+  expect(files.length).toBeGreaterThan(0)
   expect(offenders).toEqual([])
 })
 
