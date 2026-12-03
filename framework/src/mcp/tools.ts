@@ -423,6 +423,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'pending_reason, which any later status clears. Statuses only move forward (saved/pending, applied, '
       + 'interviewing, offered, then a closed status): a backwards move, a repeat of the current status, a second '
       + 'applied or any change to a closed application is refused; the user undoes a wrong entry in the dashboard. '
+      + 'The one repeat allowed is of saved or pending with a note, which keeps the status and records the note, '
+      + 'such as the reason a saved posting is held; a pending repeat may also replace the pending_reason. '
       + 'Pass date when the change happened on another day than today.',
     inputSchema: z.object({
       id: z.number().int().positive(),

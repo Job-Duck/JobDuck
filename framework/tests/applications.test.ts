@@ -124,6 +124,34 @@ test('setStatus appends its note to the application note in order and keeps it o
   expect(setStatus(db, withNote.id, 'applied', { note: 'Approval: ok' }).note).toBe('full note\nApproval: ok')
 })
 
+test('setStatus repeats saved with a note: keeps the status, appends the note and logs one event', () => {
+  const app = createApplication(db, { postingId: posting().id, status: 'saved', note: 'shortlisted' })
+  const held = setStatus(db, app.id, 'saved', { note: 'Held: needs sponsorship' })
+  expect(held).toMatchObject({ status: 'saved', applied_at: null, note: 'shortlisted\nHeld: needs sponsorship' })
+  const events = listEvents(db, app.id)
+  expect(events).toHaveLength(2)
+  expect(events[1]).toMatchObject({ from_status: 'saved', to_status: 'saved', note: 'Held: needs sponsorship' })
+})
+
+test('setStatus repeats pending with a note and replaces the pending_reason', () => {
+  const app = createApplication(db, { postingId: posting().id, status: 'pending', pendingReason: 'Answer the visa question.' })
+  const held = setStatus(db, app.id, 'pending', { note: 'Site cannot refer the user', pendingReason: 'Apply by email.' })
+  expect(held).toMatchObject({ status: 'pending', pending_reason: 'Apply by email.', note: 'Site cannot refer the user' })
+  expect(listEvents(db, app.id).at(-1)).toMatchObject({ from_status: 'pending', to_status: 'pending', note: 'Site cannot refer the user' })
+})
+
+test('setStatus refuses a saved repeat without a note and any repeat of a submitted status', () => {
+  const app = createApplication(db, { postingId: posting().id, status: 'saved' })
+  expect(() => setStatus(db, app.id, 'saved')).toThrow(`application ${app.id} is already saved`)
+  expect(() => setStatus(db, app.id, 'saved', { note: '  ' })).toThrow(`application ${app.id} is already saved`)
+  setStatus(db, app.id, 'applied')
+  expect(() => setStatus(db, app.id, 'applied', { note: 'again' })).toThrow(`application ${app.id} is already applied`)
+  expect(() => setStatus(db, app.id, 'saved', { note: 'back' })).toThrow('back from applied to saved')
+  setStatus(db, app.id, 'interviewing')
+  expect(() => setStatus(db, app.id, 'interviewing', { note: 'again' })).toThrow(`application ${app.id} is already interviewing`)
+  expect(listEvents(db, app.id)).toHaveLength(3)
+})
+
 const seedPostings = (count: number) => {
   const base = Date.parse('2026-01-01T00:00:00.000Z')
   for (let i = 0; i < count; i++) {

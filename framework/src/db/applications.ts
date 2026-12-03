@@ -131,10 +131,13 @@ const latestEventId = (db: Db, applicationId: number, status?: ApplicationStatus
       WHERE application_id = ? AND kind IS NULL AND (? IS NULL OR to_status = ?)`),
     applicationId, status ?? null, status ?? null)?.id ?? null
 
-function checkForward(db: Db, current: Application, target: ApplicationStatus): void {
+function checkForward(db: Db, current: Application, target: ApplicationStatus, note: string | undefined): void {
   const { id, status } = current
   if (isTerminal(status)) throw new Error(`application ${id} is closed (${status}); undo its latest entry instead`)
-  if (target === status && target !== 'pending') throw new Error(`application ${id} is already ${status}`)
+  const noteOnlyRepeat = isUnsubmitted(status) && note !== undefined && note.trim() !== ''
+  if (target === status && target !== 'pending' && !noteOnlyRepeat) {
+    throw new Error(`application ${id} is already ${status}; only a saved or pending one takes a repeat, with a note`)
+  }
   if (STATUS_RANK[target] < STATUS_RANK[status]) {
     throw new Error(`cannot move application ${id} back from ${status} to ${target}; undo the later entry instead`)
   }
@@ -185,7 +188,7 @@ export function setStatus(db: Db, id: number, status: ApplicationStatus, options
   return transaction(db, () => {
     const current = getApplication(db, id)
     if (!current) throw new Error(`application ${id} not found`)
-    checkForward(db, current, status)
+    checkForward(db, current, status, options.note)
     const now = nowIso()
     const terminal = isTerminal(status)
     const appliedAt = current.applied_at ?? (isUnsubmitted(status) ? null : (occurredAt ?? now))
