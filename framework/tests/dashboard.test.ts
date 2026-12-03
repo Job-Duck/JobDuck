@@ -414,28 +414,26 @@ test('/api/outcomes returns candidates as an array', async () => {
   expect(Object.fromEntries(body.map((row) => [row.message_id, row.candidates]))).toEqual({ c1: candidates, c2: [] })
 })
 
-test('profile: GET shows template sections empty, PUT saves and a stale revision gets 409', async () => {
+test('profile: GET reads the database fields, PUT saves and a stale revision gets 409', async () => {
   const first = await get('/api/profile')
   expect(first.res.status).toBe(200)
-  expect(first.body.front_matter.name).toBe('')
-  const summary = first.body.sections.find((s: Json) => s.title === 'Summary')
-  expect(summary).toMatchObject({ content: '', standard: true })
-  expect(summary.hint).toContain('Two or three sentences')
+  expect(Object.keys(first.body).sort()).toEqual(['fields', 'missing_fields', 'revision'])
+  expect(first.body.fields.name).toBe('')
+  expect(first.body.fields.summary).toBe('')
 
   const saved = await mutate('PUT', '/api/profile', {
-    front_matter: { name: '<your name>' }, sections: { Summary: 'Builds at Acme.' }, revision: first.body.revision,
+    fields: { name: '<your name>', summary: 'Builds at Acme.' }, revision: first.body.revision,
   })
   expect(saved.res.status).toBe(200)
-  expect(saved.body.front_matter.name).toBe('<your name>')
-  expect(saved.body.sections.find((s: Json) => s.title === 'Summary').content).toBe('Builds at Acme.')
+  expect(saved.body.fields).toMatchObject({ name: '<your name>', summary: 'Builds at Acme.' })
   expect(saved.body.revision).not.toBe(first.body.revision)
 
-  const stale = await mutate('PUT', '/api/profile', { front_matter: { name: 'x' }, revision: first.body.revision })
+  const stale = await mutate('PUT', '/api/profile', { fields: { name: 'x' }, revision: first.body.revision })
   expect(stale.res.status).toBe(409)
-  const bad = await mutate('PUT', '/api/profile', { front_matter: { nickname: 'x' } })
+  const bad = await mutate('PUT', '/api/profile', { fields: { nickname: 'x' } })
   expect(bad.res.status).toBe(400)
   expect(bad.body.error).toContain('nickname')
-  expect((await get('/api/profile')).body.front_matter.name).toBe('<your name>')
+  expect((await get('/api/profile')).body.fields.name).toBe('<your name>')
 })
 
 test('permissions: PUT saves, rejects unknown keys and stale revisions, and needs the dashboard header', async () => {
@@ -471,32 +469,28 @@ test('/api/sync reports an unconfigured sync, and Sync now needs the dashboard h
   expect(now.body.error).toContain('not configured')
 })
 
-test('wizard payloads save Career DNA, targets and modules through PUT /api/profile and /api/permissions', () => {
+test('wizard payloads save targets and modules through PUT /api/profile and /api/permissions', () => {
   const ctx = { db, home: box.home }
   const call = (method: string, path: string, body?: unknown) =>
     handleApi(ctx, { method, path, query: new URLSearchParams(), body }) as { status: number; body: Json }
 
-  const dna = '- Builder or Optimizer: 20/100, leans 0 → 1 Builder (0 = 0 → 1 Builder, 100 = 1 → 100 Optimizer)\n- Team size: Small teams'
   const first = call('GET', '/api/profile')
   const quiz = call('PUT', '/api/profile', {
-    front_matter: { work_modes: ['remote'], company_stages: ['startup'] },
-    sections: { 'Career DNA': dna },
+    fields: { work_modes: ['remote'], company_stages: ['startup'] },
     revision: first.body.revision,
   })
   expect(quiz.status).toBe(200)
   const targets = call('PUT', '/api/profile', {
-    front_matter: { target_titles: ['Software Engineer'], locations: ['Remote'], seniority: ['senior'], pay_floor: 120000 },
-    sections: {},
+    fields: { target_titles: ['Software Engineer'], locations: ['Remote'], seniority: ['senior'], pay_floor: 120000 },
     revision: quiz.body.revision,
   })
   expect(targets.status).toBe(200)
 
   const profile = call('GET', '/api/profile').body
-  expect(profile.front_matter).toMatchObject({
+  expect(profile.fields).toMatchObject({
     work_modes: ['remote'], company_stages: ['startup'], target_titles: ['Software Engineer'],
     locations: ['Remote'], seniority: ['senior'], pay_floor: 120000,
   })
-  expect(profile.sections.find((section: Json) => section.title === 'Career DNA').content).toBe(dna)
 
   const current = call('GET', '/api/permissions').body
   const permissions = structuredClone(current.permissions)

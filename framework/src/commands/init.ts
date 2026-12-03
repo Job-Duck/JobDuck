@@ -3,6 +3,7 @@ import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import type { DashboardView } from '../dashboard/server'
 import { openDb } from '../db/client'
+import { importLegacyProfile } from '../db/profile-migration'
 import { migrate, pendingMigrations } from '../db/migrate'
 import {
   type FileChange, type Host, type HostContext, allHosts, hostById, isWorkspaceLocal, userHomeOf,
@@ -222,6 +223,7 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
   let applied: number[]
   try {
     applied = migrate(db)
+    importLegacyProfile(db, home)
   } finally {
     db.close()
   }

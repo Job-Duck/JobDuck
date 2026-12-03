@@ -135,7 +135,7 @@ test('init in a dedicated folder keeps the home and every host config in the wor
   expect(code).toBe(0)
   expect(readdirSync(box.userHome)).toEqual([])
   expect(existsSync(box.home)).toBe(false)
-  for (const file of ['jobduck.db', 'profile.md', 'permissions.toml', 'skills']) expect(existsSync(join(home, file))).toBe(true)
+  for (const file of ['jobduck.db', 'permissions.toml', 'skills']) expect(existsSync(join(home, file))).toBe(true)
   expect(readFileSync(join(home, '.gitignore'), 'utf8')).toBe('*\n')
   expect(lines).toContain('Job Duck home: .jobduck')
   expect(lines).toContain(CODEX_TRUST_NOTE)
