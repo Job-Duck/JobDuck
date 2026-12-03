@@ -28,7 +28,7 @@ flowchart LR
 ```
 
 | Order | Page | What it settles |
-|---|---|---|
+| --- | --- | --- |
 | 1 | [PRINCIPLES.md](PRINCIPLES.md) | The rules every other page follows |
 | 2 | [STRUCTURE.md](STRUCTURE.md) | The parts, the repo layout and which part may depend on which |
 | 3 | [ADAPTERS.md](ADAPTERS.md) | How Job Duck fits a host, and how a new vendor is added |
@@ -42,7 +42,7 @@ flowchart LR
 One word per thing, in every page, skill, tool description and message.
 
 | Word | Meaning |
-|---|---|
+| --- | --- |
 | **User** | The person looking for a job. In this repo's own workflow, the same person is "the Human". |
 | **Host** | The agent program the user runs: Claude Code today; others through an adapter. |
 | **Agent** | The host's model at work in the user's workspace, following a skill. |

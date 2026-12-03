@@ -12,7 +12,7 @@ flowchart TD
 ## 1. Three layers, by cost
 
 | Layer | Proves | Runs | Costs |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Unit tests | The engine, the tools, the commands, the dashboard's API and components | On every push, and at every task's close | Nothing |
 | Test sites | That the sites themselves behave as designed | With the unit tests | Nothing |
 | Skill evaluations | That an agent following a skill does the right thing on those sites | On demand, with the Human's go-ahead | Model usage |

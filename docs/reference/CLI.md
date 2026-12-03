@@ -14,7 +14,7 @@ flowchart LR
 ## 1. Every command, at a glance
 
 | Command | Does |
-|---|---|
+| --- | --- |
 | `jobduck init` | Makes the current folder a workspace: the Job Duck home, the store, `permissions.toml`, the folders, and the host's skills and tool server |
 | `jobduck doctor` | Checks the workspace and says how to fix each problem |
 | `jobduck dashboard` | Starts the dashboard on this machine and opens it |
@@ -37,7 +37,7 @@ Planned (issue: Define the job hunting workflow): `jobduck sync` is removed. Pla
 - **Edge case.** A command is run outside a workspace. It says so and names `jobduck init`; it never searches parent folders and guesses.
 
 | Option | On | Does |
-|---|---|---|
+| --- | --- | --- |
 | `--help` | Every command | Prints the command's usage |
 | `--version` | `jobduck` | Prints the build's version |
 | `--json` | Commands that report | Prints the report as JSON, for scripts |
@@ -47,7 +47,7 @@ Planned (issue: Define the job hunting workflow): `jobduck sync` is removed. Pla
 **`jobduck init` sets up a workspace for one host and changes nothing it finds already there.**
 
 | Option | Does |
-|---|---|
+| --- | --- |
 | `--host <id>` | The host to set up for. Without it, the one host found on the machine is used |
 
 - **Example.** In an empty folder with Claude Code installed, `jobduck init` ends by naming the next step: open the host here and say "set up Job Duck".
@@ -63,7 +63,7 @@ Planned (issue: Define the job hunting workflow): `jobduck sync` is removed. Pla
 ## 5. dashboard
 
 | Option | Does |
-|---|---|
+| --- | --- |
 | `--port <n>` | The port to serve on. Without it, a free one is chosen |
 | `--no-open` | Starts the server without opening a browser |
 
@@ -73,7 +73,7 @@ Planned (issue: Define the job hunting workflow): `jobduck sync` is removed. Pla
 ## 6. schedule
 
 | Option | On | Does |
-|---|---|---|
+| --- | --- | --- |
 | `--time <HH:MM>` | `install` | The local time of the daily run; written to the settings |
 | `--dry-run` | `run` | Prints the sessions a run would start and the applications apply would receive; starts nothing |
 
@@ -83,7 +83,7 @@ Planned (issue: Define the job hunting workflow): `jobduck sync` is removed. Pla
 ## 7. upgrade
 
 | Option | Does |
-|---|---|
+| --- | --- |
 | `[version]` | A specific version. Without it, the newest on the workspace's channel |
 | `--channel <stable\|dev>` | Switches the channel, then upgrades |
 

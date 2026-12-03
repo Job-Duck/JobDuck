@@ -31,7 +31,7 @@ flowchart LR
 **A posting that plainly fails a filter is dropped from the result list without being opened.**
 
 | Hard filter | Dropped when |
-|---|---|
+| --- | --- |
 | Title | It is outside the target titles and seniority |
 | Location and mode | It is outside the profile's locations and modes, and relocation is no |
 | Pay | Its stated top is under the floor |

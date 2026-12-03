@@ -7,7 +7,7 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 ## 1. Identity
 
 | Field | Type | Required | Used by |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `name` | Text | For apply | cv, apply |
 | `email` | Email | For apply | cv, apply |
 | `phone` | Phone | No | cv, apply |
@@ -19,7 +19,7 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 ## 2. Eligibility
 
 | Field | Type | Required | Used by |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `work_authorization` | Text: the user's status, in their words | Yes | find, apply |
 | `sponsorship_required` | Yes or no | Yes | find, apply |
 | `sponsorship_required_future` | Yes or no | Yes | find, apply |
@@ -38,7 +38,7 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 ## 3. Search
 
 | Field | Type | Required | Used by |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `target_titles` | List | For find | cv, find |
 | `seniority` | Any of: intern, junior, mid, senior, staff, principal, manager | No | find |
 | `match_strictness` | `strict`, `balanced`, `broad`; default `balanced` | No | find |
@@ -61,7 +61,7 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 The user's standing answers to questions forms often ask.
 
 | Field | Type | Required | Used by |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `answers.heard_about_us` | Text | For apply | apply |
 | `answers.worked_here_before` | Records: `company`, `detail` | No | apply |
 | `answers.referrals` | Records: `company`, `name` | No | apply |
@@ -77,7 +77,7 @@ The user's standing answers to questions forms often ask.
 ## 5. History
 
 | Field | Type | Required | Used by |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `summary` | Text | No | cv, apply, interview |
 | `career_dna` | Text: what the user wants from their next role | No | find |
 | `experience` | Records: `company`, `title`, `start`, `end`, `location`, `highlights` | For cv | cv, apply, interview |
@@ -92,7 +92,7 @@ The user's standing answers to questions forms often ask.
 Small, reviewed statements about the user's work. They have their own table and tools, not a field.
 
 | Part | Holds |
-|---|---|
+| --- | --- |
 | Statement | One claim, in a sentence |
 | Source | The experience or project it comes from |
 | State | Proposed, accepted or archived |
@@ -103,7 +103,7 @@ Small, reviewed statements about the user's work. They have their own table and 
 ## 7. CVs
 
 | Field | Type | Required | Used by |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `cv_files` | Records: `match` (a job title pattern), `path` (a file in `cv/original/`) | For apply | apply |
 
 - **Example.** `match = "forward deployed"` points at one PDF. A posting with that title uploads it.

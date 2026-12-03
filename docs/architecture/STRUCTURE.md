@@ -48,7 +48,7 @@ JobDuck/
 **The engine is split by what it owns, never by who calls it.**
 
 | Folder | Owns |
-|---|---|
+| --- | --- |
 | `engine/db/` | The store: its connection, its migrations, its queries |
 | `engine/profile/` | The profile's one schema, its validation, its import and export |
 | `engine/posting/` | Postings: URL identity, the fields read from a page |
@@ -66,7 +66,7 @@ JobDuck/
 **Dependencies point one way: clients to the engine, the engine to the store. The engine imports nothing above it.**
 
 | Part | May import | Never imports |
-|---|---|---|
+| --- | --- | --- |
 | `engine/` | Itself | `adapters/`, `mcp/`, `cli/`, `dashboard/`, `web/` |
 | `adapters/` | `engine/`, `adapters/common/` | Another vendor's adapter folder |
 | `mcp/`, `dashboard/` | `engine/` | `adapters/`, each other |

@@ -30,7 +30,7 @@ flowchart LR
 **Init creates the Job Duck home, the workspace folders, and the host's files.**
 
 | Step | What appears |
-|---|---|
+| --- | --- |
 | The Job Duck home | An empty store at its newest shape, and `permissions.toml` with every module off |
 | The workspace folders | `inbox/`, `cv/original/`, `cv/generated/`, `cover-letters/` |
 | The host's files | Through the adapter: each skill in the host's format, the tool server's entry, and the agent file that names the Job Duck home |

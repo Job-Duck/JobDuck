@@ -16,7 +16,7 @@ flowchart LR
 ```
 
 | Folder | Holds | Read it to |
-|---|---|---|
+| --- | --- | --- |
 | [architecture/](architecture/README.md) | The design in space: the parts, what each owns and how they connect | Learn what Job Duck is and why |
 | [flows/](flows/README.md) | The design in time: install, setup, find, apply, track, schedule | Learn what happens when the user asks for something |
 | [contributing/](contributing/README.md) | How work on this repo is done: workflow, prompts, tests, UI, releases | Contribute to Job Duck |
@@ -25,7 +25,7 @@ flowchart LR
 ## Who reads these docs
 
 | Reader | Reads | Why |
-|---|---|---|
+| --- | --- | --- |
 | People and agents developing Job Duck, in this repo | Every folder | To build Job Duck to its design |
 | A user of Job Duck | [reference/](reference/README.md) only | To install and use it |
 | An agent running a user's job search | Nothing here | Its guide is its skills and its tools, never these pages |

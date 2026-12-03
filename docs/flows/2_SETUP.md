@@ -40,7 +40,7 @@ flowchart LR
 **Setup asks each of these outright. Until the user answers, the field is unset, and unset is never read as no.**
 
 | Group | The questions |
-|---|---|
+| --- | --- |
 | Eligibility | Current work authorization; whether sponsorship is needed now or later, and of which kind; whether a transfer is possible; any export-control or citizenship limits |
 | Location | Where the user is; whether they would relocate, and to where; which work modes they accept |
 | Experience | Years of experience; seniority sought |

@@ -15,7 +15,7 @@ flowchart LR
 ```
 
 | Order | Page | The user says | It ends when |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1 | [1_INSTALL.md](1_INSTALL.md) | Runs the installer and `jobduck init` | The workspace exists and the host knows Job Duck |
 | 2 | [2_SETUP.md](2_SETUP.md) | "Set up Job Duck" | The profile has every required answer and the chosen modules are on |
 | 3 | [3_FIND.md](3_FIND.md) | "Find jobs" | A shortlist is saved in the store and shown |

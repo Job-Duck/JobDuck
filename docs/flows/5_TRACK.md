@@ -35,7 +35,7 @@ flowchart LR
 **A mail is acted on only when it matches one known application and its meaning is plain. Everything else is left exactly where it is.**
 
 | The mail | The agent |
-|---|---|
+| --- | --- |
 | An application receipt for a known application | Labels it; confirms applied if the store still says saved |
 | A plain rejection for a known application | Labels it; closes the application |
 | An interview invitation, an assessment or an offer | Records the stage, or asks first, by the user's setting |

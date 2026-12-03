@@ -39,7 +39,7 @@ flowchart LR
 ## 4. Tools are grouped by what they touch
 
 | Group | What its tools do |
-|---|---|
+| --- | --- |
 | Onboarding | Report what setup has left to do; mark an imported file as done |
 | Profile | Read the profile with its unset required fields; write validated fields |
 | Permissions | Read the modules and the gates. There is no tool that writes them |

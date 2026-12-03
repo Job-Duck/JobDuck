@@ -23,7 +23,7 @@ flowchart LR
 **Records go in the store, gates go in one file, and documents stay files.**
 
 | Kind | Examples | Lives in | Written by |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | **Records** | The profile, preferences, postings, applications, events, runs | The store | The engine only, through the tool server, the dashboard or the CLI |
 | **Gates** | Which modules are on, how far the agent may go alone | `permissions.toml` | The user, by hand or by answering setup |
 | **Documents** | CVs, cover letters, files waiting for import | The workspace's folders | The user, and the cv skill for generated ones |
@@ -37,7 +37,7 @@ flowchart LR
 **Everything about the user is a typed field in the store, defined by one schema.**
 
 | Group | Holds |
-|---|---|
+| --- | --- |
 | Identity | Name, contact details, links |
 | Eligibility | Work authorization, sponsorship, relocation, start date |
 | Search | Target titles, seniority, work modes, locations, pay floor, job sites to browse |
@@ -64,7 +64,7 @@ flowchart LR
 **Each status has the evidence it needs. A tool refuses a change that lacks it.**
 
 | Change | Evidence |
-|---|---|
+| --- | --- |
 | To saved | A posting URL the agent opened |
 | To applied | The site's confirmation, quoted in the note |
 | To interviewing, offered | A mail or the user's word |

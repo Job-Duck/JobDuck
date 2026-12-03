@@ -7,14 +7,14 @@ Every tool checks its module's switch first and refuses, with the reason, when t
 ## 1. Onboarding
 
 | Tool | Does | Refuses |
-|---|---|---|
+| --- | --- | --- |
 | `get_onboarding_status` | Says what setup has done, what is left, and which files wait in `inbox/` | Nothing |
 | `mark_imported` | Records that a file in `inbox/` has been imported | A file that is not in `inbox/` |
 
 ## 2. Profile
 
 | Tool | Does | Refuses |
-|---|---|---|
+| --- | --- | --- |
 | `get_profile` | Returns the profile, or the fields one skill needs, with the required fields still unset | Nothing |
 | `update_profile` | Writes validated fields | An unknown field; a value of the wrong type; a call from a skill other than setup that the user did not ask for |
 
@@ -24,7 +24,7 @@ Every tool checks its module's switch first and refuses, with the reason, when t
 ## 3. Permissions
 
 | Tool | Does | Refuses |
-|---|---|---|
+| --- | --- | --- |
 | `get_permissions` | Returns the modules and the gates as they stand | Nothing |
 
 No tool writes `permissions.toml`. The user changes it by hand, in the dashboard, or by answering setup.
@@ -32,14 +32,14 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 ## 4. Postings
 
 | Tool | Does | Refuses |
-|---|---|---|
+| --- | --- | --- |
 | `resolve_posting` | Finds a posting by URL, or by company and title, and returns it with any application on it | Nothing |
 | `search_jobs` | Searches an extra source that is switched on, and returns postings | A source that is off |
 
 ## 5. Applications
 
 | Tool | Does | Refuses |
-|---|---|---|
+| --- | --- | --- |
 | `find_application` | Finds the application for a posting, a company or a marker | Nothing |
 | `record_application` | Records a posting and an application on it, as saved or applied | A second live application on one posting; applied without a quoted confirmation; a posting with no URL |
 | `list_applications` | Lists applications, filtered by status, with the ones waiting on the user marked | Nothing |
@@ -53,7 +53,7 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 ## 6. Interviews and follow-ups
 
 | Tool | Does | Refuses |
-|---|---|---|
+| --- | --- | --- |
 | `record_interview` | Adds a round to an application: its kind, its time, who it is with | A round on a closed application |
 | `update_interview` | Edits a round, or records how it went | An unknown round |
 | `delete_interview` | Removes a round recorded by mistake | An unknown round |
@@ -64,7 +64,7 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 ## 7. Profile facts
 
 | Tool | Does | Refuses |
-|---|---|---|
+| --- | --- | --- |
 | `list_profile_facts` | Lists facts, by state: proposed, accepted, archived | Nothing |
 | `save_profile_facts` | Saves proposed facts, each with its source in the profile | A fact with no source |
 | `update_profile_fact` | Edits a fact, or accepts or archives it on the user's word | An unknown fact |
@@ -76,7 +76,7 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 ## 8. What no tool does
 
 | Never a tool | Why |
-|---|---|
+| --- | --- |
 | Write `permissions.toml` | The user holds the gates |
 | Run SQL, or read the store's file | The engine's rules would be skipped |
 | Read mail or open a page | Those are the host's own tools |

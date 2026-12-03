@@ -26,7 +26,7 @@ flowchart LR
 **`dev` is the base branch. A topic gets one feature branch, named for the work, and one pull request.**
 
 | Prefix | For |
-|---|---|
+| --- | --- |
 | `feat/` | New behaviour |
 | `fix/` | A defect |
 | `docs/` | Docs and prompts alone |
@@ -75,7 +75,7 @@ flowchart LR
 **Commit messages follow Conventional Commits with a type emoji first. Issue titles carry the same emoji.**
 
 | Emoji | Type |
-|---|---|
+| --- | --- |
 | 🐛 | A bug fix |
 | ✨ | A feature |
 | ⚡ | An improvement |

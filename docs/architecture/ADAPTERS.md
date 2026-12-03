@@ -35,7 +35,7 @@ flowchart LR
 **The contract has six parts. A part an adapter cannot provide is declared as missing, never left to fail at run time.**
 
 | Part | What it does | Claude Code |
-|---|---|---|
+| --- | --- | --- |
 | **Detect** | Finds the host's program on the machine | Looks for `claude` on the path |
 | **Install** | Registers the tool server, writes each skill in the host's format, and writes the workspace's agent file that points at them. Run by `jobduck init` and `jobduck upgrade` | Skill files under `.claude/skills/`, the server in `.mcp.json` |
 | **Model tiers** | Maps a skill's tier (small, medium, large) to one of the host's models | haiku, sonnet, opus |
@@ -52,7 +52,7 @@ flowchart LR
 **A skill names a capability, never a vendor's tool. The adapter binds the capability at install time.**
 
 | Capability | A skill says | The adapter supplies |
-|---|---|---|
+| --- | --- | --- |
 | Browse | "with your browser tool" | The tool's name and how the user grants it a site |
 | Mail | "with your mail connector" | The connector's name, or that there is none |
 | Ask | "ask the user" | The host's question tool, or plain text |

@@ -13,7 +13,7 @@ flowchart LR
 ```
 
 | Page | Read it before you |
-|---|---|
+| --- | --- |
 | [WORKFLOW.md](WORKFLOW.md) | Start any change: issues, branches, tasks, review, merge |
 | [CODE.md](CODE.md) | Write TypeScript here: the language rules, no shell scripts, no hard-coded values |
 | [PROMPTS.md](PROMPTS.md) | Write or change a skill, a rule or a tool description |

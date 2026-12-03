@@ -29,7 +29,7 @@ flowchart LR
 ## 3. What the user does there
 
 | View | The user can |
-|---|---|
+| --- | --- |
 | Applications | See every application by status, open its timeline, change a status, add a note |
 | Profile | Read and edit every profile field, with the same validation the agent's tools use |
 | Setup | Walk through the setup questions as a wizard, and upload a resume or a CV |

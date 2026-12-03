@@ -24,7 +24,7 @@ stateDiagram-v2
 ## 1. The statuses
 
 | Status | Means | Open or closed |
-|---|---|---|
+| --- | --- | --- |
 | `saved` | On the shortlist, not submitted. With a note starting `Not submitted:`, it is held and waits on the user | Open |
 | `applied` | Submitted, and the site confirmed it | Open |
 | `interviewing` | At least one round is recorded | Open |
@@ -40,7 +40,7 @@ stateDiagram-v2
 ## 2. The evidence each change needs
 
 | To | Evidence |
-|---|---|
+| --- | --- |
 | `saved` | A posting URL the agent opened |
 | `applied` | The site's confirmation, quoted; or a receipt by mail |
 | `interviewing` | A mail, or the user's word; a round is recorded |
@@ -65,7 +65,7 @@ stateDiagram-v2
 A mail the agent could not act on at once is kept as an outcome until it is settled.
 
 | Outcome status | Means |
-|---|---|
+| --- | --- |
 | `pending` | Read, not yet matched |
 | `matched` | Tied to one application, and acted on |
 | `needs_match` | Could fit more than one application; waits on the user |

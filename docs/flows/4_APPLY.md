@@ -53,7 +53,7 @@ flowchart TD
 **Sites differ in shape: one page, a wizard of many steps, a parsed resume to correct, a one-click apply, an introduction through a recruiter. The same rules hold on each.**
 
 | Shape | What the agent watches for |
-|---|---|
+| --- | --- |
 | One page | Required fields below the fold |
 | A wizard | A review step before the final submit |
 | A parsed resume | Wrong parsed values, corrected from the profile |

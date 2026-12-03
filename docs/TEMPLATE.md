@@ -25,7 +25,7 @@ One or two sentences: what this page covers and who needs it.
 ## The rules
 
 | Rule | Good | Bad |
-|---|---|---|
+| --- | --- | --- |
 | **One page, one area.** Where a page touches another area, it says so in one line and links to the page that owns it. | "The statuses are in STATUSES.md." | A flow page that also lists every status |
 | **Logic chain.** The order of the sections is the order of the design: each builds on those before it. | "The store is the truth" before "A status changes only on evidence" | A gate explained before what it guards |
 | **High to low.** Rule first, then the common case, then the edge case. | Rule, Example 1, Example 2, Edge case | A section that opens with a corner case |
@@ -41,7 +41,7 @@ One or two sentences: what this page covers and who needs it.
 ## Which block to use
 
 | The content | Use |
-|---|---|
+| --- | --- |
 | Steps in time, or parts and how they connect | A chart |
 | The same questions asked of several things | A table |
 | One rule and how it plays out | A sentence and examples |

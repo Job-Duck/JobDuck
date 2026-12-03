@@ -27,7 +27,7 @@ flowchart LR
 **Some steps are never the agent's, whatever the settings say.**
 
 | Gate | What the agent does |
-|---|---|
+| --- | --- |
 | A human check (CAPTCHA) | Stops and hands the page to the user |
 | A password, or signing in | Stops; the user signs in |
 | A code sent by SMS | Stops; the user types it |
@@ -42,7 +42,7 @@ flowchart LR
 **The rest are settings. Each has a safe default, and the default is the strictest choice.**
 
 | Gate | Default | The user may allow |
-|---|---|---|
+| --- | --- | --- |
 | How far apply goes alone | Confirm each application | Confirm a batch; or submit alone after a number of approved ones |
 | Accounts on job sites | Never | Reuse an existing one; create one |
 | Codes sent by mail | Ask the user | Read the code from mail |

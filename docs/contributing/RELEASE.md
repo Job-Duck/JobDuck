@@ -14,7 +14,7 @@ flowchart LR
 ## 1. Two channels
 
 | Channel | Gets | For |
-|---|---|---|
+| --- | --- | --- |
 | **stable** | Releases: `X.Y.Z` | Every user; the default |
 | **dev** | Every dev build, through the rolling `dev-latest` | The Human and testers |
 
@@ -38,7 +38,7 @@ flowchart LR
 ## 4. CI gates the merge, and builds after it
 
 | Workflow | Runs on | Does |
-|---|---|---|
+| --- | --- | --- |
 | CI | Every pull request | Tests, type check, lint, the build |
 | Dev channel | A merge into `dev` | Builds, publishes the dev build, moves `dev-latest` |
 | Release | A version tag | Builds, publishes the release with its notes |

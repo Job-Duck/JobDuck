@@ -9,7 +9,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 ## 1. `[modules]`
 
 | Key | Default | Turns on |
-|---|---|---|
+| --- | --- | --- |
 | `cv` | `false` | Writing and tailoring CVs |
 | `find` | `false` | Finding postings |
 | `track` | `false` | Tracking applications, mail and follow-ups |
@@ -22,7 +22,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 ## 2. `[apply]`: how far the agent goes alone
 
 | Key | Default | Values |
-|---|---|---|
+| --- | --- | --- |
 | `autonomy` | `confirm_each` | `confirm_each`: the user approves every application. `confirm_batch`: the user approves a list once. `auto_after_approvals`: the agent submits alone after enough approved ones |
 | `approvals_before_auto` | `10` | How many approved applications `auto_after_approvals` waits for |
 | `max_per_run` | `10` | The cap on applications in one run |
@@ -43,7 +43,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 **Each legal consent a form may ask for is its own key, `false` until the user allows it by name.**
 
 | Key | Allows the agent to tick |
-|---|---|
+| --- | --- |
 | `privacy_policy` | "I have read the privacy policy" |
 | `data_retention` | "Keep my data for future roles" |
 | `background_check` | "I agree to a background check" |
@@ -55,7 +55,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 ## 4. `[track]`
 
 | Key | Default | Values |
-|---|---|---|
+| --- | --- | --- |
 | `mail` | `ask` | What the agent does with matched mail: `off`, `ask` before each change, or `auto` for receipts and plain rejections |
 | `interview_signals` | `ask` | `ask` before recording an interview, an assessment or an offer from mail, or `auto` |
 | `follow_up_wait_days` | `5` | Working days with no reply before a follow-up is due |
@@ -69,13 +69,13 @@ Planned (issue: Define the job hunting workflow): `sync_url`, `sync_token` and `
 ## 5. `[cv]`
 
 | Key | Default | Values |
-|---|---|---|
+| --- | --- | --- |
 | `page_limit` | `2` | The most pages a generated CV may have |
 
 ## 6. `[schedule]`
 
 | Key | Default | Values |
-|---|---|---|
+| --- | --- | --- |
 | `enabled` | `false` | Whether the daily run does anything |
 | `time` | `"08:00"` | Local time of the run |
 | `mode` | `find_only` | `find_only`, or `apply`: find, then apply to what is open |
@@ -88,7 +88,7 @@ Planned (issue: Define the job hunting workflow): `sync_url`, `sync_token` and `
 ## 7. `[workspace]`
 
 | Key | Default | Values |
-|---|---|---|
+| --- | --- | --- |
 | `host` | Set by `jobduck init` | The host this workspace is set up for |
 | `channel` | `stable` | `stable` or `dev`: where `jobduck upgrade` looks |
 
