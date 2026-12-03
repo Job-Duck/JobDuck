@@ -76,7 +76,22 @@ Immediately before submitting, repeat step 1: when its status is no longer `save
 
 ### 5. Fill the form
 
-Use the host's browser tool in a new tab. Read each field label before filling it.
+Use the host's browser tool in a new tab. Read each field label before filling it, and read the page again after every click that changes it.
+
+Site flows:
+- Job board posting: an Apply button that leads to the employer's site (apply out) → apply there and record that URL as the application's `url`. A board's own apply (a modal, "Easy Apply", "Quick Apply") is filled like any form.
+- A one-click apply ("1-Click Apply", "Apply with profile") or the last button of a modal sends the application at once: that click is the Submit click, so pass step 6 before it.
+- Multi-step wizards: fill one page, then its Next or Continue button; never skip a required step. A Review page that lists the answers comes last: its final button is the Submit click (step 6).
+- Resume upload with parsing: after the upload, compare every field the site filled from the resume with the profile and correct what differs; never keep a parsed value the profile does not state.
+- Pop-ups and banners: close them with their own close or dismiss button; accept nothing they offer.
+- A site that warns of a session timeout: keep moving between pages; when it says the session expired, start once more from the posting (repeat step 3's check first) and tell the user.
+- The site says you already applied to this posting: stop, never submit again, and treat it as step 6's confirmation check (`Approval: already submitted`).
+
+Gates for the user (always stop, in every mode, and record `pending` per Stops):
+- "Verify you are human" or any human check, even a single checkbox: never tick, solve or get around it.
+- A page that asks to set, choose or confirm a password: the user types it; never type, generate or store one.
+- An emailed verification code: per `email_codes` below; `ask` stops here.
+- Sign-in: per `ats_accounts` below. When the user has cleared a gate in the browser, continue from that page.
 
 - Contact, links, location, authorization, sponsorship, experience, education, start date: from `get_profile`.
 - Recurring questions: from `[apply.answers]`.
@@ -88,7 +103,7 @@ Use the host's browser tool in a new tab. Read each field label before filling i
 - Salary per `salary_mode`: `posting_range_upper` → the upper part of the posted range, never below `salary_floor`, and when no range is posted use `salary_fixed_total` if set, else ask; `fixed` → `salary_fixed_total` or `salary_fixed_base` as the field asks; `leave_blank` → blank when optional, ask when required.
 - Free text per `free_text`: `never` → stop and ask; `draft_for_approval` → draft from the profile body and show it at the gate; `auto_from_profile` → write it, grounded only in the profile, within the character limit.
 - Consents: tick a box only when its `[apply.consents]` key is true; otherwise ask. Unknown kinds of agreement: ask.
-- Accounts per `ats_accounts`: `never` → stop on a login wall, record it as `pending` (Stops); `reuse` → the user signs in; `create` → create with the profile email and let the user set the password. Never type or store a password.
+- Accounts per `ats_accounts` (many sites need one account per employer): `never` → stop on a login wall or a create-account step, record it as `pending` (Stops); `reuse` → the user signs in; `create` → fill the create-account form with the profile email, then stop at the email code or the password page per the gates above. Never type or store a password.
 - CAPTCHA or SMS verification code: always stop, record it as `pending` (Stops) and ask the user to complete it. Never solve or fetch it.
 - Emailed verification code per `email_codes`: `ask` → the same stop as a CAPTCHA. `auto_from_mail` → read it with the host's mail tool and type it only when ALL of these hold:
   1. the host already has a mail tool; never ask for a password, token or app password, and never ask for mail access;
@@ -127,7 +142,8 @@ A table: `Company | Title | Location / mode | CV | Submitted | Recorded`. Then: 
 
 - Invent a fact, or answer a question the profile and manifest do not cover without asking.
 - Submit without passing the approval gate for the current `autonomy`, or tick a consent whose key is not true.
-- Solve a CAPTCHA, or fetch a verification code other than an emailed one under `email_codes = "auto_from_mail"` (step 5).
+- Solve a CAPTCHA or tick a human check, set a password, or fetch a verification code other than an emailed one under `email_codes = "auto_from_mail"` (step 5).
+- Submit an application twice, or click a one-click apply or a Review page's final button before step 6 allows it.
 - Store a password, code or token, or write a code into a note, an event or the database.
 - Read the user's mail beyond that one `auto_from_mail` code, ask for mail access, or ask for a mail password, token or app password.
 - Record an application as `applied` before the employer confirms it.
