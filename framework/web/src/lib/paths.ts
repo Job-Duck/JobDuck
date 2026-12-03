@@ -19,3 +19,5 @@ export function setPath<T>(obj: T, path: string, value: unknown): T {
 }
 
 export const splitList = (text: string) => text.split(/[,\n]/).map((part) => part.trim()).filter(Boolean)
+export const splitLines = (text: string) => text.split('\n').map((line) => line.trim()).filter(Boolean)
+export const joinLines = (lines: readonly string[]) => lines.join('\n')

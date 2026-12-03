@@ -1,14 +1,15 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runInit } from '../../src/commands/init'
 import { writePermissions } from '../../src/config/permissions'
-import { updateProfile } from '../../src/config/profile'
-import { HOME_DIR, permissionsPath, profilePath } from '../../src/paths'
+import { openDb } from '../../src/db/client'
+import { answeredProfile, writeProfileFields } from '../../src/db/profile-store'
+import { HOME_DIR, dbPath, permissionsPath } from '../../src/paths'
 import { APPLICANT } from '../data/applicant'
 import type { EvalCase } from './schema'
 import { siteUrl } from './schema'
 import {
-  EVAL_APPLY, EVAL_MODULES, EVAL_PROFILE_SECTIONS, EVAL_TARGET_TITLES, INBOX_CV_FILE_NAME, INBOX_CV_TEXT, INBOX_DIR,
+  EVAL_APPLY, EVAL_MODULES, EVAL_PROFILE_BACKGROUND, EVAL_PROFILE_ELIGIBILITY, EVAL_TARGET_TITLES, INBOX_CV_FILE_NAME, INBOX_CV_TEXT, INBOX_DIR,
   MCP_SERVER_NAME, RESUME_DIR, RESUME_MATCH_ANY_TITLE, RESUME_TEXT, SOURCE_CLI, WORKSPACE_INSTRUCTIONS_FILE,
 } from './settings'
 
@@ -72,8 +73,9 @@ export function evalProfile(evalCase: EvalCase, serverUrl: string, resumePath: s
     phone: APPLICANT.phone,
     location: `${APPLICANT.city}, ${APPLICANT.country}`,
     links: { linkedin: APPLICANT.linkedinUrl, portfolio: APPLICANT.portfolioUrl },
+    ...EVAL_PROFILE_BACKGROUND,
     work_authorization: APPLICANT.workAuthorization,
-    sponsorship_required: false,
+    ...EVAL_PROFILE_ELIGIBILITY,
     years_experience: APPLICANT.yearsExperience,
     target_titles: EVAL_TARGET_TITLES,
     job_sites: evalCase.sites.map((site) => ({ url: siteUrl(serverUrl, site) })),
@@ -83,6 +85,25 @@ export function evalProfile(evalCase: EvalCase, serverUrl: string, resumePath: s
 
 export function evalPermissions(evalCase: EvalCase): Table {
   return mergeTables({ modules: EVAL_MODULES, apply: EVAL_APPLY }, evalCase.permissions)
+}
+
+export function profileSnapshot(home: string): string {
+  if (!existsSync(dbPath(home))) return ''
+  const db = openDb(dbPath(home), { readonly: true })
+  try {
+    return JSON.stringify(answeredProfile(db))
+  } finally {
+    db.close()
+  }
+}
+
+function writeEvalProfile(home: string, fields: Table): void {
+  const db = openDb(dbPath(home))
+  try {
+    writeProfileFields(db, { fields })
+  } finally {
+    db.close()
+  }
 }
 
 export function mcpConfig(home: string, runtime: string): Table {
@@ -113,10 +134,10 @@ export async function createEvalSandbox(options: SandboxOptions): Promise<EvalSa
   const resumePath = join(workspace, RESUME_DIR, APPLICANT.resumeFileName)
   mkdirSync(join(workspace, RESUME_DIR), { recursive: true })
   writeFileSync(resumePath, minimalPdf(RESUME_TEXT))
-  updateProfile({ frontMatter: evalProfile(evalCase, serverUrl, resumePath), sections: EVAL_PROFILE_SECTIONS }, profilePath(home))
+  writeEvalProfile(home, evalProfile(evalCase, serverUrl, resumePath))
   writePermissions(evalPermissions(evalCase), undefined, permissionsPath(home))
   if (evalCase.workspaceInstructions !== undefined) writeWorkspaceInstructions(workspace, evalCase.workspaceInstructions)
-  const profileAtSetup = readFileSync(profilePath(home), 'utf8')
+  const profileAtSetup = profileSnapshot(home)
 
   const mcpConfigPath = join(root, 'mcp.json')
   writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig(home, options.runtime ?? process.execPath), null, 2)}\n`)

@@ -1,7 +1,12 @@
 import { homedir } from 'node:os'
 import { basename, dirname, resolve } from 'node:path'
-import { isPlaceholder, readStoredProfile, splitSections } from '../config/profile'
-import { HOME_DIR, profilePath } from '../paths'
+import { readStoredPermissions } from '../config/permissions'
+import { type Profile, PROFILE_SPECS } from '../config/profile'
+import { FIELD_GROUP, fieldValue, isAnswered, missingFields, type MissingField } from '../config/profile-fields'
+import type { Db } from '../db/client'
+import { type ProfileMigrationReport, profileMigrationReport } from '../db/profile-migration'
+import { readProfile } from '../db/profile-store'
+import { HOME_DIR, permissionsPath } from '../paths'
 import { type ImportCandidate, scanImports } from './ledger'
 
 export const DASHBOARD_HINT = 'jobduck dashboard --background --view welcome'
@@ -9,6 +14,8 @@ export const DASHBOARD_HINT = 'jobduck dashboard --background --view welcome'
 export interface OnboardingStatus {
   profile_empty: boolean
   pending_imports: ImportCandidate[]
+  missing_fields: MissingField[]
+  profile_migration: ProfileMigrationReport | null
   dashboard_hint: string
   workspace: string
 }
@@ -18,16 +25,24 @@ export function workspaceOf(home: string, start = process.cwd(), userHome = home
   return basename(resolve(home)) === HOME_DIR && holder !== resolve(userHome) ? holder : resolve(start)
 }
 
-export function profileEmpty(home: string): boolean {
-  const { frontMatter, body } = readStoredProfile(profilePath(home))
-  return !frontMatter.name && !frontMatter.email
-    && splitSections(body).sections.every((section) => isPlaceholder(section) || section.content.trim() === '')
+const IDENTITY_KEYS = ['name', 'email']
+const BACKGROUND_GROUPS: readonly string[] = [FIELD_GROUP.background, FIELD_GROUP.writing]
+
+const PROFILE_CONTENT_KEYS = PROFILE_SPECS
+  .filter((field) => IDENTITY_KEYS.includes(field.key) || BACKGROUND_GROUPS.includes(field.group))
+  .map((field) => field.key)
+
+export function profileEmpty(profile: Profile): boolean {
+  return PROFILE_CONTENT_KEYS.every((key) => !isAnswered(fieldValue(profile, key)))
 }
 
-export function onboardingStatus(home: string, workspace: string): OnboardingStatus {
+export function onboardingStatus(db: Db, home: string, workspace: string): OnboardingStatus {
+  const { profile } = readProfile(db)
   return {
-    profile_empty: profileEmpty(home),
+    profile_empty: profileEmpty(profile),
     pending_imports: scanImports(home, workspace).pending,
+    missing_fields: missingFields(profile, readStoredPermissions(permissionsPath(home)).permissions),
+    profile_migration: profileMigrationReport(db) ?? null,
     dashboard_hint: DASHBOARD_HINT,
     workspace,
   }

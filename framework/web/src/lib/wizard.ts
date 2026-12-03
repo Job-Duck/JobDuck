@@ -1,9 +1,9 @@
-import { COMPANY_STAGES } from './forms'
+import { WORK_MODES } from '../../../src/posting/fields'
+import { COMPANY_STAGES, schemaOptions } from './forms'
 import { MAX_UPLOAD_BYTES } from './inbox'
 
-export const WIZARD_STEPS = ['Welcome', 'Career DNA', 'Targets', 'Modules', 'Done'] as const
+export const WIZARD_STEPS = ['Welcome', 'Career DNA', 'Targets', 'Modules', 'Application Basics', 'Done'] as const
 export const RESUME_TYPES = ['.pdf', '.docx', '.md', '.txt'] as const
-export const WORK_MODES = ['remote', 'hybrid', 'onsite'] as const
 export const ANY_MODE = 'any'
 
 export interface Quiz {
@@ -43,7 +43,7 @@ export const QUIZ: readonly Question[] = [
   { key: 'builder', title: 'Build New Or Improve?', subtitle: 'Do You Like Starting Things From Scratch, Or Making Existing Things Better?', left: 'Start From Scratch', right: 'Improve What Exists' },
   { key: 'risk', title: 'Startup Or Established Company?', subtitle: 'What Kind Of Environment Fits You?', left: 'Startup', right: 'Established Company' },
   { key: 'team', title: 'Team Size', subtitle: 'Where Do You Do Your Best Work?', options: [['small', 'Small Teams'], ['large', 'Large Orgs']] },
-  { key: 'mode', title: 'Work Mode', subtitle: 'How Do You Prefer To Work?', options: [['remote', 'Remote'], ['hybrid', 'Hybrid'], ['onsite', 'On-Site'], [ANY_MODE, 'Any']] },
+  { key: 'mode', title: 'Work Mode', subtitle: 'How Do You Prefer To Work?', options: [...schemaOptions('work_modes'), [ANY_MODE, 'Any']] },
   { key: 'motivation', title: 'What Drives You?', subtitle: 'What Matters Most In Your Next Move?', left: 'Learning And Growth', right: 'Pay' },
 ]
 

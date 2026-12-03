@@ -43,7 +43,7 @@ function initialsOf(name: string): string {
 }
 
 function identityOf(profile: ProfileView | null) {
-  const front = profile?.front_matter ?? {}
+  const front = profile?.fields ?? {}
   const name = text(front.name)
   const titles = Array.isArray(front.target_titles) ? front.target_titles.map(text).filter(Boolean) : []
   return { name, initials: initialsOf(name), title: name || 'Your Profile', subtitle: titles[0] ?? 'Local Profile' }

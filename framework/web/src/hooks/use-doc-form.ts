@@ -3,7 +3,7 @@ import { errorMessage, fetchJSON, isConflict, putJSON } from '@/lib/api'
 import type { Draft } from '@/lib/forms'
 
 export const CONFLICT_MESSAGE =
-  'This file changed since you opened it, perhaps by your agent. Discard to load the latest, then make your edits again.'
+  'This changed elsewhere since you opened it, perhaps by your agent. Discard to load the latest, then make your edits again.'
 
 interface DocSpec<V> {
   url: string

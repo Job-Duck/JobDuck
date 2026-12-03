@@ -1,12 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { hashFor, landingRoute, needsWelcome, profileSection, routeFromHash, viewFromHash } from '../web/src/lib/routing'
-import type { FrontMatter, ProfileView } from '../web/src/lib/types'
+import type { ProfileFields, ProfileView } from '../web/src/lib/types'
 
-const profileWith = (front_matter: FrontMatter): ProfileView => ({
-  front_matter,
-  sections: [],
+const profileWith = (fields: ProfileFields): ProfileView => ({
+  fields,
+  missing_fields: [],
   revision: 'r1',
-  path: '<home>/profile.md',
 })
 
 const blank = profileWith({ name: '', target_titles: [] })

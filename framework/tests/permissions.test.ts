@@ -5,8 +5,8 @@ import { type Sandbox, sandbox } from './helpers'
 import {
   ApplyManifest, MODULES, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, serializePermissions,
 } from '../src/config/permissions'
-import { ProfileFrontMatter, loadProfile, parseProfile } from '../src/config/profile'
-import { ensureHome, permissionsPath, profilePath } from '../src/paths'
+import { Profile } from '../src/config/profile'
+import { ensureHome, permissionsPath } from '../src/paths'
 
 const SAFE_APPLY: Permissions['apply'] = {
   autonomy: 'confirm_each',
@@ -36,9 +36,9 @@ let box: Sandbox
 beforeEach(() => { box = sandbox() })
 afterEach(() => box.cleanup())
 
-test('ensureHome creates a private home with both templates', () => {
+test('ensureHome creates a private home with the permissions template', () => {
   const { created } = ensureHome()
-  expect(created).toHaveLength(3)
+  expect(created).toEqual([box.home, permissionsPath()])
   expect(statSync(box.home).mode & 0o777).toBe(0o700)
   expect(ensureHome().created).toEqual([])
 })
@@ -200,31 +200,14 @@ test('[schedule] defaults to off at 08:00 in find_only with no host, and checks 
   expect(parsePermissions(template).schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only' })
 })
 
-test('profile template parses front matter and keeps the body', () => {
-  ensureHome()
-  const profile = loadProfile(profilePath())
-  expect(profile.frontMatter).toEqual(ProfileFrontMatter.parse({}))
-  expect(profile.frontMatter.relocation).toBe('ask')
-  expect(profile.frontMatter.links).toEqual({ linkedin: '', github: '', portfolio: '' })
-  for (const section of ['Summary', 'Experience', 'Projects', 'Education', 'Writing style', 'Facts never to change']) {
-    expect(profile.body).toContain(`# ${section}\n`)
-  }
-  const edited = parseProfile('+++\nname = "Ada"\ntarget_titles = ["AI Engineer"]\n+++\nHello\n')
-  expect(edited.frontMatter.name).toBe('Ada')
-  expect(edited.frontMatter.target_titles).toEqual(['AI Engineer'])
-  expect(edited.body).toBe('Hello\n')
-  expect(edited.frontMatter.company_stages).toEqual([])
-})
-
-test('profile front matter reads cv_files tables, links and company stages', () => {
-  const profile = parseProfile([
-    '+++', 'company_stages = ["series_a", "public"]', 'sponsorship_required = true', 'relocation = "yes"',
-    '[links]', 'github = "https://github.com/example"',
-    '[[cv_files]]', 'match = "scientist"', 'path = "/cv/scientist.pdf"',
-    '[[cv_files]]', 'match = ".*"', 'path = "/cv/general.pdf"', '+++', '',
-  ].join('\n'))
-  expect(profile.frontMatter.company_stages).toEqual(['series_a', 'public'])
-  expect(profile.frontMatter.links.github).toBe('https://github.com/example')
-  expect(profile.frontMatter.cv_files.map((file) => file.path)).toEqual(['/cv/scientist.pdf', '/cv/general.pdf'])
-  expect(() => parseProfile('+++\nrelocation = "maybe"\n+++\n')).toThrow()
+test('the profile schema reads cv_files records, links and company stages', () => {
+  const profile = Profile.parse({
+    company_stages: ['series_a', 'public'], sponsorship_required: true, relocation: 'yes',
+    links: { github: 'https://github.com/example' },
+    cv_files: [{ match: 'scientist', path: '/cv/scientist.pdf' }, { match: '.*', path: '/cv/general.pdf' }],
+  })
+  expect(profile.company_stages).toEqual(['series_a', 'public'])
+  expect(profile.links.github).toBe('https://github.com/example')
+  expect(profile.cv_files.map((file) => file.path)).toEqual(['/cv/scientist.pdf', '/cv/general.pdf'])
+  expect(() => Profile.parse({ relocation: 'maybe' })).toThrow()
 })

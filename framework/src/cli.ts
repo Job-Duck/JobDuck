@@ -5,6 +5,7 @@ import { DASHBOARD_VIEWS } from './dashboard/server'
 import { runDoctor } from './commands/doctor'
 import { runInit } from './commands/init'
 import { runMcp } from './commands/mcp'
+import { runProfileExport, runProfileImport } from './commands/profile'
 import { runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatus } from './commands/schedule'
 import { runSync } from './commands/sync'
 import { CHANNELS, type Channel, runUpgrade } from './commands/upgrade'
@@ -83,6 +84,27 @@ program
   .option(WORKSPACE_OPTION, 'Job Duck workspace whose home to sync', process.cwd())
   .action(async (opts: { dryRun?: boolean; json?: boolean; workspace: string }) => {
     process.exitCode = await runSync({ dryRun: opts.dryRun, json: opts.json, workspace: opts.workspace })
+  })
+
+const profile = program
+  .command('profile')
+  .description('Export or import the profile stored in the Job Duck database, as JSON')
+
+profile
+  .command('export')
+  .description('Print every answered profile field as JSON, or write it to a file')
+  .option('--out <file>', 'write the JSON to this file instead of stdout')
+  .option(WORKSPACE_OPTION, 'Job Duck workspace whose profile to export', process.cwd())
+  .action((opts: { out?: string; workspace: string }) => {
+    process.exitCode = runProfileExport({ file: opts.out, workspace: opts.workspace })
+  })
+
+profile
+  .command('import <file>')
+  .description('Write the profile fields in a JSON file, validated against the profile schema; nothing is written if any is invalid')
+  .option(WORKSPACE_OPTION, 'Job Duck workspace whose profile to import into', process.cwd())
+  .action((file: string, opts: { workspace: string }) => {
+    process.exitCode = runProfileImport({ file, workspace: opts.workspace })
   })
 
 const schedule = program

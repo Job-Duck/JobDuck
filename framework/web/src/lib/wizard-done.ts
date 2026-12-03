@@ -4,12 +4,14 @@ export interface SavedSteps {
   quiz: boolean
   targets: boolean
   modules: boolean
+  basics: boolean
 }
 
 export interface DoneInput {
   uploaded: string | null
   saved: SavedSteps
   modulesOn: number
+  missing?: readonly string[]
 }
 
 export interface NextStep {
@@ -21,9 +23,11 @@ export interface DoneSummary {
   title: string
   body: string
   next: NextStep
+  missing: readonly string[]
 }
 
-export const NOTHING_SAVED: SavedSteps = { quiz: false, targets: false, modules: false }
+export const NOTHING_SAVED: SavedSteps = { quiz: false, targets: false, modules: false, basics: false }
+export const STILL_NEEDED = 'Still Needed'
 
 export function nextStep(uploaded: string | null): NextStep {
   if (uploaded !== null) {
@@ -38,13 +42,14 @@ export function nextStep(uploaded: string | null): NextStep {
   }
 }
 
-export function doneSummary({ uploaded, saved, modulesOn }: DoneInput): DoneSummary {
+export function doneSummary({ uploaded, saved, modulesOn, missing = [] }: DoneInput): DoneSummary {
   const next = nextStep(uploaded)
   const items = [
     uploaded !== null && 'your resume',
     saved.quiz && 'your Career DNA answers',
     saved.targets && "what you're looking for",
     saved.modules && 'what Job Duck should do',
+    saved.basics && 'your application basics',
   ].filter((item): item is string => Boolean(item))
 
   if (items.length === 0) {
@@ -52,6 +57,7 @@ export function doneSummary({ uploaded, saved, modulesOn }: DoneInput): DoneSumm
       title: 'Nothing Saved Yet.',
       body: 'You skipped every step. You can fill in your profile any time.',
       next,
+      missing,
     }
   }
 
@@ -62,5 +68,6 @@ export function doneSummary({ uploaded, saved, modulesOn }: DoneInput): DoneSumm
     title: "You're Set Up.",
     body: `Saved ${listOf(items)}.${nothingOn} Change anything later in Profile or Settings.`,
     next,
+    missing,
   }
 }
