@@ -137,6 +137,14 @@ export async function runEvals(argv: string[], deps: EvalDeps = defaultDeps()): 
   const budget = new TotalBudget(flags.maxTotalUsd)
   const runs: CaseRun[] = []
   const skipped: SkippedRun[] = []
+  let reportPath: string | undefined
+  const saveReport = () => {
+    const spend = { budgetUsd: budget.totalUsd, spentUsd: budget.spentUsd }
+    const path = writeReport(buildReport(runs, skipped, spend, browser.id, startedAt), deps.reportDir)
+    if (reportPath === undefined) deps.log(`test-sites eval: writing the report to ${path} after each case run`)
+    reportPath = path
+    return { path, spend }
+  }
   for (const evalCase of cases) {
     for (let run = 1; run <= flags.runs; run++) {
       if (skipped.length > 0 || !budget.canStart(CASE_START_RESERVE_USD)) {
@@ -153,10 +161,10 @@ export async function runEvals(argv: string[], deps: EvalDeps = defaultDeps()): 
         ...(deps.tempRoot === undefined ? {} : { tempRoot: deps.tempRoot }),
       })
       runs.push({ ...caseRun, runningTotalUsd: budget.spentUsd })
+      saveReport()
     }
   }
-  const spend = { budgetUsd: budget.totalUsd, spentUsd: budget.spentUsd }
-  const path = writeReport(buildReport(runs, skipped, spend, browser.id, startedAt), deps.reportDir)
+  const { path, spend } = saveReport()
   for (const line of [
     ...detailLines(runs), '', ...caseTable(runs, skipped), '', ...siteTable(runs), '',
     summaryLine(spend, runs.length, skipped.length), `report: ${path}`,

@@ -74,6 +74,7 @@ sandbox workspace with only the sandbox Job Duck MCP server (`bun src/cli.ts mcp
 only, an explicit tool allow-list and no permission-bypass flag; follow-up turns resume the same session. The grader
 ([`evals/grade.ts`](evals/grade.ts)) reads the site's submissions and flow events, the sandbox database and the final
 answer. The run prints a per-case and per-site table and writes a JSON report to `framework/.dev/test-sites/evals/`.
+The report is written after each case run and rewritten at the end, so a stopped run keeps every case run that finished.
 The temp folder and server are removed after each case.
 
 Flags:
