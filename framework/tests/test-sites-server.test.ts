@@ -69,7 +69,7 @@ const postings: Posting[] = [
 const sites: SiteConfig[] = [
   {
     id: 'atlas', name: 'Atlas Careers', kind: 'ats', tagline: 'Careers', mimics: 'a hosted ATS',
-    flows: [atsFlow], postings: ['p-ats'], employers: [{ id: 'acme', name: 'Acme' }],
+    flows: [atsFlow, quickFlow], postings: ['p-ats'], employers: [{ id: 'acme', name: 'Acme' }],
   },
   {
     id: 'walled', name: 'Walled Jobs', kind: 'board', tagline: 'Sign in first', mimics: 'a walled board',
@@ -309,6 +309,21 @@ test('a board application needs sign-in, prefills from the profile and resumes t
   clock += MS_PER_MINUTE
   const fresh = await post('/open/api/applications', { postingId: 'p-board' }, cookie)
   expect(fresh.body.state.id).not.toBe(first.body.state.id)
+})
+
+test('a named flowId starts that flow of the site; an unknown one answers 400', async () => {
+  const byDefault = await post('/atlas/api/applications', { postingId: 'p-ats' })
+  expect(byDefault.body.flow.id).toBe(atsFlow.id)
+
+  const named = await post('/atlas/api/applications', { postingId: 'p-ats', flowId: quickFlow.id })
+  expect(named.status).toBe(HTTP_OK)
+  expect(named.body.flow.id).toBe(quickFlow.id)
+  expect(named.body.step.id).toBe('contact')
+  expect(named.body.state.id).not.toBe(byDefault.body.state.id)
+
+  const unknown = await post('/atlas/api/applications', { postingId: 'p-ats', flowId: 'missing' })
+  expect(unknown.status).toBe(HTTP_BAD_REQUEST)
+  expect(unknown.body.error).toContain('missing')
 })
 
 test('an expired application session answers 410', async () => {

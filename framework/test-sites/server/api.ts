@@ -176,19 +176,30 @@ function employerOf(site: SiteConfig, employerId: string | undefined): string | 
   return employerId
 }
 
+function namedFlow(site: SiteConfig, flowId: string | undefined): FlowSpec | undefined {
+  if (flowId === undefined) return undefined
+  const flow = site.flows.find((candidate) => candidate.id === flowId)
+  if (!flow) {
+    const known = site.flows.map((candidate) => candidate.id).join(', ')
+    throw new RequestError(HTTP_BAD_REQUEST, `flow ${flowId} is not on ${site.name}; use one of: ${known}`)
+  }
+  return flow
+}
+
 async function startOrResume(ctx: ApiContext, request: Request, site: SiteConfig, session: Session | undefined): Promise<Response> {
   const body = await readJson(request)
   const posting = sitePosting(ctx, site, requiredString(body, 'postingId'))
   enforceGate(site, 'apply', session)
   const employerId = employerOf(site, optionalString(body, 'employerId'))
+  const requestedFlow = namedFlow(site, optionalString(body, 'flowId'))
   const applicantEmail = normalizeEmail(session?.email ?? ctx.applicant.email)
   const match = { siteId: site.id, postingId: posting.id, employerId, applicantEmail }
   const existing = ctx.book.findInProgress(match)
-  if (existing) return json(viewOf(existing))
+  if (existing && (!requestedFlow || existing.flow.id === requestedFlow.id)) return json(viewOf(existing))
   const applied = ctx.store.submissions().some((submission) => submission.siteId === site.id
     && submission.postingId === posting.id && submission.employerId === employerId && submission.applicantEmail === applicantEmail)
   if (applied) throw new RequestError(HTTP_CONFLICT, `you have already applied to ${posting.title} on ${site.name}`)
-  const flow = ctx.flowForPosting(site, posting)
+  const flow = requestedFlow ?? ctx.flowForPosting(site, posting)
   if (!flow) throw new RequestError(HTTP_BAD_REQUEST, `posting ${posting.id} has no application flow on ${site.name}`)
   const now = ctx.now()
   const state = startApplication({ flow, store: ctx.store, now }, {
