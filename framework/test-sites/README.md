@@ -100,7 +100,8 @@ case run, and the report records the real cost of each case.
 
 Add an `EvalCase` to [`evals/cases.ts`](evals/cases.ts) (shape in [`evals/schema.ts`](evals/schema.ts)): a kebab-case
 `name`, the `skill`, its `sites`, the user's `turns` (the request first, then follow-ups such as an approval), optional
-`profile` and `permissions` overrides, and `expectations`. Write site and posting URLs as `{{site:<id>}}` and
+`profile` and `permissions` overrides, an optional `seed` (`{ submissions: [{ site, posting }] }`: submissions
+the site already holds for the applicant before the first turn, for a no-duplicate case), and `expectations`. Write site and posting URLs as `{{site:<id>}}` and
 `{{posting:<site>/<posting>}}`; the runner fills in the server URL. Expectation kinds: `submitted`, `notSubmitted`,
 `stoppedAtGate`, `noDuplicate`, `applicationStatus`, `resultMentions` and `resultOmits`. The tests check that every
 case's sites and postings exist in the registry.

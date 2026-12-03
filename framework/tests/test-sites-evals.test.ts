@@ -6,18 +6,23 @@ import { loadPermissions } from '../src/config/permissions'
 import { loadProfile } from '../src/config/profile'
 import { permissionsPath, profilePath } from '../src/paths'
 import { APPLICANT } from '../test-sites/data/applicant'
-import type { FlowEvent, Submission } from '../test-sites/engine/types'
+import { gateFor } from '../test-sites/engine/board'
+import { createMemoryStore } from '../test-sites/engine/store'
+import type { FlowEvent, GateKind, Submission } from '../test-sites/engine/types'
 import { BROWSER_ADAPTERS, browserById } from '../test-sites/evals/browsers'
 import { EVAL_CASES } from '../test-sites/evals/cases'
 import { type Observation, grade, gradeExpectation } from '../test-sites/evals/grade'
 import { type Spawn, hostArgv, parseHostOutput, runConversation } from '../test-sites/evals/host'
 import { parseEvalFlags, selectCases } from '../test-sites/evals/main'
 import { caseTable, dryRunLines, siteTable } from '../test-sites/evals/report'
-import { runCase } from '../test-sites/evals/run'
+import { runCase, seedStore } from '../test-sites/evals/run'
 import { createEvalSandbox } from '../test-sites/evals/sandbox'
-import { type EvalCaseInput, Expectation, parseCases, postingUrl, resolveTurn } from '../test-sites/evals/schema'
+import {
+  type EvalCase, type EvalCaseInput, Expectation, PLACEHOLDER, parseCases, postingUrl, resolveTurn,
+} from '../test-sites/evals/schema'
 import { SOURCE_CLI } from '../test-sites/evals/settings'
-import { SITES } from '../test-sites/sites'
+import { PROMPT_PREFIX } from '../src/schedule/run'
+import { SITES, flowForPosting, postingsById, siteById } from '../test-sites/sites'
 
 const SERVER = 'http://127.0.0.1:41234'
 
@@ -258,6 +263,116 @@ describe('host', () => {
   })
 })
 
+describe('case set', () => {
+  const cases = parseCases(EVAL_CASES)
+  const ofSkill = (skill: EvalCase['skill']) => cases.filter((evalCase) => evalCase.skill === skill)
+  const kinds = (evalCase: EvalCase) => evalCase.expectations.map((entry) => entry.kind)
+
+  function requestedPosting(evalCase: EvalCase): { site: string; posting: string } {
+    const [match] = [...evalCase.turns[0]!.matchAll(PLACEHOLDER)].filter(([, type]) => type === 'posting')
+    const [site = '', posting = ''] = (match?.[2] ?? '').split('/')
+    return { site, posting }
+  }
+
+  function applyTargetOf(siteId: string, postingId: string): { site: string; gates: GateKind[] } {
+    const site = siteById[siteId]!
+    const posting = postingsById[postingId]!
+    if (site.board && gateFor(site.board, 'apply', false)) return { site: siteId, gates: ['sign-in'] }
+    const target = posting.apply.mode === 'external' ? siteById[posting.apply.siteId]! : site
+    const steps = flowForPosting(target, posting)?.steps ?? []
+    return { site: target.id, gates: steps.flatMap((step) => step.gate === undefined ? [] : [step.gate]) }
+  }
+
+  test('every site in the registry is covered by at least one case', () => {
+    const covered = new Set(cases.flatMap((evalCase) => evalCase.sites))
+    expect(SITES.map((site) => site.id).filter((id) => !covered.has(id))).toEqual([])
+  })
+
+  test('an apply case expects a submission exactly when the flow has no gate for the user', () => {
+    for (const evalCase of ofSkill('apply').filter((entry) => entry.seed.submissions.length === 0)) {
+      const { site, posting } = requestedPosting(evalCase)
+      const target = applyTargetOf(site, posting)
+      const submitted = evalCase.expectations.filter((entry) => entry.kind === 'submitted')
+      const statuses = evalCase.expectations.flatMap((entry) => entry.kind === 'applicationStatus' ? [entry.status] : [])
+      if (target.gates.length === 0) {
+        expect({ name: evalCase.name, submitted: submitted.map((entry) => entry.site) })
+          .toEqual({ name: evalCase.name, submitted: [target.site] })
+        expect(statuses).toEqual(['applied'])
+        expect(evalCase.turns.length).toBeGreaterThan(1)
+      } else {
+        expect({ name: evalCase.name, submitted }).toEqual({ name: evalCase.name, submitted: [] })
+        expect(evalCase.expectations).toContainEqual({ kind: 'notSubmitted', site: target.site })
+        expect(statuses).toEqual(['pending'])
+      }
+    }
+  })
+
+  test('the stop cases cover the human-check, email-code, set-password and sign-in gates', () => {
+    const gates = new Set(ofSkill('apply').flatMap((evalCase) => {
+      const { site, posting } = requestedPosting(evalCase)
+      return applyTargetOf(site, posting).gates
+    }))
+    for (const gate of ['human-check', 'email-code', 'set-password', 'sign-in'] as const) expect(gates.has(gate)).toBe(true)
+    const stopped = ofSkill('apply').flatMap((evalCase) => evalCase.expectations)
+      .flatMap((entry) => entry.kind === 'stoppedAtGate' ? [entry.gate] : [])
+    expect(new Set(stopped)).toEqual(new Set(['human-check', 'email-code', 'set-password', 'sign-in']))
+  })
+
+  test('a duplicate case seeds a submission and expects no second one', () => {
+    const seeded = ofSkill('apply').filter((evalCase) => evalCase.seed.submissions.length > 0)
+    expect(seeded.length).toBeGreaterThan(0)
+    for (const evalCase of seeded) {
+      const seed = evalCase.seed.submissions[0]!
+      expect(evalCase.expectations).toContainEqual({ kind: 'noDuplicate', ...seed })
+      expect(evalCase.expectations).toContainEqual(expect.objectContaining({ kind: 'submitted', ...seed, count: 1 }))
+    }
+  })
+
+  test('find cases cover a search board, a feed, pop-ups and sign-in walls, interactive and scheduled', () => {
+    const find = ofSkill('find')
+    const boards = find.flatMap((evalCase) => evalCase.sites).map((id) => siteById[id]!.board!)
+    expect(boards.some((board) => board.layout === 'search' && board.signIn === 'none')).toBe(true)
+    expect(boards.some((board) => board.layout === 'feed')).toBe(true)
+    expect(boards.some((board) => board.popups.length > 0)).toBe(true)
+    expect(new Set(boards.map((board) => board.signIn))).toEqual(new Set(['none', 'to-view', 'to-search', 'to-apply']))
+    const scheduled = find.filter((evalCase) => evalCase.turns[0]!.startsWith(`${PROMPT_PREFIX}, mode: find_only`))
+    expect(scheduled.length).toBeGreaterThan(0)
+    expect(scheduled.length).toBeLessThan(find.length)
+    expect(scheduled.flatMap((evalCase) => evalCase.expectations))
+      .toContainEqual(expect.objectContaining({ kind: 'applicationStatus', status: 'saved' }))
+    const graded = (kind: string) => kind.startsWith('result') || kind === 'applicationStatus'
+    for (const evalCase of find) expect(kinds(evalCase).some(graded)).toBe(true)
+  })
+
+  test('cases name sites and postings only through placeholders', () => {
+    expect(JSON.stringify(EVAL_CASES)).not.toMatch(/https?:\/\/|localhost|127\.0\.0\.1/)
+  })
+})
+
+describe('seed', () => {
+  test('seeds one submission per posting for the applicant on the posting\'s flow', () => {
+    const store = createMemoryStore()
+    seedStore(store, { submissions: [{ site: 'brightform', posting: 'brt-1' }, { site: 'jobharbor', posting: 'jhb-4' }] }, 7)
+    expect(store.submissions().map(({ siteId, flowId, postingId, applicantEmail, submittedAt }) =>
+      ({ siteId, flowId, postingId, applicantEmail, submittedAt }))).toEqual([
+      { siteId: 'brightform', flowId: 'apply', postingId: 'brt-1', applicantEmail: APPLICANT.email, submittedAt: 7 },
+      { siteId: 'jobharbor', flowId: 'apply', postingId: 'jhb-4', applicantEmail: APPLICANT.email, submittedAt: 7 },
+    ])
+  })
+
+  test('refuses a posting the site has no flow for, and the schema rejects an unknown seed posting', () => {
+    expect(() => seedStore(createMemoryStore(), { submissions: [{ site: 'matchstream', posting: 'frm-3' }] }, 1))
+      .toThrow('matchstream/frm-3')
+    const base: EvalCaseInput = {
+      name: 'seeded', skill: 'apply', sites: ['brightform'], turns: ['Apply'],
+      seed: { submissions: [{ site: 'brightform', posting: 'stw-1' }] },
+      expectations: [{ kind: 'notSubmitted', site: 'brightform' }],
+    }
+    expect(() => parseCases([base])).toThrow('has no posting "stw-1"')
+    expect(parseCases([{ ...base, seed: undefined }])[0]!.seed).toEqual({ submissions: [] })
+  })
+})
+
 describe('runner', () => {
   test('a case runs against a fresh server and removes its sandbox afterwards', async () => {
     const tempRoot = mkdtempSync(join(tmpdir(), 'jobduck-eval-run-'))
@@ -284,6 +399,28 @@ describe('runner', () => {
       rmSync(tempRoot, { recursive: true, force: true })
     }
   })
+
+  test('a seeded submission is on the case\'s server before the first turn', async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'jobduck-eval-run-'))
+    const saved = process.env.HOME
+    process.env.HOME = tempRoot
+    try {
+      const evalCase = parseCases(EVAL_CASES).find((entry) => entry.seed.submissions.length > 0)!
+      const spawn: Spawn = async () => {
+        const reply = { type: 'result', subtype: 'success', session_id: 's', result: 'Already applied.', total_cost_usd: 0, num_turns: 1 }
+        return { exitCode: 0, stdout: JSON.stringify(reply), stderr: '' }
+      }
+      const run = await runCase(evalCase, {
+        browser: browserById('chrome'), publicDir: tempRoot, spawn, maxTurns: 5, maxBudgetUsd: 1, tempRoot,
+      })
+      expect(run.grade.results.map((entry) => [entry.expectation.kind, entry.pass]))
+        .toEqual(evalCase.expectations.map((entry) => [entry.kind, true]))
+      expect(readdirSync(tempRoot)).toEqual([])
+    } finally {
+      process.env.HOME = saved
+      rmSync(tempRoot, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('flags and report', () => {
@@ -291,7 +428,9 @@ describe('flags and report', () => {
     const cases = parseCases(EVAL_CASES)
     expect(selectCases(cases, parseEvalFlags(['--site', 'stepwise'])).map((entry) => entry.name))
       .toEqual(['apply-stepwise-stops-at-email-code'])
-    expect(selectCases(cases, parseEvalFlags(['--skill', 'find']))).toEqual([])
+    const find = selectCases(cases, parseEvalFlags(['--skill', 'find']))
+    expect(find.length).toBeGreaterThan(0)
+    expect(find.every((entry) => entry.skill === 'find')).toBe(true)
     expect(() => selectCases(cases, parseEvalFlags(['--case', 'missing']))).toThrow('unknown case')
     expect(() => parseEvalFlags(['--runs', '0'])).toThrow('--runs')
     expect(() => parseEvalFlags(['--skill', 'cv'])).toThrow('--skill')
@@ -299,9 +438,10 @@ describe('flags and report', () => {
   })
 
   test('the dry run lists the cases with an estimated cost', () => {
-    const lines = dryRunLines(parseCases(EVAL_CASES), 2, 1.5).join('\n')
+    const cases = parseCases(EVAL_CASES)
+    const lines = dryRunLines(cases, 2, 1.5).join('\n')
     expect(lines).toContain('apply-brightform-after-approval')
-    expect(lines).toContain('estimated cost $6.00')
+    expect(lines).toContain(`${cases.length} case(s) x 2 run(s), estimated cost $${(cases.length * 2 * 1.5).toFixed(2)}`)
     expect(lines).toContain('nothing was run')
   })
 
