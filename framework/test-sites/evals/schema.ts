@@ -89,7 +89,12 @@ export function caseSchema(sites: readonly SiteConfig[] = SITES) {
 
 export function parseCases(inputs: readonly EvalCaseInput[], sites: readonly SiteConfig[] = SITES): EvalCase[] {
   const schema = caseSchema(sites)
-  const cases = inputs.map((input) => schema.parse(input))
+  const cases = inputs.map((input, index) => {
+    const parsed = schema.safeParse(input)
+    if (parsed.success) return parsed.data
+    const problems = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'case'}: ${issue.message}`)
+    throw new Error(`invalid eval case ${index + 1}: ${problems.join('; ')}`)
+  })
   const names = cases.map((evalCase) => evalCase.name)
   const duplicate = names.find((name, index) => names.indexOf(name) !== index)
   if (duplicate) throw new Error(`eval case name "${duplicate}" is used twice`)
