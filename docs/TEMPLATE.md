@@ -6,7 +6,7 @@ The model page is [PRINCIPLES.md](architecture/PRINCIPLES.md). When in doubt, co
 
 ## The skeleton
 
-````markdown
+```markdown
 # Page title
 
 One or two sentences: what this page covers and who needs it.
@@ -20,7 +20,7 @@ One or two sentences: what this page covers and who needs it.
 - **Example 1.** The easy, common case.
 - **Example 2.** A less obvious case.
 - **Edge case.** What happens at the boundary.
-````
+```
 
 ## The rules
 
