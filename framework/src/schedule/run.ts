@@ -4,7 +4,7 @@ import { type Db, openDb } from '../db/client'
 import { type ApplicationStatus, type ApplicationWithPosting, listApplicationsWithPostings } from '../db/applications'
 import { migrate } from '../db/migrate'
 import {
-  type ScheduleMode, type ScheduledRun, finishRun, lastSuccessfulRun, runCounts, startRun,
+  type ScheduledRun, finishRun, lastSuccessfulRun, runCounts, startRun,
 } from '../db/scheduled-runs'
 import { readStoredPermissions } from '../config/permissions'
 import { hostById } from '../hosts'
@@ -31,18 +31,16 @@ export const UNATTENDED_NOTE = 'Nobody is watching this run: never wait for inpu
 export const OPEN_APPLICATION_STATUSES = ['saved', 'pending'] as const satisfies readonly ApplicationStatus[]
 export const NO_OPEN_APPLICATIONS = 'no saved or pending applications; not starting an apply session'
 
-/** The fixed prompt for each mode. It names the mode so the find and apply skills recognise the unattended run. */
-export function schedulePrompt(mode: ScheduleMode, lastStartedAt: string | null, now: Date): string {
+/**
+ * The prompt of a scheduled run's find session, the first session in every mode. Its mode is always `find_only`, which
+ * the prompt names so the find skill recognises the unattended run; apply mode's second session uses applyPrompt.
+ */
+export function schedulePrompt(mode: 'find_only', lastStartedAt: string | null, now: Date): string {
   const days = postedWithinDays(lastStartedAt, now)
   const since = lastStartedAt === null ? 'no earlier scheduled run' : `the last scheduled run started ${lastStartedAt}`
-  const window = `posted_within_days: ${days} (${since})`
-  if (mode === 'find_only') {
-    return `${PROMPT_PREFIX}, mode: find_only. ${UNATTENDED_NOTE} Run the find skill for postings since the last scheduled run, `
-      + `with ${window}, and save the shortlist: record_application with status "saved" for each shortlisted posting `
-      + 'that is not already tracked. Do not apply. End with the find skill\'s output.'
-  }
-  return `${PROMPT_PREFIX}, mode: apply. ${UNATTENDED_NOTE} Run the apply skill as a scheduled unattended run, following its `
-    + `Unattended rules; discover with the find skill using ${window}. End with the apply skill's report.`
+  return `${PROMPT_PREFIX}, mode: ${mode}. ${UNATTENDED_NOTE} Run the find skill for postings since the last scheduled run, `
+    + `with posted_within_days: ${days} (${since}), and save the shortlist: record_application with status "saved" for `
+    + 'each shortlisted posting that is not already tracked. Do not apply. End with the find skill\'s output.'
 }
 
 export type ApplyPromptRow = Pick<ApplicationWithPosting, 'id' | 'url'>
@@ -59,7 +57,7 @@ export function applyPrompt(rows: readonly ApplyPromptRow[]): string {
 }
 
 /** The open applications an apply session works on, newest first, at most `[apply] max_per_run` of them. */
-function openApplications(db: Db, home: string): ApplyPromptRow[] {
+export function openApplications(db: Db, home: string): ApplyPromptRow[] {
   const limit = readStoredPermissions(permissionsPath(home)).permissions.apply.max_per_run
   return listApplicationsWithPostings(db, { status: [...OPEN_APPLICATION_STATUSES], limit })
     .map(({ id, url }) => ({ id, url }))

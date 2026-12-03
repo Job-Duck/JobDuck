@@ -11,11 +11,13 @@ import {
   type SchedulePlatform, crontabLine, currentCrontabLine, installPlan, jobName, launchAgentPath, launchdPlist, nextRunAt,
   removePlans, schtasksQuery, systemdUnits, unitPaths, windowsScript, windowsScriptPath,
 } from '../schedule/jobs'
-import { schedulePrompt, scheduledRun } from '../schedule/run'
+import { NO_OPEN_APPLICATIONS, applyPrompt, openApplications, schedulePrompt, scheduledRun } from '../schedule/run'
 import { type EffectiveSchedule, effectiveSchedule } from '../schedule/settings'
 import { type Exec, type HostRunner, type ScheduleFs, spawnHost, systemExec, systemFs } from '../schedule/system'
 
 const DRY_RUN_NOTE = 'Dry run: nothing written or run.'
+const APPLY_LIST_NOTE = 'Then, after a successful find, a fresh apply session on the open applications; '
+  + 'this list is taken now, while the real run takes it after find:'
 
 export interface ScheduleOptions {
   workspace?: string
@@ -355,7 +357,13 @@ export async function runScheduleRun(options: RunOptions = {}): Promise<number> 
       const last = readLastSuccess(ctx.home, now.toISOString())
       ctx.out(summaryLine(settings))
       ctx.out(`Would record a scheduled_runs row in ${dbPath(ctx.home)} and run in ${ctx.workspace} with JOBDUCK_HOME=${ctx.home}:`)
-      ctx.out(hostById(settings.host).headless(schedulePrompt(settings.mode, last, now)).map(word).join(' '))
+      const command = (prompt: string) => hostById(settings.host).headless(prompt).map(word).join(' ')
+      ctx.out(command(schedulePrompt('find_only', last, now)))
+      if (settings.mode === 'apply') {
+        ctx.out(APPLY_LIST_NOTE)
+        const open = readRuns(ctx.home, (db) => openApplications(db, ctx.home)) ?? []
+        ctx.out(open.length === 0 ? NO_OPEN_APPLICATIONS : command(applyPrompt(open)))
+      }
       ctx.out(DRY_RUN_NOTE)
       return 0
     }

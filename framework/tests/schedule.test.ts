@@ -593,6 +593,45 @@ describe('run', () => {
       expect(ids(prompts[1]!)).toHaveLength(1)
     })
 
+    const dryRun = async () => {
+      const { options, out } = runOptions(async () => {
+        throw new Error('must not run')
+      }, { dryRun: true })
+      expect(await runScheduleRun(options)).toBe(0)
+      return out.filter((line) => line.startsWith('claude -p ') || line === NO_OPEN_APPLICATIONS)
+    }
+
+    test('--dry-run prints the find command, then the apply command naming exactly the open applications', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const { saved, pending, applied } = seed()
+      const lines = await dryRun()
+      expect(lines).toHaveLength(2)
+      expect(lines[0]).toStartWith('claude -p "Job Duck scheduled run, mode: find_only')
+      expect(lines[1]).toStartWith('claude -p "Job Duck scheduled run, mode: apply')
+      expect(ids(lines[1]!)).toEqual([saved.id, pending.id].sort())
+      expect(ids(lines[1]!)).not.toContain(applied.id)
+      expect(runs()).toHaveLength(0)
+    })
+
+    test('--dry-run honours [apply] max_per_run', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const stored = readStoredPermissions(permissionsPath(box.home))
+      writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+        permissionsPath(box.home))
+      seed()
+      const lines = await dryRun()
+      expect(ids(lines[1]!)).toHaveLength(1)
+    })
+
+    test('--dry-run with no open applications prints NO_OPEN_APPLICATIONS instead of an apply command', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const lines = await dryRun()
+      expect(lines).toHaveLength(2)
+      expect(lines[0]).toStartWith('claude -p "Job Duck scheduled run, mode: find_only')
+      expect(lines[1]).toBe(NO_OPEN_APPLICATIONS)
+      expect(existsSync(dbPath(box.home))).toBe(false)
+    })
+
     test('applyPrompt lists each id with its URL', () => {
       const prompt = applyPrompt([{ id: 7, url: 'https://a.example/1' }, { id: 9, url: 'https://b.example/2' }])
       expect(prompt).toContain('#7 https://a.example/1; #9 https://b.example/2')
@@ -680,9 +719,10 @@ describe('run', () => {
 
 test('no host command or prompt carries a permission-bypass flag', () => {
   const now = new Date()
+  const prompts = [schedulePrompt('find_only', null, now), applyPrompt([{ id: 1, url: 'https://example.com/jobs/1' }])]
   for (const id of HOST_IDS) {
-    for (const mode of ['find_only', 'apply'] as const) {
-      const argv = hostById(id).headless(schedulePrompt(mode, null, now))
+    for (const prompt of prompts) {
+      const argv = hostById(id).headless(prompt)
       expect(argv).toHaveLength(3)
       for (const arg of argv.slice(0, -1)) expect(arg).not.toMatch(BYPASS)
     }

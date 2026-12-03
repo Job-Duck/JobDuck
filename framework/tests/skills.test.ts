@@ -7,7 +7,7 @@ import { parseProfile } from '../src/config/profile'
 import { skillFrontMatter } from '../src/hosts'
 import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
 import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/paths'
-import { PROMPT_PREFIX, schedulePrompt } from '../src/schedule/run'
+import { PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/schedule/run'
 
 const skillsDir = () => join(import.meta.dir, '..', 'skills')
 const templatesDir = () => join(import.meta.dir, '..', 'templates')
@@ -275,7 +275,7 @@ test('find and apply recognise the scheduled run prompts and carry the unattende
   const find = read('find')
   const findWhen = find.slice(find.indexOf('## When'), find.indexOf('## Inputs'))
   expect(schedulePrompt('find_only', null, now)).toStartWith(`${PROMPT_PREFIX}, mode: find_only.`)
-  expect(schedulePrompt('apply', null, now)).toStartWith(`${PROMPT_PREFIX}, mode: apply.`)
+  expect(applyPrompt([{ id: 1, url: 'https://example.com/jobs/1' }])).toStartWith(`${PROMPT_PREFIX}, mode: apply.`)
   expect(findWhen).toContain(`\`${PROMPT_PREFIX}, mode: find_only\``)
   expect(findWhen).toContain('the days since the last scheduled run (at least 1, at most 7')
   expect(findWhen).toContain('`record_application` (`status: "saved"`')
