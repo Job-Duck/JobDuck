@@ -1,0 +1,110 @@
+# Profile fields
+
+Every field of the profile, by group. The profile lives in the store; see [DATA.md](../architecture/DATA.md). Setup, the dashboard and the tools all read this one schema.
+
+**Required** means a skill stops and asks when the field is unset. A required field has no default: unset is never read as no.
+
+## 1. Identity
+
+| Field | Type | Required | Used by |
+| --- | --- | --- | --- |
+| `name` | Text | For apply | cv, apply |
+| `email` | Email | For apply | cv, apply |
+| `phone` | Phone | No | cv, apply |
+| `location` | Text: city, region, country | For apply | cv, find, apply |
+| `links.linkedin` | URL | No | cv, apply |
+| `links.github` | URL | No | cv, apply |
+| `links.portfolio` | URL | No | cv, apply |
+
+## 2. Eligibility
+
+| Field | Type | Required | Used by |
+| --- | --- | --- | --- |
+| `work_authorization` | Text: the user's status, in their words | Yes | find, apply |
+| `sponsorship_required` | Yes or no | Yes | find, apply |
+| `sponsorship_required_future` | Yes or no | Yes | find, apply |
+| `visa_transfer` | Yes or no | When sponsorship is needed | apply |
+| `us_person` | Yes or no | For apply | find, apply |
+| `relocation` | `yes`, `no`, `depends` | Yes | find, apply |
+| `relocation_locations` | List | When relocation is yes | find, apply |
+| `start_date` | Text | Yes | apply |
+| `notice_period` | Text | No | apply |
+| `education_level` | Text | No | cv, find, apply |
+| `years_experience` | Number | Yes | find, apply |
+
+- **Example.** `sponsorship_required = yes`, `visa_transfer = yes`: a posting that says "no new sponsorship, transfers welcome" passes.
+- **Edge case.** `us_person` is unset and a posting is export-controlled. The application is held, and the note names the field.
+
+## 3. Search
+
+| Field | Type | Required | Used by |
+| --- | --- | --- | --- |
+| `target_titles` | List | For find | cv, find |
+| `seniority` | Any of: intern, junior, mid, senior, staff, principal, manager | No | find |
+| `match_strictness` | `strict`, `balanced`, `broad`; default `balanced` | No | find |
+| `work_modes` | Any of: remote, hybrid, onsite | For find | find |
+| `countries` | List of ISO codes | For find | find |
+| `locations` | List of cities or regions | When a work mode is in person | find |
+| `pay_floor` | Number: the lowest yearly base pay; `0` for none | For find | find, apply |
+| `currency` | ISO code | When there is a floor | find, apply |
+| `pay_expectation` | Number: the figure to give when a form insists | No | apply |
+| `company_stages` | List | No | find |
+| `deal_breakers` | List | No | find |
+| `skip_companies` | List | No | find, apply |
+| `job_sites` | Records: `url`, `note` | For find | find |
+
+- **Example.** `job_sites` holds two search pages. Every find run opens both.
+- **Edge case.** `pay_floor = 0` is an answer: "no minimum". Unset is different, and find asks.
+
+## 4. Answers
+
+The user's standing answers to questions forms often ask.
+
+| Field | Type | Required | Used by |
+| --- | --- | --- | --- |
+| `answers.heard_about_us` | Text | For apply | apply |
+| `answers.worked_here_before` | Records: `company`, `detail` | No | apply |
+| `answers.referrals` | Records: `company`, `name` | No | apply |
+| `answers.custom` | Records: `question`, `answer` | No | apply |
+| `self_id.gender` | Text | No | apply |
+| `self_id.ethnicity` | Text | No | apply |
+| `self_id.veteran` | Text | No | apply |
+| `self_id.disability` | Text | No | apply |
+
+- **Example.** The user answers a held question once and says "always answer that". It becomes a row in `answers.custom`.
+- **Edge case.** The `self_id` fields are used only when the user set the gate to their own answers; otherwise the agent declines, whatever they hold.
+
+## 5. History
+
+| Field | Type | Required | Used by |
+| --- | --- | --- | --- |
+| `summary` | Text | No | cv, apply, interview |
+| `career_dna` | Text: what the user wants from their next role | No | find |
+| `experience` | Records: `company`, `title`, `start`, `end`, `location`, `highlights` | For cv | cv, apply, interview |
+| `projects` | Records: `name`, `role`, `url`, `highlights` | No | cv, apply, interview |
+| `education` | Records: `school`, `degree`, `field`, `start`, `end` | No | cv, apply |
+| `skills` | List | No | cv, find, apply |
+| `writing_style` | Text: how drafts should sound | No | cv, apply |
+| `fixed_facts` | List: statements no draft may change | No | cv, apply |
+
+## 6. Facts
+
+Small, reviewed statements about the user's work. They have their own table and tools, not a field.
+
+| Part | Holds |
+| --- | --- |
+| Statement | One claim, in a sentence |
+| Source | The experience or project it comes from |
+| State | Proposed, accepted or archived |
+
+- **Example.** "Cut the nightly build from 40 to 12 minutes" is accepted, and a CV may use it.
+- **Edge case.** A proposed fact is never used in a CV until the user accepts it.
+
+## 7. CVs
+
+| Field | Type | Required | Used by |
+| --- | --- | --- | --- |
+| `cv_files` | Records: `match` (a job title pattern), `path` (a file in `cv/original/`) | For apply | apply |
+
+- **Example.** `match = "forward deployed"` points at one PDF. A posting with that title uploads it.
+- **Edge case.** A path no longer exists. `jobduck doctor` names it, and apply holds any posting that needs it.

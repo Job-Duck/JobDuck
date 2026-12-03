@@ -1,0 +1,96 @@
+# CLI
+
+The `jobduck` command. The user runs it to install, check and schedule; the agent's everyday work goes through the [tools](MCP_TOOLS.md), not through these commands.
+
+```mermaid
+flowchart LR
+    I["init"] --> D["doctor"]
+    D --> W["dashboard"]
+    D --> S["schedule install"]
+    U["upgrade"] --> D
+    H["The host"] -- starts --> M["mcp"]
+```
+
+## 1. Every command, at a glance
+
+| Command | Does |
+| --- | --- |
+| `jobduck init` | Makes the current folder a workspace: the Job Duck home, the store, `permissions.toml`, the folders, and the host's skills and tool server |
+| `jobduck doctor` | Checks the workspace and says how to fix each problem |
+| `jobduck dashboard` | Starts the dashboard on this machine and opens it |
+| `jobduck mcp` | Runs the tool server. The host starts it; the user does not |
+| `jobduck profile export [file]` | Writes the whole profile as one JSON file |
+| `jobduck profile import <file>` | Validates a profile file and loads it into the store |
+| `jobduck schedule install` | Adds the daily run to the system's scheduler |
+| `jobduck schedule remove` | Removes it |
+| `jobduck schedule status` | Shows whether it is installed, when it runs next and how the last run ended |
+| `jobduck schedule run` | Runs the scheduled work once, now |
+| `jobduck upgrade [version]` | Installs a newer build, migrates the store and reinstalls the skills |
+
+Planned (issue: Define the job hunting workflow): `jobduck sync` is removed. Planned (issue: Make the first-time setup comprehensive): `profile export` and `profile import`.
+
+## 2. Rules every command follows
+
+**A command runs in a workspace, prints what is now true, and exits with zero only on success.**
+
+- **Example.** `jobduck doctor` exits non-zero when any check fails, so a script can rely on it.
+- **Edge case.** A command is run outside a workspace. It says so and names `jobduck init`; it never searches parent folders and guesses.
+
+| Option | On | Does |
+| --- | --- | --- |
+| `--help` | Every command | Prints the command's usage |
+| `--version` | `jobduck` | Prints the build's version |
+| `--json` | Commands that report | Prints the report as JSON, for scripts |
+
+## 3. init
+
+**`jobduck init` sets up a workspace for one host and changes nothing it finds already there.**
+
+| Option | Does |
+| --- | --- |
+| `--host <id>` | The host to set up for. Without it, the one host found on the machine is used |
+
+- **Example.** In an empty folder with Claude Code installed, `jobduck init` ends by naming the next step: open the host here and say "set up Job Duck".
+- **Edge case.** Two hosts are found and `--host` is absent. The command lists them and stops.
+
+## 4. doctor
+
+**`jobduck doctor` checks the binary, the store and its migrations, `permissions.toml`, the installed skills, the tool server's registration, the profile's unset required fields and the schedule.**
+
+- **Example.** "permissions.toml: unknown key `apply.autonomy_level`; did you mean `apply.autonomy`?"
+- **Edge case.** A problem only the user can fix, such as signing in to the host. It is listed under "For you to do", apart from the failures.
+
+## 5. dashboard
+
+| Option | Does |
+| --- | --- |
+| `--port <n>` | The port to serve on. Without it, a free one is chosen |
+| `--no-open` | Starts the server without opening a browser |
+
+- **Example.** `jobduck dashboard` prints the address and serves until stopped.
+- **Edge case.** The dashboard listens on this machine only. No option exposes it to the network.
+
+## 6. schedule
+
+| Option | On | Does |
+| --- | --- | --- |
+| `--time <HH:MM>` | `install` | The local time of the daily run; written to the settings |
+| `--dry-run` | `run` | Prints the sessions a run would start and the applications apply would receive; starts nothing |
+
+- **Example.** `jobduck schedule run --dry-run` is free and safe at any time.
+- **Edge case.** The schedule is installed but `[schedule] enabled` is false. The run records itself as skipped and exits with zero.
+
+## 7. upgrade
+
+| Option | Does |
+| --- | --- |
+| `[version]` | A specific version. Without it, the newest on the workspace's channel |
+| `--channel <stable\|dev>` | Switches the channel, then upgrades |
+
+- **Example.** `jobduck upgrade` backs up the store, replaces the binary, migrates and reinstalls the skills, then runs the doctor.
+- **Edge case.** The newest build is already installed. The command says so and changes nothing.
+
+## 8. profile
+
+- **Example.** `jobduck profile export backup.json`, an edit by hand, then `jobduck profile import backup.json` changes exactly the edited fields.
+- **Edge case.** The file fails validation. Nothing is loaded, and each bad field is named with what it expects.

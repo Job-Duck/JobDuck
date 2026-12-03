@@ -1,0 +1,7 @@
+{
+  "config": {
+    "default": true,
+    // docs/TEMPLATE.md writes one paragraph per line and wide rule tables, so lines run long by design.
+    "MD013": false
+  }
+}
