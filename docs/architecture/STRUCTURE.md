@@ -2,7 +2,7 @@
 
 The parts of Job Duck, where each lives in the repo, and which part may depend on which. A contributor reads this before adding a file.
 
-Planned (issue: Restructure the repo): the code today sits under `framework/`, with `src/hosts/` for adapters and `skills/` for prompts. This page is the layout it moves to.
+The top-level folders are built. Planned (issue: Restructure the repo): inside `src/`, today's code has `hosts/` for adapters and is not yet sorted into `engine/`, `mcp/`, `cli/` and `dashboard/`. For `src/`, this page is the layout it moves to.
 
 ```mermaid
 flowchart TD

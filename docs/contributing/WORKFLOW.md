@@ -32,7 +32,7 @@ flowchart LR
 | `docs/` | Docs and prompts alone |
 | `chore/` | Tooling, structure, dependencies |
 
-- **Example.** The restructure is two branches: the move of `framework/` to the root, then the adapters.
+- **Example.** The restructure is two branches: the move of the package to the repo root, then the adapters.
 - **Edge case.** Two topics touch the same files. They run one after the other; the second is cut after the first merges.
 
 ## 3. A task is a spec a stranger could finish
