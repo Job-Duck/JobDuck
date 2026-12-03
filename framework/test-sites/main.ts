@@ -55,8 +55,8 @@ function portFromEnv(): number {
   return value
 }
 
-function buildClientIfMissing(): void {
-  if (process.argv.includes(NO_BUILD_FLAG) || existsSync(join(TEST_SITES_PUBLIC_DIR, 'index.html'))) return
+export function buildClientIfMissing(skip = process.argv.includes(NO_BUILD_FLAG)): void {
+  if (skip || existsSync(join(TEST_SITES_PUBLIC_DIR, 'index.html'))) return
   console.log(`test-sites: building the client (skip with ${NO_BUILD_FLAG})`)
   const build = spawnSync('bun', ['run', 'build:test-sites'], { cwd: join(root, 'web'), stdio: 'inherit' })
   if (build.status !== 0) process.exit(build.status ?? 1)

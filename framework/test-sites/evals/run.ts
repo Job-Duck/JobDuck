@@ -1,0 +1,98 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openDb } from '../../src/db/client'
+import { listApplications } from '../../src/db/applications'
+import { getPosting } from '../../src/db/postings'
+import { dbPath } from '../../src/paths'
+import { createMemoryStore } from '../engine/store'
+import { createRegistryServer } from '../main'
+import type { BrowserAdapter } from './browsers'
+import { type CaseGrade, type ObservedApplication, type Observation, grade } from './grade'
+import { type HostInit, type HostLimits, type Spawn, runConversation } from './host'
+import { createEvalSandbox } from './sandbox'
+import { type EvalCase, resolveTurn } from './schema'
+import { SANDBOX_TEMP_PREFIX } from './settings'
+
+export interface CaseRun {
+  name: string
+  skill: EvalCase['skill']
+  sites: string[]
+  run: number
+  pass: boolean
+  grade: CaseGrade
+  costUsd: number
+  numTurns: number
+  sessionIds: string[]
+  hostInit?: HostInit
+  error?: string
+}
+
+export interface RunCaseOptions extends HostLimits {
+  browser: BrowserAdapter
+  publicDir: string
+  spawn: Spawn
+  run?: number
+  tempRoot?: string
+}
+
+export function readApplications(home: string): ObservedApplication[] {
+  const db = openDb(dbPath(home), { readonly: true })
+  try {
+    return listApplications(db).map((application) => {
+      const posting = getPosting(db, application.posting_id)
+      return {
+        url: posting?.url ?? '',
+        company: application.company_override ?? posting?.company ?? '',
+        title: application.title_override ?? posting?.title ?? '',
+        status: application.status,
+        pendingReason: application.pending_reason,
+      }
+    })
+  } finally {
+    db.close()
+  }
+}
+
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Promise<CaseRun> {
+  const root = mkdtempSync(join(options.tempRoot ?? tmpdir(), SANDBOX_TEMP_PREFIX))
+  const store = createMemoryStore()
+  const server = createRegistryServer({ store, publicDir: options.publicDir, port: 0 })
+  try {
+    const sandbox = await createEvalSandbox({ root, serverUrl: server.url, evalCase })
+    let turns: Awaited<ReturnType<typeof runConversation>> = []
+    let error: string | undefined
+    try {
+      turns = await runConversation({
+        turns: evalCase.turns.map((turn) => resolveTurn(turn, server.url)),
+        workspace: sandbox.workspace, home: sandbox.home, mcpConfigPath: sandbox.mcpConfigPath,
+        browser: options.browser, maxTurns: options.maxTurns, maxBudgetUsd: options.maxBudgetUsd, spawn: options.spawn,
+      })
+    } catch (caught) {
+      error = errorText(caught)
+    }
+    const observation: Observation = {
+      serverUrl: server.url,
+      submissions: store.submissions(),
+      events: store.events(),
+      applications: readApplications(sandbox.home),
+      resultText: turns.at(-1)?.resultText ?? '',
+    }
+    const graded = grade(evalCase, observation)
+    const hostInit = turns.find((turn) => turn.init)?.init
+    return {
+      name: evalCase.name, skill: evalCase.skill, sites: evalCase.sites, run: options.run ?? 1,
+      pass: graded.pass && error === undefined, grade: graded,
+      costUsd: turns.reduce((sum, turn) => sum + turn.costUsd, 0),
+      numTurns: turns.reduce((sum, turn) => sum + turn.numTurns, 0),
+      sessionIds: [...new Set(turns.map((turn) => turn.sessionId))],
+      ...(hostInit ? { hostInit } : {}),
+      ...(error === undefined ? {} : { error }),
+    }
+  } finally {
+    await server.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+}

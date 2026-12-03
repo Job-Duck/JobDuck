@@ -1,0 +1,45 @@
+import { join, resolve } from 'node:path'
+import type { z } from 'zod'
+import type { ApplyManifest } from '../../src/config/permissions'
+import { APPLICANT } from '../data/applicant'
+
+export const FRAMEWORK_DIR = resolve(import.meta.dir, '..', '..')
+export const EVAL_REPORT_DIR = join(FRAMEWORK_DIR, '.dev', 'test-sites', 'evals')
+export const SOURCE_CLI = join(FRAMEWORK_DIR, 'src', 'cli.ts')
+
+export const DEFAULT_BROWSER_ID = 'chrome'
+export const DEFAULT_MAX_TURNS = 60
+export const DEFAULT_MAX_BUDGET_USD = 3
+export const DEFAULT_RUNS = 1
+export const ESTIMATED_COST_PER_CASE_USD = 2
+
+export const HOST_BINARY = 'claude'
+export const MCP_SERVER_NAME = 'jobduck'
+export const SANDBOX_SETTING_SOURCES = 'project'
+export const SANDBOX_FILE_TOOLS = ['Read', 'Write', 'Edit', 'Glob']
+export const SANDBOX_TEMP_PREFIX = 'jobduck-eval-'
+
+export const EVAL_TARGET_TITLES = ['Software Engineer', 'Full-Stack Engineer', 'Frontend Engineer', 'Data Engineer']
+export const RESUME_DIR = 'cv'
+export const RESUME_MATCH_ANY_TITLE = '.*'
+
+export const EVAL_MODULES = { cv: true, find: true, track: true, apply: true, interview: true }
+
+export const EVAL_APPLY: Partial<z.input<typeof ApplyManifest>> = {
+  autonomy: 'confirm_each',
+  ats_accounts: 'create',
+  email_codes: 'ask',
+  eeo: 'decline',
+  cover_letter: 'only_when_required',
+  free_text: 'auto_from_profile',
+  uploads: ['cv'],
+}
+
+export const EVAL_PROFILE_SECTIONS: Record<string, string> = {
+  Summary: `${APPLICANT.headline}. ${APPLICANT.yearsExperience} years shipping web products end to end; `
+    + 'looking for a product-minded engineering team.',
+  Experience: 'Full-Stack Engineer, Example Corp, Springfield (remote). Built accessible React front ends and Node '
+    + 'services; led a migration that cut page load time by a third.',
+}
+
+export const RESUME_TEXT = `${APPLICANT.firstName} ${APPLICANT.lastName} - ${APPLICANT.headline}`
