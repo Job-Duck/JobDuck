@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:test-sites": "tsc -b && vite build --config vite.test-sites.config.ts",
     "typecheck": "tsc -b"
   },
   "dependencies": {
