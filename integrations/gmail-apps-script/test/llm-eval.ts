@@ -9,7 +9,7 @@ type Message = { from: string; subject: string; date: string; body: string };
 type Thread = { id: string; labels: unknown; messages: Message[] };
 type Answer = { label: string; evidence: string };
 
-const SKILL = join(import.meta.dirname, '..', '..', '..', 'framework', 'skills', 'sort-mail.md');
+const SKILL = join(import.meta.dirname, '..', '..', '..', 'prompts', 'skills', 'sort-mail.md');
 const MESSAGES_PER_THREAD = 3;
 const BODY_CAP = 5000;
 const MIN_EVIDENCE = 15;

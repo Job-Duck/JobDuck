@@ -1,6 +1,6 @@
 # Contributing to Job Duck
 
-The code lives in [`framework/`](framework/README.md) (the `jobduck` CLI) and [`integrations/`](integrations/). See [framework/README.md](framework/README.md#development) for building and testing.
+The `jobduck` CLI lives at the repository root, and the Gmail automation script in [`integrations/`](integrations/). See [README.md](README.md#development) for building and testing.
 
 ## Branches
 
@@ -35,4 +35,4 @@ The release notes name the exact commit, and `scripts/dev-version.ts` computes t
 
 ## Releasing
 
-Never tag stable without a release candidate people have run: tag `vX.Y.Z-rc.N` on `dev` first, test it, then tag `vX.Y.Z` on `main`. The release workflow runs `framework/scripts/release-gate.ts` first: an rc tag must be on `dev`; a stable tag must be on `main`, its `vX.Y.Z-rc.N` must already be published, and nothing but the `package.json` version may differ from the newest rc. The steps are in [framework/README.md](framework/README.md#releasing).
+Never tag stable without a release candidate people have run: tag `vX.Y.Z-rc.N` on `dev` first, test it, then tag `vX.Y.Z` on `main`. The release workflow runs `scripts/release-gate.ts` first: an rc tag must be on `dev`; a stable tag must be on `main`, its `vX.Y.Z-rc.N` must already be published, and nothing but the `package.json` version may differ from the newest rc. The steps are in [README.md](README.md#releasing).

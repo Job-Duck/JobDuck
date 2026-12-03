@@ -22,17 +22,17 @@ import fontCyrillicExt from './dashboard/public/geist-cyrillic-ext-wght-normal.w
 import fontLatin from './dashboard/public/geist-latin-wght-normal.woff2' with { type: 'file' }
 import fontLatinExt from './dashboard/public/geist-latin-ext-wght-normal.woff2' with { type: 'file' }
 import fontVietnamese from './dashboard/public/geist-vietnamese-wght-normal.woff2' with { type: 'file' }
-import skillApply from '../skills/apply.md' with { type: 'text' }
-import skillAugment from '../skills/augment.md' with { type: 'text' }
-import skillCv from '../skills/cv.md' with { type: 'text' }
-import skillFind from '../skills/find.md' with { type: 'text' }
-import skillFollowUp from '../skills/follow-up.md' with { type: 'text' }
-import skillInterview from '../skills/interview.md' with { type: 'text' }
-import skillInterviewMail from '../skills/interview-mail.md' with { type: 'text' }
-import skillSetup from '../skills/setup.md' with { type: 'text' }
-import skillSortMail from '../skills/sort-mail.md' with { type: 'text' }
-import skillTrack from '../skills/track.md' with { type: 'text' }
-import templateAgents from '../templates/AGENTS.md' with { type: 'text' }
+import skillApply from '../prompts/skills/apply.md' with { type: 'text' }
+import skillAugment from '../prompts/skills/augment.md' with { type: 'text' }
+import skillCv from '../prompts/skills/cv.md' with { type: 'text' }
+import skillFind from '../prompts/skills/find.md' with { type: 'text' }
+import skillFollowUp from '../prompts/skills/follow-up.md' with { type: 'text' }
+import skillInterview from '../prompts/skills/interview.md' with { type: 'text' }
+import skillInterviewMail from '../prompts/skills/interview-mail.md' with { type: 'text' }
+import skillSetup from '../prompts/skills/setup.md' with { type: 'text' }
+import skillSortMail from '../prompts/skills/sort-mail.md' with { type: 'text' }
+import skillTrack from '../prompts/skills/track.md' with { type: 'text' }
+import templateAgents from '../prompts/rules/AGENTS.md' with { type: 'text' }
 import templatePermissions from '../templates/permissions.toml' with { type: 'text' }
 
 export const SKILLS: Record<string, string> = {

@@ -22,7 +22,7 @@ test('package.json is private, binary-only and has no native sqlite dependency',
   expect(pkg.private).toBe(true)
   expect(pkg.version).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/)
   expect(pkg.license).toBe('MIT')
-  expect(pkg.repository?.directory).toBe('framework')
+  expect(pkg.repository?.directory).toBeUndefined()
   expect(pkg.bin).toBeUndefined()
   expect(pkg.engines).toBeUndefined()
   expect(pkg.publishConfig).toBeUndefined()

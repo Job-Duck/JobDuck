@@ -15,7 +15,7 @@ import {
 import { AGENTS } from '../web/src/lib/onboarding'
 import { VIEWS } from '../web/src/lib/routing'
 
-const skillStems = readdirSync(join(import.meta.dir, '..', 'skills'))
+const skillStems = readdirSync(join(import.meta.dir, '..', 'prompts', 'skills'))
   .filter((file) => file.endsWith('.md'))
   .map((file) => file.slice(0, -3))
 
