@@ -99,6 +99,7 @@ export const PostingSchema = z.object({
     flowId.extend({ mode: z.literal('flow') }),
     flowId.extend({ mode: z.literal('one-click') }),
     z.object({ mode: z.literal('external'), siteId: id }),
+    z.object({ mode: z.literal('unavailable') }),
   ]),
 })
 
@@ -150,6 +151,7 @@ function postingErrors(
     if (kind === undefined) return [`posting ${postingId} applies on unknown site ${apply.siteId}`]
     return kind === 'ats' ? [] : [`posting ${postingId} applies on ${apply.siteId}, which is not an ATS`]
   }
+  if (apply.mode === 'unavailable') return []
   return site.flows.some((flow) => flow.id === apply.flowId)
     ? []
     : [`posting ${postingId} names flow ${apply.flowId}, which site ${site.id} does not define`]

@@ -1,8 +1,9 @@
 import {
-  HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_GONE, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK, HTTP_UNAUTHORIZED,
+  HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_GONE, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK, HTTP_UNAUTHORIZED,
 } from '../../src/http-status'
 import {
-  type BoardAction, type BoardQuery, applyTarget, gateFor, popupsFor, recommend, searchPostings,
+  type BoardAction, type BoardQuery, UNAVAILABLE_APPLY_MESSAGE, applyTarget, gateFor, popupsFor, recommend,
+  searchPostings,
 } from '../engine/board'
 import {
   type FieldErrors, abandonApplication, confirmSubmission, currentStep, hashPassword, startApplication, submitStep,
@@ -190,6 +191,7 @@ async function startOrResume(ctx: ApiContext, request: Request, site: SiteConfig
   const body = await readJson(request)
   const posting = sitePosting(ctx, site, requiredString(body, 'postingId'))
   enforceGate(site, 'apply', session)
+  if (posting.apply.mode === 'unavailable') throw new RequestError(HTTP_FORBIDDEN, UNAVAILABLE_APPLY_MESSAGE)
   const employerId = employerOf(site, optionalString(body, 'employerId'))
   const requestedFlow = namedFlow(site, optionalString(body, 'flowId'))
   const applicantEmail = normalizeEmail(session?.email ?? ctx.applicant.email)

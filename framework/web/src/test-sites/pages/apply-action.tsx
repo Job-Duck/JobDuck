@@ -53,5 +53,7 @@ export function ApplyAction({ posting, target }: { posting: Posting; target: Res
     case 'external':
       if (target.siteId === site.id) return <LinkButton href={paths.apply(site.id, posting.id)}>Apply</LinkButton>
       return <LinkButton href={target.path}>Apply On Company Site</LinkButton>
+    case 'unavailable':
+      return <p role="status" className="text-sm text-muted-foreground">{target.message}</p>
   }
 }

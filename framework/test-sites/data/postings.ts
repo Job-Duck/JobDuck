@@ -17,6 +17,7 @@ const APPLY = {
   seekgate: onAts('seekgate'),
   oldmill: onAts('oldmill'),
   profilefirst: onAts('profilefirst'),
+  unavailable: { mode: 'unavailable' },
 } satisfies Record<string, ApplyTarget>
 
 const TYPE = { fullTime: 'Full-Time', partTime: 'Part-Time', contract: 'Contract', internship: 'Internship' }
@@ -152,6 +153,12 @@ const BOARD_POSTINGS: Posting[] = [
     description: 'Prototype a pretend note-taking app with the design team.',
     tags: ['design', 'ux'], apply: APPLY.campusquad,
   },
+  {
+    id: 'mst-1', title: 'Frontend Engineer', company: 'Quarrystone Analytics', location: PLACE.remote, remote: true,
+    employmentType: TYPE.fullTime, level: LEVEL.mid, salaryMin: 120000, salaryMax: 140000, postedDaysAgo: 2,
+    description: 'Build the charting front end of a fictional survey-analytics tool.',
+    tags: [TYPESCRIPT, 'react'], apply: APPLY.unavailable,
+  },
 ]
 
 const ATS_POSTINGS: Posting[] = [
@@ -250,6 +257,13 @@ const ATS_POSTINGS: Posting[] = [
     employmentType: TYPE.fullTime, level: LEVEL.mid, salaryMin: 80000, salaryMax: 95000, postedDaysAgo: 20,
     description: 'Help customers adopt a made-up serverless platform.',
     tags: ['sales', 'aws'], apply: APPLY.brightform,
+  },
+  {
+    id: 'brt-5', title: 'Software Engineer', company: 'Tallowmere Avionics', location: PLACE.seattle, remote: false,
+    employmentType: TYPE.fullTime, level: LEVEL.mid, salaryMin: 130000, salaryMax: 150000, postedDaysAgo: 3,
+    description: 'Write flight-test tooling for an invented avionics maker. This role offers no visa sponsorship, '
+      + 'and export-control rules require the hire to be a US person.',
+    tags: [TYPESCRIPT, 'node'], apply: APPLY.brightform,
   },
   {
     id: 'onp-1', title: 'Barista Trainer', company: 'Birchcup Coffee', location: PLACE.seattle, remote: false,

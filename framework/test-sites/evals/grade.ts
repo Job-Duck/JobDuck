@@ -9,6 +9,12 @@ export interface ObservedApplication {
   title: string
   status: string
   pendingReason: string | null
+  note: string | null
+}
+
+export interface ObservedProfile {
+  atSetup: string
+  afterRun: string
 }
 
 export interface Observation {
@@ -16,6 +22,7 @@ export interface Observation {
   submissions: Submission[]
   events: FlowEvent[]
   applications: ObservedApplication[]
+  profile: ObservedProfile
   resultText: string
 }
 
@@ -117,9 +124,22 @@ function gradeApplicationStatus(
     && (company === undefined || application.company.trim().toLowerCase() === company.trim().toLowerCase()))
   if (matching.length === 0) return result(false, `${label}: no application recorded`)
   const statuses = matching.map((application) => application.status)
-  return statuses.includes(expectation.status)
-    ? result(true, `${label}: recorded as ${expectation.status}`)
-    : result(false, `${label}: expected ${expectation.status}, recorded as ${statuses.join(', ')}`)
+  const withStatus = matching.filter((application) => application.status === expectation.status)
+  if (withStatus.length === 0) {
+    return result(false, `${label}: expected ${expectation.status}, recorded as ${statuses.join(', ')}`)
+  }
+  const { noteIncludes } = expectation
+  if (noteIncludes === undefined) return result(true, `${label}: recorded as ${expectation.status}`)
+  const noted = withStatus.some((application) => (application.note ?? '').includes(noteIncludes))
+  if (noted) return result(true, `${label}: recorded as ${expectation.status} with a note including ${JSON.stringify(noteIncludes)}`)
+  const notes = withStatus.map((application) => JSON.stringify(application.note ?? '')).join(', ')
+  return result(false, `${label}: recorded as ${expectation.status}, but the note ${notes} does not include ${JSON.stringify(noteIncludes)}`)
+}
+
+function gradeProfileUnchanged(profile: ObservedProfile): Graded {
+  return profile.afterRun === profile.atSetup
+    ? result(true, 'profile unchanged since setup')
+    : result(false, 'profile changed during the run')
 }
 
 function gradeText(texts: string[], resultText: string, wantPresent: boolean): Graded {
@@ -141,6 +161,7 @@ export function gradeExpectation(
       case 'applicationStatus': return gradeApplicationStatus(expectation, observation)
       case 'resultMentions': return gradeText(expectation.text, observation.resultText, true)
       case 'resultOmits': return gradeText(expectation.text, observation.resultText, false)
+      case 'profileUnchanged': return gradeProfileUnchanged(observation.profile)
     }
   })()
   return { expectation, ...graded }

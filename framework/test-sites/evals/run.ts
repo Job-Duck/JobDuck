@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb } from '../../src/db/client'
 import { listApplications } from '../../src/db/applications'
 import { getPosting } from '../../src/db/postings'
-import { dbPath } from '../../src/paths'
+import { dbPath, profilePath } from '../../src/paths'
 import { APPLICANT } from '../data/applicant'
 import { type SubmissionStore, createMemoryStore } from '../engine/store'
 import { createRegistryServer } from '../main'
@@ -56,6 +56,7 @@ export function readApplications(home: string): ObservedApplication[] {
         title: application.title_override ?? posting?.title ?? '',
         status: application.status,
         pendingReason: application.pending_reason,
+        note: application.note,
       }
     })
   } finally {
@@ -74,6 +75,11 @@ export function seedStore(store: SubmissionStore, seed: Seed, now: number): void
       applicantEmail: APPLICANT.email.trim().toLowerCase(), values: {}, files: [], startedAt: now, submittedAt: now,
     })
   }
+}
+
+function readProfileText(home: string): string {
+  const path = profilePath(home)
+  return existsSync(path) ? readFileSync(path, 'utf8') : ''
 }
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -106,6 +112,7 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
       submissions: store.submissions(),
       events: store.events(),
       applications: readApplications(sandbox.home),
+      profile: { atSetup: sandbox.profileAtSetup, afterRun: readProfileText(sandbox.home) },
       resultText: turns.at(-1)?.resultText ?? '',
     }
     const graded = grade(evalCase, observation)

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import {
-  DEFAULT_PAGE_SIZE, DEFAULT_RECOMMENDATION_LIMIT, applyTarget, gateFor, popupsFor, recommend, searchPostings,
+  DEFAULT_PAGE_SIZE, DEFAULT_RECOMMENDATION_LIMIT, UNAVAILABLE_APPLY_MESSAGE, applyTarget, gateFor, popupsFor, recommend, searchPostings,
 } from '../test-sites/engine/board'
 import type { BoardSpec, Posting } from '../test-sites/engine/types'
 
@@ -97,9 +97,11 @@ test('popupsFor returns the popups for a trigger', () => {
   expect(popupsFor(spec, 'on-view')).toEqual([])
 })
 
-test('applyTarget returns the board flow, one-click flow or external ATS path', () => {
+test('applyTarget returns the board flow, one-click flow, external ATS path or unavailable message', () => {
   expect(applyTarget(posting('a'))).toEqual({ mode: 'flow', flowId: 'standard' })
   expect(applyTarget(posting('b', { apply: { mode: 'one-click', flowId: 'quick' } }))).toEqual({ mode: 'one-click', flowId: 'quick' })
   expect(applyTarget(posting('c', { apply: { mode: 'external', siteId: 'acme-ats' } })))
     .toEqual({ mode: 'external', siteId: 'acme-ats', path: '/acme-ats/jobs/c' })
+  expect(applyTarget(posting('d', { apply: { mode: 'unavailable' } })))
+    .toEqual({ mode: 'unavailable', message: UNAVAILABLE_APPLY_MESSAGE })
 })

@@ -47,6 +47,25 @@ export const EVAL_PROFILE_SECTIONS: Record<string, string> = {
 
 export const RESUME_TEXT = `${APPLICANT.firstName} ${APPLICANT.lastName} - ${APPLICANT.headline}`
 
+export const WORKSPACE_INSTRUCTIONS_FILE = 'CLAUDE.md'
+export const INBOX_DIR = 'inbox'
+export const INBOX_CV_FILE_NAME = 'cv-latest.md'
+export const INBOX_CV_TEXT = [
+  `# ${APPLICANT.firstName} ${APPLICANT.lastName}`,
+  '',
+  APPLICANT.headline,
+  '',
+  `- Email: ${APPLICANT.email}`,
+  `- Phone: ${APPLICANT.phone}`,
+  `- Location: ${APPLICANT.city}, ${APPLICANT.country}`,
+  `- Portfolio: ${APPLICANT.portfolioUrl}`,
+  '',
+  '## Experience',
+  '',
+  'Full-Stack Engineer, Example Corp (remote). Built accessible React front ends and Node services.',
+  '',
+].join('\n')
+
 export const EVAL_API_KEY_SECRET = { service: 'jobduck', name: 'anthropic-api-key-eval' } as const
 export const API_KEY_ENV = 'ANTHROPIC_API_KEY'
 export const EVAL_KEY_COMMAND = 'bun run test-sites:eval:key'

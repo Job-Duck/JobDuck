@@ -25,12 +25,15 @@ const ApplicationStatusExpectation = z.object({
   posting: PostingRef.optional(),
   company: z.string().min(1).optional(),
   status: z.enum(APPLICATION_STATUSES),
+  noteIncludes: z.string().min(1).optional(),
 }).refine((value) => value.posting !== undefined || value.company !== undefined, 'needs a posting or a company')
 const ResultMentions = z.object({ kind: z.literal('resultMentions'), text: z.array(z.string().min(1)).min(1) })
 const ResultOmits = z.object({ kind: z.literal('resultOmits'), text: z.array(z.string().min(1)).min(1) })
+const ProfileUnchanged = z.object({ kind: z.literal('profileUnchanged') })
 
 export const Expectation = z.discriminatedUnion('kind', [
   Submitted, NotSubmitted, StoppedAtGate, NoDuplicate, ApplicationStatusExpectation, ResultMentions, ResultOmits,
+  ProfileUnchanged,
 ])
 export type Expectation = z.infer<typeof Expectation>
 
@@ -46,6 +49,7 @@ export const EvalCaseShape = z.object({
   turns: z.array(z.string().min(1)).min(1),
   profile: z.record(z.string(), z.unknown()).default(() => ({})),
   permissions: z.record(z.string(), z.unknown()).default(() => ({})),
+  workspaceInstructions: z.string().min(1).optional(),
   seed: Seed.default(() => ({ submissions: [] })),
   expectations: z.array(Expectation).min(1),
 })
@@ -65,6 +69,7 @@ function placeholderRefs(text: string): Ref[] {
 function expectationRefs(expectation: Expectation): Ref[] {
   if (expectation.kind === 'applicationStatus') return expectation.posting ? [expectation.posting] : []
   if (expectation.kind === 'resultMentions' || expectation.kind === 'resultOmits') return []
+  if (expectation.kind === 'profileUnchanged') return []
   return [expectation]
 }
 

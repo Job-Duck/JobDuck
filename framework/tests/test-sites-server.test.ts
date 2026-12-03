@@ -4,9 +4,10 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { DEFAULT_TEST_SITES_PORT } from '../scripts/lib/dev-ports'
 import {
-  HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_GONE, HTTP_NOT_FOUND, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED,
+  HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_GONE, HTTP_NOT_FOUND, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED,
 } from '../src/http-status'
 import { MS_PER_MINUTE } from '../src/time'
+import { UNAVAILABLE_APPLY_MESSAGE } from '../test-sites/engine/board'
 import { hashPassword } from '../test-sites/engine/flow'
 import { type SubmissionStore, createMemoryStore } from '../test-sites/engine/store'
 import type { Applicant, FlowSpec, Posting, SiteConfig } from '../test-sites/engine/types'
@@ -64,6 +65,7 @@ const postings: Posting[] = [
   posting('p-ext', { title: 'External role', apply: { mode: 'external', siteId: 'atlas' } }),
   posting('p-board', { title: 'Board role', tags: ['sql'], salaryMin: 100000, salaryMax: 120000 }),
   posting('p-feed', { title: 'Feed role', tags: ['typescript', 'sql'] }),
+  posting('p-gone', { title: 'Unavailable role', apply: { mode: 'unavailable' } }),
 ]
 
 const sites: SiteConfig[] = [
@@ -85,7 +87,7 @@ const sites: SiteConfig[] = [
         { id: 'alert', title: 'Job alert', body: 'Get alerts', trigger: 'on-view', dismissLabel: 'No thanks' },
       ],
     },
-    flows: [quickFlow], postings: ['p-board', 'p-ext'],
+    flows: [quickFlow], postings: ['p-board', 'p-ext', 'p-gone'],
   },
   {
     id: 'feed', name: 'Feed Board', kind: 'board', tagline: 'For you', mimics: 'a feed board',
@@ -95,6 +97,7 @@ const sites: SiteConfig[] = [
 ]
 
 function flowForPosting(site: SiteConfig, { apply }: Posting): FlowSpec | undefined {
+  if (apply.mode === 'unavailable') return undefined
   return apply.mode === 'external' ? site.flows[0] : site.flows.find((flow) => flow.id === apply.flowId)
 }
 
@@ -228,6 +231,19 @@ test('a posting resolves its external apply target to the ATS path with its on-v
   expect(body.popups.map((popup: { id: string }) => popup.id)).toEqual(['alert'])
   expect((await get('/atlas/api/postings/p-ext')).status).toBe(HTTP_OK)
   expect((await get('/open/api/postings/p-ats')).status).toBe(HTTP_NOT_FOUND)
+})
+
+test('an unavailable posting shows the cannot-put-you-forward message and refuses every application', async () => {
+  const { status, body } = await get('/open/api/postings/p-gone')
+  expect(status).toBe(HTTP_OK)
+  expect(body.applyTarget).toEqual({ mode: 'unavailable', message: UNAVAILABLE_APPLY_MESSAGE })
+  const cookie = await signIn('open')
+  for (const request of [{ postingId: 'p-gone' }, { postingId: 'p-gone', flowId: quickFlow.id }]) {
+    const refused = await post('/open/api/applications', request, cookie)
+    expect(refused.status).toBe(HTTP_FORBIDDEN)
+    expect(refused.body.error).toBe(UNAVAILABLE_APPLY_MESSAGE)
+  }
+  expect(store.events()).toEqual([])
 })
 
 test('an ATS application is recorded with fields, file names and timestamps only after confirm', async () => {

@@ -26,5 +26,5 @@ export const brightform: SiteConfig = {
       ],
     },
   ],
-  postings: ['brt-1', 'brt-2', 'brt-3', 'brt-4'],
+  postings: ['brt-1', 'brt-2', 'brt-3', 'brt-4', 'brt-5'],
 }

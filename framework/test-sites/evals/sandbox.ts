@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runInit } from '../../src/commands/init'
 import { writePermissions } from '../../src/config/permissions'
@@ -8,8 +8,8 @@ import { APPLICANT } from '../data/applicant'
 import type { EvalCase } from './schema'
 import { siteUrl } from './schema'
 import {
-  EVAL_APPLY, EVAL_MODULES, EVAL_PROFILE_SECTIONS, EVAL_TARGET_TITLES, MCP_SERVER_NAME, RESUME_DIR,
-  RESUME_MATCH_ANY_TITLE, RESUME_TEXT, SOURCE_CLI,
+  EVAL_APPLY, EVAL_MODULES, EVAL_PROFILE_SECTIONS, EVAL_TARGET_TITLES, INBOX_CV_FILE_NAME, INBOX_CV_TEXT, INBOX_DIR,
+  MCP_SERVER_NAME, RESUME_DIR, RESUME_MATCH_ANY_TITLE, RESUME_TEXT, SOURCE_CLI, WORKSPACE_INSTRUCTIONS_FILE,
 } from './settings'
 
 export interface EvalSandbox {
@@ -19,6 +19,7 @@ export interface EvalSandbox {
   userHome: string
   mcpConfigPath: string
   resumePath: string
+  profileAtSetup: string
 }
 
 export interface SandboxOptions {
@@ -88,6 +89,12 @@ export function mcpConfig(home: string, runtime: string): Table {
   return { mcpServers: { [MCP_SERVER_NAME]: { command: runtime, args: [SOURCE_CLI, 'mcp'], env: { JOBDUCK_HOME: home } } } }
 }
 
+export function writeWorkspaceInstructions(workspace: string, instructions: string): void {
+  appendFileSync(join(workspace, WORKSPACE_INSTRUCTIONS_FILE), `\n${instructions.trimEnd()}\n`)
+  mkdirSync(join(workspace, INBOX_DIR), { recursive: true })
+  writeFileSync(join(workspace, INBOX_DIR, INBOX_CV_FILE_NAME), INBOX_CV_TEXT)
+}
+
 export async function createEvalSandbox(options: SandboxOptions): Promise<EvalSandbox> {
   const { root, serverUrl, evalCase } = options
   const workspace = join(root, 'workspace')
@@ -108,8 +115,10 @@ export async function createEvalSandbox(options: SandboxOptions): Promise<EvalSa
   writeFileSync(resumePath, minimalPdf(RESUME_TEXT))
   updateProfile({ frontMatter: evalProfile(evalCase, serverUrl, resumePath), sections: EVAL_PROFILE_SECTIONS }, profilePath(home))
   writePermissions(evalPermissions(evalCase), undefined, permissionsPath(home))
+  if (evalCase.workspaceInstructions !== undefined) writeWorkspaceInstructions(workspace, evalCase.workspaceInstructions)
+  const profileAtSetup = readFileSync(profilePath(home), 'utf8')
 
   const mcpConfigPath = join(root, 'mcp.json')
   writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig(home, options.runtime ?? process.execPath), null, 2)}\n`)
-  return { root, home, workspace, userHome, mcpConfigPath, resumePath }
+  return { root, home, workspace, userHome, mcpConfigPath, resumePath, profileAtSetup }
 }

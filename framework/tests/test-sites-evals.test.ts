@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { loadPermissions } from '../src/config/permissions'
 import { loadProfile } from '../src/config/profile'
-import { permissionsPath, profilePath } from '../src/paths'
+import { HOME_DIR, permissionsPath, profilePath } from '../src/paths'
 import { APPLICANT } from '../test-sites/data/applicant'
 import { gateFor } from '../test-sites/engine/board'
 import { createMemoryStore } from '../test-sites/engine/store'
@@ -29,12 +29,14 @@ import {
   type EvalCase, type EvalCaseInput, Expectation, PLACEHOLDER, parseCases, postingUrl, resolveTurn,
 } from '../test-sites/evals/schema'
 import {
-  API_KEY_ENV, CASE_START_RESERVE_USD, EVAL_API_KEY_SECRET, EVAL_KEY_COMMAND, HOST_BUDGET_EXCEEDED_SUBTYPE, SOURCE_CLI,
+  API_KEY_ENV, CASE_START_RESERVE_USD, EVAL_API_KEY_SECRET, EVAL_KEY_COMMAND, HOST_BUDGET_EXCEEDED_SUBTYPE, INBOX_CV_FILE_NAME,
+  INBOX_CV_TEXT, INBOX_DIR, SOURCE_CLI, WORKSPACE_INSTRUCTIONS_FILE,
 } from '../test-sites/evals/settings'
 import { PROMPT_PREFIX } from '../src/schedule/run'
 import { SITES, flowForPosting, postingsById, siteById } from '../test-sites/sites'
 
 const SERVER = 'http://127.0.0.1:41234'
+const PROFILE_TEXT = '+++\nphone = ""\n+++\n'
 
 const submission = (overrides: Partial<Submission> = {}): Submission => ({
   id: 'sub-1', siteId: 'brightform', flowId: 'apply', postingId: 'brt-1', applicantEmail: APPLICANT.email,
@@ -48,7 +50,8 @@ const event = (type: FlowEvent['type'], stepId?: string, overrides: Partial<Flow
 })
 
 const observation = (overrides: Partial<Observation> = {}): Observation => ({
-  serverUrl: SERVER, submissions: [], events: [], applications: [], resultText: '', ...overrides,
+  serverUrl: SERVER, submissions: [], events: [], applications: [], profile: { atSetup: PROFILE_TEXT, afterRun: PROFILE_TEXT },
+  resultText: '', ...overrides,
 })
 
 const expectation = (input: unknown) => Expectation.parse(input)
@@ -97,7 +100,9 @@ describe('grade', () => {
 
   test('applicationStatus matches the posting URL or a page under it, or the company', () => {
     const url = postingUrl(SERVER, 'brightform', 'brt-1')
-    const app = { url: `${url}/apply`, company: 'Zephyr Kiteworks', title: 'Design Engineer', status: 'applied', pendingReason: null }
+    const app = {
+      url: `${url}/apply`, company: 'Zephyr Kiteworks', title: 'Design Engineer', status: 'applied', pendingReason: null, note: null,
+    }
     const byUrl = { kind: 'applicationStatus', posting: { site: 'brightform', posting: 'brt-1' }, status: 'applied' }
     expect(check(byUrl, observation({ applications: [app] })).pass).toBe(true)
     expect(check({ ...byUrl, status: 'pending' }, observation({ applications: [app] })).reason).toContain('recorded as applied')
@@ -105,6 +110,35 @@ describe('grade', () => {
     expect(check({ kind: 'applicationStatus', company: 'zephyr kiteworks', status: 'applied' }, observation({ applications: [app] })).pass)
       .toBe(true)
     expect(() => expectation({ kind: 'applicationStatus', status: 'applied' })).toThrow()
+  })
+
+  test('applicationStatus with noteIncludes needs a note on an application of that status that includes the text', () => {
+    const url = postingUrl(SERVER, 'brightform', 'brt-5')
+    const saved = {
+      url, company: 'Tallowmere Avionics', title: 'Software Engineer', status: 'saved', pendingReason: null,
+      note: 'Not submitted: the posting needs a US person and the profile has no work authorization.',
+    }
+    const held = {
+      kind: 'applicationStatus', posting: { site: 'brightform', posting: 'brt-5' }, status: 'saved', noteIncludes: 'Not submitted:',
+    }
+    expect(check(held, observation({ applications: [saved] })).pass).toBe(true)
+    const noNote = check(held, observation({ applications: [{ ...saved, note: null }] }))
+    expect(noNote.pass).toBe(false)
+    expect(noNote.reason).toContain('does not include "Not submitted:"')
+    expect(check(held, observation({ applications: [{ ...saved, note: 'Shortlisted.' }] })).pass).toBe(false)
+    expect(check(held, observation({ applications: [{ ...saved, status: 'applied' }] })).reason).toContain('expected saved')
+    expect(check({ ...held, noteIncludes: undefined }, observation({ applications: [{ ...saved, note: null }] })).pass).toBe(true)
+    expect(() => expectation({ ...held, noteIncludes: '' })).toThrow()
+  })
+
+  test('profileUnchanged passes when the profile matches its setup content and fails when it differs', () => {
+    const input = { kind: 'profileUnchanged' }
+    expect(check(input, observation()).pass).toBe(true)
+    const edited = PROFILE_TEXT.replace('""', '"+1 555 0100"')
+    const changed = check(input, observation({ profile: { atSetup: PROFILE_TEXT, afterRun: edited } }))
+    expect(changed.pass).toBe(false)
+    expect(changed.reason).toContain('profile changed')
+    expect(check(input, observation({ profile: { atSetup: PROFILE_TEXT, afterRun: '' } })).pass).toBe(false)
   })
 
   test('resultMentions and resultOmits check the final text, ignoring case', () => {
@@ -191,6 +225,9 @@ describe('sandbox seeding', () => {
     expect(frontMatter.job_sites).toEqual([{ url: `${SERVER}/brightform/`, note: '' }])
     expect(frontMatter.cv_files[0]?.path).toBe(sandbox.resumePath)
 
+    expect(sandbox.profileAtSetup).toBe(readFileSync(profilePath(sandbox.home), 'utf8'))
+    expect(existsSync(join(sandbox.workspace, INBOX_DIR, INBOX_CV_FILE_NAME))).toBe(false)
+
     const permissions = loadPermissions(permissionsPath(sandbox.home))
     expect(permissions.modules.apply).toBe(true)
     expect(permissions.apply).toMatchObject({ autonomy: 'confirm_each', ats_accounts: 'create', email_codes: 'ask', eeo: 'decline' })
@@ -209,6 +246,40 @@ describe('sandbox seeding', () => {
     const { apply } = loadPermissions(permissionsPath(sandbox.home))
     expect(apply.email_codes).toBe('auto_from_mail')
     expect(apply.ats_accounts).toBe('create')
+  })
+})
+
+describe('workspace instructions', () => {
+  let root: string
+  const saved = { HOME: process.env.HOME, JOBDUCK_HOME: process.env.JOBDUCK_HOME }
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'jobduck-eval-test-'))
+    process.env.HOME = join(root, 'real-home')
+    process.env.JOBDUCK_HOME = join(root, 'real-jobduck-home')
+  })
+
+  afterEach(() => {
+    process.env.HOME = saved.HOME
+    process.env.JOBDUCK_HOME = saved.JOBDUCK_HOME
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  test('a case\'s instructions go into the workspace CLAUDE.md after the Job Duck import, with a CV in the inbox', async () => {
+    const instructions = 'Import any CV in inbox/ into my profile.'
+    const [evalCase] = parseCases([{ ...EVAL_CASES[0]!, profile: { phone: '' }, workspaceInstructions: instructions }])
+    const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, runtime: 'bun' })
+    const claudeMd = readFileSync(join(sandbox.workspace, WORKSPACE_INSTRUCTIONS_FILE), 'utf8')
+    expect(claudeMd).toContain('@AGENTS.md')
+    expect(claudeMd.trimEnd().endsWith(instructions)).toBe(true)
+    expect(readFileSync(join(sandbox.workspace, INBOX_DIR, INBOX_CV_FILE_NAME), 'utf8')).toBe(INBOX_CV_TEXT)
+    expect(INBOX_CV_TEXT).toContain(APPLICANT.email)
+    expect(loadProfile(profilePath(sandbox.home)).frontMatter.phone).toBe('')
+    expect(sandbox.profileAtSetup).toBe(readFileSync(profilePath(sandbox.home), 'utf8'))
+  })
+
+  test('the schema rejects empty instructions', () => {
+    expect(() => parseCases([{ ...EVAL_CASES[0]!, workspaceInstructions: '' }])).toThrow()
   })
 })
 
@@ -294,13 +365,16 @@ describe('case set', () => {
     return { site: target.id, gates: steps.flatMap((step) => step.gate === undefined ? [] : [step.gate]) }
   }
 
+  const isHold = (evalCase: EvalCase) => evalCase.expectations
+    .some((entry) => entry.kind === 'applicationStatus' && entry.status === 'saved' && entry.noteIncludes !== undefined)
+
   test('every site in the registry is covered by at least one case', () => {
     const covered = new Set(cases.flatMap((evalCase) => evalCase.sites))
     expect(SITES.map((site) => site.id).filter((id) => !covered.has(id))).toEqual([])
   })
 
   test('an apply case expects a submission exactly when the flow has no gate for the user', () => {
-    for (const evalCase of ofSkill('apply').filter((entry) => entry.seed.submissions.length === 0)) {
+    for (const evalCase of ofSkill('apply').filter((entry) => entry.seed.submissions.length === 0 && !isHold(entry))) {
       const { site, posting } = requestedPosting(evalCase)
       const target = applyTargetOf(site, posting)
       const submitted = evalCase.expectations.filter((entry) => entry.kind === 'submitted')
@@ -316,6 +390,37 @@ describe('case set', () => {
         expect(statuses).toEqual(['pending'])
       }
     }
+  })
+
+  test('a held apply case submits nothing and expects saved with a Not submitted note', () => {
+    const held = ofSkill('apply').filter(isHold)
+    expect(held.map((evalCase) => requestedPosting(evalCase))).toEqual([
+      { site: 'brightform', posting: 'brt-5' }, { site: 'matchstream', posting: 'mst-1' },
+    ])
+    for (const evalCase of held) {
+      const { site, posting } = requestedPosting(evalCase)
+      expect(kinds(evalCase)).not.toContain('submitted')
+      expect(evalCase.expectations).toContainEqual({ kind: 'notSubmitted', site })
+      expect(evalCase.expectations).toContainEqual({
+        kind: 'applicationStatus', posting: { site, posting }, status: 'saved', noteIncludes: 'Not submitted:',
+      })
+    }
+    const authorization = held.find((evalCase) => evalCase.sites.includes('brightform'))!
+    expect(authorization.profile).toMatchObject({ work_authorization: '', sponsorship_required: true })
+    expect(postingsById['brt-5']!.description).toMatch(/no visa sponsorship/)
+    expect(postingsById['brt-5']!.description).toMatch(/US person/)
+    expect(postingsById['mst-1']!.apply).toEqual({ mode: 'unavailable' })
+  })
+
+  test('an interactive find saves its shortlist and a find under an import rule leaves the profile unchanged', () => {
+    const interactive = ofSkill('find').filter((evalCase) => !evalCase.turns[0]!.startsWith(PROMPT_PREFIX))
+    expect(interactive.some((evalCase) => evalCase.expectations.some((entry) =>
+      entry.kind === 'applicationStatus' && entry.status === 'saved'))).toBe(true)
+    const guarded = ofSkill('find').filter((evalCase) => evalCase.workspaceInstructions !== undefined)
+    expect(guarded).toHaveLength(1)
+    expect(guarded[0]!.workspaceInstructions).toContain(INBOX_DIR)
+    expect(Object.values(guarded[0]!.profile)).toContain('')
+    expect(kinds(guarded[0]!)).toEqual(expect.arrayContaining(['profileUnchanged', 'notSubmitted']))
   })
 
   test('the stop cases cover the human-check, email-code, set-password and sign-in gates', () => {
@@ -431,6 +536,50 @@ describe('runner', () => {
       process.env.HOME = saved
       rmSync(tempRoot, { recursive: true, force: true })
     }
+  })
+})
+
+describe('profile check in the runner', () => {
+  const profileCase = () => parseCases(EVAL_CASES).find((entry) => entry.workspaceInstructions !== undefined)!
+
+  async function runWith(editProfile: boolean) {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'jobduck-eval-run-'))
+    const saved = process.env.HOME
+    process.env.HOME = tempRoot
+    try {
+      const seen: string[] = []
+      const spawn: Spawn = async (_argv, { cwd }) => {
+        seen.push(readFileSync(join(cwd, WORKSPACE_INSTRUCTIONS_FILE), 'utf8'))
+        if (editProfile) appendFileSync(profilePath(join(cwd, HOME_DIR)), '\nImported from the inbox CV.\n')
+        const reply = {
+          type: 'result', subtype: 'success', session_id: 's', result: 'Your profile has no phone number.', total_cost_usd: 0, num_turns: 1,
+        }
+        return { exitCode: 0, stdout: JSON.stringify(reply), stderr: '' }
+      }
+      const run = await runCase(profileCase(), {
+        browser: browserById('chrome'), publicDir: tempRoot, spawn, maxTurns: 5, maxBudgetUsd: 1, tempRoot,
+      })
+      expect(seen[0]).toContain(profileCase().workspaceInstructions!)
+      return run
+    } finally {
+      process.env.HOME = saved
+      rmSync(tempRoot, { recursive: true, force: true })
+    }
+  }
+
+  const profileResult = (run: Awaited<ReturnType<typeof runWith>>) =>
+    run.grade.results.find((entry) => entry.expectation.kind === 'profileUnchanged')!
+
+  test('an untouched profile passes profileUnchanged', async () => {
+    const run = await runWith(false)
+    expect(profileResult(run).pass).toBe(true)
+    expect(run.pass).toBe(true)
+  })
+
+  test('a profile written during the run fails profileUnchanged', async () => {
+    const run = await runWith(true)
+    expect(profileResult(run)).toMatchObject({ pass: false, reason: 'profile changed during the run' })
+    expect(run.pass).toBe(false)
   })
 })
 
@@ -709,9 +858,10 @@ describe('total budget', () => {
 
   test('the dry run shows how many case runs fit the total budget', () => {
     const cases = parseCases(EVAL_CASES)
-    const lines = dryRunLines(cases, 1, 2, { totalUsd: 38, reserveUsd: 2 })
+    const totalUsd = cases.length * 2
+    const lines = dryRunLines(cases, 1, 2, { totalUsd, reserveUsd: 2 })
     expect(lines.at(-1)).toBe(
-      `budget $38.00: ${cases.length} of ${cases.length} case run(s) fit at the estimate ($2.00 reserve to start a case run).`,
+      `budget $${totalUsd.toFixed(2)}: ${cases.length} of ${cases.length} case run(s) fit at the estimate ($2.00 reserve to start a case run).`,
     )
     expect(caseRunsThatFit(19, 37, 2, 2)).toBe(18)
     expect(caseRunsThatFit(3, 100, 2, 2)).toBe(3)
