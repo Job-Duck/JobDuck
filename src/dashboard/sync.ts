@@ -1,4 +1,4 @@
-import { syncConfig, syncOnce } from '../cli/commands/sync'
+import { syncConfig, syncOnce } from '../engine/sync/run'
 import { DEFAULT_AUTO_SYNC_MINUTES, loadPermissions } from '../engine/permissions/permissions'
 import type { Db } from '../engine/db/client'
 import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_METHOD_NOT_ALLOWED, HTTP_OK } from '../engine/common/http-status'
