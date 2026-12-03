@@ -12,7 +12,7 @@ Search, filter hard, score what is left, and hand back a short table. This skill
 ## When
 
 - The user asks for postings, or the apply skill needs a shortlist.
-- A scheduled run: the prompt starts `Job Duck scheduled run, mode: find_only` (or `mode: apply`, through the apply skill). Nobody is watching: never wait for input or ask a question; `posted_within_days` is the value the prompt gives, the days since the last scheduled run (at least 1, at most 7, the default window).
+- A scheduled run: the prompt starts `Job Duck scheduled run, mode: find_only` (or `mode: apply`, through the apply skill). Nobody is watching: never wait for input or ask a question; `posted_within_days` is the value the prompt gives, the days since the last scheduled run (at least 1, at most 7, the default window). Like every run, it saves the shortlist in step 6 with `record_application` (`status: "saved"`).
 - `get_permissions` with `module: "find"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module find`).
 
 ## Inputs
