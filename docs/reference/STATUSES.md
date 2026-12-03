@@ -1,0 +1,75 @@
+# Statuses
+
+The statuses of an application, the changes between them, and the evidence each change needs. Why a status needs evidence is in [DATA.md](../architecture/DATA.md).
+
+```mermaid
+stateDiagram-v2
+    [*] --> saved
+    saved --> applied
+    applied --> interviewing
+    interviewing --> offered
+    offered --> accepted
+    saved --> deny_by_candidate
+    applied --> deny_by_employer
+    applied --> deny_by_candidate
+    applied --> no_response
+    interviewing --> deny_by_employer
+    interviewing --> deny_by_candidate
+    interviewing --> no_response
+    offered --> deny_by_employer
+    offered --> deny_by_candidate
+    accepted --> [*]
+```
+
+## 1. The statuses
+
+| Status | Means | Open or closed |
+|---|---|---|
+| `saved` | On the shortlist, not submitted. With a note starting `Not submitted:`, it is held and waits on the user | Open |
+| `applied` | Submitted, and the site confirmed it | Open |
+| `interviewing` | At least one round is recorded | Open |
+| `offered` | The employer made an offer | Open |
+| `accepted` | The user accepted the offer | Closed |
+| `deny_by_employer` | The employer said no, at any stage | Closed |
+| `deny_by_candidate` | The user withdrew, declined, or dropped a saved posting | Closed |
+| `no_response` | No word after the wait the user set | Closed |
+
+- **Example.** A posting the agent could not submit stays `saved` with its reason. There is no separate "failed" status: nothing was sent.
+- **Edge case.** A closed application is never reopened by mail alone. The user says so, and the change is recorded with their words.
+
+## 2. The evidence each change needs
+
+| To | Evidence |
+|---|---|
+| `saved` | A posting URL the agent opened |
+| `applied` | The site's confirmation, quoted; or a receipt by mail |
+| `interviewing` | A mail, or the user's word; a round is recorded |
+| `offered` | A mail, or the user's word |
+| `accepted` | The user's word only |
+| `deny_by_employer` | A mail that plainly says so, or the user's word |
+| `deny_by_candidate` | The user's word only |
+| `no_response` | The wait has passed, and the user agreed or set it to close alone |
+
+- **Example.** `update_status` to `applied` with no quoted confirmation is refused, and the error says what to pass.
+- **Edge case.** The user says "I applied myself yesterday". Their word is the evidence, and the note says so.
+
+## 3. Skipping ahead
+
+**A change may skip a stage when the evidence is for the later one. It never moves backwards.**
+
+- **Example.** An offer arrives after one call the user never recorded: `applied` to `offered`.
+- **Edge case.** A status was set by mistake. The user corrects it in the dashboard, and the correction is an event like any other.
+
+## 4. Mail outcomes
+
+A mail the agent could not act on at once is kept as an outcome until it is settled.
+
+| Outcome status | Means |
+|---|---|
+| `pending` | Read, not yet matched |
+| `matched` | Tied to one application, and acted on |
+| `needs_match` | Could fit more than one application; waits on the user |
+| `dismissed` | The user said it is not about an application |
+
+- **Example.** A rejection that names only a company with two open applications is `needs_match`.
+- **Edge case.** A dismissed outcome is kept, so the same mail is not asked about again.
