@@ -249,6 +249,11 @@ export const PROFILE_FIELDS = [
     placeholder: 'Two or three sentences on who you are and what you want next',
   },
   {
+    key: 'career_dna', store: 'profile', label: 'Career DNA', type: 'text', required: false, default: '',
+    skills: ['find'], group: FIELD_GROUP.background,
+    help: 'Your answers to the setup quiz: how you like to build, the company and team you fit, and what drives you.',
+  },
+  {
     key: 'experience', store: 'profile', label: 'Experience', type: 'records', required: false, default: [],
     columns: [
       textColumn('title', 'Title', 'e.g. Software Engineer', true),
@@ -336,14 +341,14 @@ function storedValue(stores: FieldStores, key: string): unknown {
   return fieldValue(stores[store], key)
 }
 
-function conditionHolds(condition: FieldCondition, stores: FieldStores): boolean {
+export function conditionHolds(condition: FieldCondition, stores: FieldStores): boolean {
   const value = storedValue(stores, condition.key)
   if ('equals' in condition) return value === condition.equals
   if ('includesAny' in condition) return Array.isArray(value) && condition.includesAny.some((item) => value.includes(item))
   return typeof value === 'number' && value > condition.above
 }
 
-function isRequired(field: FieldSpec, stores: FieldStores): boolean {
+export function isRequired(field: FieldSpec, stores: FieldStores): boolean {
   if (!field.required) return false
   const modules = field.requiredFor ?? field.skills
   if (!modules.some((module) => stores.permissions.modules[module] === true)) return false

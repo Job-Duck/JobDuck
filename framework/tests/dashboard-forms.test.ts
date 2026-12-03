@@ -1,25 +1,115 @@
 import { describe, expect, test } from 'bun:test'
 import { SENIORITIES } from '../src/posting/fields'
 import { allChecked, setAllChecked, toggleChecked } from '../web/src/lib/checks'
-import { CV_FILES, PROFILE_GROUPS, SENIORITY, SETTINGS_GROUPS, visibleFields, type Field, type Group } from '../web/src/lib/forms'
+import {
+  changedFields, fieldOf, fromYesNo, PROFILE_GROUPS, SENIORITY, SETTINGS_GROUPS, visibleFields, withField, YES_NO, yesNoOf,
+  type Field, type Group,
+} from '../web/src/lib/forms'
+import * as forms from '../web/src/lib/forms'
+import * as wizard from '../web/src/lib/wizard'
 import { SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/config/permissions'
-import { MATCH_STRICTNESS } from '../src/config/profile'
+import { MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/config/profile-fields'
 
 const titleCased = (text: string) =>
   text.split(/[\s-]+/).filter((word) => /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
 
 const MODES = ['remote', 'hybrid', 'onsite']
-const profileField = (key: string): Field | undefined =>
-  PROFILE_GROUPS.flatMap((group) => group.fields).find((field) => field.key === `front_matter.${key}`)
+const profileFields = () => PROFILE_GROUPS.flatMap((group) => group.fields)
+const profileField = (key: string): Field | undefined => profileFields().find((field) => field.key === key)
+const SPECS: readonly FieldSpec[] = PROFILE_FIELDS
+const spec = (key: string) => SPECS.find((field) => field.key === key)!
 
 describe('Title Case', () => {
   test('every profile and settings group title and field label is Title Case', () => {
-    const groups: Group[] = [...PROFILE_GROUPS, CV_FILES, ...SETTINGS_GROUPS]
+    const groups: Group[] = [...PROFILE_GROUPS, ...SETTINGS_GROUPS]
     const texts = groups.flatMap((group) => [
       group.title,
       ...group.fields.flatMap((field) => [field.label, ...(field.columns ?? []).map((column) => column.label)]),
     ])
     expect(texts.filter((text) => !titleCased(text))).toEqual([])
+  })
+})
+
+describe('profile fields come from the schema', () => {
+  test('the Profile tab renders exactly the schema profile keys, once each', () => {
+    const rendered = profileFields().map((field) => field.key)
+    const schema = SPECS.filter((field) => field.store === 'profile').map((field) => field.key)
+    expect(new Set(rendered).size).toBe(rendered.length)
+    expect([...rendered].sort()).toEqual([...schema].sort())
+  })
+
+  test('groups follow the schema group order and carry its labels', () => {
+    const order = PROFILE_GROUPS.map((group) => FIELD_GROUPS.indexOf(group.title as (typeof FIELD_GROUPS)[number]))
+    expect(order.every((index) => index >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    for (const field of profileFields()) expect(field.label).toBe(spec(field.key).label)
+  })
+
+  test('the web keeps no option list of its own for match strictness, relocation or work modes', () => {
+    for (const name of ['MATCH_STRICTNESS', 'RELOCATION_CHOICES', 'WORK_MODES']) {
+      expect(name in forms).toBe(false)
+      expect(name in wizard).toBe(false)
+    }
+  })
+
+  test('relocation options are the schema choices', () => {
+    expect(profileField('relocation')?.options?.map(([value]) => value)).toEqual([...RELOCATION_CHOICES])
+  })
+
+  test('the background and writing editors replace the old markdown sections', () => {
+    for (const key of ['summary', 'experience', 'projects', 'education', 'skills', 'writing_style', 'fixed_facts', 'career_dna']) {
+      expect(profileField(key)).toBeDefined()
+    }
+    expect(profileField('summary')?.type).toBe('textarea')
+    expect(profileField('career_dna')).toMatchObject({ type: 'textarea', label: 'Career DNA' })
+    expect(profileField('skills')?.type).toBe('tags')
+  })
+
+  test('record columns typed as string lists edit one item per line', () => {
+    const lines = (key: string) => profileField(key)?.columns?.filter((column) => column.lines).map((column) => column.name)
+    expect(lines('experience')).toEqual(['bullets'])
+    expect(lines('projects')).toEqual(['stack', 'bullets'])
+    expect(lines('education')).toEqual([])
+  })
+
+  test('a field with a condition shows only while the condition holds', () => {
+    const eligibility = PROFILE_GROUPS.find((group) => group.fields.some((field) => field.key === 'relocation_locations'))!
+    const shown = (draft: Record<string, unknown>) => visibleFields(eligibility, draft).map((field) => field.key)
+    expect(shown({})).not.toContain('relocation_locations')
+    expect(shown({ relocation: 'yes' })).toContain('relocation_locations')
+    expect(shown({ sponsorship_required: false })).not.toContain('visa_transfer')
+    expect(shown({ sponsorship_required: true })).toContain('visa_transfer')
+  })
+})
+
+describe('no-default booleans', () => {
+  test('render as a Yes / No choice, never a checkbox', () => {
+    const booleans = SPECS.filter((field) => field.type === 'boolean')
+    expect(booleans.length).toBeGreaterThan(0)
+    for (const field of booleans) expect(fieldOf(field).type).toBe('yesno')
+    expect(YES_NO.map(([, label]) => label)).toEqual(['Yes', 'No'])
+  })
+
+  test('stay unanswered until picked', () => {
+    expect(yesNoOf(undefined)).toBeUndefined()
+    expect(yesNoOf(true)).toBe('yes')
+    expect(yesNoOf(false)).toBe('no')
+    expect(fromYesNo('no')).toBe(false)
+  })
+
+  test('an untouched one is left out of the save, a picked one is saved', () => {
+    const original = { name: 'Avery Example' }
+    expect(changedFields({ ...original, sponsorship_required: undefined }, original)).toEqual({})
+    const field = profileField('sponsorship_required')!
+    expect(changedFields(withField(original, field, fromYesNo('no')), original)).toEqual({ sponsorship_required: false })
+  })
+})
+
+describe('changedFields', () => {
+  test('sends only the top-level fields that changed', () => {
+    const original = { name: 'Avery Example', links: { github: '' }, skills: ['Go'] }
+    const draft = { ...original, links: { github: 'https://github.com/avery-example' }, skills: ['Go'] }
+    expect(changedFields(draft, original)).toEqual({ links: { github: 'https://github.com/avery-example' } })
   })
 })
 

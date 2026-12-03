@@ -1,3 +1,5 @@
+import type { MissingField } from '../../../src/config/profile-fields'
+
 export interface ApplicationRow {
   id: number
   status: string
@@ -177,20 +179,12 @@ export interface Statuses {
   terminal: string[]
 }
 
-export type FrontMatter = Record<string, unknown>
-
-export interface ProfileSection {
-  title: string
-  content: string
-  hint: string
-  standard: boolean
-}
+export type ProfileFields = Record<string, unknown>
 
 export interface ProfileView {
-  front_matter: FrontMatter
-  sections: ProfileSection[]
+  fields: ProfileFields
+  missing_fields: MissingField[]
   revision: string
-  path: string
 }
 
 export type Permissions = Record<string, Record<string, unknown>> & {

@@ -3,8 +3,10 @@ import { SENIORITIES } from '../src/posting/fields'
 import { SENIORITY } from '../web/src/lib/forms'
 import { LOCATION_LIMIT, LOCATIONS, searchLocations } from '../web/src/lib/locations'
 import { inferTrack, levelsFor, pruneToTrack, SENIORITY_LABELS, toggleLevel, TRACKS } from '../web/src/lib/seniority'
-import { careerDna, DEFAULT_QUIZ, isToggle, modeOf, QUIZ, workModesOf } from '../web/src/lib/wizard'
-import { doneSummary, nextStep, NOTHING_SAVED } from '../web/src/lib/wizard-done'
+import { missingFields, PROFILE_FIELDS, type FieldSpec } from '../src/config/profile-fields'
+import { careerDna, DEFAULT_QUIZ, isToggle, modeOf, QUIZ, WIZARD_STEPS, workModesOf } from '../web/src/lib/wizard'
+import { basicsFields, permissionsChanged, profileChanges, storedValue, withBasic, type BasicsStores } from '../web/src/lib/wizard-basics'
+import { doneSummary, nextStep, NOTHING_SAVED, STILL_NEEDED } from '../web/src/lib/wizard-done'
 
 const titleCased = (text: string) =>
   text.split(/[\s-]+/).filter((word) => /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
@@ -35,7 +37,7 @@ describe('quiz', () => {
       ...TRACKS.map(([, label]) => label),
       ...Object.values(SENIORITY_LABELS),
       doneSummary({ uploaded: null, saved: NOTHING_SAVED, modulesOn: 0 }).title,
-      doneSummary({ uploaded: 'resume.pdf', saved: { quiz: true, targets: true, modules: true }, modulesOn: 1 }).title,
+      doneSummary({ uploaded: 'resume.pdf', saved: { quiz: true, targets: true, modules: true, basics: false }, modulesOn: 1 }).title,
       nextStep('resume.pdf').title,
       nextStep(null).title,
     ]
@@ -138,5 +140,92 @@ describe('locations', () => {
     expect(searchLocations('a').length).toBe(LOCATION_LIMIT)
     expect(searchLocations('').length).toBe(LOCATION_LIMIT)
     expect(LOCATION_LIMIT).toBe(50)
+  })
+})
+
+describe('wizard steps', () => {
+  test('modules are chosen before Application Basics, which comes after Targets and before Done', () => {
+    expect([...WIZARD_STEPS]).toEqual(['Welcome', 'Career DNA', 'Targets', 'Modules', 'Application Basics', 'Done'])
+    expect(WIZARD_STEPS.filter((step) => !titleCased(step))).toEqual([])
+    expect(titleCased(STILL_NEEDED)).toBe(true)
+  })
+})
+
+describe('Application Basics', () => {
+  const SPECS: readonly FieldSpec[] = PROFILE_FIELDS
+  const spec = (key: string) => SPECS.find((field) => field.key === key)!
+  const storesWith = (on: string[], profile: Record<string, unknown> = {}, apply: Record<string, unknown> = {}): BasicsStores => ({
+    profile,
+    permissions: { modules: Object.fromEntries(on.map((name) => [name, true])), apply } as BasicsStores['permissions'],
+  })
+  const keys = (fields: readonly { key: string }[]) => fields.map((field) => field.key)
+  const missingKeys = (stores: BasicsStores) => keys(missingFields(stores.profile, stores.permissions))
+
+  test('lists exactly the missing required fields for the modules turned on', () => {
+    for (const on of [[], ['cv'], ['find'], ['apply'], ['find', 'apply']]) {
+      const stores = storesWith(on)
+      expect(keys(basicsFields(stores, stores))).toEqual(missingKeys(stores))
+    }
+    const apply = storesWith(['find', 'apply'])
+    expect(keys(basicsFields(apply, apply))).toEqual(expect.arrayContaining([
+      'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation', 'start_date',
+      'years_experience', 'work_modes', 'countries', 'pay_floor', 'apply.answers.heard_about_us',
+    ]))
+  })
+
+  test('skips what is already answered', () => {
+    const stores = storesWith(['find'], { work_authorization: 'Citizen', countries: ['US'] })
+    const listed = keys(basicsFields(stores, stores))
+    expect(listed).not.toContain('work_authorization')
+    expect(listed).not.toContain('countries')
+    expect(listed).toEqual(missingKeys(stores))
+  })
+
+  test('a conditional field appears once its condition holds and stays while it is answered', () => {
+    const initial = storesWith(['find', 'apply'])
+    expect(keys(basicsFields(initial, initial))).not.toContain('relocation_locations')
+    const relocating = withBasic(initial, spec('relocation'), 'yes')
+    expect(keys(basicsFields(initial, relocating))).toContain('relocation_locations')
+    const answered = withBasic(relocating, spec('relocation_locations'), ['Berlin'])
+    expect(keys(basicsFields(initial, answered))).toContain('relocation_locations')
+    expect(keys(basicsFields(initial, withBasic(initial, spec('sponsorship_required'), true)))).toContain('visa_transfer')
+  })
+
+  test('answered fields stay listed so the user can still change them', () => {
+    const initial = storesWith(['find'])
+    const current = withBasic(initial, spec('work_authorization'), 'Citizen')
+    expect(keys(basicsFields(initial, current))).toContain('work_authorization')
+  })
+
+  test('saves answered profile fields only, and an unanswered boolean is never sent as false', () => {
+    const initial = storesWith(['find', 'apply'])
+    let current = withBasic(initial, spec('sponsorship_required'), false)
+    current = withBasic(current, spec('years_experience'), 4)
+    current = withBasic(current, spec('apply.answers.heard_about_us'), 'Company website')
+    const changes = profileChanges(basicsFields(initial, current), current)
+    expect(changes).toEqual({ sponsorship_required: false, years_experience: 4 })
+    expect('sponsorship_required_future' in changes).toBe(false)
+  })
+
+  test('permissions-stored answers land in the permissions store', () => {
+    const initial = storesWith(['apply'], {}, { answers: { referral: 'No' } })
+    expect(permissionsChanged(initial, initial)).toBe(false)
+    const current = withBasic(initial, spec('apply.answers.heard_about_us'), 'Company website')
+    expect(storedValue(current, spec('apply.answers.heard_about_us'))).toBe('Company website')
+    expect(current.permissions).toMatchObject({ apply: { answers: { referral: 'No', heard_about_us: 'Company website' } } })
+    expect(permissionsChanged(initial, current)).toBe(true)
+  })
+})
+
+describe('Done after Application Basics', () => {
+  test('lists what is still missing when the step is skipped', () => {
+    const summary = doneSummary({ uploaded: null, saved: NOTHING_SAVED, modulesOn: 2, missing: ['Work Authorization', 'Countries'] })
+    expect(summary.missing).toEqual(['Work Authorization', 'Countries'])
+  })
+
+  test('names saved application basics and lists nothing when nothing is missing', () => {
+    const summary = doneSummary({ uploaded: null, saved: { ...NOTHING_SAVED, basics: true }, modulesOn: 1, missing: [] })
+    expect(summary.body).toContain('your application basics')
+    expect(summary.missing).toEqual([])
   })
 })

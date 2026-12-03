@@ -1,3 +1,8 @@
+import {
+  conditionHolds, FIELD_GROUP, FIELD_GROUPS, PROFILE_FIELDS,
+  type FieldGroup, type FieldSpec, type FieldStores, type FieldType,
+} from '../../../src/config/profile-fields'
+import { SENIORITIES } from '../../../src/posting/fields'
 import { setPath } from './paths'
 
 export type Draft = Record<string, unknown>
@@ -7,12 +12,13 @@ export interface Column {
   name: string
   label: string
   placeholder: string
+  lines?: boolean
 }
 
 export interface Field {
   key: string
   label: string
-  type?: 'text' | 'email' | 'tel' | 'url' | 'password' | 'checkbox' | 'switch' | 'select' | 'number' | 'tags' | 'checks' | 'record' | 'list' | 'locations' | 'seniority'
+  type?: 'text' | 'email' | 'tel' | 'url' | 'password' | 'checkbox' | 'switch' | 'select' | 'number' | 'tags' | 'checks' | 'record' | 'list' | 'locations' | 'seniority' | 'textarea' | 'yesno'
   placeholder?: string
   help?: string
   wide?: boolean
@@ -36,80 +42,103 @@ export interface Group {
   when?: (draft: Draft) => boolean
 }
 
-const fm = (key: string, label: string, extra: Partial<Field> = {}): Field => ({ key: `front_matter.${key}`, label, ...extra })
-
-export const SENIORITY = ['intern', 'entry', 'mid', 'senior', 'staff', 'principal', 'lead', 'manager', 'director', 'executive'] as const
-export const MATCH_STRICTNESS = [
-  ['strict', 'Strict: only roles I fully meet'],
-  ['balanced', 'Balanced: a few years or skills short is fine'],
-  ['stretch', 'Stretch: apply to reach roles too'],
-] as const satisfies readonly Choice[]
+export const SENIORITY = SENIORITIES
 export const COMPANY_STAGES = ['seed', 'series_a', 'series_b', 'series_c', 'growth', 'public'] as const
 
-export const PROFILE_GROUPS: Group[] = [
-  {
-    title: 'Contact',
-    help: 'Used on applications and at the top of your CV.',
-    fields: [
-      fm('name', 'Full Name', { autocomplete: 'name', placeholder: 'As it should appear on applications' }),
-      fm('email', 'Email', { type: 'email', autocomplete: 'email' }),
-      fm('phone', 'Phone', { type: 'tel', autocomplete: 'tel' }),
-      fm('location', 'Where You Live', { placeholder: 'City, region, country' }),
-      fm('links.linkedin', 'LinkedIn', { type: 'url', placeholder: 'https://www.linkedin.com/in/…' }),
-      fm('links.github', 'GitHub', { type: 'url', placeholder: 'https://github.com/…' }),
-      fm('links.portfolio', 'Portfolio Or Website', { type: 'url', placeholder: 'https://…' }),
-    ],
-  },
-  {
-    title: 'Work Eligibility',
-    fields: [
-      fm('work_authorization', 'Work Authorization', { placeholder: 'In plain words, e.g. citizen, permanent resident, work visa' }),
-      fm('sponsorship_required', 'I Need Visa Sponsorship', { type: 'checkbox' }),
-      fm('relocation', 'Open To Relocating', { type: 'select', options: [['ask', 'Ask me each time'], ['yes', 'Yes'], ['no', 'No']] }),
-      fm('start_date', 'Earliest Start', { placeholder: 'e.g. immediately, two weeks after an offer' }),
-      fm('education_level', 'Highest Education', { placeholder: "e.g. Bachelor's degree" }),
-      fm('years_experience', 'Years Of Experience', { type: 'number', step: 0.5 }),
-    ],
-  },
-  {
-    title: "What You're Looking For",
-    help: 'Job Duck only suggests postings that match these. Press Enter after each one.',
-    fields: [
-      fm('target_titles', 'Target Titles', { type: 'tags', wide: true, placeholder: 'e.g. Software Engineer' }),
-      fm('seniority', 'Seniority', { type: 'seniority' }),
-      fm('match_strictness', 'How Closely Jobs Must Match', { type: 'select', options: MATCH_STRICTNESS }),
-      fm('work_modes', 'Work Modes', { type: 'checks', anyLabel: 'Any', options: [['remote', 'Remote'], ['hybrid', 'Hybrid'], ['onsite', 'On-Site']] }),
-      fm('countries', 'Countries', { type: 'tags', placeholder: 'ISO codes, e.g. US' }),
-      fm('locations', 'Cities Or Regions', { type: 'locations' }),
-      fm('pay_floor', 'Minimum Annual Salary (Base)', { type: 'number', step: 1000, help: 'Postings that pay less are skipped. Leave 0 for no minimum.' }),
-      fm('currency', 'Currency', { placeholder: 'e.g. USD' }),
-      fm('company_stages', 'Company Stages', { type: 'tags', suggest: COMPANY_STAGES }),
-      fm('deal_breakers', 'Deal-Breakers', { type: 'tags', wide: true, placeholder: 'e.g. on-call rotation' }),
-      fm('skip_companies', 'Companies To Skip', { type: 'tags', wide: true }),
-      fm('job_sites', 'Job Sites', {
-        type: 'list',
-        wide: true,
-        addLabel: 'Add a job site',
-        help: 'Job Duck opens each site in your browser on every search.',
-        columns: [
-          { name: 'url', label: 'Site URL', placeholder: 'https://jobs.example.com/search' },
-          { name: 'note', label: 'Note', placeholder: 'Optional, e.g. filter to remote' },
-        ],
-      }),
-    ],
-  },
-]
+export const YES_NO = [['yes', 'Yes'], ['no', 'No']] as const satisfies readonly Choice[]
+export type YesNo = (typeof YES_NO)[number][0]
+export const NOT_ANSWERED = 'Not Answered'
 
-export const CV_FILES: Group = {
-  title: 'CV Files',
-  help: 'Stock CVs the apply skill uploads. The first whose pattern matches the job title is used.',
-  fields: [{
-    key: 'front_matter.cv_files', label: 'Files', type: 'list', wide: true, addLabel: 'Add a CV file',
-    columns: [
-      { name: 'match', label: 'Job Title Pattern', placeholder: 'Job title pattern, e.g. engineer' },
-      { name: 'path', label: 'File Path', placeholder: 'Absolute path to the PDF' },
-    ],
-  }],
+export const yesNoOf = (value: unknown): YesNo | undefined => (value === true ? 'yes' : value === false ? 'no' : undefined)
+export const fromYesNo = (choice: YesNo): boolean => choice === 'yes'
+
+const CONTROL_FOR: Readonly<Record<FieldType, NonNullable<Field['type']>>> = {
+  text: 'text',
+  email: 'email',
+  tel: 'tel',
+  url: 'url',
+  number: 'number',
+  boolean: 'yesno',
+  select: 'select',
+  'multi-select': 'checks',
+  strings: 'tags',
+  records: 'list',
+}
+
+const HALF_YEAR = 0.5
+const SALARY_STEP = 1000
+const WIDE = { wide: true } as const
+const LONG_TEXT = { type: 'textarea', wide: true } as const
+
+const PRESENTATION: Readonly<Record<string, Partial<Field>>> = {
+  name: { autocomplete: 'name' },
+  email: { autocomplete: 'email' },
+  phone: { autocomplete: 'tel' },
+  relocation_locations: WIDE,
+  years_experience: { step: HALF_YEAR },
+  target_titles: WIDE,
+  seniority: { type: 'seniority' },
+  work_modes: { anyLabel: 'Any' },
+  locations: { type: 'locations' },
+  pay_floor: { step: SALARY_STEP },
+  company_stages: { suggest: COMPANY_STAGES },
+  deal_breakers: WIDE,
+  skip_companies: WIDE,
+  job_sites: { wide: true, addLabel: 'Add a job site' },
+  cv_files: { wide: true, addLabel: 'Add a CV file' },
+  summary: LONG_TEXT,
+  career_dna: LONG_TEXT,
+  experience: { wide: true, addLabel: 'Add a role' },
+  projects: { wide: true, addLabel: 'Add a project' },
+  education: { wide: true, addLabel: 'Add a school' },
+  skills: WIDE,
+  writing_style: LONG_TEXT,
+  fixed_facts: WIDE,
+}
+
+const GROUP_HELP: Partial<Record<FieldGroup, string>> = {
+  [FIELD_GROUP.contact]: 'Used on applications and at the top of your CV.',
+  [FIELD_GROUP.search]: 'Job Duck only suggests postings that match these. Press Enter after each one.',
+  [FIELD_GROUP.background]: 'CVs, cover letters and answers are written only from what you put here. Real numbers beat adjectives.',
+}
+
+const NO_MODULES: FieldStores['permissions'] = { modules: {} }
+
+export function schemaOptions(key: string): Choice[] {
+  const spec: FieldSpec | undefined = PROFILE_FIELDS.find((field) => field.key === key)
+  return (spec?.options ?? []).map(({ value, label }) => [value, label] as const)
+}
+
+export function fieldOf(spec: FieldSpec): Field {
+  const condition = spec.requiredWhen
+  return {
+    key: spec.key,
+    label: spec.label,
+    type: CONTROL_FOR[spec.type],
+    placeholder: spec.placeholder,
+    help: spec.help,
+    min: spec.min,
+    options: spec.options?.map(({ value, label }) => [value, label] as const),
+    columns: spec.columns?.map(({ key, label, placeholder, type }) => ({ name: key, label, placeholder, lines: type === 'strings' })),
+    when: condition && ((draft: Draft) => conditionHolds(condition, { profile: draft, permissions: NO_MODULES })),
+    ...PRESENTATION[spec.key],
+  }
+}
+
+const PROFILE_SPECS: readonly FieldSpec[] = PROFILE_FIELDS.filter((field) => field.store === 'profile')
+
+export const PROFILE_GROUPS: Group[] = FIELD_GROUPS
+  .map((title) => ({
+    title,
+    help: GROUP_HELP[title],
+    fields: PROFILE_SPECS.filter((spec) => spec.group === title).map(fieldOf),
+  }))
+  .filter((group) => group.fields.length > 0)
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
+export function changedFields(draft: Draft, original: Draft): Draft {
+  return Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== undefined && !same(value, original[key])))
 }
 
 export const MODULES = [

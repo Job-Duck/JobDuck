@@ -29,8 +29,8 @@ export function profileSection(section: string | null, slugs: readonly string[])
 }
 
 export function needsWelcome(view: ProfileView): boolean {
-  const titles = view.front_matter.target_titles
-  return !view.front_matter.name && (!Array.isArray(titles) || titles.length === 0)
+  const titles = view.fields.target_titles
+  return !view.fields.name && (!Array.isArray(titles) || titles.length === 0)
 }
 
 export function landingRoute(hash: string, profile: ProfileView | undefined): Route {

@@ -2,13 +2,15 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { CareerSeniority } from '@/components/fields/career-seniority'
 import { CheckGroup } from '@/components/fields/check-group'
 import { ChipInput } from '@/components/fields/chip-input'
 import { LocationPicker } from '@/components/fields/location-picker'
 import { NumberInput } from '@/components/fields/number-input'
-import { RowList } from '@/components/fields/row-list'
-import { fieldId, type Field } from '@/lib/forms'
+import { isFilled, RowList, type ListRow } from '@/components/fields/row-list'
+import { SegmentedToggle } from '@/components/fields/segmented-toggle'
+import { fieldId, fromYesNo, NOT_ANSWERED, YES_NO, yesNoOf, type Field } from '@/lib/forms'
 import { cn } from '@/lib/utils'
 
 interface FieldControlProps {
@@ -20,6 +22,17 @@ interface FieldControlProps {
 }
 
 const asStrings = (value: unknown) => (Array.isArray(value) ? value.map(String) : [])
+const LONG_TEXT_ROWS = 6
+
+function YesNoChoice({ id, field, value, onChange }: { id: string; field: Field; value: unknown; onChange: (next: boolean) => void }) {
+  const choice = yesNoOf(value)
+  return (
+    <div className="space-y-1">
+      <SegmentedToggle id={id} label={field.label} options={YES_NO} value={choice ?? ''} onChange={(next) => onChange(fromYesNo(next))} />
+      {choice === undefined && <p className="text-xs text-muted-foreground">{NOT_ANSWERED}</p>}
+    </div>
+  )
+}
 
 function Control({ id, field, value, onChange }: FieldControlProps & { id: string }) {
   switch (field.type) {
@@ -40,6 +53,18 @@ function Control({ id, field, value, onChange }: FieldControlProps & { id: strin
         </Select>
       )
     }
+    case 'yesno':
+      return <YesNoChoice id={id} field={field} value={value} onChange={onChange} />
+    case 'textarea':
+      return (
+        <Textarea
+          id={id}
+          rows={LONG_TEXT_ROWS}
+          placeholder={field.placeholder}
+          value={typeof value === 'string' ? value : ''}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )
     case 'number':
       return <NumberInput id={id} value={value} onChange={onChange} min={field.min} max={field.max} step={field.step} placeholder={field.placeholder} />
     case 'tags':
@@ -58,20 +83,20 @@ function Control({ id, field, value, onChange }: FieldControlProps & { id: strin
           initial={initial}
           columns={field.columns ?? []}
           addLabel={field.addLabel ?? 'Add'}
-          onChange={(rows) => onChange(Object.fromEntries(rows.filter((row) => row.key?.trim()).map((row) => [row.key!.trim(), row.value ?? ''])))}
+          onChange={(rows) => onChange(Object.fromEntries(rows.map((row) => [String(row.key ?? '').trim(), String(row.value ?? '')]).filter(([key]) => key)))}
         />
       )
     }
     case 'list': {
       const columns = field.columns ?? []
-      const initial = (Array.isArray(value) ? value : []).map((row) => ({ ...(row as Record<string, string>) }))
+      const initial = (Array.isArray(value) ? value : []).map((row) => ({ ...(row as ListRow) }))
       return (
         <RowList
           id={id}
           initial={initial}
           columns={columns}
           addLabel={field.addLabel ?? 'Add'}
-          onChange={(rows) => onChange(rows.filter((row) => columns.some((column) => row[column.name]?.trim())))}
+          onChange={(rows) => onChange(rows.filter((row) => columns.some((column) => isFilled(row[column.name]))))}
         />
       )
     }

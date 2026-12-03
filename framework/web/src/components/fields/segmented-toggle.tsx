@@ -1,13 +1,14 @@
 import { cn } from '@/lib/utils'
 
-export function SegmentedToggle<T extends string>({ label, options, value, onChange }: {
+export function SegmentedToggle<T extends string>({ id, label, options, value, onChange }: {
+  id?: string
   label: string
   options: readonly (readonly [T, string])[]
   value: string
   onChange: (value: T) => void
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex gap-1.5 rounded-lg bg-muted p-1">
+    <div id={id} role="radiogroup" aria-label={label} className="flex gap-1.5 rounded-lg bg-muted p-1">
       {options.map(([option, text]) => {
         const on = value === option
         return (

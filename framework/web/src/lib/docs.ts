@@ -1,18 +1,11 @@
-import type { Draft } from '@/lib/forms'
+import { changedFields, type Draft } from '@/lib/forms'
+import { clone } from '@/lib/paths'
 import type { PermissionsView, ProfileView } from '@/lib/types'
 
 export const PROFILE_DOC = {
   url: '/api/profile',
-  fromView: (view: ProfileView): Draft => ({
-    front_matter: view.front_matter,
-    sections: Object.fromEntries(view.sections.map((section) => [section.title, section.content])),
-  }),
-  body: (draft: Draft, original: Draft, view: ProfileView) => {
-    const before = original.sections as Record<string, string>
-    const sections = Object.fromEntries(Object.entries(draft.sections as Record<string, string>)
-      .filter(([title, content]) => content !== (before[title] ?? '')))
-    return { front_matter: draft.front_matter, sections, revision: view.revision }
-  },
+  fromView: (view: ProfileView): Draft => clone(view.fields),
+  body: (draft: Draft, original: Draft, view: ProfileView) => ({ fields: changedFields(draft, original), revision: view.revision }),
 }
 
 export const SETTINGS_DOC = {

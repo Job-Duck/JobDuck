@@ -1,0 +1,34 @@
+import {
+  fieldValue, isAnswered, isRequired, PROFILE_FIELDS,
+  type FieldSpec, type FieldStore, type FieldStores,
+} from '../../../src/config/profile-fields'
+import { clone, setPath } from './paths'
+
+const FIELDS: readonly FieldSpec[] = PROFILE_FIELDS
+const PROFILE_STORE: FieldStore = 'profile'
+
+export interface BasicsStores extends FieldStores {
+  profile: Record<string, unknown>
+}
+
+export const storedValue = (stores: FieldStores, field: FieldSpec): unknown => fieldValue(stores[field.store], field.key)
+
+export function basicsFields(initial: FieldStores, current: FieldStores): FieldSpec[] {
+  return FIELDS.filter((field) => isRequired(field, current) && !isAnswered(storedValue(initial, field)))
+}
+
+export function withBasic<S extends BasicsStores>(stores: S, field: FieldSpec, value: unknown): S {
+  return { ...stores, [field.store]: setPath(stores[field.store], field.key, value) }
+}
+
+export function profileChanges(fields: readonly FieldSpec[], current: FieldStores): Record<string, unknown> {
+  let changes: Record<string, unknown> = {}
+  for (const field of fields) {
+    const value = storedValue(current, field)
+    if (field.store === PROFILE_STORE && isAnswered(value)) changes = setPath(changes, field.key, clone(value))
+  }
+  return changes
+}
+
+export const permissionsChanged = (initial: FieldStores, current: FieldStores) =>
+  JSON.stringify(initial.permissions) !== JSON.stringify(current.permissions)
