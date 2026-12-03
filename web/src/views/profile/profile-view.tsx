@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, type ReactNode } from 'react'
-import type { MissingField } from '../../../../src/config/profile-fields'
+import type { MissingField } from '../../../../src/engine/profile/profile-fields'
 import { FieldControl } from '@/components/fields/field-control'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { OnboardingBanner, PROFILE_FORM_ID } from '@/components/onboarding-banner'

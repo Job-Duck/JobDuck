@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { HTTP_CLIENT_ERROR_MIN, HTTP_REDIRECT_MIN } from '../../http-status'
-import { EXECUTABLE_FILE_MODE, PACKAGE_VERSION, discoverHome } from '../../paths'
-import type { FetchLike } from '../../sync/client'
+import { HTTP_CLIENT_ERROR_MIN, HTTP_REDIRECT_MIN } from '../../engine/common/http-status'
+import { EXECUTABLE_FILE_MODE, PACKAGE_VERSION, discoverHome } from '../../engine/common/paths'
+import type { FetchLike } from '../../engine/sync/client'
 import { type DashboardRecord, restartDashboard } from './dashboard'
 
 export const RELEASE_REPO = 'Job-Duck/JobDuck'

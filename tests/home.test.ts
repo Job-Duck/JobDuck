@@ -8,7 +8,7 @@ import { runDashboard } from '../src/cli/commands/dashboard'
 import { runDoctor } from '../src/cli/commands/doctor'
 import { DEDICATED_TIP, chooseHome, runInit } from '../src/cli/commands/init'
 import { runSync } from '../src/cli/commands/sync'
-import { TEMPLATES } from '../src/assets'
+import { TEMPLATES } from '../src/engine/common/assets'
 import { claudeCode } from '../src/adapters/claude-code'
 import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
 import { mergeAgentsMd } from '../src/adapters/common/agents-file'
@@ -17,7 +17,7 @@ import { homeLabel, isWorkspaceLocal } from '../src/adapters/common/workspace'
 import { gemini } from '../src/adapters/gemini'
 import type { HostContext } from '../src/adapters/host-adapter'
 import { allAdapters } from '../src/adapters/registry'
-import { NoHomeError, findHome, jobduckHome, resolveWorkspace } from '../src/paths'
+import { NoHomeError, findHome, jobduckHome, resolveWorkspace } from '../src/engine/common/paths'
 
 let box: Sandbox
 let lines: string[]

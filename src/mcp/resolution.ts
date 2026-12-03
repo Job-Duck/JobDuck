@@ -1,11 +1,11 @@
-import { type Posting, type PostingInput, postingFields, postingSources, upsertPosting } from '../db/postings'
-import type { Db } from '../db/client'
-import { type FetchLike, FreehireJob, getJob } from '../freehire/client'
-import { toPostingInput } from '../freehire/map'
-import type { AgentProposal } from '../posting/evidence'
-import type { LookupLike } from '../posting/fetch'
-import type { PostingFields } from '../posting/fields'
-import { type Resolution, resolvePosting } from '../posting/resolve'
+import { type Posting, type PostingInput, postingFields, postingSources, upsertPosting } from '../engine/db/postings'
+import type { Db } from '../engine/db/client'
+import { type FetchLike, FreehireJob, getJob } from '../engine/sources/freehire/client'
+import { toPostingInput } from '../engine/sources/freehire/map'
+import type { AgentProposal } from '../engine/posting/evidence'
+import type { LookupLike } from '../engine/posting/fetch'
+import type { PostingFields } from '../engine/posting/fields'
+import { type Resolution, resolvePosting } from '../engine/posting/resolve'
 
 export const SEARCH_EXCERPT_CHARS = 1_100
 

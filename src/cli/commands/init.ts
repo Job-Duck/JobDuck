@@ -2,16 +2,16 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import type { DashboardView } from '../../dashboard/server'
-import { openDb } from '../../db/client'
-import { importLegacyProfile } from '../../db/profile-migration'
-import { migrate, pendingMigrations } from '../../db/migrate'
+import { openDb } from '../../engine/db/client'
+import { importLegacyProfile } from '../../engine/db/profile-migration'
+import { migrate, pendingMigrations } from '../../engine/db/migrate'
 import { isWorkspaceLocal, userHomeOf } from '../../adapters/common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../../adapters/host-adapter'
 import { adapterById, detectedAdapters } from '../../adapters/registry'
 import {
   HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, PRIVATE_FILE_MODE, dbPath, discoverHome, ensureHome, findHome, installSkills,
   installedSkillsPath, resolveWorkspace, skillNames, skillsUpToDate,
-} from '../../paths'
+} from '../../engine/common/paths'
 import { launchDashboard } from './dashboard'
 
 export interface InitOptions {

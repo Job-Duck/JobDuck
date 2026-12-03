@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import type { Subprocess } from 'bun'
 import { HOST_IDS } from '../src/adapters/registry'
-import { HTTP_FORBIDDEN, HTTP_OK } from '../src/http-status'
-import { skillNames } from '../src/paths'
+import { HTTP_FORBIDDEN, HTTP_OK } from '../src/engine/common/http-status'
+import { skillNames } from '../src/engine/common/paths'
 import { SIGNAL_EXIT_CODES, createChecks, isFile, lines, show } from './lib/check'
 
 type Env = Record<string, string | undefined>

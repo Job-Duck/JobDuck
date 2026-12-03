@@ -1,16 +1,16 @@
 import { spawn } from 'node:child_process'
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { DASHBOARD, DASHBOARD_FILES } from '../assets'
-import { BYTES_PER_MIB } from '../bytes'
-import { openDb } from '../db/client'
-import { importLegacyProfile } from '../db/profile-migration'
-import { migrate } from '../db/migrate'
+import { DASHBOARD, DASHBOARD_FILES } from './assets'
+import { BYTES_PER_MIB } from '../engine/common/bytes'
+import { openDb } from '../engine/db/client'
+import { importLegacyProfile } from '../engine/db/profile-migration'
+import { migrate } from '../engine/db/migrate'
 import {
   HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK,
   HTTP_PAYLOAD_TOO_LARGE,
-} from '../http-status'
-import { dbPath, ensureHome, jobduckHome } from '../paths'
+} from '../engine/common/http-status'
+import { dbPath, ensureHome, jobduckHome } from '../engine/common/paths'
 import { AGENT_PATH, AUGMENT_PATH, type Agent, type AgentEvent, type AgentOptions, createAgent, parseAugmentBody } from './agent'
 import { ApiError, INBOX_MAX_BODY_BYTES, INBOX_PATH, handleApi } from './api'
 import { type DashboardSyncOverrides, SYNC_PATH, createDashboardSync, handleSync } from './sync'

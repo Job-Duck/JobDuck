@@ -1,5 +1,5 @@
 import { DEFAULT_TEST_SITES_PORT } from '../../scripts/lib/dev-ports'
-import { HTTP_INTERNAL_SERVER_ERROR, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND } from '../../src/http-status'
+import { HTTP_INTERNAL_SERVER_ERROR, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND } from '../../src/engine/common/http-status'
 import type { SubmissionStore } from '../engine/store'
 import type { Account, Applicant, FlowSpec, Posting, SiteConfig } from '../engine/types'
 import { type ApiContext, handleGlobalApi, handleSiteApi } from './api'

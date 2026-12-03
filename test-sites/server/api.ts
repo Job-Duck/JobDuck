@@ -1,6 +1,6 @@
 import {
   HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_GONE, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK, HTTP_UNAUTHORIZED,
-} from '../../src/http-status'
+} from '../../src/engine/common/http-status'
 import {
   type BoardAction, type BoardQuery, UNAVAILABLE_APPLY_MESSAGE, applyTarget, gateFor, popupsFor, recommend,
   searchPostings,

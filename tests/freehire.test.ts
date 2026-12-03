@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { buildSearchUrl, type FetchLike, type FreehireJob, getJob, searchJobs, USER_AGENT } from '../src/freehire/client'
-import { stripUtmSource, toPostingInput } from '../src/freehire/map'
+import { buildSearchUrl, type FetchLike, type FreehireJob, getJob, searchJobs, USER_AGENT } from '../src/engine/sources/freehire/client'
+import { stripUtmSource, toPostingInput } from '../src/engine/sources/freehire/map'
 
 interface FixturePage { headers: Record<string, string>; body: { data: FreehireJob[]; meta: Record<string, number> } }
 const fixture = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'freehire-search.json'), 'utf8')) as { pages: FixturePage[] }

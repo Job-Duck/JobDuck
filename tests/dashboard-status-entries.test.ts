@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import { handleApi } from '../src/dashboard/api'
-import type { Db } from '../src/db/client'
-import { createApplication, getApplication, listEvents } from '../src/db/applications'
-import { INTERVIEW_STAGES, OFFER_STAGES, STAGE_OUTCOMES } from '../src/db/interviews'
-import { recordFollowUp } from '../src/db/follow-ups'
-import { upsertPosting } from '../src/db/postings'
+import type { Db } from '../src/engine/db/client'
+import { createApplication, getApplication, listEvents } from '../src/engine/db/applications'
+import { INTERVIEW_STAGES, OFFER_STAGES, STAGE_OUTCOMES } from '../src/engine/db/interviews'
+import { recordFollowUp } from '../src/engine/db/follow-ups'
+import { upsertPosting } from '../src/engine/db/postings'
 import { statusActions } from '../web/src/lib/board'
 import {
   BULK_TARGETS, CLOSE_TARGETS, type DialogScope, type TimelineItem, dialogScope, effectiveDate, entryDraft, entryLabel,

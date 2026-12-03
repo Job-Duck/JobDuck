@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { SENIORITIES } from '../src/posting/fields'
+import { SENIORITIES } from '../src/engine/posting/fields'
 import { SENIORITY } from '../web/src/lib/forms'
 import { LOCATION_LIMIT, LOCATIONS, searchLocations } from '../web/src/lib/locations'
 import { inferTrack, levelsFor, pruneToTrack, SENIORITY_LABELS, toggleLevel, TRACKS } from '../web/src/lib/seniority'
-import { EEO_DEFAULT, missingFields, PROFILE_FIELDS, type FieldSpec } from '../src/config/profile-fields'
+import { EEO_DEFAULT, missingFields, PROFILE_FIELDS, type FieldSpec } from '../src/engine/profile/profile-fields'
 import { careerDna, DEFAULT_QUIZ, isToggle, modeOf, QUIZ, WIZARD_STEPS, workModesOf } from '../web/src/lib/wizard'
 import {
   basicsFields, basicsValue, latestRevisions, permissionsChanged, profileChanges, storedValue, withBasic, type BasicsStores,

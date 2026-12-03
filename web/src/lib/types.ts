@@ -1,4 +1,4 @@
-import type { MissingField } from '../../../src/config/profile-fields'
+import type { MissingField } from '../../../src/engine/profile/profile-fields'
 
 export interface ApplicationRow {
   id: number

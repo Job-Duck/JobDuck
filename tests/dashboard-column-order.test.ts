@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { TERMINAL_STATUSES } from '../src/db/applications'
+import { TERMINAL_STATUSES } from '../src/engine/db/applications'
 import { ApiError } from '../web/src/lib/api'
 import { appliedAtSortValue } from '../web/src/lib/applied-sort'
 import { MOVE_REFUSED, stageMove } from '../web/src/lib/board'

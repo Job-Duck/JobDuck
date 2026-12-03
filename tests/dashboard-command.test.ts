@@ -6,7 +6,7 @@ import { type Sandbox, migratedDb, sandbox } from './helpers'
 import { type DashboardRecord, launchDashboard, liveDashboard, restartDashboard, runDashboard } from '../src/cli/commands/dashboard'
 import { allAdapters } from '../src/adapters/registry'
 import { DEFAULT_PORT, startDashboard } from '../src/dashboard/server'
-import { dashboardStatePath, ensureHome } from '../src/paths'
+import { dashboardStatePath, ensureHome } from '../src/engine/common/paths'
 
 let box: Sandbox
 let lines: string[]

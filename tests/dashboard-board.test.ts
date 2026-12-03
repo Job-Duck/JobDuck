@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { APPLICATION_STATUSES, TERMINAL_STATUSES } from '../src/db/applications'
+import { APPLICATION_STATUSES, TERMINAL_STATUSES } from '../src/engine/db/applications'
 import { APPLICATIONS_FETCH_LIMIT, applicationsPath } from '../web/src/lib/api'
 import { type StageKey, daysSince, stageColumns, stageOf, statusActions } from '../web/src/lib/board'
 import {

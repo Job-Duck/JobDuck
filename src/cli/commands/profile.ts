@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { writePrivateFile } from '../../config/files'
-import { type Db, openDb } from '../../db/client'
-import { migrate } from '../../db/migrate'
-import { importLegacyProfile } from '../../db/profile-migration'
-import { answeredProfile, changedFieldKeys, writeProfileFields } from '../../db/profile-store'
-import { NoHomeError, dbPath, discoverHome, resolveWorkspace } from '../../paths'
+import { writePrivateFile } from '../../engine/common/files'
+import { type Db, openDb } from '../../engine/db/client'
+import { migrate } from '../../engine/db/migrate'
+import { importLegacyProfile } from '../../engine/db/profile-migration'
+import { answeredProfile, changedFieldKeys, writeProfileFields } from '../../engine/db/profile-store'
+import { NoHomeError, dbPath, discoverHome, resolveWorkspace } from '../../engine/common/paths'
 
 const JSON_INDENT = 2
 

@@ -1,6 +1,6 @@
 import { statSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
-import { HTTP_NOT_FOUND, HTTP_SERVICE_UNAVAILABLE } from '../../src/http-status'
+import { HTTP_NOT_FOUND, HTTP_SERVICE_UNAVAILABLE } from '../../src/engine/common/http-status'
 import { jsonError } from './respond'
 
 export const CLIENT_NOT_BUILT_MESSAGE =

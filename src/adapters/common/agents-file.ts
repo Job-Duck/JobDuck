@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import { TEMPLATES } from '../../assets'
+import { TEMPLATES } from '../../engine/common/assets'
 import type { FileChange, HostContext } from '../host-adapter'
 import { planChange, readText } from './files'
 import { homeLabel } from './workspace'

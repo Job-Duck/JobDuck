@@ -2,8 +2,8 @@ import { spawn, spawnSync } from 'node:child_process'
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { HTTP_CLIENT_ERROR_MIN, HTTP_FORBIDDEN, HTTP_OK } from '../src/http-status'
-import { MS_PER_MINUTE } from '../src/time'
+import { HTTP_CLIENT_ERROR_MIN, HTTP_FORBIDDEN, HTTP_OK } from '../src/engine/common/http-status'
+import { MS_PER_MINUTE } from '../src/engine/common/time'
 import { SIGNAL_EXIT_CODES, createChecks, isFile, show } from './lib/check'
 
 const root = resolve(import.meta.dir, '..')

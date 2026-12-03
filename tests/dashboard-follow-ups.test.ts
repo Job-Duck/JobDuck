@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { FOLLOW_UP_KINDS, DUE_KINDS, type FollowUpDue } from '../src/db/follow-ups'
+import { FOLLOW_UP_KINDS, DUE_KINDS, type FollowUpDue } from '../src/engine/db/follow-ups'
 import {
   GHOSTED_HINT, allFollowUpsPrompt, dueText, followUpKindLabel, followUpPrompt, followUpSentLabel, waitLabel,
 } from '../web/src/lib/follow-ups'

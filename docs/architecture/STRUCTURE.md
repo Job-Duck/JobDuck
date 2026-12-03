@@ -2,7 +2,7 @@
 
 The parts of Job Duck, where each lives in the repo, and which part may depend on which. A contributor reads this before adding a file.
 
-The top-level folders are built. `src/adapters/` is built too. Planned (issue: Restructure the repo): the rest of `src/` is not yet sorted into `engine/`, `mcp/`, `cli/` and `dashboard/`, and the lint rule for the table in section 3 is not written. For `src/`, this page is the layout it moves to.
+The top-level folders are built. `src/` is sorted into `adapters/`, `cli/`, `dashboard/`, `engine/` and `mcp/`. Planned (issue: Restructure the repo): rules are not yet split from queries into `engine/application/`, some imports the table in section 3 forbids remain, and the lint rule for that table is not written. For `src/`, this page is the layout it moves to.
 
 ```mermaid
 flowchart TD

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { APPLICATION_STATUSES } from '../src/db/applications'
+import { APPLICATION_STATUSES } from '../src/engine/db/applications'
 import { day } from '../web/src/lib/format'
 import {
   JOBS_PAGE_SIZE, NOT_APPLIED, appliedText, jobFilterOptions, jobStatusLabel, pageRangeText, postedText, postingsPath,

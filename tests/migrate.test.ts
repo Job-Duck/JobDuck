@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync } from 'node:fs'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { openDb } from '../src/db/client'
-import { currentVersion, loadMigrations, migrate } from '../src/db/migrate'
-import { dbPath } from '../src/paths'
+import { openDb } from '../src/engine/db/client'
+import { currentVersion, loadMigrations, migrate } from '../src/engine/db/migrate'
+import { dbPath } from '../src/engine/common/paths'
 
 let box: Sandbox
 beforeEach(() => { box = sandbox() })

@@ -1,0 +1,51 @@
+import migration001 from '../db/migrations/001_init.sql' with { type: 'text' }
+import migration002 from '../db/migrations/002_interview_stages.sql' with { type: 'text' }
+import migration003 from '../db/migrations/003_profile_facts.sql' with { type: 'text' }
+import migration004 from '../db/migrations/004_pending_status.sql' with { type: 'text' }
+import migration005 from '../db/migrations/005_posting_fields.sql' with { type: 'text' }
+import migration006 from '../db/migrations/006_event_dates.sql' with { type: 'text' }
+import migration007 from '../db/migrations/007_follow_ups.sql' with { type: 'text' }
+import migration008 from '../db/migrations/008_outcome_kinds.sql' with { type: 'text' }
+import migration009 from '../db/migrations/009_scheduled_runs.sql' with { type: 'text' }
+import skillApply from '../../../prompts/skills/apply.md' with { type: 'text' }
+import skillAugment from '../../../prompts/skills/augment.md' with { type: 'text' }
+import skillCv from '../../../prompts/skills/cv.md' with { type: 'text' }
+import skillFind from '../../../prompts/skills/find.md' with { type: 'text' }
+import skillFollowUp from '../../../prompts/skills/follow-up.md' with { type: 'text' }
+import skillInterview from '../../../prompts/skills/interview.md' with { type: 'text' }
+import skillInterviewMail from '../../../prompts/skills/interview-mail.md' with { type: 'text' }
+import skillSetup from '../../../prompts/skills/setup.md' with { type: 'text' }
+import skillSortMail from '../../../prompts/skills/sort-mail.md' with { type: 'text' }
+import skillTrack from '../../../prompts/skills/track.md' with { type: 'text' }
+import templateAgents from '../../../prompts/rules/AGENTS.md' with { type: 'text' }
+import templatePermissions from '../../../templates/permissions.toml' with { type: 'text' }
+
+export const SKILLS: Record<string, string> = {
+  apply: skillApply,
+  augment: skillAugment,
+  cv: skillCv,
+  find: skillFind,
+  'follow-up': skillFollowUp,
+  interview: skillInterview,
+  'interview-mail': skillInterviewMail,
+  setup: skillSetup,
+  'sort-mail': skillSortMail,
+  track: skillTrack,
+}
+
+export const TEMPLATES: Record<string, string> = {
+  'AGENTS.md': templateAgents,
+  'permissions.toml': templatePermissions,
+}
+
+export const MIGRATIONS: { name: string; sql: string }[] = [
+  { name: '001_init.sql', sql: migration001 },
+  { name: '002_interview_stages.sql', sql: migration002 },
+  { name: '003_profile_facts.sql', sql: migration003 },
+  { name: '004_pending_status.sql', sql: migration004 },
+  { name: '005_posting_fields.sql', sql: migration005 },
+  { name: '006_event_dates.sql', sql: migration006 },
+  { name: '007_follow_ups.sql', sql: migration007 },
+  { name: '008_outcome_kinds.sql', sql: migration008 },
+  { name: '009_scheduled_runs.sql', sql: migration009 },
+]

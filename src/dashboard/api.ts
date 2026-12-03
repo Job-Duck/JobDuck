@@ -1,38 +1,38 @@
 import { chmodSync, existsSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { z } from 'zod'
-import { BYTES_PER_MIB } from '../bytes'
-import { RevisionConflict } from '../config/files'
-import { readStoredPermissions, writePermissions } from '../config/permissions'
-import { missingFields } from '../config/profile-fields'
+import { BYTES_PER_MIB } from '../engine/common/bytes'
+import { RevisionConflict } from '../engine/common/files'
+import { readStoredPermissions, writePermissions } from '../engine/permissions/permissions'
+import { missingFields } from '../engine/profile/profile-fields'
 import {
   APPLICATION_STATUSES, type ApplicationFields, PAY_FIELDS, PENDING_REASON_ONLY_PENDING, PENDING_REASON_REQUIRED,
   PendingReasonSchema, type PayField, TERMINAL_STATUSES, deleteEvent, getApplication,
   POSTING_STATUS_FILTERS, getApplicationWithPosting, getEvent, listApplicationsWithPostings, listEvents,
   POSTINGS_PAGE_MAX_LIMIT, listPostingsPage, setStatus, softDeleteApplication,
   updateApplicationFields, updateEvent,
-} from '../db/applications'
-import { type Db, transaction } from '../db/client'
+} from '../engine/db/applications'
+import { type Db, transaction } from '../engine/db/client'
 import {
   ContactsSchema, INTERVIEW_STAGES, OFFER_STAGES, STAGE_KINDS, STAGE_OUTCOMES, STAGE_TYPES, addStage, deleteStage,
   getStage, listStages, updateStage,
-} from '../db/interviews'
-import { followUpsDue } from '../db/follow-ups'
+} from '../engine/db/interviews'
+import { followUpsDue } from '../engine/db/follow-ups'
 import {
   FACT_BASES, FACT_CATEGORIES, FACT_CONFIDENCES, FACT_STATUSES, MAX_TAG_LENGTH, MAX_TAGS, SlugConflict, deleteFact,
   getFact, listFacts, updateFact,
-} from '../db/profile-facts'
+} from '../engine/db/profile-facts'
 import {
   OUTCOME_STATUSES, type Outcome, alreadyRecorded, confirmOutcome, dismissOutcome, getOutcome, isSignalKind, listOutcomes,
   matchOutcome, notAwaitingConfirm,
-} from '../db/outcomes'
-import { readProfile, writeProfileFields } from '../db/profile-store'
-import { lastRun } from '../db/scheduled-runs'
-import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK } from '../http-status'
-import { IMPORT_EXTENSIONS } from '../onboarding/ledger'
-import { onboardingStatus, workspaceOf } from '../onboarding/status'
-import { PRIVATE_FILE_MODE, permissionsPath } from '../paths'
-import { readSchedule } from '../schedule/settings'
+} from '../engine/db/outcomes'
+import { readProfile, writeProfileFields } from '../engine/db/profile-store'
+import { lastRun } from '../engine/db/scheduled-runs'
+import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK } from '../engine/common/http-status'
+import { IMPORT_EXTENSIONS } from '../engine/onboarding/ledger'
+import { onboardingStatus, workspaceOf } from '../engine/onboarding/status'
+import { PRIVATE_FILE_MODE, permissionsPath } from '../engine/common/paths'
+import { readSchedule } from '../engine/schedule/settings'
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {

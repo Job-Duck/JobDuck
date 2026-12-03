@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEV_TAG, RELEASE_REPO, assetName, channelOf, compareVersions, runUpgrade } from '../src/cli/commands/upgrade'
-import type { FetchLike } from '../src/sync/client'
+import type { FetchLike } from '../src/engine/sync/client'
 
 const CURRENT_VERSION = '0.1.1'
 const NEW_VERSION = '9.9.9'

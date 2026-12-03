@@ -1,6 +1,6 @@
 import { join } from 'node:path'
-import { SKILLS } from '../../assets'
-import { skillNames } from '../../paths'
+import { SKILLS } from '../../engine/common/assets'
+import { skillNames } from '../../engine/common/paths'
 import type { FileChange, ModelTier, ModelTiers } from '../host-adapter'
 import { planChange } from './files'
 

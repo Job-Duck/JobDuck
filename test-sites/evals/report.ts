@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { PRIVATE_DIR_MODE } from '../../src/paths'
+import { PRIVATE_DIR_MODE } from '../../src/engine/common/paths'
 import { caseRunsThatFit } from './budget'
 import type { CaseRun } from './run'
 import type { EvalCase } from './schema'

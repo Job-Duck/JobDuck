@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { createApplication, getApplication, listEvents, setStatus } from '../src/db/applications'
-import { BUSY_TIMEOUT_MS, type Db, openDb } from '../src/db/client'
-import { upsertPosting } from '../src/db/postings'
-import { dbPath } from '../src/paths'
+import { createApplication, getApplication, listEvents, setStatus } from '../src/engine/db/applications'
+import { BUSY_TIMEOUT_MS, type Db, openDb } from '../src/engine/db/client'
+import { upsertPosting } from '../src/engine/db/postings'
+import { dbPath } from '../src/engine/common/paths'
 
 const HOLD_MS = 500
 

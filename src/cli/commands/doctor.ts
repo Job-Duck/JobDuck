@@ -1,17 +1,17 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
-import { loadPermissions } from '../../config/permissions'
-import { openDb } from '../../db/client'
-import { currentVersion, loadMigrations, migrate } from '../../db/migrate'
-import { type ProfileMigrationReport, importLegacyProfile, profileMigrationReport } from '../../db/profile-migration'
-import { answeredProfile, changedFieldKeys } from '../../db/profile-store'
+import { loadPermissions } from '../../engine/permissions/permissions'
+import { openDb } from '../../engine/db/client'
+import { currentVersion, loadMigrations, migrate } from '../../engine/db/migrate'
+import { type ProfileMigrationReport, importLegacyProfile, profileMigrationReport } from '../../engine/db/profile-migration'
+import { answeredProfile, changedFieldKeys } from '../../engine/db/profile-store'
 import { userHomeOf } from '../../adapters/common/workspace'
 import type { HostContext } from '../../adapters/host-adapter'
 import { allAdapters } from '../../adapters/registry'
 import {
   HOME_DIR, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome, installedSkillsPath, permissionsPath,
   resolveWorkspace, skillNames,
-} from '../../paths'
+} from '../../engine/common/paths'
 import { workspaceLine } from './init'
 
 export interface Check {

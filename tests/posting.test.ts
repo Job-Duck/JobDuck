@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { FetchLike, FreehireJob } from '../src/freehire/client'
-import { atsEndpoint } from '../src/posting/ats'
-import { acceptAgentFields } from '../src/posting/evidence'
-import type { LookupLike } from '../src/posting/fetch'
-import { missingCore } from '../src/posting/fields'
-import { freehireFields } from '../src/posting/freehire'
-import { appleRead, metaCareersRead } from '../src/posting/html'
-import { resolvePosting } from '../src/posting/resolve'
+import type { FetchLike, FreehireJob } from '../src/engine/sources/freehire/client'
+import { atsEndpoint } from '../src/engine/posting/ats'
+import { acceptAgentFields } from '../src/engine/posting/evidence'
+import type { LookupLike } from '../src/engine/posting/fetch'
+import { missingCore } from '../src/engine/posting/fields'
+import { freehireFields } from '../src/engine/posting/freehire'
+import { appleRead, metaCareersRead } from '../src/engine/posting/html'
+import { resolvePosting } from '../src/engine/posting/resolve'
 
 const fixture = (name: string) => readFileSync(join(import.meta.dir, 'fixtures', 'postings', name), 'utf8')
 const job = (name: string) => JSON.parse(fixture(name)) as FreehireJob

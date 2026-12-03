@@ -5,8 +5,8 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { DEFAULT_TEST_SITES_PORT } from '../scripts/lib/dev-ports'
 import {
   HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_GONE, HTTP_NOT_FOUND, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED,
-} from '../src/http-status'
-import { MS_PER_MINUTE } from '../src/time'
+} from '../src/engine/common/http-status'
+import { MS_PER_MINUTE } from '../src/engine/common/time'
 import { UNAVAILABLE_APPLY_MESSAGE } from '../test-sites/engine/board'
 import { hashPassword } from '../test-sites/engine/flow'
 import { type SubmissionStore, createMemoryStore } from '../test-sites/engine/store'

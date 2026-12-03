@@ -2,17 +2,17 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 import { handleApi } from '../src/dashboard/api'
-import type { Db } from '../src/db/client'
+import type { Db } from '../src/engine/db/client'
 import {
   type ApplicationStatus, createApplication, getApplication, listEvents, softDeleteApplication,
-} from '../src/db/applications'
-import { listStages } from '../src/db/interviews'
+} from '../src/engine/db/applications'
+import { listStages } from '../src/engine/db/interviews'
 import {
   type OutcomeKind, confirmOutcome, dismissOutcome, getOutcome, insertOutcome, listLiveApplicationsForMatching, listOutcomes,
   markSynced, matchOutcome, setNeedsMatch,
-} from '../src/db/outcomes'
-import { upsertPosting } from '../src/db/postings'
-import { permissionsPath } from '../src/paths'
+} from '../src/engine/db/outcomes'
+import { upsertPosting } from '../src/engine/db/postings'
+import { permissionsPath } from '../src/engine/common/paths'
 
 let box: Sandbox
 let db: Db

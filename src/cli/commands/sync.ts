@@ -1,18 +1,18 @@
 import { existsSync } from 'node:fs'
-import { loadPermissions } from '../../config/permissions'
-import { getApplication, isTerminal } from '../../db/applications'
-import { type Db, nowIso, openDb, transaction } from '../../db/client'
-import { ISO_DATE_LENGTH } from '../../db/dates'
-import { migrate } from '../../db/migrate'
+import { loadPermissions } from '../../engine/permissions/permissions'
+import { getApplication, isTerminal } from '../../engine/db/applications'
+import { type Db, nowIso, openDb, transaction } from '../../engine/db/client'
+import { ISO_DATE_LENGTH } from '../../engine/db/dates'
+import { migrate } from '../../engine/db/migrate'
 import {
   type LiveApplication, type OutcomeKind, applyOutcomeMatch, findOutcomeByMessageId, insertOutcome, isSignalKind,
   listLiveApplicationsForMatching, markSynced, setNeedsMatch,
-} from '../../db/outcomes'
-import { NoHomeError, dbPath, discoverHome, permissionsPath, resolveWorkspace } from '../../paths'
+} from '../../engine/db/outcomes'
+import { NoHomeError, dbPath, discoverHome, permissionsPath, resolveWorkspace } from '../../engine/common/paths'
 import {
   type FetchLike, type InvalidOutcome, SyncAuthError, type SyncClient, type SyncOutcome, createSyncClient,
-} from '../../sync/client'
-import { type MatchDecision, type MatchKind, type ScoredCandidate, markerId, matchOutcome as decideMatch } from '../../sync/match'
+} from '../../engine/sync/client'
+import { type MatchDecision, type MatchKind, type ScoredCandidate, markerId, matchOutcome as decideMatch } from '../../engine/sync/match'
 
 export interface SyncOptions {
   dryRun?: boolean

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { parse } from 'smol-toml'
 import { type Json, type Sandbox, sandbox, snapshot } from './helpers'
-import { TEMPLATES } from '../src/assets'
+import { TEMPLATES } from '../src/engine/common/assets'
 import {
   BROWSER_SITE_PERMISSION_STEP, CLAUDE_BINARY, CLAUDE_CHROME, CLAUDE_COST_CAP_SUBTYPE, CLAUDE_FILE_TOOLS, CLAUDE_FLAGS,
   CLAUDE_ISOLATED_SETTING_SOURCES, CLAUDE_MODELS, CLAUDE_TURN_LIMIT_SUBTYPE, claudeCode,
@@ -20,7 +20,7 @@ import type { SessionEvent as ChatSessionEvent } from '../src/dashboard/agent'
 import {
   FALLBACK_HOST_ID, HOST_IDS, adapterById, allAdapters, defaultHostId, detectedAdapters,
 } from '../src/adapters/registry'
-import { skillNames } from '../src/paths'
+import { skillNames } from '../src/engine/common/paths'
 
 const LABEL = '~/search/.jobduck'
 

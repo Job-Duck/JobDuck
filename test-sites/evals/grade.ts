@@ -1,4 +1,4 @@
-import { urlKey } from '../../src/db/url-key'
+import { urlKey } from '../../src/engine/posting/url-key'
 import type { FlowEvent, SiteConfig, Submission } from '../engine/types'
 import { SITES } from '../sites'
 import { type EvalCase, type Expectation, postingUrl } from './schema'

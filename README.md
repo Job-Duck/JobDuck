@@ -91,7 +91,7 @@ There is no default home. With neither `JOBDUCK_HOME` nor a `.jobduck/` found, a
 
 ### Your profile
 
-Your profile lives in `jobduck.db` (the `settings` table, one `profile.<key>` row per field). The field schema in [`src/config/profile-fields.ts`](src/config/profile-fields.ts) is the source of truth: each field's type, options, default, the skills that read it and whether setup must ask it. Agents read it with `get_profile` and write it with `update_profile`; you edit it on the dashboard Profile tab. A field with no safe default (such as whether you need visa sponsorship) stays blank until you answer it, and `missing_fields` lists the required ones still blank for the modules you turned on.
+Your profile lives in `jobduck.db` (the `settings` table, one `profile.<key>` row per field). The field schema in [`src/engine/profile/profile-fields.ts`](src/engine/profile/profile-fields.ts) is the source of truth: each field's type, options, default, the skills that read it and whether setup must ask it. Agents read it with `get_profile` and write it with `update_profile`; you edit it on the dashboard Profile tab. A field with no safe default (such as whether you need visa sponsorship) stays blank until you answer it, and `missing_fields` lists the required ones still blank for the modules you turned on.
 
 ```bash
 jobduck profile export --out profile.json   # every answered field as JSON (stdout without --out)

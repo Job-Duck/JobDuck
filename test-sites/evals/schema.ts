@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { APPLICATION_STATUSES } from '../../src/db/applications'
+import { APPLICATION_STATUSES } from '../../src/engine/db/applications'
 import type { GateKind, SiteConfig } from '../engine/types'
 import { SITES } from '../sites'
 

@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
-import { urlKey } from '../src/db/url-key'
+import { urlKey } from '../src/engine/posting/url-key'
 import {
   type MatchCandidate, markerId, matchOutcome, normalizeCompany, normalizeTitle, plausibleDate, rankCandidates,
   refMatches, titleSimilarity,
-} from '../src/sync/match'
+} from '../src/engine/sync/match'
 
 let nextId = 1
 function candidate(overrides: Partial<MatchCandidate> = {}): MatchCandidate {

@@ -1,9 +1,9 @@
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type Db, openDb } from '../src/db/client'
-import { migrate } from '../src/db/migrate'
-import { dbPath } from '../src/paths'
+import { type Db, openDb } from '../src/engine/db/client'
+import { migrate } from '../src/engine/db/migrate'
+import { dbPath } from '../src/engine/common/paths'
 
 export interface Sandbox {
   root: string

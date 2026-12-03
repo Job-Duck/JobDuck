@@ -11,8 +11,8 @@ import {
 } from '../../dashboard/server'
 import {
   NoHomeError, PRIVATE_FILE_MODE, dashboardStatePath, discoverHome, jobduckHome, resolveWorkspace,
-} from '../../paths'
-import { MS_PER_SECOND } from '../../time'
+} from '../../engine/common/paths'
+import { MS_PER_SECOND } from '../../engine/common/time'
 
 export interface DashboardRecord {
   pid: number

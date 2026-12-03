@@ -1,4 +1,4 @@
-import { readOr, writePrivateFile } from '../../src/config/files'
+import { readOr, writePrivateFile } from '../../src/engine/common/files'
 import type { Account, FlowEvent, Submission } from './types'
 
 export interface SubmissionStore {

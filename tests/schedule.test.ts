@@ -5,22 +5,22 @@ import { type Sandbox, migratedDb, sandbox } from './helpers'
 import {
   runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatus, jobduckProgram,
 } from '../src/cli/commands/schedule'
-import { loadPermissions, readStoredPermissions, writePermissions } from '../src/config/permissions'
+import { loadPermissions, readStoredPermissions, writePermissions } from '../src/engine/permissions/permissions'
 import { handleApi } from '../src/dashboard/api'
-import { createApplication, setStatus } from '../src/db/applications'
-import { openDb } from '../src/db/client'
-import { upsertPosting } from '../src/db/postings'
-import { ABANDONED_ERROR, type ScheduledRun } from '../src/db/scheduled-runs'
+import { createApplication, setStatus } from '../src/engine/db/applications'
+import { openDb } from '../src/engine/db/client'
+import { upsertPosting } from '../src/engine/db/postings'
+import { ABANDONED_ERROR, type ScheduledRun } from '../src/engine/db/scheduled-runs'
 import { HOST_IDS, adapterById } from '../src/adapters/registry'
-import { dbPath, ensureHome, permissionsPath } from '../src/paths'
+import { dbPath, ensureHome, permissionsPath } from '../src/engine/common/paths'
 import {
   jobName, launchAgentPath, nextRunAt, readCrontab, scheduleHash, withCrontabJob, withoutCrontabJob,
-} from '../src/schedule/jobs'
+} from '../src/engine/schedule/jobs'
 import {
   HELD_NOTE_MARKER, MAX_WINDOW_DAYS, NO_OPEN_APPLICATIONS, OPEN_APPLICATIONS_UNREADABLE, applyPrompt, postedWithinDays,
   schedulePrompt,
-} from '../src/schedule/run'
-import { type Exec, type ExecResult, type HostRunner, type ScheduleFs, pathOf } from '../src/schedule/system'
+} from '../src/engine/schedule/run'
+import { type Exec, type ExecResult, type HostRunner, type ScheduleFs, pathOf } from '../src/engine/schedule/system'
 import { SETTINGS_GROUPS } from '../web/src/lib/forms'
 import { runCounts as cardCounts, runTimeLine, scheduleLine, showScheduleCard } from '../web/src/lib/schedule'
 

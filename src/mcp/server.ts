@@ -1,11 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { type Db, openDb } from '../db/client'
-import { migrate } from '../db/migrate'
-import { importLegacyProfile } from '../db/profile-migration'
-import { type FetchLike, PACKAGE_VERSION } from '../freehire/client'
-import { onboardingStatus, serverInstructions, workspaceOf } from '../onboarding/status'
-import { dbPath, ensureHome, jobduckHome } from '../paths'
-import type { LookupLike } from '../posting/fetch'
+import { type Db, openDb } from '../engine/db/client'
+import { migrate } from '../engine/db/migrate'
+import { importLegacyProfile } from '../engine/db/profile-migration'
+import { type FetchLike, PACKAGE_VERSION } from '../engine/sources/freehire/client'
+import { onboardingStatus, serverInstructions, workspaceOf } from '../engine/onboarding/status'
+import { dbPath, ensureHome, jobduckHome } from '../engine/common/paths'
+import type { LookupLike } from '../engine/posting/fetch'
 import { registerTools } from './tools'
 
 export interface CreateServerOptions {

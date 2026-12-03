@@ -1,8 +1,8 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { SKILLS } from '../assets'
-import { HTTP_BAD_REQUEST } from '../http-status'
-import { MS_PER_MINUTE, MS_PER_SECOND } from '../time'
+import { SKILLS } from '../engine/common/assets'
+import { HTTP_BAD_REQUEST } from '../engine/common/http-status'
+import { MS_PER_MINUTE, MS_PER_SECOND } from '../engine/common/time'
 import { ApiError } from './api'
 
 export const AGENT_PATH = '/api/agent'

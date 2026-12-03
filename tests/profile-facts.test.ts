@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, omit, sandbox } from './helpers'
-import type { Db } from '../src/db/client'
-import { deleteFact, type FactInput, getFact, listFacts, saveFacts, updateFact } from '../src/db/profile-facts'
+import type { Db } from '../src/engine/db/client'
+import { deleteFact, type FactInput, getFact, listFacts, saveFacts, updateFact } from '../src/engine/db/profile-facts'
 
 let box: Sandbox
 let db: Db

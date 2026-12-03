@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { MS_PER_MINUTE } from '../../src/time'
+import { MS_PER_MINUTE } from '../../src/engine/common/time'
 import type { SubmissionStore } from './store'
 import type {
   Account, Applicant, ApplicationState, FieldSpec, FieldValue, FlowEvent, FlowSpec, StepInput, StepSpec, Submission,

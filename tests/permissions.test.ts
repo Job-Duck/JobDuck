@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
 import {
   ApplyManifest, MODULES, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, serializePermissions,
-} from '../src/config/permissions'
-import { Profile } from '../src/config/profile'
-import { ensureHome, permissionsPath } from '../src/paths'
+} from '../src/engine/permissions/permissions'
+import { Profile } from '../src/engine/profile/profile'
+import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 
 const SAFE_APPLY: Permissions['apply'] = {
   autonomy: 'confirm_each',
