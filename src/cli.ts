@@ -10,7 +10,7 @@ import { runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatu
 import { runSync } from './commands/sync'
 import { CHANNELS, type Channel, runUpgrade } from './commands/upgrade'
 import { SCHEDULE_MODES } from './db/scheduled-runs'
-import { HOST_IDS } from './hosts'
+import { FALLBACK_HOST_ID, HOST_IDS } from './adapters/registry'
 import { PACKAGE_VERSION, jobduckHome, refreshStaleSkills } from './paths'
 import { DEFAULT_TIMEOUT_MINUTES } from './schedule/run'
 import { MS_PER_MINUTE } from './time'
@@ -120,7 +120,7 @@ workspaceOption(schedule
   .option('--dry-run', 'print every file and command without writing or running anything')
   .option('--time <HH:MM>', 'local time of day to run (default: [schedule] time, else 08:00)')
   .addOption(new Option('--mode <mode>', 'find_only (default) or apply').choices(SCHEDULE_MODES))
-  .addOption(new Option('--host <host>', 'agent host to run (default: the first registered host, else claude)').choices(HOST_IDS)))
+  .addOption(new Option('--host <host>', `agent host to run (default: the first registered host, else ${FALLBACK_HOST_ID})`).choices(HOST_IDS)))
   .action(async (opts: { dryRun?: boolean; time?: string; mode?: string; host?: string; workspace: string }) => {
     process.exitCode = await runScheduleInstall(opts)
   })

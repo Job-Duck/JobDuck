@@ -11,7 +11,7 @@ import { createApplication, setStatus } from '../src/db/applications'
 import { openDb } from '../src/db/client'
 import { upsertPosting } from '../src/db/postings'
 import { ABANDONED_ERROR, type ScheduledRun } from '../src/db/scheduled-runs'
-import { HOST_IDS, hostById } from '../src/hosts'
+import { HOST_IDS, adapterById } from '../src/adapters/registry'
 import { dbPath, ensureHome, permissionsPath } from '../src/paths'
 import {
   jobName, launchAgentPath, nextRunAt, readCrontab, scheduleHash, withCrontabJob, withoutCrontabJob,
@@ -830,14 +830,14 @@ test('no host command or prompt carries a permission-bypass flag', () => {
   const prompts = [schedulePrompt('find_only', null, now), applyPrompt([{ id: 1, url: 'https://example.com/jobs/1' }])]
   for (const id of HOST_IDS) {
     for (const prompt of prompts) {
-      const argv = hostById(id).headless(prompt)
+      const argv = adapterById(id).headless(prompt)
       expect(argv).toHaveLength(3)
       for (const arg of argv.slice(0, -1)) expect(arg).not.toMatch(BYPASS)
     }
   }
-  expect(hostById('claude').headless('x')).toEqual(['claude', '-p', 'x'])
-  expect(hostById('codex').headless('x')).toEqual(['codex', 'exec', 'x'])
-  expect(hostById('gemini').headless('x')).toEqual(['gemini', '-p', 'x'])
+  expect(adapterById('claude').headless('x')).toEqual(['claude', '-p', 'x'])
+  expect(adapterById('codex').headless('x')).toEqual(['codex', 'exec', 'x'])
+  expect(adapterById('gemini').headless('x')).toEqual(['gemini', '-p', 'x'])
 })
 
 test('jobduckProgram is the binary alone, or bun plus the script when run from source', () => {

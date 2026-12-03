@@ -4,11 +4,13 @@ import { join } from 'node:path'
 import { parse } from 'smol-toml'
 import { type Json, type Sandbox, sandbox, snapshot } from './helpers'
 import { TEMPLATES } from '../src/assets'
-import { claudeCode, mergeAgentsMd } from '../src/hosts/claude-code'
-import { codex, mergeCodexConfig } from '../src/hosts/codex'
-import { unifiedDiff } from '../src/hosts/diff'
-import { gemini } from '../src/hosts/gemini'
-import { type HostContext, skillFrontMatter } from '../src/hosts'
+import { claudeCode } from '../src/adapters/claude-code'
+import { codex, mergeCodexConfig } from '../src/adapters/codex'
+import { mergeAgentsMd } from '../src/adapters/common/agents-file'
+import { unifiedDiff } from '../src/adapters/common/diff'
+import { skillFrontMatter } from '../src/adapters/common/skills'
+import { gemini } from '../src/adapters/gemini'
+import type { HostContext } from '../src/adapters/host-adapter'
 import { skillNames } from '../src/paths'
 
 const LABEL = '~/search/.jobduck'
@@ -54,7 +56,7 @@ test('Claude Code dry run merges .mcp.json, adds pointers, and writes nothing', 
   write(join(box.workspace, 'CLAUDE.md'), '# Project\n')
   const before = snapshot(box.root)
 
-  const changes = claudeCode.register(ctx)
+  const changes = claudeCode.install.register(ctx)
   expect(snapshot(box.root)).toEqual(before)
   expect(changes.map((c) => c.path)).toEqual([
     ...['.mcp.json', 'AGENTS.md', 'CLAUDE.md'].map((f) => join(box.workspace, f)),
@@ -74,18 +76,18 @@ test('Claude Code dry run merges .mcp.json, adds pointers, and writes nothing', 
 
 test('Claude Code registration is idempotent once applied', () => {
   write(join(box.workspace, 'AGENTS.md'), 'mine\n')
-  expect(claudeCode.isRegistered(ctx)).toBe(false)
-  claudeCode.register({ ...ctx, dryRun: false })
-  expect(claudeCode.isRegistered(ctx)).toBe(true)
+  expect(claudeCode.install.isRegistered(ctx)).toBe(false)
+  claudeCode.install.register({ ...ctx, dryRun: false })
+  expect(claudeCode.install.isRegistered(ctx)).toBe(true)
   expect(readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')).toBe(`mine\n\n${block()}`)
   expect(readFileSync(join(box.workspace, 'CLAUDE.md'), 'utf8')).toBe('@AGENTS.md\n')
-  expect(claudeCode.register(ctx)).toEqual([])
+  expect(claudeCode.install.register(ctx)).toEqual([])
   expect(readFileSync(join(box.workspace, '.claude', 'skills', 'jobduck-apply', 'SKILL.md'), 'utf8'))
     .toContain(`Read and follow \`${LABEL}/skills/apply.md\`.`)
 })
 
 test('skill pointers carry the jobduck- name and the skill description', () => {
-  const changes = claudeCode.register(ctx).filter((change) => change.path.endsWith('SKILL.md'))
+  const changes = claudeCode.install.register(ctx).filter((change) => change.path.endsWith('SKILL.md'))
   expect(changes).toHaveLength(skillNames().length)
   for (const [index, name] of skillNames().entries()) {
     const meta = skillFrontMatter(changes[index]!.after)
@@ -97,14 +99,14 @@ test('skill pointers carry the jobduck- name and the skill description', () => {
 })
 
 test('Claude Code skill pointers map the model tier and keep the effort; Codex pointers carry neither', () => {
-  const pointer = (changes: ReturnType<typeof claudeCode.register>, name: string) =>
+  const pointer = (changes: ReturnType<typeof claudeCode.install.register>, name: string) =>
     changes.find((change) => change.path.endsWith(join(`jobduck-${name}`, 'SKILL.md')))!.after
-  const claude = claudeCode.register(ctx)
+  const claude = claudeCode.install.register(ctx)
   expect(pointer(claude, 'cv')).toContain('model: opus\neffort: high\n')
   expect(pointer(claude, 'sort-mail')).toContain('model: haiku\n')
   expect(pointer(claude, 'sort-mail')).not.toContain('effort:')
   expect(skillFrontMatter(pointer(claude, 'apply')).model).toBe('sonnet')
-  const codexPointers = codex.register(ctx).filter((change) => change.path.endsWith('SKILL.md'))
+  const codexPointers = codex.install.register(ctx).filter((change) => change.path.endsWith('SKILL.md'))
   expect(codexPointers).toHaveLength(skillNames().length)
   for (const change of codexPointers) {
     expect(change.after).not.toContain('model:')
@@ -118,7 +120,7 @@ test('Codex dry run appends the server table and preserves other sections byte f
   write(path, fixture)
   const before = snapshot(box.root)
 
-  const changes = codex.register(ctx)
+  const changes = codex.install.register(ctx)
   expect(snapshot(box.root)).toEqual(before)
   expect(changes.map((c) => c.path)).toEqual([
     path, join(box.workspace, 'AGENTS.md'), ...pointerPaths(join(box.workspace, '.agents', 'skills')),
@@ -139,7 +141,7 @@ test('Codex replaces an outdated jobduck table in place', () => {
 })
 
 test('Codex creates a config when none exists', () => {
-  const changes = codex.register(ctx)
+  const changes = codex.install.register(ctx)
   expect(changes[0]!.before).toBeNull()
   expect(changes[0]!.after).toBe(tomlEntry)
 })
@@ -149,7 +151,7 @@ test('Gemini dry run merges settings.json and adds GEMINI.md', () => {
   write(path, JSON.stringify({ theme: 'Dracula', mcpServers: { other: { command: 'y' } } }, null, 2))
   const before = snapshot(box.root)
 
-  const changes = gemini.register(ctx)
+  const changes = gemini.install.register(ctx)
   expect(snapshot(box.root)).toEqual(before)
   expect(changes.map((c) => c.path)).toEqual([path, join(box.workspace, 'AGENTS.md'), join(box.workspace, 'GEMINI.md')])
   expect(JSON.parse(changes[0]!.after)).toEqual({
@@ -158,7 +160,7 @@ test('Gemini dry run merges settings.json and adds GEMINI.md', () => {
   })
   expect(changes[2]!.after).toBe('See AGENTS.md\n')
   expect(changes.some((c) => c.path.endsWith('SKILL.md'))).toBe(false)
-  expect(gemini.isRegistered(ctx)).toBe(false)
+  expect(gemini.install.isRegistered(ctx)).toBe(false)
 })
 
 test('AGENTS.md keeps the user text and replaces only the Job Duck block', () => {
@@ -182,6 +184,6 @@ test('AGENTS.md written by jobduck 0.1.x is replaced by the block', () => {
 })
 
 test('Codex gets the AGENTS.md block, since Codex reads AGENTS.md itself', () => {
-  codex.register({ ...ctx, dryRun: false })
+  codex.install.register({ ...ctx, dryRun: false })
   expect(readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')).toBe(block())
 })

@@ -5,7 +5,9 @@ import { openDb } from '../db/client'
 import { currentVersion, loadMigrations, migrate } from '../db/migrate'
 import { type ProfileMigrationReport, importLegacyProfile, profileMigrationReport } from '../db/profile-migration'
 import { answeredProfile, changedFieldKeys } from '../db/profile-store'
-import { type HostContext, allHosts, userHomeOf } from '../hosts'
+import { userHomeOf } from '../adapters/common/workspace'
+import type { HostContext } from '../adapters/host-adapter'
+import { allAdapters } from '../adapters/registry'
 import {
   HOME_DIR, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome, installedSkillsPath, permissionsPath,
   resolveWorkspace, skillNames,
@@ -32,6 +34,7 @@ const ANY_EXECUTE_BITS = 0o111
 const PERMISSION_BITS = 0o777
 const NON_PRIVATE_DIR_BITS = PERMISSION_BITS & ~PRIVATE_DIR_MODE
 const OCTAL_RADIX = 8
+export const TODO_HEADING = 'For you to do:'
 
 function findOnPath(pathEnv: string): string | undefined {
   for (const dir of pathEnv.split(delimiter).filter(Boolean)) {
@@ -80,13 +83,17 @@ export function runDoctor(options: DoctorOptions = {}): number {
     pathEnv: options.pathEnv,
     dryRun: true,
   }
-  const hosts = allHosts().map((host) => ({
-    id: host.id,
-    label: host.label,
-    detected: host.detect(ctx),
-    registered: host.isRegistered(ctx),
-    config: host.configPath(ctx),
-  }))
+  const hosts = allAdapters().map((host) => {
+    const registered = host.install.isRegistered(ctx)
+    return {
+      id: host.id,
+      label: host.label,
+      detected: host.detect(ctx),
+      registered,
+      config: host.install.configPath(ctx),
+      todo: registered ? host.whatIsLeft(ctx).map((step) => step.text) : [],
+    }
+  })
 
   const ok = checks.every((check) => check.ok)
   if (options.json) {
@@ -97,6 +104,11 @@ export function runDoctor(options: DoctorOptions = {}): number {
     for (const host of hosts) {
       const state = host.registered ? 'registered' : host.detected ? 'detected, not registered' : 'not detected'
       out(`     host ${host.label}: ${state} (${host.config})`)
+    }
+    const todo = hosts.flatMap((host) => host.todo.map((text) => `${host.label}: ${text}`))
+    if (todo.length > 0) {
+      out(TODO_HEADING)
+      for (const line of todo) out(`     - ${line}`)
     }
   }
   return ok ? 0 : 1

@@ -6,13 +6,17 @@ import { parse } from 'smol-toml'
 import { type Json, type Sandbox, sandbox, snapshot } from './helpers'
 import { runDashboard } from '../src/commands/dashboard'
 import { runDoctor } from '../src/commands/doctor'
-import { CODEX_TRUST_NOTE, DEDICATED_TIP, chooseHome, runInit } from '../src/commands/init'
+import { DEDICATED_TIP, chooseHome, runInit } from '../src/commands/init'
 import { runSync } from '../src/commands/sync'
 import { TEMPLATES } from '../src/assets'
-import { claudeCode, mergeAgentsMd } from '../src/hosts/claude-code'
-import { codex, mergeCodexConfig } from '../src/hosts/codex'
-import { gemini } from '../src/hosts/gemini'
-import { type HostContext, MCP_SERVER, allHosts, homeLabel, isWorkspaceLocal, mcpServer } from '../src/hosts'
+import { claudeCode } from '../src/adapters/claude-code'
+import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
+import { mergeAgentsMd } from '../src/adapters/common/agents-file'
+import { MCP_SERVER, mcpServer } from '../src/adapters/common/tool-server'
+import { homeLabel, isWorkspaceLocal } from '../src/adapters/common/workspace'
+import { gemini } from '../src/adapters/gemini'
+import type { HostContext } from '../src/adapters/host-adapter'
+import { allAdapters } from '../src/adapters/registry'
 import { NoHomeError, findHome, jobduckHome, resolveWorkspace } from '../src/paths'
 
 let box: Sandbox
@@ -194,8 +198,8 @@ test('every host entry carries JOBDUCK_HOME for every home', () => {
   for (const home of homes) {
     const ctx = ctxFor(box.workspace, home)
     expect(mcpServer(ctx)).toEqual({ ...MCP_SERVER, env: { JOBDUCK_HOME: home } })
-    for (const host of allHosts()) {
-      const change = host.register(ctx).find((candidate) => candidate.path === host.configPath(ctx))!
+    for (const host of allAdapters()) {
+      const change = host.install.register(ctx).find((candidate) => candidate.path === host.install.configPath(ctx))!
       const entry = host.id === 'codex'
         ? (parse(change.after) as Record<string, Json>).mcp_servers.jobduck
         : JSON.parse(change.after).mcpServers.jobduck
@@ -205,9 +209,9 @@ test('every host entry carries JOBDUCK_HOME for every home', () => {
 
   const ctx = ctxFor(box.workspace, join(box.root, 'other-home'))
   expect(isWorkspaceLocal(ctx)).toBe(false)
-  expect(codex.configPath(ctx)).toBe(join(box.userHome, '.codex', 'config.toml'))
-  expect(gemini.configPath(ctx)).toBe(join(box.userHome, '.gemini', 'settings.json'))
-  expect(claudeCode.configPath(ctx)).toBe(join(box.workspace, '.mcp.json'))
+  expect(codex.install.configPath(ctx)).toBe(join(box.userHome, '.codex', 'config.toml'))
+  expect(gemini.install.configPath(ctx)).toBe(join(box.userHome, '.gemini', 'settings.json'))
+  expect(claudeCode.install.configPath(ctx)).toBe(join(box.workspace, '.mcp.json'))
 })
 
 test('Codex rewrites a jobduck table whose JOBDUCK_HOME is stale and keeps a current one', () => {
@@ -241,7 +245,7 @@ test('AGENTS.md and skill pointers name the home by its label', () => {
   const legacy = readFileSync(join(import.meta.dir, 'fixtures', 'agents-0.1.md'), 'utf8')
   expect(mergeAgentsMd(legacy, '.jobduck')).toBe(block)
 
-  const pointers = claudeCode.register(ctxFor(box.workspace, join(box.userHome, 'search', '.jobduck')))
+  const pointers = claudeCode.install.register(ctxFor(box.workspace, join(box.userHome, 'search', '.jobduck')))
     .filter((change) => change.path.endsWith(join('jobduck-cv', 'SKILL.md')))
   expect(pointers[0]!.after).toEndWith('Read and follow `~/search/.jobduck/skills/cv.md`.\n')
 })

@@ -3,7 +3,7 @@ import { parse, stringify } from 'smol-toml'
 import { z } from 'zod'
 import { TEMPLATES } from '../assets'
 import { SCHEDULE_MODES } from '../db/scheduled-runs'
-import { HOST_IDS } from '../hosts'
+import { HOST_IDS } from '../adapters/registry'
 import { permissionsPath } from '../paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from './files'
 import { EEO_DEFAULT, EEO_MODES } from './profile-fields'
@@ -140,7 +140,7 @@ const COMMENTS: Record<string, string> = {
   'schedule.enabled': 'set by jobduck schedule install / remove; false pauses scheduled runs',
   'schedule.time': 'HH:MM, local time',
   'schedule.mode': 'find_only | apply',
-  'schedule.host': 'claude | codex | gemini',
+  'schedule.host': HOST_IDS.join(' | '),
 }
 
 export function serializePermissions(permissions: Record<string, unknown>): string {
