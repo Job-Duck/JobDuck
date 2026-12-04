@@ -26,8 +26,17 @@ flowchart LR
 | `jobduck schedule status` | Shows whether it is installed, when it runs next and how the last run ended |
 | `jobduck schedule run` | Runs the scheduled work once, now |
 | `jobduck upgrade [version]` | Installs a newer build, migrates the store and reinstalls the skills |
+| `jobduck feedback` | Lists the reports of violations and defects saved on this machine |
+| `jobduck feedback show <id>` | Prints one report exactly as it is, or was, sent |
+| `jobduck feedback send [id]` | Sends one report, or every kept one, after showing it |
+| `jobduck feedback on` / `off` | Turns automatic sending on or off |
+| `jobduck gate` | Answers a host's before-tool hook: allow, or deny with the reason. The host starts it; the user does not |
 
 Planned (issue: Make the first-time setup comprehensive): `profile export` and `profile import`.
+
+Planned (issue: Feedback command: auto-submit workflow violations to our issue board when the user opts in): `feedback`. Its flow is in [7_FEEDBACK.md](../flows/7_FEEDBACK.md).
+
+Planned (issue: Most actions should be MCP, ours or external, instead of pure skills): `gate`. Its design is in [ENFORCEMENT.md](../architecture/ENFORCEMENT.md).
 
 ## 2. Rules every command follows
 
