@@ -2,11 +2,11 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
-import { ApplyManifest, CONSENT_KEYS, MODULES, SELF_ID_KEYS } from '../src/config/permissions'
+import { ApplyManifest, CONSENT_KEYS, MODULES, SELF_ID_KEYS } from '../src/engine/permissions/permissions'
 import { skillFrontMatter } from '../src/adapters/common/skills'
 import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
-import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/paths'
-import { HELD_NOTE_MARKER, PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/schedule/run'
+import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/engine/common/paths'
+import { HELD_NOTE_MARKER, PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/engine/schedule/run'
 
 const skillsDir = () => join(import.meta.dir, '..', 'prompts', 'skills')
 

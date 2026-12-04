@@ -1,4 +1,4 @@
-import { FIELD_GROUP, type FieldGroup, type MissingField } from '../../../../src/config/profile-fields'
+import { FIELD_GROUP, type FieldGroup, type MissingField } from '../../../../src/engine/profile/profile-fields'
 import { fieldId, PROFILE_GROUPS, type Group } from '@/lib/forms'
 import { hashFor } from '@/lib/routing'
 

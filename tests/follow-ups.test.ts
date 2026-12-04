@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import type { Db } from '../src/db/client'
+import type { Db } from '../src/engine/db/client'
 import {
   type ApplicationStatus, createApplication, deleteEvent, getApplication, listEvents, setStatus, UNDO_LATEST_ONLY,
   updateApplicationFields,
-} from '../src/db/applications'
+} from '../src/engine/db/applications'
 import {
   addBusinessDays, DEFAULT_FOLLOW_UP_WAIT, FOLLOW_UP_WAIT_KEY, FOLLOW_UP_WAIT_MESSAGE, followUpsDue, getFollowUpWait,
   listFollowUpsDue, recordFollowUp, setFollowUpWait,
-} from '../src/db/follow-ups'
-import { addStage, deleteStage, getStage, listStages, updateStage } from '../src/db/interviews'
-import { upsertPosting } from '../src/db/postings'
+} from '../src/engine/db/follow-ups'
+import { addStage, deleteStage, getStage, listStages, updateStage } from '../src/engine/db/interviews'
+import { upsertPosting } from '../src/engine/db/postings'
 
 let box: Sandbox
 let db: Db

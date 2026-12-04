@@ -4,13 +4,13 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Json, type Sandbox, sandbox } from './helpers'
-import { type Db, openDb } from '../src/db/client'
-import { listEvents } from '../src/db/applications'
-import { upsertPosting } from '../src/db/postings'
-import { type FetchLike, FREEHIRE_JOB_URL, FREEHIRE_SEARCH_URL } from '../src/freehire/client'
+import { type Db, openDb } from '../src/engine/db/client'
+import { listEvents } from '../src/engine/db/applications'
+import { upsertPosting } from '../src/engine/db/postings'
+import { type FetchLike, FREEHIRE_JOB_URL, FREEHIRE_SEARCH_URL } from '../src/engine/sources/freehire/client'
 import { createServer, type JobduckServer } from '../src/mcp/server'
 import { CV_DISABLED, ISO_DATE_MESSAGE, MAX_FACTS_PER_SAVE, TEXT_CAP, TOOL_NAMES, TRACK_DISABLED } from '../src/mcp/tools'
-import { dbPath } from '../src/paths'
+import { dbPath } from '../src/engine/common/paths'
 
 const fixture = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'freehire-search.json'), 'utf8')) as {
   pages: { headers: Record<string, string>; body: unknown }[]

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { urlKey } from '../src/db/url-key'
+import { urlKey } from '../src/engine/posting/url-key'
 
 test.each([
   ['https://www.Example.com/Jobs/123/', 'example.com/Jobs/123'],

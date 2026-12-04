@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, closeWithoutWalFiles, migratedDb, sandbox } from './helpers'
-import { openDb } from '../src/db/client'
-import { upsertPosting } from '../src/db/postings'
+import { openDb } from '../src/engine/db/client'
+import { upsertPosting } from '../src/engine/db/postings'
 
 let box: Sandbox
 let path: string

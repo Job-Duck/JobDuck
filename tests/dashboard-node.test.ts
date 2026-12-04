@@ -8,7 +8,7 @@ const root = join(import.meta.dir, '..')
 const binary = join(root, 'dist', process.platform === 'win32' ? 'jobduck.exe' : 'jobduck')
 
 const launchers = [
-  { label: 'bun src/cli.ts', command: 'bun', args: [join(root, 'src', 'cli.ts')] },
+  { label: 'bun src/cli/index.ts', command: 'bun', args: [join(root, 'src', 'cli', 'index.ts')] },
   ...(existsSync(binary) ? [{ label: 'dist/jobduck', command: binary, args: [] }] : []),
 ]
 

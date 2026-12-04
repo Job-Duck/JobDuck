@@ -4,17 +4,17 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { runDoctor } from '../src/commands/doctor'
-import type { Db } from '../src/db/client'
+import { runDoctor } from '../src/cli/commands/doctor'
+import type { Db } from '../src/engine/db/client'
 import {
   LEGACY_PROFILE_BACKUP, LEGACY_PROFILE_FILE, importLegacyProfile, profileMigrationReport,
-} from '../src/db/profile-migration'
-import { readProfile, writeProfileFields } from '../src/db/profile-store'
-import { runInit } from '../src/commands/init'
+} from '../src/engine/db/profile-migration'
+import { readProfile, writeProfileFields } from '../src/engine/db/profile-store'
+import { runInit } from '../src/cli/commands/init'
 import { startDashboard } from '../src/dashboard/server'
 import { createServer } from '../src/mcp/server'
-import { onboardingStatus } from '../src/onboarding/status'
-import { dbPath, ensureHome } from '../src/paths'
+import { onboardingStatus } from '../src/engine/onboarding/status'
+import { dbPath, ensureHome } from '../src/engine/common/paths'
 
 const FIXTURE = join(import.meta.dir, 'fixtures', 'legacy-profile', LEGACY_PROFILE_FILE)
 
@@ -38,8 +38,8 @@ const placeLegacy = () => copyFileSync(FIXTURE, legacyPath())
 const settingsRows = () => db.prepare('SELECT key, value FROM settings ORDER BY key').all()
 const profileRowCount = () => (db.prepare("SELECT count(*) AS n FROM settings WHERE key LIKE 'profile.%'").get() as { n: number }).n
 const MALFORMED_FRONT_MATTER = '+++\nname = \n+++\n\n# Summary\n\nStill here.\n'
-const MIGRATION_MODULE = join(import.meta.dir, '..', 'src', 'db', 'profile-migration.ts')
-const CLIENT_MODULE = join(import.meta.dir, '..', 'src', 'db', 'client.ts')
+const MIGRATION_MODULE = join(import.meta.dir, '..', 'src', 'engine', 'db', 'profile-migration.ts')
+const CLIENT_MODULE = join(import.meta.dir, '..', 'src', 'engine', 'db', 'client.ts')
 const HOLD_MS = 300
 const PRIVATE_READ_ONLY_DIR = 0o500
 const PRIVATE_DIR = 0o700

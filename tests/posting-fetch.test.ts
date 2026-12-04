@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { type FetchLike, USER_AGENT } from '../src/freehire/client'
+import { type FetchLike, USER_AGENT } from '../src/engine/sources/freehire/client'
 import {
   FetchRefused, isPublicAddress, type LookupLike, MAX_BODY_BYTES, MAX_REDIRECTS, safeFetch,
-} from '../src/posting/fetch'
+} from '../src/engine/posting/fetch'
 
 const PUBLIC = '93.184.215.14'
 

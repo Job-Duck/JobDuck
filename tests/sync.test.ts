@@ -5,13 +5,13 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { type Sandbox, closeWithoutWalFiles, migratedDb, sandbox } from './helpers'
-import { runSync } from '../src/commands/sync'
-import { type ApplicationStatus, createApplication, getApplication, listEvents } from '../src/db/applications'
-import { type Db, openDb } from '../src/db/client'
-import { listOutcomes } from '../src/db/outcomes'
-import { upsertPosting } from '../src/db/postings'
-import { permissionsPath } from '../src/paths'
-import { createSyncClient, type FetchLike, type SyncOutcome } from '../src/sync/client'
+import { runSync } from '../src/cli/commands/sync'
+import { type ApplicationStatus, createApplication, getApplication, listEvents } from '../src/engine/db/applications'
+import { type Db, openDb } from '../src/engine/db/client'
+import { listOutcomes } from '../src/engine/db/outcomes'
+import { upsertPosting } from '../src/engine/db/postings'
+import { permissionsPath } from '../src/engine/common/paths'
+import { createSyncClient, type FetchLike, type SyncOutcome } from '../src/engine/sync/client'
 
 const SYNC_URL = 'https://script.example.com/macros/s/abc/exec'
 const TOKEN = 'test-sync-token-0123456789'
@@ -279,7 +279,7 @@ test('the client status call and unknown keys pass through', async () => {
   expect((await client.pending()).outcomes[0]).toMatchObject({ messageId: 'm1', extra: 'kept' })
 })
 
-const cli = join(import.meta.dir, '..', 'src', 'cli.ts')
+const cli = join(import.meta.dir, '..', 'src', 'cli', 'index.ts')
 
 function runCli(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {

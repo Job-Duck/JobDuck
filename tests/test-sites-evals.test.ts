@@ -2,12 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { loadPermissions } from '../src/config/permissions'
-import { missingFields } from '../src/config/profile-fields'
-import { type Db, openDb } from '../src/db/client'
-import { readProfile, writeProfileFields } from '../src/db/profile-store'
-import { onboardingStatus } from '../src/onboarding/status'
-import { HOME_DIR, dbPath, permissionsPath } from '../src/paths'
+import { loadPermissions } from '../src/engine/permissions/permissions'
+import { missingFields } from '../src/engine/profile/profile-fields'
+import { type Db, openDb } from '../src/engine/db/client'
+import { readProfile, writeProfileFields } from '../src/engine/db/profile-store'
+import { onboardingStatus } from '../src/engine/onboarding/status'
+import { HOME_DIR, dbPath, permissionsPath } from '../src/engine/common/paths'
 import { APPLICANT } from '../test-sites/data/applicant'
 import { gateFor } from '../test-sites/engine/board'
 import { createMemoryStore } from '../test-sites/engine/store'
@@ -37,7 +37,7 @@ import {
   API_KEY_ENV, CASE_START_RESERVE_USD, EVAL_API_KEY_SECRET, EVAL_KEY_COMMAND, INBOX_CV_FILE_NAME,
   INBOX_CV_TEXT, INBOX_DIR, SOURCE_CLI, WORKSPACE_INSTRUCTIONS_FILE,
 } from '../test-sites/evals/settings'
-import { PROMPT_PREFIX } from '../src/schedule/run'
+import { PROMPT_PREFIX } from '../src/engine/schedule/run'
 import { SITES, flowForPosting, postingsById, siteById } from '../test-sites/sites'
 
 

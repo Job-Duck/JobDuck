@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DASHBOARD, DASHBOARD_FILES, MIGRATIONS, SKILLS, TEMPLATES } from '../src/assets'
+import { DASHBOARD, DASHBOARD_FILES } from '../src/dashboard/assets'
+import { MIGRATIONS, SKILLS, TEMPLATES } from '../src/engine/common/assets'
 
 const root = join(import.meta.dir, '..')
 const filesIn = (dir: string) => readdirSync(join(root, dir)).sort()
@@ -20,9 +21,9 @@ test('every template on disk is embedded byte-identical', () => {
 })
 
 test('every migration on disk is embedded byte-identical and in order', () => {
-  const names = filesIn('src/db/migrations')
+  const names = filesIn('src/engine/db/migrations')
   expect(MIGRATIONS.map((m) => m.name)).toEqual(names)
-  for (const migration of MIGRATIONS) expect(migration.sql).toBe(read('src/db/migrations', migration.name))
+  for (const migration of MIGRATIONS) expect(migration.sql).toBe(read('src/engine/db/migrations', migration.name))
 })
 
 test('every dashboard file on disk is embedded byte-identical', () => {

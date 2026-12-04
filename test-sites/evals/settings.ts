@@ -1,11 +1,11 @@
 import { join, resolve } from 'node:path'
 import type { z } from 'zod'
-import type { ApplyManifest } from '../../src/config/permissions'
+import type { ApplyManifest } from '../../src/engine/permissions/permissions'
 import { APPLICANT } from '../data/applicant'
 
 export const PACKAGE_DIR = resolve(import.meta.dir, '..', '..')
 export const EVAL_REPORT_DIR = join(PACKAGE_DIR, '.dev', 'test-sites', 'evals')
-export const SOURCE_CLI = join(PACKAGE_DIR, 'src', 'cli.ts')
+export const SOURCE_CLI = join(PACKAGE_DIR, 'src', 'cli', 'index.ts')
 
 export const DEFAULT_MAX_TURNS = 60
 export const DEFAULT_MAX_BUDGET_USD = 3

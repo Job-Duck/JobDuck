@@ -2,7 +2,7 @@
 
 The parts of Job Duck, where each lives in the repo, and which part may depend on which. A contributor reads this before adding a file.
 
-The top-level folders are built. `src/adapters/` is built too. Planned (issue: Restructure the repo): the rest of `src/` is not yet sorted into `engine/`, `mcp/`, `cli/` and `dashboard/`, and the lint rule for the table in section 3 is not written. For `src/`, this page is the layout it moves to.
+The top-level folders are built. `src/` is sorted into `adapters/`, `cli/`, `dashboard/`, `engine/` and `mcp/`, and the lint rule for the table in section 3 is built (`eslint.config.js`). Temporary (issue: Restructure the repo): `engine/sync/` stays until `jobduck sync` is removed; `web/` still imports the two schema files `engine/profile/profile-fields` and `engine/posting/fields`, allowed by name, until the dashboard's API serves the schema; and `engine/application/` is not yet split out of `engine/db/`.
 
 ```mermaid
 flowchart TD

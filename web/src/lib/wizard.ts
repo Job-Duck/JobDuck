@@ -1,4 +1,4 @@
-import { WORK_MODES } from '../../../src/posting/fields'
+import { WORK_MODES } from '../../../src/engine/posting/fields'
 import { COMPANY_STAGES, schemaOptions } from './forms'
 import { MAX_UPLOAD_BYTES } from './inbox'
 

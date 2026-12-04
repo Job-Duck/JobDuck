@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { SENIORITIES } from '../src/posting/fields'
+import { SENIORITIES } from '../src/engine/posting/fields'
 import { allChecked, setAllChecked, toggleChecked } from '../web/src/lib/checks'
 import { numberText, parseNumberText } from '../web/src/lib/number-input'
 import {
@@ -8,8 +8,8 @@ import {
 } from '../web/src/lib/forms'
 import * as forms from '../web/src/lib/forms'
 import * as wizard from '../web/src/lib/wizard'
-import { SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/config/permissions'
-import { EEO_MODES, EEO_OPTIONS, MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/config/profile-fields'
+import { SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/engine/permissions/permissions'
+import { EEO_MODES, EEO_OPTIONS, MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/engine/profile/profile-fields'
 
 const titleCased = (text: string) =>
   text.split(/[\s-]+/).filter((word) => /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))

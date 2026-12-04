@@ -1,40 +1,40 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { loadPermissions, MODULES, readStoredPermissions } from '../config/permissions'
-import { missingFields } from '../config/profile-fields'
+import { loadPermissions, MODULES, readStoredPermissions } from '../engine/permissions/permissions'
+import { missingFields } from '../engine/profile/profile-fields'
 import {
   APPLICATION_STATUSES, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
   APPLICATIONS_LIST_DEFAULT_LIMIT, APPLICATIONS_LIST_MAX_LIMIT, getLiveApplicationForPosting, getPostingDescription,
   listApplicationsWithPostings, PAY_FIELDS, PENDING_REASON_MAX,
   PENDING_REASON_REQUIRED, PendingReasonSchema, setStatus, summarizeApplication, updateApplicationFields,
-} from '../db/applications'
-import { type Db, transaction } from '../db/client'
-import { EVENT_DATE, eventDateMessage } from '../db/dates'
+} from '../engine/db/applications'
+import { type Db, transaction } from '../engine/db/client'
+import { EVENT_DATE, eventDateMessage } from '../engine/db/dates'
 import {
   addStage, deleteStage, listStages, MAX_CONTACTS, SCHEDULED_AT, SCHEDULED_AT_MESSAGE, STAGE_KINDS, STAGE_OUTCOMES,
   STAGE_TYPES, updateStage,
-} from '../db/interviews'
+} from '../engine/db/interviews'
 import {
   FOLLOW_UP_KINDS, followUpsDue, GHOSTED_AFTER_FOLLOW_UPS, MAX_FOLLOW_UP_WAIT, MIN_FOLLOW_UP_WAIT, recordFollowUp,
   setFollowUpWait,
-} from '../db/follow-ups'
-import { takeProfileMigrationReport } from '../db/profile-migration'
-import { changedFieldKeys, readProfile, writeProfileFields } from '../db/profile-store'
-import { findPostingByUrl, getPosting, type Posting, postingFields, upsertPosting } from '../db/postings'
+} from '../engine/db/follow-ups'
+import { takeProfileMigrationReport } from '../engine/db/profile-migration'
+import { changedFieldKeys, readProfile, writeProfileFields } from '../engine/db/profile-store'
+import { findPostingByUrl, getPosting, type Posting, postingFields, upsertPosting } from '../engine/db/postings'
 import {
   deleteFact, FACT_BASES, FACT_CATEGORIES, FACT_CONFIDENCES, FACT_STATUSES, listFacts, MAX_TAG_LENGTH, MAX_TAGS, saveFacts,
   updateFact,
-} from '../db/profile-facts'
+} from '../engine/db/profile-facts'
 import {
   DEFAULT_POSTED_WITHIN_DAYS, DEFAULT_SEARCH_RESULTS, type FetchLike, MAX_OFFSET, MAX_SEARCH_RESULTS, searchJobs,
-} from '../freehire/client'
-import { toPostingInput } from '../freehire/map'
-import { markImported } from '../onboarding/ledger'
-import { onboardingStatus } from '../onboarding/status'
-import { permissionsPath } from '../paths'
-import { type LookupLike, MAX_BODY_BYTES } from '../posting/fetch'
-import { htmlToText } from '../posting/html'
+} from '../engine/sources/freehire/client'
+import { toPostingInput } from '../engine/sources/freehire/map'
+import { markImported } from '../engine/onboarding/ledger'
+import { onboardingStatus } from '../engine/onboarding/status'
+import { permissionsPath } from '../engine/common/paths'
+import { type LookupLike, MAX_BODY_BYTES } from '../engine/posting/fetch'
+import { htmlToText } from '../engine/posting/html'
 import { resolutionView, resolveForPosting, withFullDescription } from './resolution'
 
 export interface ToolDeps {

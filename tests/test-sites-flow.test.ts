@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'bun:test'
-import { MS_PER_MINUTE } from '../src/time'
+import { MS_PER_MINUTE } from '../src/engine/common/time'
 import {
   type FlowContext, MIN_PASSWORD_LENGTH, abandonApplication, confirmSubmission, hashPassword, issuedCode, startApplication,
   submitStep,

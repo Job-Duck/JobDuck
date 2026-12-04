@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
-import type { Db } from '../src/db/client'
+import type { Db } from '../src/engine/db/client'
 import {
   createApplication, listPostingsWithApplications, setStatus, softDeleteApplication,
-} from '../src/db/applications'
-import { upsertPosting } from '../src/db/postings'
+} from '../src/engine/db/applications'
+import { upsertPosting } from '../src/engine/db/postings'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
 
 let box: Sandbox

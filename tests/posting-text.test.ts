@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { decodeEntities, htmlToText, jsonLdFields, jsonLdPostings, metaFields, splitTitle } from '../src/posting/html'
+import { decodeEntities, htmlToText, jsonLdFields, jsonLdPostings, metaFields, splitTitle } from '../src/engine/posting/html'
 import {
   extractClearance, extractJobType, extractLocation, extractMinExperience, extractPay, extractWorkMode, jobTypeFromTitle,
   parseLocation, type Pay, seniorityFromTitle, textFields, workModeFromTitle,
-} from '../src/posting/text'
+} from '../src/engine/posting/text'
 
 const PAY_CASES: [string, Pay][] = [
   ['$120,000 - $150,000 per year', { min: 120000, max: 150000, period: 'year', currency: 'USD' }],

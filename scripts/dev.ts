@@ -1,12 +1,12 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { createApplication, listApplications, type ApplicationStatus } from '../src/db/applications'
-import { openDb } from '../src/db/client'
-import { migrate } from '../src/db/migrate'
-import { upsertPosting } from '../src/db/postings'
+import { createApplication, listApplications, type ApplicationStatus } from '../src/engine/db/applications'
+import { openDb } from '../src/engine/db/client'
+import { migrate } from '../src/engine/db/migrate'
+import { upsertPosting } from '../src/engine/db/postings'
 import { MAX_PORT } from '../src/dashboard/server'
-import { PRIVATE_DIR_MODE, dbPath } from '../src/paths'
+import { PRIVATE_DIR_MODE, dbPath } from '../src/engine/common/paths'
 import { DEFAULT_DEV_API_PORT, DEFAULT_DEV_WEB_PORT } from './lib/dev-ports'
 
 const root = resolve(import.meta.dir, '..')
@@ -67,7 +67,7 @@ for (const dir of [root, web]) {
 seed()
 
 const children: ChildProcess[] = [
-  spawn('bun', ['--watch', 'run', 'src/cli.ts', 'dashboard', '--port', String(apiPort), '--no-open', '--workspace', workspace], {
+  spawn('bun', ['--watch', 'run', 'src/cli/index.ts', 'dashboard', '--port', String(apiPort), '--no-open', '--workspace', workspace], {
     cwd: root, stdio: 'inherit', env: { ...process.env, JOBDUCK_HOME: home },
   }),
   spawn('bun', ['run', 'dev'], {

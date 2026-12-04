@@ -3,12 +3,12 @@ import { spawnSync } from 'node:child_process'
 import { statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { runProfileExport, runProfileImport } from '../src/commands/profile'
-import type { Db } from '../src/db/client'
-import { answeredProfile, readProfile, writeProfileFields } from '../src/db/profile-store'
-import { ensureHome } from '../src/paths'
+import { runProfileExport, runProfileImport } from '../src/cli/commands/profile'
+import type { Db } from '../src/engine/db/client'
+import { answeredProfile, readProfile, writeProfileFields } from '../src/engine/db/profile-store'
+import { ensureHome } from '../src/engine/common/paths'
 
-const CLI = join(import.meta.dir, '..', 'src', 'cli.ts')
+const CLI = join(import.meta.dir, '..', 'src', 'cli', 'index.ts')
 
 const ANSWERED = {
   name: 'Robin Example',

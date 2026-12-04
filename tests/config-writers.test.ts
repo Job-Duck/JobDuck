@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { type Sandbox, sandbox } from './helpers'
-import { RevisionConflict } from '../src/config/files'
-import { loadPermissions, readStoredPermissions, writePermissions } from '../src/config/permissions'
-import { ensureHome, permissionsPath } from '../src/paths'
+import { RevisionConflict } from '../src/engine/common/files'
+import { loadPermissions, readStoredPermissions, writePermissions } from '../src/engine/permissions/permissions'
+import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 
 let box: Sandbox
 

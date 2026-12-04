@@ -1,8 +1,8 @@
 import {
   conditionHolds, EEO_OPTIONS, FIELD_GROUP, FIELD_GROUPS, PROFILE_FIELDS,
   type FieldGroup, type FieldOption, type FieldSpec, type FieldStores, type FieldType,
-} from '../../../src/config/profile-fields'
-import { SENIORITIES } from '../../../src/posting/fields'
+} from '../../../src/engine/profile/profile-fields'
+import { SENIORITIES } from '../../../src/engine/posting/fields'
 import { setPath } from './paths'
 
 export type Draft = Record<string, unknown>

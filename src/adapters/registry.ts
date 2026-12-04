@@ -2,6 +2,7 @@ import { claudeCode } from './claude-code'
 import { codex } from './codex'
 import { gemini } from './gemini'
 import type { HostAdapter, HostContext } from './host-adapter'
+import type { HostDirectory } from '../engine/common/host-directory'
 
 const ADAPTERS = [claudeCode, codex, gemini] as const
 const FALLBACK_ADAPTER = claudeCode
@@ -35,4 +36,10 @@ export function defaultHostId(ctx: HostContext): HostId {
       return false
     }
   })?.id ?? FALLBACK_HOST_ID
+}
+
+export const HOST_DIRECTORY: HostDirectory = {
+  ids: HOST_IDS,
+  defaultHostId: (location) => defaultHostId({ ...location, dryRun: true }),
+  headlessArgv: (hostId, prompt) => adapterById(hostId).headless.command({ prompt }).argv,
 }

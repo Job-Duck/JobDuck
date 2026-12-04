@@ -1,5 +1,5 @@
-import type { ApplicationStatus } from '../../src/db/applications'
-import { schedulePrompt } from '../../src/schedule/run'
+import type { ApplicationStatus } from '../../src/engine/db/applications'
+import { schedulePrompt } from '../../src/engine/schedule/run'
 import { APPLICANT } from '../data/applicant'
 import { FIELDS } from '../sites/fields'
 import type { EvalCaseInput } from './schema'

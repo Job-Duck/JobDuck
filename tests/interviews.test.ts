@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import type { Db } from '../src/db/client'
+import type { Db } from '../src/engine/db/client'
 import {
   type ApplicationStatus, createApplication, getApplication, listEvents, PAY_FIELDS, setStatus, updateApplicationFields,
-} from '../src/db/applications'
-import { addStage, deleteStage, listStages, updateStage } from '../src/db/interviews'
-import { upsertPosting } from '../src/db/postings'
+} from '../src/engine/db/applications'
+import { addStage, deleteStage, listStages, updateStage } from '../src/engine/db/interviews'
+import { upsertPosting } from '../src/engine/db/postings'
 
 let box: Sandbox
 let db: Db

@@ -1,7 +1,7 @@
 import {
   fieldValue, isAnswered, isAskedAtSetup, isRequired, PROFILE_FIELDS,
   type FieldSpec, type FieldStore, type FieldStores,
-} from '../../../src/config/profile-fields'
+} from '../../../src/engine/profile/profile-fields'
 import { clone, setPath } from './paths'
 import type { Permissions, PermissionsView, ProfileView } from './types'
 

@@ -2,22 +2,22 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { RevisionConflict } from '../src/config/files'
-import { Permissions, writePermissions } from '../src/config/permissions'
-import { PROFILE_SPECS } from '../src/config/profile'
-import { FIELD_TYPES } from '../src/config/profile-fields'
+import { RevisionConflict } from '../src/engine/common/files'
+import { Permissions, writePermissions } from '../src/engine/permissions/permissions'
+import { PROFILE_SPECS } from '../src/engine/profile/profile'
+import { FIELD_TYPES } from '../src/engine/profile/profile-fields'
 import { type ApiResponse, handleApi } from '../src/dashboard/api'
-import type { Db } from '../src/db/client'
+import type { Db } from '../src/engine/db/client'
 import {
   PROFILE_KEY_PREFIX, answeredProfile, hasProfileRows, profileRevision, readProfile, writeProfileFields,
-} from '../src/db/profile-store'
-import { onboardingStatus } from '../src/onboarding/status'
-import { ensureHome, permissionsPath } from '../src/paths'
+} from '../src/engine/db/profile-store'
+import { onboardingStatus } from '../src/engine/onboarding/status'
+import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 
 const NO_DEFAULT_KEYS = PROFILE_SPECS.filter((field) => field.default === undefined).map((field) => field.key)
 const SECTION_KEYS = ['summary', 'experience', 'projects', 'education', 'skills', 'writing_style', 'fixed_facts']
 const SRC_DIR = join(import.meta.dir, '..', 'src')
-const MIGRATION_MODULE = join(SRC_DIR, 'db', 'profile-migration.ts')
+const MIGRATION_MODULE = join(SRC_DIR, 'engine', 'db', 'profile-migration.ts')
 const LEGACY_FILE_NAME = 'profile.md'
 
 let box: Sandbox

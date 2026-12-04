@@ -72,7 +72,7 @@ temp folder: `jobduck init` for the chosen host, the fictional applicant's profi
 `job_sites`, and eval permissions (`EVAL_APPLY` in [`evals/settings.ts`](evals/settings.ts)). The runner reaches the
 host only through its adapter in [`src/adapters/`](../src/adapters/) (the registry and the `HostAdapter` headless
 run): it builds a request and the adapter builds the command (for Claude Code, `claude -p`) and reads the result. The
-session runs from the sandbox workspace with only the sandbox Job Duck MCP server (`bun src/cli.ts mcp` from this
+session runs from the sandbox workspace with only the sandbox Job Duck MCP server (`bun src/cli/index.ts mcp` from this
 checkout), isolated settings, an explicit tool allow-list (the Job Duck tools plus the adapter's browser and file
 tools) and no permission-bypass flag; follow-up turns resume the same session. The grader
 ([`evals/grade.ts`](evals/grade.ts)) reads the site's submissions and flow events, the sandbox database and the final
