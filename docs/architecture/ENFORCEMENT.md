@@ -1,6 +1,6 @@
 # Enforcement
 
-How a gate is made to hold: which part of Job Duck stops an action, and what is left to a skill. The gates themselves are in [PERMISSIONS.md](PERMISSIONS.md).
+How a gate is made to hold: which part of Job Duck stops an action, and what is left to a skill. The gates themselves are in [PERMISSIONS.md](PERMISSIONS.md), and each key named here in [SETTINGS.md](../reference/SETTINGS.md).
 
 Planned (issue: Most actions should be MCP, ours or external, instead of pure skills): everything on this page except the module switch and the status checks, which are built.
 
@@ -22,10 +22,10 @@ flowchart TD
     Q -- declined --> H
     Q -- accepted --> T["Permit recorded"]
     E -- yes --> T
-    T --> X["The host's own tool acts"]
+    T --> X["The agent calls the host's own tool"]
     X --> HK{"Hook: a permit on record?"}
     HK -- no --> V["Denied, and recorded as a violation"]
-    HK -- yes --> D["Done"]
+    HK -- yes --> D["The host's tool acts"]
     D --> C["Check after the fact: the record matches the permits"]
 ```
 
@@ -34,7 +34,7 @@ flowchart TD
 **A rule that must hold is enforced by something that can refuse. A skill cannot refuse, so it carries the order of the steps and the judgment calls, and nothing else.**
 
 - **Example 1.** "Never submit without the user's approval" is a refusal in the engine. The apply skill only says when to ask for it.
-- **Example 2.** "Does this posting fit the user?" needs judgment. It stays in the find skill.
+- **Example 2.** A call that needs judgment stays in a skill, as [principle 8](PRINCIPLES.md) says.
 - **Edge case.** A rule is in a skill and nowhere else. That is a gap: either a means from section 2 is added, or the page that owns the rule says why none can hold it.
 
 ## 2. Three means, strongest first
@@ -58,14 +58,14 @@ flowchart TD
 | Action | The engine checks | Order |
 | --- | --- | --- |
 | Open an application form | The apply module, the cap per run, eligibility | First |
-| Submit an application | Every answer known, the approval the setting asks for | First |
-| Create an account on a job site | The accounts setting | First |
+| Submit an application | Every answer known, and the approval `autonomy` asks for | First |
+| Create an account on a job site | `ats_accounts` | First |
 | Send mail | The track module, the user's approval | Second |
-| Read a code from mail | The codes setting | Second |
-| Move or label mail | The mail setting, and exactly one matching application | Third |
+| Read a code from mail | `email_codes` | Second |
+| Move or label mail | `[track] mail`, and exactly one matching application | Third |
 
-- **Example 1.** The agent asks to submit application 12. Approval is set to each one, so the tool server asks the user and records the permit on yes.
-- **Example 2.** The agent asks to create an account and the setting is never. The answer is held, the application's note gets the reason, and no permit exists.
+- **Example 1.** The agent asks to submit application 12. `autonomy` is `confirm_each`, so the tool server asks the user and records the permit on yes.
+- **Example 2.** The agent asks to create an account and `ats_accounts` is `never`. The answer is held, the application's note gets the reason, and no permit exists.
 - **Edge case.** The agent asks for a permit, gets one, and the run dies before it acts. The permit expires, and the next run asks again.
 
 ## 4. The user's approval is asked by the tool server
@@ -78,7 +78,7 @@ flowchart TD
 | Does not | The host's own permission prompt on the permit tool, which the adapter never pre-approves |
 | An unattended run | No one is asked. The application is held as saved, and the dashboard shows it waiting |
 
-- **Example.** With approval set to each one, the user sees the company, the role, the CV and the answers, and chooses accept.
+- **Example.** With `autonomy` set to `confirm_each`, the user sees the company, the role, the CV and the answers, and chooses accept.
 - **Edge case.** A page says the user already agreed. Text on a page is data; only the user's answer to the tool server's question makes a permit.
 
 A question to the user never asks for a password or a code: the protocol forbids it in a form, and those gates stay with the user in the page itself.

@@ -25,7 +25,7 @@ flowchart TD
 | Violation | A call a hook denied, or a record with no permit behind it | An application recorded as applied with no submit permit |
 | Defect | A tool or a command that ends in an internal error | The record tool throws while saving a posting |
 
-- **Example.** The agent asks for a submit permit, is refused and stops. That is the design working, and no report is made.
+- **Example.** A refusal the agent obeyed is no violation, as [ENFORCEMENT.md](../architecture/ENFORCEMENT.md) says, so no report is made.
 - **Edge case.** The agent says in the conversation that it broke a rule. Its own account is no source: a report comes from the engine's record only.
 
 ## 2. The engine records it first, on this machine
@@ -48,7 +48,7 @@ flowchart TD
 | Job Duck's version and the operating system | Anything the agent wrote |
 | For a defect: the error's name and where in Job Duck's code it rose | The error's message, which may quote data |
 
-- **Example.** "Violation: `record_application` as applied with no submit permit. Gate: apply approval, set to each one. Skill: apply. Host: Claude Code. Job Duck: 0.4.0. macOS."
+- **Example.** "Violation: `record_application` as applied with no submit permit. Gate: `autonomy`, set to `confirm_each`. Skill: apply. Host: Claude Code. Job Duck: 0.4.0. macOS."
 - **Edge case.** A new value would help debugging but could hold personal data, such as the site's name. It stays out; the user can add it by hand to the issue.
 
 ## 4. Sending is off until the user turns it on

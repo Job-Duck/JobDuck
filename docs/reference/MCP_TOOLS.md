@@ -81,7 +81,7 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 | --- | --- | --- |
 | `request_permit` | Answers whether one action may run for one application: open the form, submit, create an account, send mail, read a code, move mail. Asks the user when the gate needs an approval | An action its gate does not allow; an approval the user declined; an unattended run that would need to ask |
 
-- **Example.** `request_permit` to submit, with approval set to each one: the user is asked, and yes returns the permit.
+- **Example.** `request_permit` to submit, with `autonomy` set to `confirm_each`: the user is asked, and yes returns the permit.
 - **Edge case.** `record_application` as applied with no submit permit is kept and recorded as a violation.
 
 ## 9. What no tool does

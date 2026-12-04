@@ -26,7 +26,7 @@ flowchart LR
 - **Example 1.** The profile, the CVs and every application are in the workspace. There is no Job Duck account and no Job Duck server.
 - **Example 2.** A bug report template says never to paste real mail or a CV, and the repo's tests use fictional people only.
 - **Edge case 1.** The host's model sees what the agent reads. That is the user's own agreement with their host, and Job Duck adds no second place the data goes.
-- **Edge case 2.** A report about Job Duck itself may leave the machine when the user opted in. It holds no personal data, by its shape: [7_FEEDBACK.md](../flows/7_FEEDBACK.md).
+- **Edge case 2.** Planned (issue: Feedback command: auto-submit workflow violations to our issue board when the user opts in): a report about Job Duck itself may leave the machine when the user opted in. It holds no personal data, by its shape: [7_FEEDBACK.md](../flows/7_FEEDBACK.md).
 
 ## 3. The agent browses like the user would
 

@@ -45,7 +45,7 @@ flowchart LR
 | Permissions | Read the modules and the gates. There is no tool that writes them |
 | Postings | Find a posting by URL; fill its fields from what the agent read; search an extra source |
 | Applications | Find, record, list and read applications; change a status; add a note |
-| Permits | Answer whether one outside action may run for one application, and ask the user when the gate needs it. Planned: [ENFORCEMENT.md](ENFORCEMENT.md) |
+| Permits | Answer whether one outside action may run for one application, and ask the user when the gate needs it. Planned (issue: Most actions should be MCP, ours or external, instead of pure skills): [ENFORCEMENT.md](ENFORCEMENT.md) |
 | Interviews and follow-ups | Record rounds and offers; list the notes that are due |
 | Profile facts | Propose, edit, accept and archive facts |
 
