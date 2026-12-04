@@ -20,7 +20,6 @@ jobs:
       package: ${{ steps.classify.outputs.package }}
       installer: ${{ steps.classify.outputs.installer }}
       web: ${{ steps.classify.outputs.web }}
-      gmail: ${{ steps.classify.outputs.gmail }}
       docs: ${{ steps.classify.outputs.docs }}
     steps:
       - name: Classify the pull request's files
@@ -30,7 +29,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           if [ -z "$PR" ]; then
-            printf 'package=true\ninstaller=true\nweb=true\ngmail=true\ndocs=true\n' >> "$GITHUB_OUTPUT"
+            printf 'package=true\ninstaller=true\nweb=true\ndocs=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
@@ -39,7 +38,6 @@ jobs:
           echo "package=$(has '^(src/|web/|tests/|test-sites/|scripts/|templates/|prompts/|package\.json$|bun\.lock$|tsconfig\.json$|eslint\.config\.js$|bunfig\.toml$|LICENSE$|\.gitignore$|\.github/workflows/ci\.yml$)')" >> "$GITHUB_OUTPUT"
           echo "installer=$(has '^(scripts/install\.ts|\.github/workflows/ci\.yml)$')" >> "$GITHUB_OUTPUT"
           echo "web=$(has '^(web/|src/dashboard/public/|\.github/workflows/ci\.yml$)')" >> "$GITHUB_OUTPUT"
-          echo "gmail=$(has '^(integrations/gmail-apps-script/|\.github/workflows/ci\.yml$)')" >> "$GITHUB_OUTPUT"
           echo "docs=$(has '^(docs/|\.markdownlint-cli2\.jsonc$|package\.json$|bun\.lock$|\.github/workflows/ci\.yml$)')" >> "$GITHUB_OUTPUT"
 
   package:
@@ -130,30 +128,10 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint:md
 
-  gmail-apps-script:
-    name: gmail apps script (tests)
-    needs: changes
-    if: needs.changes.outputs.gmail == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: integrations/gmail-apps-script
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.4
-      - run: node test/run.js
-      - run: node test/webapp.js
-      - run: bun test test/interview.test.ts
-
   ci:
     name: ci
     if: always()
-    needs: [changes, package, smoke, installer, docs, gmail-apps-script]
+    needs: [changes, package, smoke, installer, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Every job succeeded
