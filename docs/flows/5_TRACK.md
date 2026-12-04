@@ -2,7 +2,7 @@
 
 From submitted applications to their outcomes: mail sorted, statuses kept true, interviews prepared and followed up.
 
-Planned (issue: Define the job hunting workflow): the Gmail Apps Script and `jobduck sync` are being removed. This page is the design that replaces them.
+Planned (issue: Define the job hunting workflow): matching mail to applications through the host's mail connector, as this page describes. Today the sort-mail skill labels mail, and a status changes by the user's word.
 
 ```mermaid
 flowchart LR

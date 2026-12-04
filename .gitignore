@@ -13,8 +13,7 @@ test-sites/public/
 # Local dev sandbox (bun run dev)
 .dev/
 
-# Real mail for local Gmail tests: never commit (public repo)
-integrations/gmail-apps-script/test/email/
+# Real mail: never commit (public repo)
 *.mbox
 *.eml
 *.emlx

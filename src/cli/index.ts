@@ -7,7 +7,6 @@ import { runInit } from './commands/init'
 import { runMcp } from './commands/mcp'
 import { runProfileExport, runProfileImport } from './commands/profile'
 import { runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatus } from './commands/schedule'
-import { runSync } from './commands/sync'
 import { CHANNELS, type Channel, runUpgrade } from './commands/upgrade'
 import { SCHEDULE_MODES } from '../engine/db/scheduled-runs'
 import { FALLBACK_HOST_ID, HOST_DIRECTORY, HOST_IDS } from '../adapters/registry'
@@ -77,16 +76,6 @@ program
     process.exitCode = await runDashboard({
       port: opts.port, open: opts.open, printUrl: opts.printUrl, view: opts.view, workspace: opts.workspace, background: opts.background,
     })
-  })
-
-program
-  .command('sync')
-  .description('Pull rejection emails from your Apps Script web app, match them to applications, and acknowledge them')
-  .option('--dry-run', 'fetch and print the plan without storing or acknowledging anything')
-  .option('--json', 'print the result as JSON')
-  .option(WORKSPACE_OPTION, 'Job Duck workspace whose home to sync', process.cwd())
-  .action(async (opts: { dryRun?: boolean; json?: boolean; workspace: string }) => {
-    process.exitCode = await runSync({ dryRun: opts.dryRun, json: opts.json, workspace: opts.workspace })
   })
 
 const profile = program

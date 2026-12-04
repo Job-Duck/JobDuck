@@ -157,19 +157,6 @@ export function setNeedsMatch(db: Db, id: number, candidates: unknown): Outcome 
   return row
 }
 
-const SYNC_CHUNK = 500
-
-export function markSynced(db: Db, ids: number[], at: string): number {
-  let changed = 0
-  for (let i = 0; i < ids.length; i += SYNC_CHUNK) {
-    const chunk = ids.slice(i, i + SYNC_CHUNK)
-    const result = db.prepare(`UPDATE outcomes SET synced_at = ? WHERE id IN (${chunk.map(() => '?').join(', ')})`)
-      .run(at, ...chunk)
-    changed += Number(result.changes)
-  }
-  return changed
-}
-
 export interface LiveApplication {
   id: number
   status: Application['status']

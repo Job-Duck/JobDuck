@@ -65,7 +65,7 @@ Reply with JSON only, no prose: {"label":"application|rejection|other","evidence
 7. **Move.** For an accepted answer, add the label (`Job Duck/Applications` for `application`, `Job Duck/Rejections` for `rejection`; create the label first if it does not exist) and remove the thread from the Inbox. Nothing else changes: the thread is not read-marked, starred, deleted or answered.
 8. **Report.** Finish with counts only: threads moved to `Job Duck/Applications`, threads moved to `Job Duck/Rejections`, and threads left untouched. No sender, subject, quote or other email text.
 
-Rejections filed here are not matched to tracked applications. For that, the user reports them with the track skill or runs `jobduck sync`.
+Rejections filed here are not matched to tracked applications. For that, the user reports them with the track skill.
 
 ## Never
 

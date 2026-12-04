@@ -61,8 +61,6 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 | `follow_up_wait_days` | `5` | Working days with no reply before a follow-up is due |
 | `no_response_days` | `30` | Days with no word before the agent proposes closing as no response |
 
-Planned (issue: Define the job hunting workflow): `sync_url`, `sync_token` and `auto_sync_minutes` are removed with the Apps Script.
-
 - **Example.** `mail = "auto"`: a plain rejection for a known application closes it, quoting the mail.
 - **Edge case.** Whatever the value, mail that does not match exactly one application is left untouched.
 

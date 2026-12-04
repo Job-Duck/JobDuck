@@ -3,7 +3,7 @@ import { chmodSync, existsSync, renameSync, rmSync, writeFileSync } from 'node:f
 import { basename } from 'node:path'
 import { HTTP_CLIENT_ERROR_MIN, HTTP_REDIRECT_MIN } from '../../engine/common/http-status'
 import { EXECUTABLE_FILE_MODE, PACKAGE_VERSION, discoverHome } from '../../engine/common/paths'
-import type { FetchLike } from '../../engine/sync/client'
+import type { FetchLike } from '../../engine/common/fetch'
 import { type DashboardRecord, restartDashboard } from './dashboard'
 
 export const RELEASE_REPO = 'Job-Duck/JobDuck'

@@ -212,12 +212,6 @@ test('find and apply tell the user the missing fields they read instead of guess
   expect(apply).toContain('never answer it as "no"')
 })
 
-test('setup and track describe jobduck sync', () => {
-  expect(read('setup')).toContain('jobduck sync --dry-run')
-  expect(read('setup')).toContain('generateSyncToken')
-  expect(read('track')).toContain('jobduck sync')
-})
-
 test('sort-mail carries one rubric block and moves only on a verified quote', () => {
   const text = read('sort-mail')
   const blocks = [...text.matchAll(/^```text\n([\s\S]*?)\n```$/gm)]

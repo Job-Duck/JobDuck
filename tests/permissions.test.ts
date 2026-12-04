@@ -5,7 +5,7 @@ import { ZodError } from 'zod'
 import { type Sandbox, sandbox } from './helpers'
 import {
   ApplyManifest, MODULES, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, readStoredPermissions, serializePermissions,
-  writePermissions,
+  TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
 import { Profile } from '../src/engine/profile/profile'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
@@ -57,7 +57,7 @@ test('permissions template parses with every module off and safe defaults', () =
   const permissions = loadPermissions()
   for (const name of MODULES) expect(permissions.modules[name]).toBe(false)
   expect(permissions.apply).toEqual(SAFE_APPLY)
-  expect(permissions.track).toEqual({ sync_url: '', sync_token: '', auto_apply_interview_signals: false, auto_sync_minutes: 15 })
+  expect(permissions.track).toEqual({ auto_apply_interview_signals: false })
   expect(permissions.cv).toEqual({ page_limit: 2 })
   expect(permissions.schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only' })
 })
@@ -162,27 +162,31 @@ test('auto_apply_interview_signals defaults to false, parses true and keeps its 
   const permissions = parsePermissions('[track]\nauto_apply_interview_signals = true\n')
   expect(permissions.track.auto_apply_interview_signals).toBe(true)
   const text = serializePermissions(permissions)
-  expect(text).toMatch(/^auto_apply_interview_signals = true {2}# record synced interview/m)
+  expect(text).toMatch(/^auto_apply_interview_signals = true {2}# record matched interview/m)
   expect(parsePermissions(text).track.auto_apply_interview_signals).toBe(true)
   expect(() => parsePermissions('[track]\nauto_apply_interview_signals = "yes"\n')).toThrow()
   const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
-  expect(template).toMatch(/^auto_apply_interview_signals = false +# record synced interview/m)
+  expect(template).toMatch(/^auto_apply_interview_signals = false +# record matched interview/m)
 })
 
-test('auto_sync_minutes defaults to 15, 0 parses as off, and negatives, fractions or more than 1440 are refused', () => {
-  expect(parsePermissions('').track.auto_sync_minutes).toBe(15)
-  expect(parsePermissions('[track]\nauto_sync_minutes = 0\n').track.auto_sync_minutes).toBe(0)
-  expect(parsePermissions('[track]\nauto_sync_minutes = 60\n').track.auto_sync_minutes).toBe(60)
-  expect(parsePermissions('[track]\nauto_sync_minutes = 1440\n').track.auto_sync_minutes).toBe(1440)
-  expect(() => parsePermissions('[track]\nauto_sync_minutes = 1441\n')).toThrow()
-  expect(() => parsePermissions('[track]\nauto_sync_minutes = 99999\n')).toThrow()
-  expect(() => parsePermissions('[track]\nauto_sync_minutes = -1\n')).toThrow()
-  expect(() => parsePermissions('[track]\nauto_sync_minutes = 1.5\n')).toThrow()
-  const text = serializePermissions(parsePermissions('[track]\nauto_sync_minutes = 0\n'))
-  expect(text).toMatch(/^auto_sync_minutes = 0 {2}# while jobduck dashboard runs/m)
-  const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
-  expect(template).toMatch(/^auto_sync_minutes = 15 +# while jobduck dashboard runs/m)
-  expect(parsePermissions(template).track.auto_sync_minutes).toBe(15)
+const REMOVED_TRACK_KEYS = [...['url', 'token'].map((part) => `sync_${part}`), `auto_sync_${'minutes'}`]
+
+test('the removed Apps Script keys are not in the declared [track] schema', () => {
+  for (const key of REMOVED_TRACK_KEYS) expect(Object.keys(TrackSettings.shape)).not.toContain(key)
+  expect(parsePermissions('').track).toEqual({ auto_apply_interview_signals: false })
+})
+
+test('a file still holding old keys under [track] parses, and an unknown [track] key survives a write round-trip', () => {
+  ensureHome()
+  const oldKeys = REMOVED_TRACK_KEYS.map((key, index) => `${key} = ${index === REMOVED_TRACK_KEYS.length - 1 ? '15' : '"x"'}`)
+  writeFileSync(permissionsPath(), ['[track]', ...oldKeys, 'auto_apply_interview_signals = false', 'custom_note = "kept"', ''].join('\n'))
+  const stored = readStoredPermissions()
+  expect(stored.permissions.track).toMatchObject({ auto_apply_interview_signals: false, custom_note: 'kept' })
+  const input = { ...stored.permissions, track: { ...stored.permissions.track, auto_apply_interview_signals: true } }
+  const written = writePermissions(input, stored.revision)
+  expect(written.permissions.track).toMatchObject({ auto_apply_interview_signals: true, custom_note: 'kept' })
+  expect(readFileSync(permissionsPath(), 'utf8')).toMatch(/^custom_note = "kept"$/m)
+  expect(readStoredPermissions().permissions.track).toMatchObject({ custom_note: 'kept' })
 })
 
 test('[schedule] defaults to off at 08:00 in find_only with no host, and checks time, mode and host', () => {

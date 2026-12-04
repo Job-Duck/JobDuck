@@ -110,7 +110,7 @@ test('get_profile reads the database profile and get_permissions the home file',
   const all = await data('get_permissions')
   expect(all.modules.track).toBe(false)
   expect(await data('get_permissions', { module: 'track' })).toEqual({
-    module: 'track', enabled: false, settings: { sync_url: '', sync_token: '', auto_apply_interview_signals: false, auto_sync_minutes: 15 },
+    module: 'track', enabled: false, settings: { auto_apply_interview_signals: false },
   })
   enableTrack()
   expect((await data('get_permissions', { module: 'track' })).enabled).toBe(true)
