@@ -66,7 +66,7 @@ export const ApplyManifest = z.object({
   answers: z.record(z.string(), z.string()).default(() => ({})),
 }).strict()
 
-export const TrackSettings = z.object({
+export const TrackSettings = z.looseObject({
   auto_apply_interview_signals: z.boolean().default(false),
 })
 

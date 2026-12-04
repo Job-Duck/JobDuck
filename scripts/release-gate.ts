@@ -1,6 +1,6 @@
 const RC = /^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$/
 const STABLE = /^v[0-9]+\.[0-9]+\.[0-9]+$/
-const OUTSIDE_PACKAGE = ['docs', 'integrations', '.github', 'CONTRIBUTING.md', '.markdownlint-cli2.jsonc']
+const OUTSIDE_PACKAGE = ['docs', '.github', 'CONTRIBUTING.md', '.markdownlint-cli2.jsonc']
 
 function fail(message: string): never {
   console.error(`release gate: ${message}`)

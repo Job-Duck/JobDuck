@@ -47,7 +47,7 @@ const importBoundaries = {
 
 export default tseslint.config(
   {
-    ignores: ["node_modules", "dist", "src/dashboard/public", "web/dist", "web/node_modules", "test-sites/public", "integrations", ".claude"],
+    ignores: ["node_modules", "dist", "src/dashboard/public", "web/dist", "web/node_modules", "test-sites/public", ".claude"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

@@ -5,7 +5,7 @@ import { ZodError } from 'zod'
 import { type Sandbox, sandbox } from './helpers'
 import {
   ApplyManifest, MODULES, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, readStoredPermissions, serializePermissions,
-  writePermissions,
+  TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
 import { Profile } from '../src/engine/profile/profile'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
@@ -169,11 +169,24 @@ test('auto_apply_interview_signals defaults to false, parses true and keeps its 
   expect(template).toMatch(/^auto_apply_interview_signals = false +# record matched interview/m)
 })
 
-test('a file still holding the removed Apps Script keys under [track] parses, and track drops them', () => {
-  const removedKeys = [...['url', 'token'].map((part) => `sync_${part}`), `auto_sync_${'minutes'}`]
-  const text = '[track]\n' + removedKeys.map((key, index) => `${key} = ${index === removedKeys.length - 1 ? '15' : '"x"'}`).join('\n')
-    + '\nauto_apply_interview_signals = true\n'
-  expect(parsePermissions(text).track).toEqual({ auto_apply_interview_signals: true })
+const REMOVED_TRACK_KEYS = [...['url', 'token'].map((part) => `sync_${part}`), `auto_sync_${'minutes'}`]
+
+test('the removed Apps Script keys are not in the declared [track] schema', () => {
+  for (const key of REMOVED_TRACK_KEYS) expect(Object.keys(TrackSettings.shape)).not.toContain(key)
+  expect(parsePermissions('').track).toEqual({ auto_apply_interview_signals: false })
+})
+
+test('a file still holding old keys under [track] parses, and an unknown [track] key survives a write round-trip', () => {
+  ensureHome()
+  const oldKeys = REMOVED_TRACK_KEYS.map((key, index) => `${key} = ${index === REMOVED_TRACK_KEYS.length - 1 ? '15' : '"x"'}`)
+  writeFileSync(permissionsPath(), ['[track]', ...oldKeys, 'auto_apply_interview_signals = false', 'custom_note = "kept"', ''].join('\n'))
+  const stored = readStoredPermissions()
+  expect(stored.permissions.track).toMatchObject({ auto_apply_interview_signals: false, custom_note: 'kept' })
+  const input = { ...stored.permissions, track: { ...stored.permissions.track, auto_apply_interview_signals: true } }
+  const written = writePermissions(input, stored.revision)
+  expect(written.permissions.track).toMatchObject({ auto_apply_interview_signals: true, custom_note: 'kept' })
+  expect(readFileSync(permissionsPath(), 'utf8')).toMatch(/^custom_note = "kept"$/m)
+  expect(readStoredPermissions().permissions.track).toMatchObject({ custom_note: 'kept' })
 })
 
 test('[schedule] defaults to off at 08:00 in find_only with no host, and checks time, mode and host', () => {
