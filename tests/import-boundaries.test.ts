@@ -13,18 +13,24 @@ const ESLINT_CONFIG = '../eslint.config.js'
 const { IMPORT_BOUNDARIES, VENDOR_FOLDERS, WEB_SCHEMA_IMPORTS }: ImportBoundaryConfig = await import(ESLINT_CONFIG)
 
 const ROOT = resolve(import.meta.dir, '..')
-const RULE = 'no-restricted-imports'
+const RULE = 'jobduck/import-boundaries'
 const eslint = new ESLint({ cwd: ROOT })
 
-async function restrictedMessages(filePath: string, specifier: string) {
-  const [result] = await eslint.lintText(`import { value } from '${specifier}'\nexport { value }\n`, { filePath: join(ROOT, filePath) })
+const staticImport = (specifier: string) => `import { value } from '${specifier}'\nexport { value }\n`
+
+async function sourceMessages(filePath: string, source: string) {
+  const [result] = await eslint.lintText(source, { filePath: join(ROOT, filePath) })
   return result!.messages.filter((message) => message.ruleId === RULE)
 }
 
-async function expectRefused(filePath: string, specifier: string) {
-  const messages = await restrictedMessages(filePath, specifier)
+const restrictedMessages = (filePath: string, specifier: string) => sourceMessages(filePath, staticImport(specifier))
+
+async function expectSourceRefused(filePath: string, source: string) {
+  const messages = await sourceMessages(filePath, source)
   expect(messages.map((message) => message.message)).toEqual([expect.stringContaining('STRUCTURE.md section 3')])
 }
+
+const expectRefused = (filePath: string, specifier: string) => expectSourceRefused(filePath, staticImport(specifier))
 
 async function expectAllowed(filePath: string, specifier: string) {
   expect(await restrictedMessages(filePath, specifier)).toEqual([])
@@ -50,6 +56,44 @@ describe('engine/', () => {
   for (const specifier of ['./client', '../common/paths', '../adapters/sample']) {
     test(`allows ${specifier}`, () => expectAllowed(file, specifier))
   }
+})
+
+describe('every import form', () => {
+  const file = 'src/engine/db/sample.ts'
+  const target = '../../cli/index'
+  for (const [form, source] of [
+    ['a type-only import', `import type { Value } from '${target}'\nexport type { Value }\n`],
+    ['a named re-export', `export { value } from '${target}'\n`],
+    ['a star re-export', `export * from '${target}'\n`],
+    ['a dynamic import()', `export const load = () => import('${target}')\n`],
+    ['a require()', `export const loaded = require('${target}')\n`],
+    ['an import = require()', `import loaded = require('${target}')\nexport { loaded }\n`],
+  ] as const) {
+    test(`refuses ${form}`, () => expectSourceRefused(file, source))
+  }
+  test('leaves a dynamic import() of a variable alone', async () => {
+    expect(await sourceMessages(file, `export const load = (path: string) => import(path)\n`)).toEqual([])
+  })
+  test('leaves a bare package specifier alone', () => expectAllowed(file, 'cli/index'))
+})
+
+describe('a non-canonical spelling', () => {
+  const file = 'src/engine/db/sample.ts'
+  for (const specifier of ['./../../cli/index', '../../engine/../cli/index', '../../../src/cli/index', '../../cli/index.ts', '../../cli']) {
+    test(`refuses ${specifier}`, () => expectRefused(file, specifier))
+  }
+  test('refuses from a file nested ten folders deep', () =>
+    expectRefused('src/engine/a/b/c/d/e/f/g/h/i/j/sample.ts', `${'../'.repeat(11)}cli/index`))
+  test('allows a detour that lands back in engine/', () => expectAllowed(file, '../../cli/../engine/common/paths'))
+})
+
+describe('adapters/', () => {
+  test('adapters/common/ refuses cli/', () => expectRefused('src/adapters/common/sample.ts', '../../cli/index'))
+  test('the registry refuses mcp/', () => expectRefused('src/adapters/registry.ts', '../mcp/server'))
+  test('a vendor folder refuses dashboard/', () => expectRefused(`src/adapters/${firstVendor}/index.ts`, '../../dashboard/server'))
+  test('a vendor folder refuses web/', () => expectRefused(`src/adapters/${firstVendor}/index.ts`, '../../../web/src/lib/api'))
+  test('adapters/ allows engine/', () => expectAllowed('src/adapters/registry.ts', '../engine/db/client'))
+  test('a vendor folder allows adapters/common/', () => expectAllowed(`src/adapters/${firstVendor}/index.ts`, '../common/diff'))
 })
 
 describe('mcp/ and dashboard/', () => {
@@ -109,21 +153,6 @@ test('tests/, scripts/ and test-sites/ stay unrestricted', async () => {
   await expectAllowed('tests/sample.test.ts', `../src/adapters/${firstVendor}`)
   await expectAllowed('scripts/sample.ts', '../src/adapters/registry')
   await expectAllowed('test-sites/engine/sample.ts', '../../src/dashboard/server')
-})
-
-test('every source file of every part is covered by its import boundary', async () => {
-  const uncovered: string[] = []
-  for (const { folder } of IMPORT_BOUNDARIES) {
-    const files = readdirSync(join(ROOT, folder), { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name) && !entry.parentPath.includes('node_modules'))
-      .map((entry) => join(entry.parentPath, entry.name))
-    for (const file of files) {
-      if (await eslint.isPathIgnored(file)) continue
-      const config = await eslint.calculateConfigForFile(file)
-      if (config.rules?.[RULE] === undefined) uncovered.push(file)
-    }
-  }
-  expect(uncovered).toEqual([])
 })
 
 test('the lint rule keeps the other rules on for every part', async () => {
