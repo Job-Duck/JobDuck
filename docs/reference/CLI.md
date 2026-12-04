@@ -29,6 +29,18 @@ flowchart LR
 
 Planned (issue: Make the first-time setup comprehensive): `profile export` and `profile import`.
 
+Planned (issue: Feedback command: auto-submit workflow violations to our issue board when the user opts in): `feedback`. Its flow is in [7_FEEDBACK.md](../flows/7_FEEDBACK.md).
+
+Planned (issue: Most actions should be MCP, ours or external, instead of pure skills): `gate`. Its design is in [ENFORCEMENT.md](../architecture/ENFORCEMENT.md).
+
+| Planned command | Does |
+| --- | --- |
+| `jobduck feedback` | Lists the reports of violations and defects saved on this machine |
+| `jobduck feedback show <id>` | Prints one report exactly as it is, or was, sent |
+| `jobduck feedback send [id]` | Sends one report, or every kept one, after showing it |
+| `jobduck feedback on` / `off` | Turns automatic sending on or off |
+| `jobduck gate` | Answers a host's before-tool hook: allow, or deny with the reason. The host starts it; the user does not |
+
 ## 2. Rules every command follows
 
 **A command runs in a workspace, prints what is now true, and exits with zero only on success.**

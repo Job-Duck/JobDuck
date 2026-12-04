@@ -32,7 +32,7 @@ flowchart LR
 
 ## 2. What an adapter provides
 
-**The contract has six parts. A part an adapter cannot provide is declared as missing, never left to fail at run time.**
+**The contract has six parts, and a seventh is planned. A part an adapter cannot provide is declared as missing, never left to fail at run time.**
 
 | Part | What it does | Claude Code |
 | --- | --- | --- |
@@ -42,6 +42,7 @@ flowchart LR
 | **Capabilities** | Declares what the host can do: browse, read mail, run headless, ask the user a question | All four |
 | **Headless run** | Starts one unattended session with a prompt, a tool allowlist, a turn limit and a timeout, and returns its result and cost | `claude -p` |
 | **What is left** | Lists the steps only the user can take, such as signing in to the host or allowing a site in the browser | Names the site permission |
+| **Hooks** | Installs the host's before-tool hook on the browser tool and the mail connector, so Job Duck can deny a call. Planned (issue: Most actions should be MCP, ours or external, instead of pure skills): [ENFORCEMENT.md](ENFORCEMENT.md) | Not installed yet |
 
 - **Example 1.** A scheduled find run asks the registry for the workspace's adapter and calls its headless run. The engine builds the prompt; the adapter builds the command.
 - **Example 2.** `jobduck doctor` asks each adapter what is left and prints it.
@@ -56,6 +57,7 @@ flowchart LR
 | Browse | "with your browser tool" | The tool's name and how the user grants it a site |
 | Mail | "with your mail connector" | The connector's name, or that there is none |
 | Ask | "ask the user" | The host's question tool, or plain text |
+| Confirm | Nothing: the tool server asks the user | Whether the host supports elicitation. Planned (issue: Most actions should be MCP, ours or external, instead of pure skills): [ENFORCEMENT.md](ENFORCEMENT.md) |
 | Headless | Nothing: only the schedule uses it | The command |
 
 - **Example.** The apply skill is one file for every host. On a host with no browser capability, install skips it and says why.

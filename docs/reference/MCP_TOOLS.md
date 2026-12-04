@@ -73,7 +73,18 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 - **Example.** The cv skill draws only from accepted facts and the profile's history.
 - **Edge case.** A fact is edited after a CV used it. The CV file is unchanged; the next one uses the new wording.
 
-## 8. What no tool does
+## 8. Permits
+
+Planned (issue: Most actions should be MCP, ours or external, instead of pure skills). The design is in [ENFORCEMENT.md](../architecture/ENFORCEMENT.md).
+
+| Tool | Does | Refuses |
+| --- | --- | --- |
+| `request_permit` | Answers whether one action may run for one application: open the form, submit, create an account, send mail, read a code, move mail. Asks the user when the gate needs an approval | An action its gate does not allow; an approval the user declined; an unattended run that would need to ask |
+
+- **Example.** `request_permit` to submit, with `autonomy` set to `confirm_each`: the user is asked, and yes returns the permit.
+- **Edge case.** `record_application` as applied with no submit permit is kept and recorded as a violation.
+
+## 9. What no tool does
 
 | Never a tool | Why |
 | --- | --- |

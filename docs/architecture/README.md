@@ -35,7 +35,8 @@ flowchart LR
 | 4 | [DATA.md](DATA.md) | The store: what is kept, where, and what counts as true |
 | 5 | [PERMISSIONS.md](PERMISSIONS.md) | Modules and gates: what the agent may do without the user |
 | 6 | [MCP.md](MCP.md) | The tool server: the agent's only way into the store |
-| 7 | [DASHBOARD.md](DASHBOARD.md) | The user's own window on the store |
+| 7 | [ENFORCEMENT.md](ENFORCEMENT.md) | How a gate is made to hold: our tools, permits, hooks and the check after the fact |
+| 8 | [DASHBOARD.md](DASHBOARD.md) | The user's own window on the store |
 
 ## Glossary
 
@@ -55,6 +56,9 @@ One word per thing, in every page, skill, tool description and message.
 | **Skill** | A prompt file that tells the agent how to do one job: setup, find, apply, track and so on. |
 | **Module** | A switch for one area of work: cv, find, track, apply, interview. Off until the user turns it on. |
 | **Gate** | A point where the agent must stop for the user, or where a tool refuses. |
+| **Permit** | The engine's recorded answer that one outside action may run for one application. |
+| **Hook** | A program the host runs before a tool call, which may deny it. |
+| **Violation** | An action against a gate: a call a hook denied, or a record with no permit behind it. |
 | **Posting** | One job advert, identified by its URL. |
 | **Application** | The user's relation to one posting, with a status and its events. |
 | **Shortlist** | The postings a find run judged a fit, each recorded as a saved application. |

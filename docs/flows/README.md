@@ -12,6 +12,7 @@ flowchart LR
     S --> C["6 Schedule"]
     C -. "runs unattended" .-> F
     C -. "runs unattended" .-> A
+    A -. "a violation or a defect" .-> B["7 Feedback"]
 ```
 
 | Order | Page | The user says | It ends when |
@@ -22,6 +23,7 @@ flowchart LR
 | 4 | [4_APPLY.md](4_APPLY.md) | "Apply to these" | Each approved application is applied or held with a reason |
 | 5 | [5_TRACK.md](5_TRACK.md) | "What's my pipeline?", "I heard back from Acme" | The store matches what the employers have said |
 | 6 | [6_SCHEDULE.md](6_SCHEDULE.md) | Runs `jobduck schedule install` | Find, and apply if allowed, run daily with no one at the keyboard |
+| 7 | [7_FEEDBACK.md](7_FEEDBACK.md) | Says yes to sending reports, or runs `jobduck feedback` | Each violation and defect is saved, and sent when the user opted in |
 
 ## What every flow shares
 

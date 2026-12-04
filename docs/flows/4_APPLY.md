@@ -1,6 +1,6 @@
 # 4. Apply
 
-From an approved shortlist to submitted applications, each one recorded. The gates this flow stops at are in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
+From an approved shortlist to submitted applications, each one recorded. The gates this flow stops at are in [PERMISSIONS.md](../architecture/PERMISSIONS.md), and how each is made to hold is in [ENFORCEMENT.md](../architecture/ENFORCEMENT.md).
 
 ```mermaid
 flowchart TD

@@ -1,6 +1,6 @@
 # Settings
 
-Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, and the schedule. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
+Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, the schedule and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
 
 Planned (issue: Make the first-time setup comprehensive): the keys that describe the user, such as pay figures, standing answers, self-identification answers and companies to skip, move from this file into the [profile](PROFILE_FIELDS.md). This page lists the file as it will be.
 
@@ -83,7 +83,18 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 - **Example.** `mode = "apply"` with `autonomy = "confirm_each"` runs find only: an unattended run cannot ask.
 - **Edge case.** `enabled = false` while the system's job is installed. Each run is recorded as skipped.
 
-## 7. `[workspace]`
+## 7. `[feedback]`
+
+Planned (issue: Feedback command: auto-submit workflow violations to our issue board when the user opts in). What a report holds is in [7_FEEDBACK.md](../flows/7_FEEDBACK.md).
+
+| Key | Default | Values |
+| --- | --- | --- |
+| `auto_submit` | `false` | Whether a report of a violation or a defect is sent to Job Duck's issue board when it is recorded |
+
+- **Example.** `auto_submit = false`: reports are saved on this machine and nothing is sent.
+- **Edge case.** `auto_submit = true` and `gh` is signed out. Reports are kept until the user signs in or sends them by the link.
+
+## 8. `[workspace]`
 
 | Key | Default | Values |
 | --- | --- | --- |

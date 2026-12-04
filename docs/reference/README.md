@@ -6,7 +6,7 @@ Every name a user or a contributor looks up: commands, tools, settings, profile 
 | --- | --- |
 | [CLI.md](CLI.md) | The `jobduck` command and each of its subcommands |
 | [MCP_TOOLS.md](MCP_TOOLS.md) | The tools an agent calls on the tool server |
-| [SETTINGS.md](SETTINGS.md) | Every key in `permissions.toml`: modules, gates, schedule |
+| [SETTINGS.md](SETTINGS.md) | Every key in `permissions.toml`: modules, gates, schedule, feedback |
 | [PROFILE_FIELDS.md](PROFILE_FIELDS.md) | Every field of the profile, by group |
 | [STATUSES.md](STATUSES.md) | The statuses of an application and the evidence each needs |
 
