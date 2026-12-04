@@ -75,6 +75,8 @@ flowchart LR
 - **Example 2.** The profile is validated against one schema on every write, from the agent or the dashboard.
 - **Edge case.** "Does this posting fit the user?" needs judgment. The skill guides it, and the tool records the score and the reason.
 
+How a rule holds on an action that a tool of ours does not perform, such as submitting a form, is in [ENFORCEMENT.md](ENFORCEMENT.md).
+
 ## 9. The engine never names a host
 
 **Everything a vendor needs is in its adapter. The engine, the tools and the skills work the same on every host.**

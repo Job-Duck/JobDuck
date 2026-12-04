@@ -69,7 +69,7 @@ flowchart LR
 **A gate is one function in the engine that answers "may this run?". Tools call it; skills repeat it only so the agent knows what to expect.**
 
 - **Example.** The cap on applications per run is counted by the engine. A skill that loses count cannot pass it.
-- **Edge case.** A gate cannot be seen by a tool, such as "do not click the create-account button". It is written in the skill, and an evaluation case tests it.
+- **Edge case.** A gate guards an action that the host's own tool performs, such as clicking the create-account button. The means that hold it are in [ENFORCEMENT.md](ENFORCEMENT.md).
 
 ## 6. Why gates are a file and the profile is not
 
