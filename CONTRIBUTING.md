@@ -1,6 +1,6 @@
 # Contributing to Job Duck
 
-The `jobduck` CLI lives at the repository root, and the Gmail automation script in [`integrations/`](integrations/). See [README.md](README.md#development) for building and testing.
+The `jobduck` CLI lives at the repository root. See [README.md](README.md#development) for building and testing.
 
 ## Branches
 
@@ -9,7 +9,7 @@ The `jobduck` CLI lives at the repository root, and the Gmail automation script 
 
 ## Commits
 
-Emoji-prefixed [Conventional Commits](https://www.conventionalcommits.org/): `<emoji> <type>(<scope>): <summary>`, for example `✨ feat(dashboard): add a profile view`, `🐛 fix(sync): ...`, `📝 docs(...)`, `♻️ refactor(...)`, `👷 ci(...)`.
+Emoji-prefixed [Conventional Commits](https://www.conventionalcommits.org/): `<emoji> <type>(<scope>): <summary>`, for example `✨ feat(dashboard): add a profile view`, `🐛 fix(schedule): ...`, `📝 docs(...)`, `♻️ refactor(...)`, `👷 ci(...)`.
 
 ## Release channels
 

@@ -27,7 +27,7 @@ flowchart LR
 | `jobduck schedule run` | Runs the scheduled work once, now |
 | `jobduck upgrade [version]` | Installs a newer build, migrates the store and reinstalls the skills |
 
-Planned (issue: Define the job hunting workflow): `jobduck sync` is removed. Planned (issue: Make the first-time setup comprehensive): `profile export` and `profile import`.
+Planned (issue: Make the first-time setup comprehensive): `profile export` and `profile import`.
 
 ## 2. Rules every command follows
 
