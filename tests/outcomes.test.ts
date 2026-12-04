@@ -8,8 +8,8 @@ import {
 } from '../src/engine/db/applications'
 import { listStages } from '../src/engine/db/interviews'
 import {
-  type OutcomeKind, confirmOutcome, dismissOutcome, getOutcome, insertOutcome, listLiveApplicationsForMatching, listOutcomes,
-  markSynced, matchOutcome, setNeedsMatch,
+  type OutcomeKind, confirmOutcome, dismissOutcome, insertOutcome, listLiveApplicationsForMatching, listOutcomes,
+  matchOutcome, setNeedsMatch,
 } from '../src/engine/db/outcomes'
 import { upsertPosting } from '../src/engine/db/postings'
 import { permissionsPath } from '../src/engine/common/paths'
@@ -93,17 +93,6 @@ test('matchOutcome records matched_by when given', () => {
   const result = matchOutcome(db, rejection().id, app.id, { source: 'sync', matchedBy: 'url' })
   expect(result.outcome.matched_by).toBe('url')
   expect(listEvents(db, app.id).at(-1)?.source).toBe('sync')
-})
-
-test('markSynced stamps synced_at on the given outcomes only', () => {
-  const a = rejection('msg-a')
-  const b = rejection('msg-b')
-  const c = rejection('msg-c')
-  expect(markSynced(db, [a.id, c.id], '2026-10-02T00:00:00.000Z')).toBe(2)
-  expect(getOutcome(db, a.id)?.synced_at).toBe('2026-10-02T00:00:00.000Z')
-  expect(getOutcome(db, b.id)?.synced_at).toBeNull()
-  expect(getOutcome(db, c.id)?.synced_at).toBe('2026-10-02T00:00:00.000Z')
-  expect(markSynced(db, [], '2026-10-02T00:00:00.000Z')).toBe(0)
 })
 
 test('setNeedsMatch queues the outcome with its candidates', () => {

@@ -7,7 +7,6 @@ import { type Json, type Sandbox, sandbox, snapshot } from './helpers'
 import { runDashboard } from '../src/cli/commands/dashboard'
 import { runDoctor } from '../src/cli/commands/doctor'
 import { DEDICATED_TIP, chooseHome, runInit } from '../src/cli/commands/init'
-import { runSync } from '../src/cli/commands/sync'
 import { TEMPLATES } from '../src/engine/common/assets'
 import { claudeCode } from '../src/adapters/claude-code'
 import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
@@ -313,11 +312,10 @@ test('doctor without a home reports a failing home check and still prints its ot
   expect(report.checks.find((check: { name: string }) => check.name === 'home').ok).toBe(false)
 })
 
-test('dashboard and sync without a home print the error and exit 1', async () => {
+test('dashboard without a home prints the error and exits 1', async () => {
   const message = new NoHomeError(box.workspace).message
   expect(await runDashboard({ workspace: box.workspace, port: 0, open: false, out, err })).toBe(1)
-  expect(await runSync({ workspace: box.workspace, out, err, fetch: () => { throw new Error('no network') } })).toBe(1)
-  expect(errors).toEqual([message, message])
+  expect(errors).toEqual([message])
   expect(lines).toEqual([])
 })
 

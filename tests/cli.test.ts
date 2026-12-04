@@ -262,3 +262,15 @@ test('dashboard --help lists every view', () => {
   expect(result.stdout).toContain('facts')
   expect(result.stdout.replace(/\s+/g, ' ')).toContain(`open on a tab: ${DASHBOARD_VIEWS.join(', ')}`)
 }, 20_000)
+
+test('the cli has no sync command', () => {
+  const run = (...args: string[]) => spawnSync('bun', [join(import.meta.dir, '..', 'src', 'cli', 'index.ts'), ...args], {
+    cwd: box.workspace,
+    env: { ...process.env, JOBDUCK_HOME: box.home, HOME: box.userHome },
+    encoding: 'utf8',
+  })
+  expect(run('--help').stdout).not.toMatch(/^\s+sync\b/m)
+  const sync = run('sync')
+  expect(sync.status).not.toBe(0)
+  expect(sync.stderr).toContain("unknown command 'sync'")
+}, 20_000)
