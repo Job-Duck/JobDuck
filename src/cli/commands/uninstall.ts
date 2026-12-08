@@ -5,6 +5,7 @@ import { userHomeOf } from '../../adapters/common/workspace'
 import type { HostContext } from '../../adapters/host-adapter'
 import { type BinaryIdentity, binaryIdentity, opensStoreCopy } from '../../engine/common/binary'
 import { discoverHome, resolveWorkspace, storePath } from '../../engine/common/paths'
+import { storeCopyFiles } from '../../engine/common/store-copy'
 
 export interface UninstallOptions {
   workspace?: string
@@ -16,8 +17,6 @@ export interface UninstallOptions {
   out?: (line: string) => void
   err?: (line: string) => void
 }
-
-const SQLITE_SIDE_FILES = ['', '-wal', '-shm']
 
 const runsAs = (execPath: string, identity: BinaryIdentity) => basename(execPath).replace(/\.exe$/i, '') === identity.name
 
@@ -39,7 +38,7 @@ function removeBinary(execPath: string, platform: NodeJS.Platform, out: (line: s
 
 function removeStoreCopy(home: string, identity: BinaryIdentity, out: (line: string) => void): void {
   const copy = storePath(home, identity)
-  const present = SQLITE_SIDE_FILES.map((suffix) => `${copy}${suffix}`).filter((path) => existsSync(path))
+  const present = storeCopyFiles(copy).filter((path) => existsSync(path))
   for (const path of present) rmSync(path, { force: true })
   out(present.length > 0 ? `removed the store copy ${copy}` : `no store copy at ${copy}`)
 }

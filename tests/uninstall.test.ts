@@ -6,7 +6,9 @@ import { runUninstall } from '../src/cli/commands/uninstall'
 import { allAdapters } from '../src/adapters/registry'
 import type { HostContext } from '../src/adapters/host-adapter'
 import { binaryIdentity } from '../src/engine/common/binary'
-import { COPIES_DIR, DB_FILE, ensureHome } from '../src/engine/common/paths'
+import { COPIES_DIR, DB_FILE, dashboardStatePath, ensureHome } from '../src/engine/common/paths'
+import { dropStoreCopy } from '../src/engine/common/store-copy'
+import { importsPath } from '../src/engine/onboarding/ledger'
 
 let box: Sandbox
 let bin: string
@@ -112,4 +114,29 @@ test('run from source under another executable, the executable is left in place'
   expect(existsSync(runtime)).toBe(true)
   expect(lines).toContain(`left ${runtime} in place: it is not the jobduck-feat-x binary`)
   expect(allAdapters().some((adapter) => adapter.install.isRegistered(hostContext('jobduck-feat-x')))).toBe(false)
+})
+
+function writeCopyState(name: string): string[] {
+  const files = [importsPath(box.home, identity(name)), dashboardStatePath(box.home, identity(name))]
+  for (const file of files) writeFileSync(file, '{}')
+  return files
+}
+
+test('uninstall drops the copy\'s import ledger and dashboard record, and keeps the real store\'s', () => {
+  installBuild('jobduck-feat-x')
+  writeStoreCopy('feat-x')
+  const copyState = writeCopyState('jobduck-feat-x')
+  const realState = writeCopyState('jobduck')
+  expect(uninstall('jobduck-feat-x')).toBe(0)
+  for (const file of copyState) expect(existsSync(file)).toBe(false)
+  for (const file of realState) expect(readFileSync(file, 'utf8')).toBe('{}')
+})
+
+test('dropping a store copy for a branch re-install drops its ledger and dashboard record too', () => {
+  const copy = writeStoreCopy('feat-x')
+  const copyState = writeCopyState('jobduck-feat-x')
+  const realState = writeCopyState('jobduck')
+  expect(dropStoreCopy(copy)).toBe(true)
+  for (const file of [copy, ...copyState]) expect(existsSync(file)).toBe(false)
+  for (const file of realState) expect(existsSync(file)).toBe(true)
 })

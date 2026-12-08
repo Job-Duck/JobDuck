@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import pkg from '../../../package.json'
 import { SKILLS, TEMPLATES } from './assets'
 import { binaryIdentity, opensStoreCopy } from './binary'
-import { copyStoreOnce } from './store-copy'
+import { copyStoreOnce, storeCopySidecar } from './store-copy'
 
 export const HOME_DIR = '.jobduck'
 export const DB_FILE = 'jobduck.db'
@@ -14,6 +14,7 @@ export const PERMISSIONS_FILE = 'permissions.toml'
 export const SKILLS_DIR = 'skills'
 export const SKILLS_VERSION_FILE = '.version'
 export const DASHBOARD_STATE_FILE = 'dashboard.json'
+export const IMPORTS_FILE = 'imports.json'
 export const PACKAGE_VERSION: string = pkg.version
 export const PRIVATE_FILE_MODE = 0o600
 export const PRIVATE_DIR_MODE = 0o700
@@ -73,9 +74,14 @@ export function dbPath(home = jobduckHome(), identity = binaryIdentity()): strin
   return path
 }
 
+export function storeStatePath(file: string, home = jobduckHome(), identity = binaryIdentity()): string {
+  return opensStoreCopy(identity) ? storeCopySidecar(storePath(home, identity), file) : join(home, file)
+}
+
 export const permissionsPath = (home = jobduckHome()) => join(home, PERMISSIONS_FILE)
 export const installedSkillsPath = (home = jobduckHome()) => join(home, SKILLS_DIR)
-export const dashboardStatePath = (home = jobduckHome()) => join(home, DASHBOARD_STATE_FILE)
+export const dashboardStatePath = (home = jobduckHome(), identity = binaryIdentity()) =>
+  storeStatePath(DASHBOARD_STATE_FILE, home, identity)
 
 export function skillNames(): string[] {
   return Object.keys(SKILLS).sort()

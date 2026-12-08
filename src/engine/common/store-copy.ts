@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { chmodSync, existsSync, linkSync, mkdirSync, rmSync } from 'node:fs'
-import { dirname } from 'node:path'
-import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from './paths'
+import { basename, dirname, extname, join } from 'node:path'
+import { DASHBOARD_STATE_FILE, IMPORTS_FILE, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from './paths'
 
 export function copyStoreOnce(real: string, copy: string): boolean {
   if (existsSync(copy) || !existsSync(real)) return false
@@ -27,8 +27,15 @@ export function copyStoreOnce(real: string, copy: string): boolean {
   }
 }
 
+export const storeCopySidecar = (copy: string, file: string): string =>
+  join(dirname(copy), `${basename(copy, extname(copy))}.${file}`)
+
+export const storeCopyFiles = (copy: string): string[] => [
+  copy, `${copy}-wal`, `${copy}-shm`, ...[DASHBOARD_STATE_FILE, IMPORTS_FILE].map((file) => storeCopySidecar(copy, file)),
+]
+
 export function dropStoreCopy(copy: string): boolean {
   const existed = existsSync(copy)
-  for (const path of [copy, `${copy}-wal`, `${copy}-shm`]) rmSync(path, { force: true })
+  for (const path of storeCopyFiles(copy)) rmSync(path, { force: true })
   return existed
 }
