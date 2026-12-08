@@ -392,7 +392,7 @@ export interface ApplicationWithPosting extends Application {
   title: string
   company: string
   location: string | null
-  url: string
+  url: string | null
   work_mode: string | null
   posting_title: string
   posting_company: string
@@ -476,7 +476,7 @@ export interface PostingWithApplication {
   company: string
   location: string | null
   work_mode: string | null
-  url: string
+  url: string | null
   posted_at: string | null
   created_at: string
   application_id: number | null

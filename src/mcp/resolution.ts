@@ -1,4 +1,4 @@
-import { type Posting, type PostingInput, postingFields, postingSources, upsertPosting } from '../engine/db/postings'
+import { type Posting, type PostingInput, postingFields, postingSources, updatePosting } from '../engine/db/postings'
 import type { Db } from '../engine/db/client'
 import { type FetchLike, FreehireJob, getJob } from '../engine/sources/freehire/client'
 import { toPostingInput } from '../engine/sources/freehire/map'
@@ -22,7 +22,7 @@ export interface AgentEvidence {
 }
 
 export interface ResolveRequest extends AgentEvidence {
-  url: string
+  url: string | null
   posting?: Posting
   seed?: PostingFields
   detail: boolean
@@ -93,7 +93,7 @@ export async function withFullDescription(db: Db, posting: Posting, deps: Resolu
   if (!publicSlug(stored) || !holdsSearchExcerpt(posting)) return posting
   const detail = await fetchDetail(stored, deps)
   if (!detail) return posting
-  return upsertPosting(db, {
-    ...toPostingInput(detail), url: posting.url, raw: JSON.stringify({ ...stored, ...detail }), resolved_at: new Date().toISOString(),
+  return updatePosting(db, posting.id, {
+    ...toPostingInput(detail), raw: JSON.stringify({ ...stored, ...detail }), resolved_at: new Date().toISOString(),
   })
 }

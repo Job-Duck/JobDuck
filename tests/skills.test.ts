@@ -289,7 +289,7 @@ test('find and apply recognise the scheduled run prompts and carry the unattende
   const find = read('find')
   const findWhen = find.slice(find.indexOf('## When'), find.indexOf('## Inputs'))
   expect(schedulePrompt('find_only', null, now)).toStartWith(`${PROMPT_PREFIX}, mode: find_only.`)
-  expect(applyPrompt([{ id: 1, url: 'https://example.com/jobs/1' }])).toStartWith(`${PROMPT_PREFIX}, mode: apply.`)
+  expect(applyPrompt([{ id: 1, url: 'https://example.com/jobs/1', company: 'Acme', title: 'Engineer' }])).toStartWith(`${PROMPT_PREFIX}, mode: apply.`)
   expect(findWhen).toContain(`\`${PROMPT_PREFIX}, mode: find_only\``)
   expect(findWhen).toContain('the days since the last scheduled run (at least 1, at most 7')
   expect(findWhen).toContain('`record_application` (`status: "saved"`')

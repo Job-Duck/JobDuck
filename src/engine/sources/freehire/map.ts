@@ -14,7 +14,7 @@ export function stripUtmSource(url: string): string {
   return `${base}${kept.length > 0 ? `?${kept.join('&')}` : ''}${fragment}`
 }
 
-export function toPostingInput(job: FreehireJob): PostingInput {
+export function toPostingInput(job: FreehireJob): PostingInput & { url: string } {
   const fields = freehireFields(job)
   const payStated = fields.pay_min !== undefined || fields.pay_max !== undefined
   return {

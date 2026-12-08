@@ -12,8 +12,8 @@ export interface Posting {
   id: number
   source: PostingSource
   source_id: string | null
-  url: string
-  url_key: string
+  url: string | null
+  url_key: string | null
   title: string
   company: string
   location: string | null
@@ -149,34 +149,54 @@ function merge(existing: Posting | undefined, input: PostingInput) {
   return { values, sources }
 }
 
+function postingKey(url: string | null): string | null {
+  if (url === null) return null
+  const key = urlKey(url)
+  if (key === null) throw new Error(`invalid posting URL: ${url}`)
+  return key
+}
+
+function writePosting(db: Db, existing: Posting | undefined, input: PostingInput, key: string | null): Posting {
+  const { values, sources } = merge(existing, input)
+  const final = { ...existing, ...values }
+  const payStated = hasAmount(final) ? 1 : input.pay_stated === true ? 1 : input.pay_stated === false ? 0 : (existing?.pay_stated ?? null)
+  const columns: Record<string, unknown> = {
+    ...values,
+    url: input.url,
+    pay_stated: payStated,
+    field_sources: JSON.stringify(sources),
+    updated_at: nowIso(),
+  }
+  if (input.source_id != null) columns.source_id = input.source_id
+  if (input.raw != null) columns.raw = input.raw
+  if (input.resolved_at != null) columns.resolved_at = input.resolved_at
+  const names = Object.keys(columns)
+  const params = Object.values(columns)
+  const row = existing
+    ? one<Posting>(db.prepare(`UPDATE postings SET ${names.map((name) => `${name} = ?`).join(', ')}
+        WHERE id = ? RETURNING *`), ...params, existing.id)
+    : one<Posting>(db.prepare(`INSERT INTO postings (source, url_key, created_at, ${names.join(', ')})
+        VALUES (?, ?, ?, ${names.map(() => '?').join(', ')}) RETURNING *`),
+      input.source, key, columns.updated_at, ...params)
+  if (!row) throw new Error('upsertPosting returned no row')
+  return row
+}
+
+/** Saves a posting keyed by its URL; one with a null URL is always a new row. */
 export function upsertPosting(db: Db, input: PostingInput): Posting {
-  const key = urlKey(input.url)
-  if (key === null) throw new Error(`invalid posting URL: ${input.url}`)
+  const key = postingKey(input.url)
   return transaction(db, () => {
-    const existing = one<Posting>(db.prepare('SELECT * FROM postings WHERE url_key = ?'), key)
-    const { values, sources } = merge(existing, input)
-    const final = { ...existing, ...values }
-    const payStated = hasAmount(final) ? 1 : input.pay_stated === true ? 1 : input.pay_stated === false ? 0 : (existing?.pay_stated ?? null)
-    const columns: Record<string, unknown> = {
-      ...values,
-      url: input.url,
-      pay_stated: payStated,
-      field_sources: JSON.stringify(sources),
-      updated_at: nowIso(),
-    }
-    if (input.source_id != null) columns.source_id = input.source_id
-    if (input.raw != null) columns.raw = input.raw
-    if (input.resolved_at != null) columns.resolved_at = input.resolved_at
-    const names = Object.keys(columns)
-    const params = Object.values(columns)
-    const row = existing
-      ? one<Posting>(db.prepare(`UPDATE postings SET ${names.map((name) => `${name} = ?`).join(', ')}
-          WHERE id = ? RETURNING *`), ...params, existing.id)
-      : one<Posting>(db.prepare(`INSERT INTO postings (source, url_key, created_at, ${names.join(', ')})
-          VALUES (?, ?, ?, ${names.map(() => '?').join(', ')}) RETURNING *`),
-        input.source, key, columns.updated_at, ...params)
-    if (!row) throw new Error('upsertPosting returned no row')
-    return row
+    const existing = key === null ? undefined : one<Posting>(db.prepare('SELECT * FROM postings WHERE url_key = ?'), key)
+    return writePosting(db, existing, input, key)
+  })
+}
+
+/** Merges fields into a saved posting by id, keeping its URL, so a posting with no URL can be filled too. */
+export function updatePosting(db: Db, id: number, input: Omit<PostingInput, 'url'>): Posting {
+  return transaction(db, () => {
+    const existing = getPosting(db, id)
+    if (!existing) throw new Error(`posting ${id} not found`)
+    return writePosting(db, existing, { ...input, url: existing.url }, existing.url_key)
   })
 }
 

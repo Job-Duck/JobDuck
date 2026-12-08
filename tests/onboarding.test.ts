@@ -162,6 +162,7 @@ describe('onboarding status and server instructions', () => {
       workspace: box.workspace,
       missing_fields: [],
       profile_migration: null,
+      postings_to_read: [],
     })
   })
 

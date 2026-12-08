@@ -19,9 +19,9 @@ export function checkRevision(file: string, text: string, revision: string | und
   }
 }
 
-export function writePrivateFile(path: string, text: string): void {
+export function writePrivateFile(path: string, content: string | Uint8Array): void {
   const temp = `${path}.${process.pid}.tmp`
-  writeFileSync(temp, text, { mode: PRIVATE_FILE_MODE })
+  writeFileSync(temp, content, { mode: PRIVATE_FILE_MODE })
   chmodSync(temp, PRIVATE_FILE_MODE)
   renameSync(temp, path)
 }

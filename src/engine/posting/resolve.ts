@@ -20,7 +20,7 @@ export interface KnownFields {
 }
 
 export interface ResolveInput {
-  url: string
+  url: string | null
   freehire?: FreehireJob
   known?: KnownFields
   html?: string
@@ -75,7 +75,7 @@ export async function resolvePosting(input: ResolveInput, deps: ResolveDeps = {}
     if (trusted && text.length >= MIN_TEXT) searched = true
   }
   const readPage = (html: string) => {
-    const page = pageRead(input.url, html)
+    const page = pageRead(input.url ?? '', html)
     const wall = isWall(html, page)
     blocked ||= wall
     apply(page.fields, 'page')
@@ -112,7 +112,7 @@ export async function resolvePosting(input: ResolveInput, deps: ResolveDeps = {}
       parseText(input.text, !wall)
     }
     if (!input.html && !input.text) blocked = true
-  } else if (missingCore(fields).length > 0) {
+  } else if (input.url !== null && missingCore(fields).length > 0) {
     const endpoint = atsEndpoint(input.url)
     let atsRead = false
     if (endpoint) {
