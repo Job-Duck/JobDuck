@@ -11,9 +11,19 @@ import migration010 from '../db/migrations/010_manual_applications.sql' with { t
 import migration011 from '../db/migrations/011_drop_visa_transfer.sql' with { type: 'text' }
 import migration012 from '../db/migrations/012_document_names.sql' with { type: 'text' }
 import skillApply from '../../../prompts/skills/jobduck-apply/SKILL.md' with { type: 'text' }
+import skillApplyTriggers from '../../../prompts/skills/jobduck-apply/evals/triggers.json' with { type: 'text' }
+import skillApplyFormQuestions from '../../../prompts/skills/jobduck-apply/references/form-questions.md' with { type: 'text' }
+import skillApplyRecordingAPosting from '../../../prompts/skills/jobduck-apply/references/recording-a-posting.md' with { type: 'text' }
+import skillApplySiteFlows from '../../../prompts/skills/jobduck-apply/references/site-flows.md' with { type: 'text' }
+import skillApplyVerificationAndAccounts from '../../../prompts/skills/jobduck-apply/references/verification-and-accounts.md' with { type: 'text' }
 import skillAugment from '../../../prompts/skills/jobduck-augment/SKILL.md' with { type: 'text' }
 import skillCv from '../../../prompts/skills/jobduck-cv/SKILL.md' with { type: 'text' }
+import skillCvTriggers from '../../../prompts/skills/jobduck-cv/evals/triggers.json' with { type: 'text' }
+import skillCvFactsToBullets from '../../../prompts/skills/jobduck-cv/references/facts-to-bullets.md' with { type: 'text' }
+import skillCvTailoring from '../../../prompts/skills/jobduck-cv/references/tailoring.md' with { type: 'text' }
 import skillFind from '../../../prompts/skills/jobduck-find/SKILL.md' with { type: 'text' }
+import skillFindTriggers from '../../../prompts/skills/jobduck-find/evals/triggers.json' with { type: 'text' }
+import skillFindJobSites from '../../../prompts/skills/jobduck-find/references/job-sites.md' with { type: 'text' }
 import skillFollowUp from '../../../prompts/skills/jobduck-follow-up/SKILL.md' with { type: 'text' }
 import skillInterview from '../../../prompts/skills/jobduck-interview/SKILL.md' with { type: 'text' }
 import skillInterviewMail from '../../../prompts/skills/jobduck-interview-mail/SKILL.md' with { type: 'text' }
@@ -40,10 +50,26 @@ function jsonText(imported: unknown): string {
 
 /** Skill folder name to every file in it, keyed by its path relative to the folder with `/` separators. */
 export const SKILLS: Record<string, Record<string, string>> = {
-  'jobduck-apply': { [SKILL_FILE]: skillApply },
+  'jobduck-apply': {
+    [SKILL_FILE]: skillApply,
+    'references/form-questions.md': skillApplyFormQuestions,
+    'references/recording-a-posting.md': skillApplyRecordingAPosting,
+    'references/site-flows.md': skillApplySiteFlows,
+    'references/verification-and-accounts.md': skillApplyVerificationAndAccounts,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillApplyTriggers),
+  },
   'jobduck-augment': { [SKILL_FILE]: skillAugment },
-  'jobduck-cv': { [SKILL_FILE]: skillCv },
-  'jobduck-find': { [SKILL_FILE]: skillFind },
+  'jobduck-cv': {
+    [SKILL_FILE]: skillCv,
+    'references/facts-to-bullets.md': skillCvFactsToBullets,
+    'references/tailoring.md': skillCvTailoring,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillCvTriggers),
+  },
+  'jobduck-find': {
+    [SKILL_FILE]: skillFind,
+    'references/job-sites.md': skillFindJobSites,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillFindTriggers),
+  },
   'jobduck-follow-up': { [SKILL_FILE]: skillFollowUp },
   'jobduck-interview': { [SKILL_FILE]: skillInterview },
   'jobduck-interview-mail': { [SKILL_FILE]: skillInterviewMail },

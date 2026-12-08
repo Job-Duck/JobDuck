@@ -1,6 +1,6 @@
 ---
 name: jobduck-find
-description: Find job postings that fit the user. Use when the user says "find jobs", "search for roles", "what should I apply to", or "anything new this week".
+description: Finds job postings that fit the user. Searches freehire.me with search_jobs and the user's own job sites, drops postings that fail the profile's hard filters (location, work mode, pay floor, sponsorship, deal-breakers, seniority), scores the rest against the profile's experience, and returns a ranked shortlist it saves as not submitted yet. Use when the user says "find jobs", "search for roles", "what should I apply to", "anything new this week", "any openings at <company>", or asks for postings like one they liked, and whenever a scheduled run starts with mode find_only, even when they only ask what is out there. Reads and searches only; it never submits anything. Not for filling or submitting applications (apply), showing or updating applications already tracked (track), writing or tailoring a CV (cv), or changing the search settings themselves (setup).
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "find"
@@ -9,7 +9,7 @@ metadata:
 
 # Find jobs
 
-Search, filter hard, score what is left, and hand back a short table. This skill reads and searches; it never applies.
+Search, filter hard, score what is left, and hand back a short table. This skill reads and searches; it never applies. The shortlist is only as honest as the profile behind it, so a skill or year of experience the profile does not state never counts.
 
 ## When
 
@@ -19,7 +19,7 @@ Search, filter hard, score what is left, and hand back a short table. This skill
 
 ## Inputs
 
-- `get_profile` (`{ profile, revision, missing_fields }`, from the local Job Duck database): the fields `target_titles`, `seniority`, `countries`, `locations`, `work_modes`, `relocation`, `relocation_locations`, `pay_floor`, `currency`, `sponsorship_required`, `sponsorship_required_future`, `us_person`, `work_authorization`, `company_stages`, `deal_breakers`, `skip_companies`, `years_experience`, `match_strictness`; `summary`, `career_dna`, `experience`, `projects` and `skills` for fit. A field absent from `profile` is unknown, never `false` or 0.
+- `get_profile` (`{ profile, revision, missing_fields }`, from the local Job Duck database): the fields `target_titles`, `seniority`, `countries`, `locations`, `work_modes`, `pay_floor`, `currency`, `sponsorship_required`, `sponsorship_required_future`, `us_person`, `work_authorization`, `company_stages`, `deal_breakers`, `skip_companies`, `years_experience`, `match_strictness`; `summary`, `career_dna`, `experience`, `projects` and `skills` for fit. A field absent from `profile` is unknown, never `false` or 0.
 - `get_permissions` (`module: "apply"`): `skip_companies` there is merged with the profile's.
 - Optional from the user: extra keywords, a company, a time window, a count.
 - The profile's `job_sites` (each a `url` and a `note`) and the host's browser tool to browse them (step 2).
@@ -37,14 +37,10 @@ Search, filter hard, score what is left, and hand back a short table. This skill
    - `work_mode`: the profile's `work_modes` when they list at least one but not all three modes. Tell the user up front that postings with no stated work mode are left out; when they ask to include them, omit `work_mode` and let step 3 keep and flag the unknowns.
    Do not pass `seniority`, `skills` or `is_tech` by default: freehire leaves most rows untagged, so those filters drop them. When the last page of a query still held titles that closely match it and `next_offset` is not null, call again with `offset: next_offset`, up to 300 rows per query.
    Merge results by `posting_id`, then drop rows with the same company and title (keep the newest `posted_at`).
-   **Job sites.** On every run, for each `job_sites` entry, open its `url` in a new tab with the host's browser tool:
-   - Close pop-ups with their own close or dismiss button. Search with the site's own search box and filters: the same queries, then `locations`, `work_modes` and the window when the site offers those filters; the entry's `note` (e.g. "filter to remote") applies on top. A feed with no search box: read the feed.
-   - Read the listing as page text; take a screenshot only when the text is missing. Open each posting that matches a query for its full text and take `title`, `company`, `location`, work mode, pay as stated, posted date and `url` (the posting's own page). A posting whose apply button leads to an employer's site: record that apply URL too.
-   - Read at most the first 3 result pages per query. A sign-in wall, a human check or an email code: ask the user to clear it in the browser, then continue; never type a password and never tick a human check. In a scheduled run, skip that site and name it under the output.
-   - Merge these rows with the `search_jobs` rows: same company and a near-identical title is one posting (keep the `search_jobs` row and add the site URL). Every site row goes through steps 3-5 like the rest, with the page text read here as its `posting.text`, and `find_application` with its `url` decides whether it is already tracked.
+   **Job sites.** On every run with `job_sites` set, browse each entry as [references/job-sites.md](references/job-sites.md) says and merge its rows in.
 3. **Hard filters.** `search_jobs` rows carry `work_mode`, `pay_min`, `pay_max` and `currency` only when the source states them, and never the description: before judging requirements, sponsorship or deal-breakers, call `find_application` with the posting's `url` and `with_text: true` and read `posting.text`. Unknown pay or work mode → keep and flag, never drop. Drop a posting, with a one-line reason, when any of these hold:
    - company in either `skip_companies` list;
-   - work mode or location outside `work_modes`, `countries`, `locations` (unless `relocation` is `yes`; `ask` → keep and flag);
+   - work mode or location outside `work_modes`, `countries`, `locations`;
    - posted pay maximum below `pay_floor` in the same `currency`;
    - `sponsorship_required` is true and the posting says no sponsorship, citizens or permanent residents only, or a security clearance;
    - `sponsorship_required_future` is true and the posting says it will not sponsor later; `us_person` is false and the posting requires US-person status (export control). Either field unset → keep and flag;
@@ -77,6 +73,23 @@ A line `Searched <N> postings across <Q> queries (freehire reported <T> matches)
 - Rows with `known` true and an `application_status`, and job site rows `find_application` reports `found: true`, are listed separately under **Already tracked** with their status and `application_id`; never shortlist them again.
 - Under the table: skipped postings, one line each (`Company - Title - reason`), and borderline postings (score 50-64 or flagged) for the user to decide.
 - Missing profile fields that limited the search or the scoring (the `missing_fields` entries for find, and any blank field a filter needed, e.g. `years_experience`), one line each by `label`, pointing to the setup skill or the dashboard Profile tab to fill them.
+
+## Examples
+
+**"Find jobs."** The profile targets `Data Engineer` in the US, `work_modes` `["remote", "hybrid"]`. Search `Data Engineer` plus two adjacent titles the experience supports (say "Analytics Engineer", "Platform Engineer"), each with `max_results` 100 and `work_mode` `["remote", "hybrid"]`, and tell the user postings with no stated work mode are left out. Read each survivor's text with `find_application` and `with_text: true`, drop the onsite-only and below-floor ones with a reason, score the rest, save the shortlist as `saved`, and print the table.
+
+**"Anything new at Acme this week?"** One `search_jobs` call per query with `company_slug` for Acme and `posted_within_days: 7`. A row `known` with an `application_status` goes under **Already tracked**, not the shortlist.
+
+**Scheduled run, `mode: find_only`, 3 days since the last run.** Search with `posted_within_days: 3`, skip any job site behind a sign-in wall and name it under the output, save the shortlist, and ask nothing.
+
+## Gotchas
+
+- `search_jobs` rows carry no description. Judging sponsorship, deal-breakers or must-haves from the title alone drops good postings and keeps bad ones, so read `posting.text` first.
+- Passing `seniority`, `skills` or `is_tech` looks precise but silently empties the results, because most freehire rows are untagged.
+- An unstated pay or work mode is not a mismatch: keep the posting and flag it.
+- `years_experience` of 0 is an answer (no experience yet); only an absent value skips the years comparison.
+- A posting outside the targeted `locations` or `countries` is dropped by the targets alone; to search further afield, the user widens the targets (`setup --module find` or the dashboard).
+- `career_dna` is a preference: it moves the career score, never drops a posting.
 
 ## Never
 

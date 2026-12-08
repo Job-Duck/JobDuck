@@ -1,0 +1,20 @@
+[
+  { "query": "find jobs for me, remote data engineering roles in the US", "should_trigger": true },
+  { "query": "search for roles like Platform Engineer or SRE posted in the last 3 days", "should_trigger": true },
+  { "query": "what should I apply to this week? only stuff that actually fits my background", "should_trigger": true },
+  { "query": "anything new this week?", "should_trigger": true },
+  { "query": "any openings at Acme right now for backend engineers?", "should_trigger": true },
+  { "query": "look for more jobs like the Acme analytics engineer one I saved, hybrid is fine", "should_trigger": true },
+  { "query": "Job Duck scheduled run, mode: find_only. posted_within_days: 2.", "should_trigger": true },
+  { "query": "check the job boards I added to my profile and tell me what's worth a look", "should_trigger": true },
+  { "query": "show me the newest ML engineer postings in Germany and the UK, sorted by date", "should_trigger": true },
+  { "query": "apply to the top three from yesterday's shortlist", "should_trigger": false },
+  { "query": "apply to this posting https://example.com/jobs/4410", "should_trigger": false },
+  { "query": "show my applications that are still open", "should_trigger": false },
+  { "query": "I applied to https://example.com/jobs/77 on my own, log it", "should_trigger": false },
+  { "query": "tailor my CV for the Acme data engineer posting", "should_trigger": false },
+  { "query": "change my job search settings so it also looks in Canada", "should_trigger": false },
+  { "query": "set my pay floor to 150k and turn on the find module", "should_trigger": false },
+  { "query": "prep me for my interview at Acme on Thursday", "should_trigger": false },
+  { "query": "sort my job mail and file the rejections", "should_trigger": false }
+]

@@ -1,0 +1,48 @@
+# Answering form questions
+
+Read this in step 5 before filling the first form of a run, and whenever a question's source is unclear. Every answer comes from the profile (`get_profile`) or the `[apply]` manifest (`get_permissions`); what neither covers is asked once and saved, never guessed, because a guessed answer goes to an employer in the user's name.
+
+## Profile fields
+
+- Contact, links, location, experience, education: from `get_profile`; zip or postal code → `postal_code`; preferred name → `preferred_name`; pronouns → `pronouns`; languages → `languages`.
+- Recurring questions: from `[apply.answers]`.
+
+## Eligibility
+
+- Eligibility questions from their profile fields: work authorization → `work_authorization`; sponsorship now → `sponsorship_required`; sponsorship later → `sponsorship_required_future`; US person or export control → `us_person`; start date → `start_date`; notice period → `notice_period`; non-compete or non-solicitation agreement → `non_compete`. An unanswered field is a question nothing covers (below): never answer it as "no".
+- Relocation ("Are you open to relocating for this role?") is derived, never asked and never read from `relocation_locations`: the posting is remote, or inside the home metro of the profile's `location` → not applicable (pick the form's "not applicable" or "no relocation needed" option, else no); the posting is inside the targeted `locations` or `countries` and outside that home metro → yes. A posting outside the targets was never shortlisted.
+- Willing to work in an office: yes when `work_modes` includes `hybrid` or `onsite`, else no.
+
+## Asked on the first form that needs them
+
+Setup does not ask these. Ask each once, on the form that needs it, and save it so later forms reuse it.
+
+- `work_authorization` (free text) is not asked at setup: when a form asks it in words and it is blank, ask the user once, then save it with `update_profile`; never before a form needs it.
+- `us_person` is not asked at setup: when a form asks it and it is unanswered, ask the user once, then save it with `update_profile`; never before a form needs it.
+- `[apply.answers] heard_about_us` is not asked at setup: when a form asks how the user heard about the job and it is blank, ask the user once, then save it with your file tools; never before a form needs it.
+
+## Self-identification
+
+- Self-identification questions (voluntary: gender, race or ethnicity, veteran status, disability status) never stop the form. `eeo = "decline"` → the form's decline / prefer-not-to-say option on every one. `from_profile` → fill each from `apply.self_id.*`:
+  - gender → `apply.self_id.gender`, race or ethnicity → `apply.self_id.race`, veteran status → `apply.self_id.veteran_status`, disability status → `apply.self_id.disability_status`. Each holds a stable id (`two_or_more_races`, `not_veteran`, `yes`); pick the form's option that means the same, whatever its wording (`veteran` → "I identify as one or more of the classifications of a protected veteran", `no` → "No, I don't have a disability");
+  - a stored `decline`, a missing answer, or a form with no option that clearly means the stored answer → the form's decline option; never guess a nearer one and never stop to ask;
+  - pronouns → `pronouns`, else the decline option or blank;
+  - any other demographic question (sexual orientation): its `[apply.answers]` entry when there is one, else the decline option. Never ask the user mid-form and never save a new demographic answer.
+  Show these answers at the gate only as "self-identification: from your settings", and never write them into a note, an event or the report.
+
+## Salary and free text
+
+- Salary per `salary_mode`: `posting_range_upper` → the upper part of the posted range, never below `salary_floor`, and when no range is posted use `salary_fixed_total` if set, else ask; `fixed` → `salary_fixed_total` or `salary_fixed_base` as the field asks; `leave_blank` → blank when optional, ask when required.
+- Free text per `free_text`: `never` → stop and ask; `draft_for_approval` → draft from the profile's `summary`, `experience` and `projects` and show it at the gate; `auto_from_profile` → write it, grounded only in the profile, within the character limit.
+
+## Agreements, consents and attestations
+
+`agreements` and `[apply.consents]` are separate settings today; read each as written.
+
+- Standard application agreements (the privacy notice, data processing consent, the terms of the application) per `agreements`: `accept` → tick them; `ask` → a stop to ask the user (Stops).
+- Other consents: tick a box only when its `[apply.consents]` key is true; otherwise ask. Unknown kinds of agreement: ask.
+- An attestation about how the application was made (that no AI or automated tool was used, that the user filled it in personally): always a stop to ask the user (Stops), in every mode; never tick or answer it.
+
+## A question nothing above covers
+
+- Ask the user once, then save the answer to `[apply.answers]` under a short snake_case key with your file tools so the next run never asks again. Never guess. In a scheduled run, record it as `pending` per Stops instead and save no new entry.
