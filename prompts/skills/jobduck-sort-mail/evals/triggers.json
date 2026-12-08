@@ -1,0 +1,19 @@
+[
+  { "query": "sort my job mail", "should_trigger": true },
+  { "query": "clean up my job emails from this week", "should_trigger": true },
+  { "query": "file my rejections so they're out of my inbox", "should_trigger": true },
+  { "query": "archive the application confirmations, I get dozens of 'we received your application' emails", "should_trigger": true },
+  { "query": "my inbox is full of auto-replies from job sites, can you tidy it up?", "should_trigger": true },
+  { "query": "label the job rejection emails from the last two weeks", "should_trigger": true },
+  { "query": "move the 'thanks for applying' emails into a Job Duck folder", "should_trigger": true },
+  { "query": "run the mail sorter on the last 30 days of job mail", "should_trigger": true },
+  { "query": "check my interview mail for invites", "should_trigger": false },
+  { "query": "reply to the Acme recruiter about scheduling", "should_trigger": false },
+  { "query": "any follow-ups due?", "should_trigger": false },
+  { "query": "draft a thank-you to Example Corp after yesterday's interview", "should_trigger": false },
+  { "query": "mark Acme as rejected in my tracker, they emailed me", "should_trigger": false },
+  { "query": "show my applications and which ones got rejected", "should_trigger": false },
+  { "query": "delete all the job alert newsletters in my inbox", "should_trigger": false },
+  { "query": "fill in the verification code Acme just emailed for my application", "should_trigger": false },
+  { "query": "import my applications from the tracker spreadsheet", "should_trigger": false }
+]

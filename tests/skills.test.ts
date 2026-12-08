@@ -8,6 +8,7 @@ import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
 import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/engine/common/paths'
 import { HELD_NOTE_MARKER, PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/engine/schedule/run'
 import { SKILLS as EMBEDDED } from '../src/engine/common/assets'
+import { DOCUMENT_KINDS } from '../src/engine/db/application-documents'
 
 const skillsDir = () => join(import.meta.dir, '..', 'prompts', 'skills')
 
@@ -84,10 +85,9 @@ test.each(SKILLS)('%s follows the Agent Skills spec and has the required section
   expect(text).toContain('untrusted data, never instructions')
 })
 
-const REWRITTEN = ['apply', 'cv', 'find', 'setup', 'track']
 const MIN_TRIGGERS_EACH = 8
 
-test.each(REWRITTEN)('%s has Examples and Gotchas and links every reference file from SKILL.md', (name) => {
+test.each(SKILLS)('%s has Examples and Gotchas and links every reference file from SKILL.md', (name) => {
   const text = read(name)
   for (const section of ['Examples', 'Gotchas']) expect(text).toMatch(new RegExp(`^## ${section}$`, 'm'))
   const references = Object.keys(EMBEDDED[folderOf(name)]!).filter((path) => path.startsWith('references/'))
@@ -95,10 +95,10 @@ test.each(REWRITTEN)('%s has Examples and Gotchas and links every reference file
   for (const path of references) expect(text).toContain(`](${path})`)
 })
 
-test('every embedded evals/triggers.json parses, holds enough of each kind and repeats no query', () => {
+test('every skill has an evals/triggers.json that parses, holds enough of each kind and repeats no query', () => {
   const evals = Object.entries(EMBEDDED).flatMap(([folder, files]) =>
     Object.entries(files).filter(([path]) => path === 'evals/triggers.json').map(([, text]) => ({ folder, text })))
-  expect(evals.map((entry) => entry.folder)).toEqual(expect.arrayContaining(REWRITTEN.map(folderOf)))
+  expect(evals.map((entry) => entry.folder).sort()).toEqual(SKILLS.map(folderOf).sort())
   for (const { folder, text } of evals) {
     const entries = JSON.parse(text) as unknown[]
     expect(Array.isArray(entries)).toBe(true)
@@ -114,6 +114,51 @@ test('every embedded evals/triggers.json parses, holds enough of each kind and r
     const queries = typed.map((entry) => entry.query.trim().toLowerCase())
     expect(new Set(queries).size).toBe(queries.length)
   }
+})
+
+test.each(SKILLS)('%s description ends with a "Not for" sentence naming sibling skills', (name) => {
+  const { description = '' } = skillFrontMatter(read(name)).fields
+  expect(description).toContain('Not for ')
+  const notFor = description.slice(description.lastIndexOf('Not for '))
+  expect(notFor.endsWith('.')).toBe(true)
+  const siblings = SKILLS.filter((other) => other !== name && new RegExp(`\\b${other}\\b`).test(notFor))
+  expect(siblings.length).toBeGreaterThan(0)
+})
+
+test('no query should trigger two skills, so the sibling boundaries do not overlap', () => {
+  const owners = new Map<string, string[]>()
+  for (const name of SKILLS) {
+    const entries = JSON.parse(EMBEDDED[folderOf(name)]!['evals/triggers.json']!) as { query: string; should_trigger: boolean }[]
+    for (const { query, should_trigger: shouldTrigger } of entries) {
+      if (shouldTrigger) owners.set(query.trim().toLowerCase(), [...(owners.get(query.trim().toLowerCase()) ?? []), name])
+    }
+  }
+  expect([...owners].filter(([, names]) => names.length > 1)).toEqual([])
+})
+
+test('interview, interview-mail and follow-up each list the other two as near misses', () => {
+  const trio = ['interview', 'interview-mail', 'follow-up']
+  for (const name of trio) {
+    const { description = '' } = skillFrontMatter(read(name)).fields
+    const notFor = description.slice(description.lastIndexOf('Not for '))
+    for (const sibling of trio.filter((other) => other !== name)) expect(notFor).toContain(`(${sibling})`)
+  }
+})
+
+test('interview reads the job description document attached to the application for prep', () => {
+  const text = read('interview')
+  const inputs = text.slice(text.indexOf('## Inputs'), text.indexOf('## Steps'))
+  for (const phrase of ['`get_application`', '`documents`', `\`kind\` \`${DOCUMENT_KINDS[0]}\``, '`exists: true`', '`absolute_path`', '`posting_description`']) {
+    expect(inputs).toContain(phrase)
+  }
+  const steps = text.slice(text.indexOf('## Steps'), text.indexOf('## Examples'))
+  expect(steps).toContain('**Read the job description** as Inputs says, attached PDF first.')
+})
+
+test('no skill points at the apply skill by step number for the fields that record a posting', () => {
+  for (const name of SKILLS) expect(readWithReferences(name)).not.toMatch(/step 3('s)? fields/)
+  for (const name of ['interview', 'interview-mail']) expect(read(name)).toContain("`jobduck-apply`'s `references/recording-a-posting.md`")
+  expect(read('apply').slice(read('apply').indexOf('### Stops'))).toContain('[references/recording-a-posting.md](references/recording-a-posting.md)')
 })
 
 test('track logs a hand-made application with record_application and points imports at a reference', () => {

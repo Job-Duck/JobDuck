@@ -1,6 +1,6 @@
 # Recording a new posting
 
-Read this in step 3 when dedupe found nothing and the posting is about to be started with `record_application`. Other skills that record an application "with the apply skill's step 3 fields" use these fields too.
+Read this in step 3 when dedupe found nothing and the posting is about to be started with `record_application`. The interview and interview-mail skills point here when they record an application, and Stops uses these fields for a `pending` one.
 
 ## The call
 

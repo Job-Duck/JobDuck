@@ -17,6 +17,9 @@ import skillApplyRecordingAPosting from '../../../prompts/skills/jobduck-apply/r
 import skillApplySiteFlows from '../../../prompts/skills/jobduck-apply/references/site-flows.md' with { type: 'text' }
 import skillApplyVerificationAndAccounts from '../../../prompts/skills/jobduck-apply/references/verification-and-accounts.md' with { type: 'text' }
 import skillAugment from '../../../prompts/skills/jobduck-augment/SKILL.md' with { type: 'text' }
+import skillAugmentTriggers from '../../../prompts/skills/jobduck-augment/evals/triggers.json' with { type: 'text' }
+import skillAugmentFactFields from '../../../prompts/skills/jobduck-augment/references/fact-fields.md' with { type: 'text' }
+import skillAugmentReview from '../../../prompts/skills/jobduck-augment/references/review.md' with { type: 'text' }
 import skillCv from '../../../prompts/skills/jobduck-cv/SKILL.md' with { type: 'text' }
 import skillCvTriggers from '../../../prompts/skills/jobduck-cv/evals/triggers.json' with { type: 'text' }
 import skillCvFactsToBullets from '../../../prompts/skills/jobduck-cv/references/facts-to-bullets.md' with { type: 'text' }
@@ -25,13 +28,24 @@ import skillFind from '../../../prompts/skills/jobduck-find/SKILL.md' with { typ
 import skillFindTriggers from '../../../prompts/skills/jobduck-find/evals/triggers.json' with { type: 'text' }
 import skillFindJobSites from '../../../prompts/skills/jobduck-find/references/job-sites.md' with { type: 'text' }
 import skillFollowUp from '../../../prompts/skills/jobduck-follow-up/SKILL.md' with { type: 'text' }
+import skillFollowUpTriggers from '../../../prompts/skills/jobduck-follow-up/evals/triggers.json' with { type: 'text' }
+import skillFollowUpDraftingNotes from '../../../prompts/skills/jobduck-follow-up/references/drafting-notes.md' with { type: 'text' }
+import skillFollowUpScheduledRun from '../../../prompts/skills/jobduck-follow-up/references/scheduled-run.md' with { type: 'text' }
 import skillInterview from '../../../prompts/skills/jobduck-interview/SKILL.md' with { type: 'text' }
+import skillInterviewTriggers from '../../../prompts/skills/jobduck-interview/evals/triggers.json' with { type: 'text' }
+import skillInterviewPrepPack from '../../../prompts/skills/jobduck-interview/references/prep-pack.md' with { type: 'text' }
+import skillInterviewRecordingOutcomes from '../../../prompts/skills/jobduck-interview/references/recording-outcomes.md' with { type: 'text' }
 import skillInterviewMail from '../../../prompts/skills/jobduck-interview-mail/SKILL.md' with { type: 'text' }
+import skillInterviewMailTriggers from '../../../prompts/skills/jobduck-interview-mail/evals/triggers.json' with { type: 'text' }
+import skillInterviewMailRecordingRounds from '../../../prompts/skills/jobduck-interview-mail/references/recording-rounds.md' with { type: 'text' }
+import skillInterviewMailThreadKinds from '../../../prompts/skills/jobduck-interview-mail/references/thread-kinds.md' with { type: 'text' }
 import skillSetup from '../../../prompts/skills/jobduck-setup/SKILL.md' with { type: 'text' }
 import skillSetupTriggers from '../../../prompts/skills/jobduck-setup/evals/triggers.json' with { type: 'text' }
 import skillSetupModules from '../../../prompts/skills/jobduck-setup/references/modules.md' with { type: 'text' }
 import skillSetupModulesInChat from '../../../prompts/skills/jobduck-setup/references/modules-in-chat.md' with { type: 'text' }
 import skillSortMail from '../../../prompts/skills/jobduck-sort-mail/SKILL.md' with { type: 'text' }
+import skillSortMailTriggers from '../../../prompts/skills/jobduck-sort-mail/evals/triggers.json' with { type: 'text' }
+import skillSortMailMailHosts from '../../../prompts/skills/jobduck-sort-mail/references/mail-hosts.md' with { type: 'text' }
 import skillTrack from '../../../prompts/skills/jobduck-track/SKILL.md' with { type: 'text' }
 import skillTrackTriggers from '../../../prompts/skills/jobduck-track/evals/triggers.json' with { type: 'text' }
 import skillTrackImport from '../../../prompts/skills/jobduck-track/references/import.md' with { type: 'text' }
@@ -58,7 +72,12 @@ export const SKILLS: Record<string, Record<string, string>> = {
     'references/verification-and-accounts.md': skillApplyVerificationAndAccounts,
     [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillApplyTriggers),
   },
-  'jobduck-augment': { [SKILL_FILE]: skillAugment },
+  'jobduck-augment': {
+    [SKILL_FILE]: skillAugment,
+    'references/fact-fields.md': skillAugmentFactFields,
+    'references/review.md': skillAugmentReview,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillAugmentTriggers),
+  },
   'jobduck-cv': {
     [SKILL_FILE]: skillCv,
     'references/facts-to-bullets.md': skillCvFactsToBullets,
@@ -70,16 +89,35 @@ export const SKILLS: Record<string, Record<string, string>> = {
     'references/job-sites.md': skillFindJobSites,
     [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillFindTriggers),
   },
-  'jobduck-follow-up': { [SKILL_FILE]: skillFollowUp },
-  'jobduck-interview': { [SKILL_FILE]: skillInterview },
-  'jobduck-interview-mail': { [SKILL_FILE]: skillInterviewMail },
+  'jobduck-follow-up': {
+    [SKILL_FILE]: skillFollowUp,
+    'references/drafting-notes.md': skillFollowUpDraftingNotes,
+    'references/scheduled-run.md': skillFollowUpScheduledRun,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillFollowUpTriggers),
+  },
+  'jobduck-interview': {
+    [SKILL_FILE]: skillInterview,
+    'references/prep-pack.md': skillInterviewPrepPack,
+    'references/recording-outcomes.md': skillInterviewRecordingOutcomes,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillInterviewTriggers),
+  },
+  'jobduck-interview-mail': {
+    [SKILL_FILE]: skillInterviewMail,
+    'references/recording-rounds.md': skillInterviewMailRecordingRounds,
+    'references/thread-kinds.md': skillInterviewMailThreadKinds,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillInterviewMailTriggers),
+  },
   'jobduck-setup': {
     [SKILL_FILE]: skillSetup,
     'references/modules.md': skillSetupModules,
     'references/modules-in-chat.md': skillSetupModulesInChat,
     [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillSetupTriggers),
   },
-  'jobduck-sort-mail': { [SKILL_FILE]: skillSortMail },
+  'jobduck-sort-mail': {
+    [SKILL_FILE]: skillSortMail,
+    'references/mail-hosts.md': skillSortMailMailHosts,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillSortMailTriggers),
+  },
   'jobduck-track': {
     [SKILL_FILE]: skillTrack,
     'references/import.md': skillTrackImport,

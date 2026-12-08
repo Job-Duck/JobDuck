@@ -1,6 +1,6 @@
 ---
 name: jobduck-augment
-description: Augment the user's experience into atomic, reviewable profile facts that later CVs draw from. Use when the user says "augment my profile", "enrich my experience", "break my experience into facts", or "what's the story behind <project>".
+description: Augments the user's experience into atomic, reviewable profile facts that later CVs draw from. Splits each role in the profile into its projects, walks each project's story from the problem to its lasting effect, and saves one-action facts marked stated or inferred with a confidence and rationale, all as proposed for the user to accept, correct or reject. Use when the user says "augment my profile", "enrich my experience", "break my experience into facts", "what's the story behind <project>", "my bullets are too thin", or "I added a role, build facts for it", even when they only say their resume undersells what they did. Not for importing a resume or LinkedIn export into the profile (setup), writing or tailoring a CV from the accepted facts (cv), or preparing stories for a specific interview (interview).
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "cv"
@@ -10,7 +10,7 @@ metadata:
 
 # Augment
 
-Turn the short bullets in the profile's `experience` and `projects` into atomic facts, one action each, saved as proposed for the user to review. A resume bullet shows the last leg of a project (built it, shipped it, saw the lift); your job is to recover the story behind it: how the problem was found, what had to exist first, what was chosen and why, how success was measured, and what kept it running. Rich facts first, selection per posting later.
+Turn the short bullets in the profile's `experience` and `projects` into atomic facts, one action each, saved as proposed for the user to review. A resume bullet shows the last leg of a project (built it, shipped it, saw the lift); your job is to recover the story behind it: how the problem was found, what had to exist first, what was chosen and why, how success was measured, and what kept it running. Rich facts first, selection per posting later: the cv skill picks from accepted facts, so a fact that was never written can never reach a CV.
 
 ## When
 
@@ -42,21 +42,7 @@ Turn the short bullets in the profile's `experience` and `projects` into atomic 
    - How did it reach production or its audience, and what kept it healthy afterwards?
    - Who used it next, and what did it unlock?
    Different work has different arcs (a migration ends with retiring the old path; research starts with an open question). Walk the arc this project actually ran.
-4. **Write facts.** Each fact is one candidate CV bullet:
-   - `project`, plus `company` and `role` exactly as the role's `company` and `title`.
-   - `category`: one of `skill`, `tool`, `action`, `outcome`, `methodology`, `context`, `challenge`, `domain-knowledge`, `leadership`.
-   - `action`: one sentence, one action. If it needs "and" or a semicolon, split it into two facts. Do not split one action into two granularities; put the detail in `outcome`.
-   - `outcome`: one sentence, or omit it when the action has no distinct outcome.
-   - `metrics`: every number exactly as the profile states it (`from 0.48 to 0.96`, `55% fewer calls`); never round, convert or combine.
-   - `skills` and `tools`: lowercase snake_case tags, no duplicates. `tools` are named, installable or callable things (libraries, platforms, services, databases, APIs); methods and techniques (`error_analysis`, `cross_validation`) are `skills`. Omit an empty list.
-   - `basis`:
-     - `stated`: the profile says it. Leave `confidence` and `rationale` out.
-     - `inferred` with `confidence` `high`: not written, but logically required for a stated result (a stated accuracy lift implies an evaluation set existed).
-     - `inferred` with `confidence` `medium`: consistent with the stated work and typical for it.
-     - `inferred` with `confidence` `low`: plausible but speculative; the user prunes these in review.
-     - Every inferred fact needs a `rationale`: one sentence, at most 25 words, about that fact only. If you cannot say it that tightly, rethink the inference.
-   - `slug`: a stable id scoped to the project, a short prefix plus a number (`cap-001`, `cap-002`). Reuse an existing fact's slug only to replace that fact.
-   - `sort_order`: the story order inside the project, from problem framing through foundation, approach, evaluation and launch to handoff and monitoring (10, 20, 30, ...).
+4. **Write facts**, each one candidate CV bullet, with the fields and `basis` rules in [references/fact-fields.md](references/fact-fields.md).
 5. **Select at most about 10 facts per project**, the strongest that still read as one story: every stated fact first, then inferred `high`, `medium`, `low`. Aim for about six on a one-bullet project. Cover each stage the project actually ran once (problem framing, foundation, approach, evaluation, launch, handoff) before adding a second fact to any stage.
 6. **Check for duplicates** against `list_profile_facts`: skip a fact that says the same thing as a saved one; to improve a saved fact, reuse its slug (that returns it to proposed) or use `update_profile_fact`. Never resave an archived fact the user already rejected.
 7. **Self-check** before saving, and fix any failure:
@@ -66,15 +52,11 @@ Turn the short bullets in the profile's `experience` and `projects` into atomic 
    - [ ] Every inferred fact has a confidence and a rationale of at most 25 words.
    - [ ] No project is named after a job title.
 8. **Save** with `save_profile_facts`, one call per role (up to 100 facts per call). Facts land as `proposed`. If the call fails, read the error (it names the fact index and field), fix that fact and save the batch again; nothing was saved.
-9. **Hand over for review.** Summarize per project: how many facts, how many stated and inferred, and the inferred ones worth checking first (lowest confidence). Then ask the user to review them in the dashboard or here in chat:
-   - Accept: `update_profile_fact` with `id` and `status: "accepted"`, only when the user says so.
-   - Reject: `update_profile_fact` with `status: "archived"` (or `delete_profile_fact` if they want it gone).
-   - Correct: `update_profile_fact` with the changed fields; when the user confirms an inferred fact, set `basis: "stated"` with `confidence` and `rationale` null.
-   Only accepted facts feed CVs. When the user recalls a new detail, save it as a new stated fact or update the matching one. When the user corrects or adds a role, project or date in the profile itself, write it with `update_profile` `{ fields, revision }` once they confirm; `experience` and `projects` are replaced whole, so send every entry.
+9. **Hand over for review** as [references/review.md](references/review.md) says: a summary per project, then the user accepts, rejects or corrects each fact. Only accepted facts feed CVs.
 
-## Example
+## Examples
 
-A bullet in the `experience` entry with `title` `Data Engineer` and `company` `Acme`:
+**One bullet, four facts.** A bullet in the `experience` entry with `title` `Data Engineer` and `company` `Acme`:
 
 > Pipeline Migration: moved 14 nightly jobs from cron to an orchestrator, cutting failed runs 80%.
 
@@ -84,6 +66,17 @@ Facts for project `Pipeline Migration` (not `Data Engineer`):
 - `pm-002` `outcome`, stated: "Reduced failed nightly runs after the migration." metrics `80% fewer failed runs`.
 - `pm-003` `context`, inferred `high`: "Audited the existing cron jobs and their failure history before the migration." rationale "An 80% reduction claim needs a measured failure baseline from before the move."
 - `pm-004` `methodology`, inferred `medium`: "Ran migrated jobs alongside cron before cutting over." rationale "Parallel runs are the usual way to retire nightly cron jobs without missing data."
+
+**"What's the story behind the data platform project?"** Augment only that project: `list_profile_facts` with `project` shows three saved facts, so extend the story stages they miss instead of resaving them.
+
+**The user recalls a detail in review.** "We ran it in parallel for two weeks." Confirm the inferred `pm-004`: `update_profile_fact` with `basis: "stated"` and `confidence` and `rationale` null.
+
+## Gotchas
+
+- Segmenting is the step most often skipped: one project per role named after the job title gives the cv skill nothing to choose between.
+- A stated accuracy lift implies an evaluation set existed, so that fact is inferred `high`; it is still never `stated`, because the profile does not say it.
+- Reusing a slug replaces that fact and returns it to proposed, even if the user had accepted it.
+- An archived fact is the user's rejection: saving the same fact again under a new slug undoes their review.
 
 ## Never
 

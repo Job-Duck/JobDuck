@@ -1,6 +1,6 @@
 ---
 name: jobduck-follow-up
-description: Find the thank-you notes and post-interview follow-ups that are due, check the mail for a company reply first, and draft each note from the posting, the round and the user's accepted profile facts. Never sends; records a note only after the user sent or skipped it. Use when the user says "any follow-ups due?", "draft a thank-you note" or "follow up with <company>".
+description: Handles the thank-you notes and post-interview follow-ups that are due on tracked interview rounds. Lists what is due, checks the mail for a company reply first so it never nudges a company that already answered, drafts each note from the posting, the round and the user's accepted profile facts, and records a note only after the user sent or skipped it. It never sends mail, and it suggests marking a round ghosted after two unanswered follow-ups. Use when the user says "any follow-ups due?", "draft a thank-you note", "write a thank-you to the Acme panel", "follow up with <company>", "it's been a week since my onsite and no word", or "I sent the thank-you", even when they only wonder aloud whether to chase a silent company. Not for replying to an interview invite, a scheduling ask or a recruiter question (interview-mail), interview prep or recording a round's result the user reports (interview), or filing confirmation and rejection mail (sort-mail).
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "interview track"
@@ -41,14 +41,26 @@ There is no background daemon: reminders surface when the user asks, in the trac
 2. **Check for a reply first**, for each item. If the host has no mail tool, say so once, skip this check and tell the user to look for a reply themselves before sending. Otherwise search the mail for the company's thread (by the company name or its domain, e.g. `example.com`) and look for any message from the company dated after `round_at`. A company reply suppresses the nudge: tell the user the company replied, draft nothing for that item, and offer to set the round's outcome with `update_interview` (`advanced`, `rejected` or `cancelled`) after a one-line confirm. Quote at most the date of the reply, never any other email text.
 3. **Suggest ghosted.** When an item has `suggest_ghosted: true` (2 follow-ups sent, no reply), suggest marking the round `ghosted` with `update_interview` (`event_id: round_id`, `outcome: "ghosted"`) instead of drafting a third follow-up. The user decides; never set it on your own. If they would rather send one more, go on to step 4.
 4. **Gather the facts.** `get_application` with the item's `application_id`: the posting title and company, and the round with `round_id` (its `stage_type`, date and the contacts the user met). Read the posting text with `find_application` `with_text: true` when the note should name something from it. Call `list_profile_facts` with `status: "accepted"`. Draft only from the posting, the round and these accepted facts, plus what the user tells you now. Invent nothing: no interviewer, topic, project, metric or date that is not in them.
-5. **Draft in chat.**
-   - **Thank-you** (`thank_you`): three to five sentences to the people the user met, thanking them for the round, naming one specific point from the round or the posting, and one accepted fact that fits it.
-   - **Follow-up** (`follow_up`): two to four sentences, a polite status check on the role after the round, restating interest in one line. No pressure, no deadline.
-   Give a subject line and the recipients from the round's contacts; when there are none, leave the recipient as `<recipient>` for the user to fill. Use placeholders such as `<company>` only where a fact is missing, and say which.
+5. **Draft in chat** as [references/drafting-notes.md](references/drafting-notes.md) says for the item's `kind`.
 6. **Create a mail draft on a one-line confirm.** On the user's OK, create the draft with the host's mail tool, in reply to the company's thread when there is one. Never send it: tell the user to review and send it from their mail client.
 7. **Record after the user sends or skips.** Only when the user says they sent the note, or chose to skip it, confirm in one line and call `record_follow_up` with the item's `round_id`, `kind` `thank_you_sent` for a thank-you or `follow_up_sent` for a follow-up, `sent_at` when it was sent on another day, and a short `note` (`skipped` when skipped). This resets the clock. Never record a note because you drafted it.
 8. **Change the wait.** When the user asks to wait longer or shorter before a follow-up, call `set_follow_up_wait` with the business days they give (1 to 30; default 3) after a one-line confirm.
-9. **Optional host-scheduled run.** If the user wants reminders without asking, they may set up their host's own scheduler to run the agent in this workspace with "any follow-ups due?". Explain how only when they ask. A scheduled run is drafting only: it follows steps 1 to 5 and leaves the drafts in its output for the user to review. It never creates a mail draft without the user's confirm, never sends, never records a note and never sets an outcome.
+9. **Optional host-scheduled run.** A scheduled run is drafting only: it follows steps 1 to 5 and leaves the drafts in its output for the user to review. Read [references/scheduled-run.md](references/scheduled-run.md) when the user asks how to set one up, or when this run was started by one.
+
+## Examples
+
+**"Any follow-ups due?"** `list_follow_ups_due` returns a thank-you for an Acme technical round yesterday and a follow-up for an Example Corp onsite. The mail shows Example Corp replied after the onsite, so draft nothing for it and offer to set that round's outcome. Draft the Acme thank-you from the round's contacts, one point from the posting and one accepted fact; create the mail draft only after the user's OK.
+
+**"I sent the thank-you to Acme."** Confirm in one line, then `record_follow_up` with that round's `round_id` and `kind: "thank_you_sent"`.
+
+**A third nudge.** An item has `suggest_ghosted: true`. Suggest marking the round `ghosted` instead of drafting again; when the user would rather send one more, draft it.
+
+## Gotchas
+
+- Drafting is not sending. `record_follow_up` waits for the user's word that the note went out or was skipped, because recording it resets the clock and a note that never left would hide the next nudge.
+- Look for the company's reply after `round_at`, not just any message in the thread: a reply from before the round does not answer the follow-up.
+- A round with no contacts gets `<recipient>` as its recipient; never guess an address from the company's domain.
+- Without a mail tool the skill still lists and drafts; it only skips the reply check and tells the user to look themselves.
 
 ## Never
 

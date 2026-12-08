@@ -1,0 +1,20 @@
+[
+  { "query": "any follow-ups due?", "should_trigger": true },
+  { "query": "draft a thank-you note for my Acme technical round yesterday", "should_trigger": true },
+  { "query": "write a thank-you to the Example Corp panel I met on Tuesday", "should_trigger": true },
+  { "query": "follow up with Acme, it's been a week since my onsite and no word", "should_trigger": true },
+  { "query": "should I chase Example Corp? I haven't heard anything since the hiring manager call", "should_trigger": true },
+  { "query": "I sent the thank-you to Acme, log it", "should_trigger": true },
+  { "query": "skip the follow-up for Example Corp, I don't want to nudge them", "should_trigger": true },
+  { "query": "wait 5 business days before reminding me to follow up from now on", "should_trigger": true },
+  { "query": "I've followed up twice with Acme and nothing, what now?", "should_trigger": true },
+  { "query": "reply to the Acme recruiter who asked for my availability next week", "should_trigger": false },
+  { "query": "check my mail for any interview invites", "should_trigger": false },
+  { "query": "prep me for the Example Corp final on Friday", "should_trigger": false },
+  { "query": "I passed the Acme onsite, record the round as advanced", "should_trigger": false },
+  { "query": "sort my job mail and file the confirmations", "should_trigger": false },
+  { "query": "show my pipeline and what's in interviewing", "should_trigger": false },
+  { "query": "write a cover letter for the Example Corp posting", "should_trigger": false },
+  { "query": "accept the Acme interview invite for Thursday at 2pm", "should_trigger": false },
+  { "query": "mark Acme as rejected, they emailed me today", "should_trigger": false }
+]
