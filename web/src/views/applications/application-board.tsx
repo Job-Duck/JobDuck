@@ -39,9 +39,11 @@ import {
   saveCollapsed,
   visibleCards,
 } from '@/lib/board-density'
+import { jobDescriptionOf } from '@/lib/documents'
 import { day, safeUrl } from '@/lib/format'
 import type { ApplicationRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { JobDescriptionMark } from '@/views/applications/job-description-mark'
 import { StatusActionsMenu } from '@/views/applications/status-actions-menu'
 
 interface CardActions {
@@ -340,6 +342,7 @@ function CompactCardBody({ row, dragging = false, handle, heading }: Omit<CardBo
         {heading ?? <p className="truncate text-sm leading-snug font-semibold">{row.company}</p>}
       </div>
       <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={row.title}>{row.title}</p>
+      <JobDescriptionMark row={row} />
       {applied && <span className="shrink-0 text-xs text-muted-foreground/70 tabular-nums">{applied}</span>}
       {handle}
     </article>
@@ -355,7 +358,8 @@ interface CardBodyProps {
 }
 
 function CardBody({ row, dragging = false, handle, heading, actions }: CardBodyProps) {
-  const linkable = safeUrl(row.url)
+  const url = safeUrl(row.url) ? row.url : null
+  const attached = jobDescriptionOf(row) !== null
   return (
     <article
       className={cn(
@@ -376,12 +380,13 @@ function CardBody({ row, dragging = false, handle, heading, actions }: CardBodyP
         </div>
         {handle}
       </div>
-      {(row.applied_at || linkable) && (
+      {(row.applied_at || url || attached) && (
         <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="truncate text-muted-foreground/70">{row.applied_at ? `Applied ${daysSince(row.applied_at)}d ago` : ''}</span>
-          {linkable && !dragging && (
+          <JobDescriptionMark row={row} />
+          {url && !dragging && (
             <a
-              href={row.url}
+              href={url}
               target="_blank"
               rel="noopener noreferrer"
               className="relative shrink-0 rounded-sm p-0.5 text-muted-foreground outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"

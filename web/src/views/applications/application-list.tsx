@@ -20,6 +20,7 @@ import { columnDefIds, moveColumn, sameOrder } from '@/lib/column-order'
 import { day } from '@/lib/format'
 import type { ApplicationRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { JobDescriptionMark } from '@/views/applications/job-description-mark'
 import { ColumnDndContext, DragAlongCell, SortableHeaderCell } from '@/views/applications/sortable-header-cell'
 
 declare module '@tanstack/react-table' {
@@ -90,7 +91,10 @@ export function ApplicationList({
         accessorKey: 'company',
         header: 'Company',
         cell: ({ row }) => (
-          <span className="block max-w-40 truncate text-sm font-medium">{row.original.company}</span>
+          <span className="flex max-w-40 items-center gap-1.5">
+            <span className="truncate text-sm font-medium">{row.original.company}</span>
+            <JobDescriptionMark row={row.original} />
+          </span>
         ),
         enableSorting: true,
         meta: { label: 'Company' },

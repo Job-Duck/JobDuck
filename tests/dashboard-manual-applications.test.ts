@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
@@ -7,6 +7,14 @@ import { revealCommand } from '../src/dashboard/reveal'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
 import { JOB_DESCRIPTION_MAX_BYTES } from '../src/engine/applications/documents'
 import type { Db } from '../src/engine/db/client'
+import { ApiError as WebApiError } from '../web/src/lib/api'
+import { jobDescriptionOf, jobDescriptionPath, revealJobDescriptionPath } from '../web/src/lib/documents'
+import { safeUrl } from '../web/src/lib/format'
+import {
+  JOB_DESCRIPTION_MAX_BYTES as WEB_PDF_MAX_BYTES, type ManualApplicationDraft, URL_OR_PDF_HINT, draftProblem, emptyDraft,
+  existingApplicationId, manualApplicationBody, pdfProblem,
+} from '../web/src/lib/manual-application'
+import type { ApplicationDocument } from '../web/src/lib/types'
 
 let box: Sandbox
 let db: Db
@@ -207,6 +215,71 @@ test('POST .../reveal answers 404 for a missing file or a path outside applicati
   setStoredPath(outside, '/etc/hosts')
   expect((await post(`${documentPath(outside)}/reveal`)).res.status).toBe(404)
   expect(launched).toEqual([])
+})
+
+describe('the Add Application form', () => {
+  const draft = (patch: Partial<ManualApplicationDraft> = {}) =>
+    ({ ...emptyDraft('2026-12-08'), company: 'Acme', title: 'AI Engineer', ...patch })
+  const file = (name = 'role.pdf', size = PDF.byteLength) => ({ name, size })
+
+  test('starts as Applied today, and its PDF limit is the server limit', () => {
+    expect(emptyDraft('2026-12-08')).toMatchObject({ status: 'applied', appliedAt: '2026-12-08' })
+    expect(WEB_PDF_MAX_BYTES).toBe(JOB_DESCRIPTION_MAX_BYTES)
+  })
+
+  test('needs a company, a title and a URL or a PDF', () => {
+    expect(draftProblem(draft({ company: ' ' }), file())).toBe('Enter the company.')
+    expect(draftProblem(draft({ title: '' }), file())).toBe('Enter the title.')
+    expect(draftProblem(draft(), null)).toBe(URL_OR_PDF_HINT)
+    expect(draftProblem(draft({ url: 'https://jobs.example.com/1' }), null)).toBeNull()
+    expect(draftProblem(draft(), file())).toBeNull()
+    expect(draftProblem(draft({ url: 'jobs.example.com' }), null)).toContain('http')
+  })
+
+  test('needs a date only when the status is Applied', () => {
+    expect(draftProblem(draft({ appliedAt: '' }), file())).toBe('Pick the date you applied.')
+    expect(draftProblem(draft({ status: 'saved', appliedAt: '' }), file())).toBeNull()
+  })
+
+  test('refuses a file that is not a .pdf or is over the limit', () => {
+    expect(pdfProblem(file('role.docx'))).toContain('.pdf')
+    expect(pdfProblem(file('ROLE.PDF', WEB_PDF_MAX_BYTES))).toBeNull()
+    expect(pdfProblem(file('role.pdf', WEB_PDF_MAX_BYTES + 1))).toContain('5 MB')
+    expect(draftProblem(draft(), file('role.pdf', WEB_PDF_MAX_BYTES + 1))).toContain('5 MB')
+  })
+
+  test('sends trimmed fields, the date only for Applied, and How You Applied as the note', () => {
+    expect(manualApplicationBody(draft({ url: ' https://jobs.example.com/1 ', note: ' Referral ' }), null)).toEqual({
+      company: 'Acme', title: 'AI Engineer', status: 'applied', url: 'https://jobs.example.com/1', applied_at: '2026-12-08', note: 'Referral',
+    })
+    expect(manualApplicationBody(draft({ status: 'saved' }), pdf())).toEqual({ company: 'Acme', title: 'AI Engineer', status: 'saved', pdf: pdf() })
+  })
+
+  test('sends a body the server accepts', async () => {
+    expect((await post('/api/applications', manualApplicationBody(draft(), pdf()))).res.status).toBe(200)
+  })
+
+  test('reads the existing application id from a 409 only', () => {
+    expect(existingApplicationId(new WebApiError(409, 'duplicate', { existing_application_id: 7 }))).toBe(7)
+    expect(existingApplicationId(new WebApiError(400, 'bad', { existing_application_id: 7 }))).toBeNull()
+    expect(existingApplicationId(new Error('network'))).toBeNull()
+  })
+})
+
+describe('documents and URL-less postings in the UI', () => {
+  test('a null URL is never linkable', () => {
+    expect(safeUrl(null)).toBe(false)
+    expect(safeUrl('https://jobs.example.com/1')).toBe(true)
+  })
+
+  test('jobDescriptionOf finds the job description, and the paths name the routes', async () => {
+    const id = await withPdf()
+    const row = ((await get('/api/applications')).body as { documents: ApplicationDocument[] }[])[0]!
+    expect(jobDescriptionOf(row)).toMatchObject({ kind: 'job_description', exists: true })
+    expect(jobDescriptionOf({ documents: [] })).toBeNull()
+    expect((await fetch(`${dash.url}${jobDescriptionPath(id)}`)).status).toBe(200)
+    expect((await post(revealJobDescriptionPath(id))).res.status).toBe(200)
+  })
 })
 
 test('revealCommand selects the file on macOS and Windows and opens its folder on Linux', () => {

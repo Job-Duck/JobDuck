@@ -14,12 +14,14 @@ import { StatusBadge } from '@/components/status-badge'
 import { useFlash } from '@/hooks/use-flash'
 import { POLL_MS, isVisible } from '@/hooks/use-visible-poll'
 import { type SaveResult, deleteJSON, errorMessage, fetchJSON, isConflict, patchJSON, postJSON } from '@/lib/api'
+import { jobDescriptionOf } from '@/lib/documents'
 import { postingPay, safeUrl } from '@/lib/format'
 import {
   type DialogScope, type StatusEntry, groupTimeline, isTimelineGroup, statusRequest, timelineLabel, undoableEntryId,
 } from '@/lib/status-entries'
 import type { ApplicationEvent, ApplicationRow, Stage, StageTypes } from '@/lib/types'
 import { AddStageForm } from '@/views/applications/add-stage-form'
+import { JobDescriptionSection } from '@/views/applications/job-description-section'
 import { PAY_FIELDS, type PayKey, PaySection } from '@/views/applications/pay-section'
 import { StageCard } from '@/views/applications/stage-card'
 import { StatusActionsMenu } from '@/views/applications/status-actions-menu'
@@ -214,6 +216,7 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
 
   const app = detail?.application.id === id ? detail.application : null
   const undoable = detail ? undoableEntryId(detail.events) : null
+  const jobDescription = app ? jobDescriptionOf(app) : null
 
   return (
     <Sheet open={id !== null} onOpenChange={(open) => { if (!open) onClose() }}>
@@ -270,6 +273,13 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
                 <p className="text-xs text-muted-foreground">Closed. To reopen it, Undo its latest entry in the Timeline.</p>
               )}
             </section>
+            {jobDescription && (
+              <JobDescriptionSection
+                applicationId={app.id}
+                document={jobDescription}
+                onMissing={() => void enqueue(() => load(app.id, 'poll')).catch(() => undefined)}
+              />
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="f-note">Note</Label>
               <Textarea

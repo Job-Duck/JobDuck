@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import {
-  AlertCircleIcon, CircleHelpIcon, ClipboardListIcon, EyeIcon, EyeOffIcon, KanbanIcon, ListIcon, Rows2Icon, Rows4Icon, SearchIcon, XCircleIcon,
+  AlertCircleIcon, ClipboardListIcon, EyeIcon, EyeOffIcon, KanbanIcon, ListIcon, PlusIcon, Rows2Icon, Rows4Icon, SearchIcon, XCircleIcon,
 } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
 import { OnboardingBanner } from '@/components/onboarding-banner'
@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useFlash } from '@/hooks/use-flash'
 import { useRefreshOnActive } from '@/hooks/use-refresh-on-active'
@@ -23,6 +22,7 @@ import { statusLabel } from '@/lib/format'
 import { BULK_TARGETS, type DialogScope, type StatusEntry, statusRequest } from '@/lib/status-entries'
 import { SCHEDULE_PATH } from '@/lib/schedule'
 import type { ApplicationRow, FollowUps, Outcome, ScheduleStatus, StageTypes, Summary } from '@/lib/types'
+import { AddApplicationDialog } from '@/views/applications/add-application-dialog'
 import { ApplicationBoard } from '@/views/applications/application-board'
 import { ApplicationList } from '@/views/applications/application-list'
 import { ApplicationSheet } from '@/views/applications/application-sheet'
@@ -124,6 +124,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
   const [bulkBusy, setBulkBusy] = useState(false)
   const [types, setTypes] = useState<StageTypes | null>(null)
   const [dialog, setDialog] = useState<{ request: StatusDialogRequest; rows: ApplicationRow[] } | null>(null)
+  const [adding, setAdding] = useState(false)
 
   useEffect(() => {
     fetchJSON<StageTypes>('/api/stage-types').then(setTypes).catch((error: unknown) => flash(errorMessage(error), true))
@@ -214,6 +215,18 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
     await refresh()
   }
 
+  const openCreated = async (id: number) => {
+    setAdding(false)
+    flash('Application added.')
+    await refresh()
+    setSelected(id)
+  }
+
+  const openExisting = (id: number) => {
+    setAdding(false)
+    setSelected(id)
+  }
+
   const resetFilters = () => {
     setFilter('')
     setSearch('')
@@ -275,7 +288,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
     if (rows.length === 0) {
       return (
         <EmptyState>
-          {filter || q ? 'No applications match the current filters.' : 'No applications yet. Ask your agent to save or apply to a posting.'}
+          {filter || q ? 'No applications match the current filters.' : 'No applications yet. Click Add Application, or ask your agent to save or apply to a posting.'}
         </EmptyState>
       )
     }
@@ -395,16 +408,10 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
             List
           </ToggleGroupItem>
         </ToggleGroup>
-        <Tooltip>
-          <TooltipTrigger
-            render={<Button type="button" variant="ghost" size="icon" aria-label="How to add an application" />}
-          >
-            <CircleHelpIcon aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">
-            To add an application, ask your agent, e.g. “I applied to &lt;job URL&gt;”. It records it and fills in the posting's details.
-          </TooltipContent>
-        </Tooltip>
+        <Button type="button" size="sm" onClick={() => setAdding(true)}>
+          <PlusIcon data-icon="inline-start" aria-hidden />
+          Add Application
+        </Button>
       </div>
 
       {failed && (
@@ -457,6 +464,8 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
       />
 
       <StatusDialog request={dialog?.request ?? null} types={types} onClose={() => setDialog(null)} onSubmit={submitStatus} />
+
+      <AddApplicationDialog open={adding} onClose={() => setAdding(false)} onCreated={openCreated} onOpenExisting={openExisting} />
 
       <ApplicationSheet id={selected} terminal={terminal} onClose={close} onChanged={refresh} />
     </div>

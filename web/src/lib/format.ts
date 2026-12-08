@@ -16,7 +16,8 @@ export function postingPay(posting: Pick<ApplicationRow, 'posting_pay_min' | 'po
   return `Posting pay: ${[range, currency, per].filter(Boolean).join(' ')}`
 }
 
-export function safeUrl(url: string): boolean {
+export function safeUrl(url: string | null): url is string {
+  if (url === null) return false
   try {
     return ['http:', 'https:'].includes(new URL(url).protocol)
   } catch {
