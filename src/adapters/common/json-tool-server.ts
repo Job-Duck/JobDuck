@@ -1,4 +1,5 @@
-import { readText } from './files'
+import type { FileChange } from '../host-adapter'
+import { applyChanges, planChange, readText } from './files'
 import type { McpServerEntry } from './tool-server'
 
 export function readJsonObject(path: string): Record<string, unknown> {
@@ -18,6 +19,21 @@ export function mergeMcpServersJson(path: string, name: string, server: McpServe
     ? (existing as Record<string, unknown>)
     : {}
   return `${JSON.stringify({ ...config, mcpServers: { ...servers, [name]: server } }, null, 2)}\n`
+}
+
+/** The config text with the named server removed, or null when it holds no such server. */
+export function removeMcpServerJson(path: string, name: string): string | null {
+  if (!hasJsonMcpServer(path, name)) return null
+  const config = readJsonObject(path)
+  const servers = Object.fromEntries(
+    Object.entries(config.mcpServers as Record<string, unknown>).filter(([key]) => key !== name),
+  )
+  return `${JSON.stringify({ ...config, mcpServers: servers }, null, 2)}\n`
+}
+
+export function unregisterJsonMcpServer(path: string, name: string, dryRun: boolean): FileChange[] {
+  const after = removeMcpServerJson(path, name)
+  return applyChanges([after === null ? null : planChange(path, after)], dryRun)
 }
 
 export function hasJsonMcpServer(path: string, name: string): boolean {

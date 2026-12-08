@@ -8,6 +8,7 @@ import { runMcp } from './commands/mcp'
 import { runProfileExport, runProfileImport } from './commands/profile'
 import { runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatus } from './commands/schedule'
 import { CHANNELS, type Channel, runUpgrade } from './commands/upgrade'
+import { runUninstall } from './commands/uninstall'
 import { SCHEDULE_MODES } from '../engine/db/scheduled-runs'
 import { FALLBACK_HOST_ID, HOST_DIRECTORY, HOST_IDS } from '../adapters/registry'
 import { provideHostDirectory } from '../engine/common/host-directory'
@@ -159,6 +160,14 @@ program
   .option('--check', 'print the current and latest versions without downloading')
   .action(async (version: string | undefined, opts: { channel?: Channel; check?: boolean }) => {
     process.exitCode = await runUpgrade({ version, channel: opts.channel, check: opts.check })
+  })
+
+program
+  .command('uninstall')
+  .description('Remove this branch or local build: its binary, its tool-server entry and its store copy (never the real store)')
+  .option(WORKSPACE_OPTION, 'Job Duck workspace whose host configs hold the tool-server entry', process.cwd())
+  .action((opts: { workspace: string }) => {
+    process.exitCode = runUninstall({ workspace: opts.workspace })
   })
 
 program.parseAsync(process.argv).catch((error: unknown) => {

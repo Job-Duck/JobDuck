@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { agentsPointer } from '../common/agents-file'
 import { applyChanges, planChange, readText } from '../common/files'
-import { hasJsonMcpServer, mergeMcpServersJson } from '../common/json-tool-server'
+import { hasJsonMcpServer, mergeMcpServersJson, unregisterJsonMcpServer } from '../common/json-tool-server'
 import { onPath } from '../common/path-lookup'
 import { skillPointers } from '../common/skills'
 import { contextBinary, mcpServer, toolServerName } from '../common/tool-server'
@@ -42,6 +42,7 @@ export const claudeCode: HostAdapter<'claude'> = {
         claudeMdPointer(ctx),
         ...skillPointers(join(ctx.workspace, '.claude', 'skills'), homeLabel(ctx), CLAUDE_MODELS),
       ], ctx.dryRun),
+    unregister: (ctx) => unregisterJsonMcpServer(mcpJson(ctx), toolServerName(contextBinary(ctx)), ctx.dryRun),
   },
   models: CLAUDE_MODELS,
   capabilities: ['browse', 'mail', 'headless', 'ask'],

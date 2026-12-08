@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { agentsPointer } from '../common/agents-file'
 import { applyChanges, planChange } from '../common/files'
-import { hasJsonMcpServer, mergeMcpServersJson } from '../common/json-tool-server'
+import { hasJsonMcpServer, mergeMcpServersJson, unregisterJsonMcpServer } from '../common/json-tool-server'
 import { onPath } from '../common/path-lookup'
 import { contextBinary, mcpServer, toolServerName } from '../common/tool-server'
 import { isWorkspaceLocal, userHomeOf } from '../common/workspace'
@@ -31,6 +31,7 @@ export const gemini: HostAdapter<'gemini'> = {
         agentsPointer(ctx),
         geminiMdPointer(ctx),
       ], ctx.dryRun),
+    unregister: (ctx) => unregisterJsonMcpServer(settingsJson(ctx), toolServerName(contextBinary(ctx)), ctx.dryRun),
   },
   models: null,
   capabilities: ['headless'],

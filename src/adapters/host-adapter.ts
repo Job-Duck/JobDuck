@@ -113,6 +113,8 @@ export interface HostInstall {
   configPath(ctx: HostContext): string
   isRegistered(ctx: HostContext): boolean
   register(ctx: HostContext): FileChange[]
+  /** Removes only the tool-server entry named for ctx's binary; every other entry stays. */
+  unregister(ctx: HostContext): FileChange[]
 }
 
 export interface UserStep {

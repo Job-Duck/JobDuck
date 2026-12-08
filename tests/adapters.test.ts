@@ -10,7 +10,7 @@ import {
 } from '../src/adapters/claude-code'
 import { TOOL_SERVER_NAME, toolServerCommand, toolServerName } from '../src/adapters/common/tool-server'
 import { BINARY_NAME_ENV, binaryIdentity } from '../src/engine/common/binary'
-import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
+import { CODEX_TRUST_NOTE, codex, mergeCodexConfig, removeCodexServer } from '../src/adapters/codex'
 import { mergeAgentsMd } from '../src/adapters/common/agents-file'
 import { unifiedDiff } from '../src/adapters/common/diff'
 import { skillFrontMatter } from '../src/adapters/common/skills'
@@ -180,6 +180,33 @@ test('jobduck-dev registers its own tool server beside jobduck in every host, an
   )
 })
 
+test('unregister removes only the entry named for its binary in every host, and is a no-op when it is absent', () => {
+  const branch: HostContext = { ...ctx, binary: binaryIdentity(join(box.root, 'bin', 'jobduck-feat-x'), {}) }
+  for (const host of [claudeCode, codex, gemini]) {
+    host.install.register({ ...ctx, dryRun: false })
+    const stableOnly = readFileSync(host.install.configPath(ctx), 'utf8')
+    host.install.register({ ...branch, dryRun: false })
+    expect(host.install.unregister(branch)).toHaveLength(1)
+    expect(host.install.isRegistered(branch)).toBe(true)
+    expect(host.install.unregister({ ...branch, dryRun: false })).toHaveLength(1)
+    expect(host.install.isRegistered(branch)).toBe(false)
+    expect(host.install.isRegistered(ctx)).toBe(true)
+    expect(readFileSync(host.install.configPath(ctx), 'utf8')).toBe(stableOnly)
+    expect(host.install.unregister({ ...branch, dryRun: false })).toEqual([])
+  }
+})
+
+test('removing a Codex server keeps the rest of the file as written, comments included', () => {
+  const other = '# my settings\nmodel = "o3"\n\n[mcp_servers.other]\ncommand = "other"\n'
+  const branchBlock = '[mcp_servers.jobduck-feat-x]\ncommand = "jobduck-feat-x"\nargs = ["mcp"]\n'
+  expect(removeCodexServer(`${other}\n${branchBlock}`, 'jobduck-feat-x')).toBe(other)
+  const otherTable = '[mcp_servers.other]\ncommand = "other"\n'
+  expect(removeCodexServer(`${branchBlock}\n${otherTable}`, 'jobduck-feat-x')).toBe(otherTable)
+  expect(removeCodexServer(branchBlock, 'jobduck-feat-x')).toBe('')
+  expect(removeCodexServer(other, 'jobduck-feat-x')).toBeNull()
+  expect(removeCodexServer(null, 'jobduck-feat-x')).toBeNull()
+})
+
 test('a binary name with a dot is quoted as a Codex table key and found again', () => {
   const entry = toolServerCommand(binaryIdentity('/opt/jobduck-v1.2', {}))
   const after = mergeCodexConfig(null, entry, 'jobduck-v1.2')
@@ -247,7 +274,7 @@ test('Codex gets the AGENTS.md block, since Codex reads AGENTS.md itself', () =>
 })
 
 const ALL_CAPABILITIES: Capability[] = ['browse', 'mail', 'headless', 'ask']
-const INSTALL_PARTS = ['configPath', 'isRegistered', 'register']
+const INSTALL_PARTS = ['configPath', 'isRegistered', 'register', 'unregister']
 
 test('every adapter provides the six parts of the contract', () => {
   for (const adapter of allAdapters()) {

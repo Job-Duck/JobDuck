@@ -5,7 +5,7 @@ import { ScheduleSettings, readStoredPermissions, writePermissions } from '../..
 import { type Db, openDb } from '../../engine/db/client'
 import { type ScheduledRun, lastRun, lastSuccessfulRun } from '../../engine/db/scheduled-runs'
 import { adapterById } from '../../adapters/registry'
-import { NoHomeError, dbPath, discoverHome, permissionsPath, resolveWorkspace } from '../../engine/common/paths'
+import { NoHomeError, discoverHome, permissionsPath, resolveWorkspace, storePath } from '../../engine/common/paths'
 import {
   CRONTAB_LIST, type JobCommand, type JobKind, type JobPlan, type JobSpec, type PlatformState, SYSTEMD_PROBE, readCrontab,
   type SchedulePlatform, crontabLine, currentCrontabLine, installPlan, jobName, launchAgentPath, launchdPlist, nextRunAt,
@@ -304,8 +304,8 @@ function jobState(ctx: Context, schedule: EffectiveSchedule): ScheduleStatus['jo
 
 /** Reads the database read-only, or null when there is none yet; a failing read throws. */
 function readDb<T>(home: string, read: (db: Db) => T | undefined): T | null {
-  if (!existsSync(dbPath(home))) return null
-  const db = openDb(dbPath(home), { readonly: true })
+  if (!existsSync(storePath(home))) return null
+  const db = openDb(storePath(home), { readonly: true })
   try {
     return read(db) ?? null
   } finally {
@@ -363,7 +363,7 @@ export async function runScheduleRun(options: RunOptions = {}): Promise<number> 
       const now = ctx.now()
       const last = readLastSuccess(ctx.home, now.toISOString())
       ctx.out(summaryLine(settings))
-      ctx.out(`Would record a scheduled_runs row in ${dbPath(ctx.home)} and run in ${ctx.workspace} with JOBDUCK_HOME=${ctx.home}:`)
+      ctx.out(`Would record a scheduled_runs row in ${storePath(ctx.home)} and run in ${ctx.workspace} with JOBDUCK_HOME=${ctx.home}:`)
       const command = (prompt: string) => adapterById(settings.host).headless.command({ prompt }).argv.map(word).join(' ')
       ctx.out(command(schedulePrompt('find_only', last, now)))
       if (settings.mode === 'apply') {

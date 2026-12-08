@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { parse, stringify } from 'smol-toml'
 import { agentsPointer } from '../common/agents-file'
 import { applyChanges, planChange, readText } from '../common/files'
@@ -43,21 +44,37 @@ function isCurrent(server: Table | undefined, entry: McpServerEntry): boolean {
     asTable(server.env)?.JOBDUCK_HOME === entry.env?.JOBDUCK_HOME
 }
 
-function textualMerge(before: string, name: string, entry: McpServerEntry): string {
-  const lines = before.split('\n')
+function serverLines(lines: string[], name: string): { start: number; end: number } | undefined {
   const key = escapeRegExp(name)
   const header = new RegExp(`^\\s*\\[\\s*mcp_servers\\s*\\.\\s*(?:${key}|"${key}")\\s*\\]\\s*(#.*)?$`)
   const start = lines.findIndex((line) => header.test(line))
-  if (start === -1) {
-    const trimmed = before.replace(/\n*$/, '')
-    return trimmed === '' ? block(name, entry) : `${trimmed}\n\n${block(name, entry)}`
-  }
+  if (start === -1) return undefined
   let end = start + 1
   while (end < lines.length && !/^\s*\[/.test(lines[end]!)) end++
   while (end > start + 1 && lines[end - 1]!.trim() === '') end--
-  const tail = lines.slice(end).join('\n')
-  return [...lines.slice(0, start), block(name, entry).replace(/\n$/, ''), ...(tail === '' ? [''] : ['', tail.replace(/^\n+/, '')])]
+  return { start, end }
+}
+
+function textualMerge(before: string, name: string, entry: McpServerEntry): string {
+  const lines = before.split('\n')
+  const range = serverLines(lines, name)
+  if (range === undefined) {
+    const trimmed = before.replace(/\n*$/, '')
+    return trimmed === '' ? block(name, entry) : `${trimmed}\n\n${block(name, entry)}`
+  }
+  const tail = lines.slice(range.end).join('\n')
+  return [...lines.slice(0, range.start), block(name, entry).replace(/\n$/, ''), ...(tail === '' ? [''] : ['', tail.replace(/^\n+/, '')])]
     .join('\n')
+}
+
+function textualRemove(before: string, name: string): string | undefined {
+  const lines = before.split('\n')
+  const range = serverLines(lines, name)
+  if (range === undefined) return undefined
+  const head = lines.slice(0, range.start).join('\n').replace(/\n*$/, '')
+  const tail = lines.slice(range.end).join('\n').replace(/^\n+/, '')
+  if (head === '') return tail
+  return tail === '' ? `${head}\n` : `${head}\n\n${tail}`
 }
 
 function tryParse(text: string): Table | undefined {
@@ -81,6 +98,22 @@ export function mergeCodexConfig(
   return `${stringify({ ...config, mcp_servers: { ...servers, [name]: entry } })}\n`
 }
 
+const plain = (table: Table): unknown => JSON.parse(JSON.stringify(table))
+const sameData = (a: Table, b: Table) => isDeepStrictEqual(plain(a), plain(b))
+
+/** The config text without the named server, or null when it holds no such server. */
+export function removeCodexServer(before: string | null, name: string): string | null {
+  const config = tryParse(before ?? '')
+  if (config === undefined || registeredServer(config, name) === undefined) return null
+  const { mcp_servers: registered, ...rest } = config
+  const servers = Object.fromEntries(Object.entries(asTable(registered)!).filter(([key]) => key !== name))
+  const expected = Object.keys(servers).length === 0 ? rest : { ...rest, mcp_servers: servers }
+  const removed = textualRemove(before!, name)
+  const reparsed = removed === undefined ? undefined : tryParse(removed)
+  if (reparsed !== undefined && sameData(reparsed, expected)) return removed!
+  return `${stringify(expected)}\n`
+}
+
 export const codex: HostAdapter<'codex'> = {
   id: 'codex',
   label: 'Codex CLI',
@@ -97,6 +130,10 @@ export const codex: HostAdapter<'codex'> = {
         agentsPointer(ctx),
         ...skillPointers(join(ctx.workspace, '.agents', 'skills'), homeLabel(ctx), null),
       ], ctx.dryRun),
+    unregister: (ctx) => {
+      const after = removeCodexServer(readText(codexConfigPath(ctx)), toolServerName(contextBinary(ctx)))
+      return applyChanges([after === null ? null : planChange(codexConfigPath(ctx), after)], ctx.dryRun)
+    },
   },
   models: null,
   capabilities: ['headless'],
