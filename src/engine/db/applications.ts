@@ -96,6 +96,8 @@ export interface CreateApplicationInput {
   note?: string
   extracted?: unknown
   closedBy?: string
+  /** One creation event straight to the status, instead of a saved event followed by the move. */
+  singleEvent?: boolean
 }
 
 export interface SetStatusOptions {
@@ -167,8 +169,12 @@ export function createApplication(db: Db, input: CreateApplicationInput): Applic
         RETURNING *`),
       input.postingId, note, toJson(input.extracted), now, now)
     if (!saved) throw new Error('createApplication returned no row')
-    insertEvent(db, saved.id, null, 'saved', source, status === 'saved' ? note : null, undefined, now)
-    if (status === 'saved') return saved
+    if (status === 'saved') {
+      insertEvent(db, saved.id, null, 'saved', source, note, undefined, now)
+      return saved
+    }
+    const single = input.singleEvent === true
+    if (!single) insertEvent(db, saved.id, null, 'saved', source, null, undefined, now)
     const row = one<Application>(db.prepare(`UPDATE applications
         SET status = ?, pending_reason = ?, applied_at = ?, closed_at = ?, closed_by = ?
         WHERE id = ?
@@ -176,7 +182,8 @@ export function createApplication(db: Db, input: CreateApplicationInput): Applic
       status, pendingReason, isUnsubmitted(status) ? null : (input.appliedAt ?? now),
       terminal ? now : null, terminal ? (input.closedBy ?? source) : null, saved.id)
     if (!row) throw new Error(`application ${saved.id} not found`)
-    insertEvent(db, row.id, 'saved', status, source, note, undefined, now)
+    const occurredAt = single && !isUnsubmitted(status) ? input.appliedAt : undefined
+    insertEvent(db, row.id, single ? null : 'saved', status, source, note, undefined, now, occurredAt)
     return row
   })
 }

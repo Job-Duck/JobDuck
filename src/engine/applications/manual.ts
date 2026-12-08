@@ -56,7 +56,7 @@ export function createManualApplication(db: Db, input: ManualApplicationInput): 
     const live = known ? getLiveApplicationForPosting(db, known.id) : undefined
     if (url !== null && live) throw new DuplicateApplicationError(url, live.id)
     const posting = upsertPosting(db, { source: 'manual', url, title, company })
-    const application = createApplication(db, { postingId: posting.id, status: input.status, source: 'dashboard', appliedAt, note })
+    const application = createApplication(db, { postingId: posting.id, status: input.status, source: 'dashboard', appliedAt, note, singleEvent: true })
     const row = getApplicationWithPosting(db, application.id)
     if (!row) throw new Error(`application ${application.id} not found`)
     return row

@@ -56,8 +56,15 @@ describe('createManualApplication', () => {
     expect(row.note).toBe('Referred by a friend')
     const posting = getPosting(db, row.posting_id)!
     expect(posting).toMatchObject({ source: 'manual', url: null, url_key: null, resolved_at: null, description: null })
-    expect(listEvents(db, row.id).map((event) => [event.to_status, event.source])).toEqual([['saved', 'dashboard'], ['applied', 'dashboard']])
+    expect(listEvents(db, row.id)).toMatchObject([
+      { from_status: null, to_status: 'applied', source: 'dashboard', occurred_at: '2026-11-30', note: 'Referred by a friend' },
+    ])
     expect(network).toEqual([])
+  })
+
+  test('an add with status saved records one saved creation event', () => {
+    const row = createManualApplication(db, { company: 'Acme', title: 'Engineer', status: 'saved' })
+    expect(listEvents(db, row.id)).toMatchObject([{ from_status: null, to_status: 'saved', source: 'dashboard' }])
   })
 
   test('two applications without a URL get two postings', () => {
