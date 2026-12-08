@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { BasicsStep, type WizardStores } from '@/views/welcome/basics-step'
 import { CommonStep } from '@/views/welcome/common-step'
 import { DoneStep } from '@/views/welcome/done-step'
+import { progressSegments, WIZARD_CARET } from '@/views/welcome/progress-segments'
 import { ModulesStep } from '@/views/welcome/modules-step'
 import { QuizStep } from '@/views/welcome/quiz-step'
 import { TargetsStep } from '@/views/welcome/targets-step'
@@ -62,11 +63,15 @@ function Progress({ step, skipped, onBack }: { step: number; skipped: readonly n
       <p className="text-center text-[11px] font-medium tracking-widest text-muted-foreground uppercase" aria-live="polite">
         {WIZARD_STEPS[step]}
       </p>
-      <div className="flex justify-center gap-1.5">
-        {WIZARD_STEPS.map((name, index) => {
-          if (skipped.includes(index)) return null
-          const segment = cn('h-0.5 rounded-full transition-all duration-500', index <= step ? 'w-14 bg-foreground' : 'w-10 bg-border')
-          if (index >= step) return <div key={name} aria-hidden="true" className={segment} />
+      <div className="flex items-center justify-center gap-1.5">
+        {progressSegments(step, skipped).map(({ name, index, state, className }) => {
+          if (state !== 'finished') {
+            return (
+              <div key={name} aria-hidden="true" className="flex items-center py-2">
+                <span className={className} />
+              </div>
+            )
+          }
           return (
             <button
               key={name}
@@ -75,7 +80,7 @@ function Progress({ step, skipped, onBack }: { step: number; skipped: readonly n
               onClick={() => onBack(index)}
               className="group flex cursor-pointer items-center py-2 outline-none"
             >
-              <span className={cn(segment, 'block group-hover:bg-muted-foreground group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background')} />
+              <span className={cn(className, 'group-hover:bg-muted-foreground group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background')} />
             </button>
           )
         })}
@@ -289,7 +294,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-background p-6">
+    <div className={cn('relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-background p-6', WIZARD_CARET)}>
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,var(--muted)_0%,transparent_60%)] opacity-60"
