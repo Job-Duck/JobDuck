@@ -56,7 +56,7 @@ export function TargetsStep({ targets, onChange, onSkip, onContinue }: TargetsSt
           <TagInput
             id="wizard-target_titles"
             value={targets.target_titles}
-            placeholder="e.g. Software Engineer"
+            placeholder="e.g. Software Engineer, Product Manager"
             onChange={(target_titles) => onChange({ ...targets, target_titles })}
           />
         </div>
