@@ -60,11 +60,11 @@ Each binary updates itself on its own channel, and its `init` registers the tool
 
 ## 5. An upgrade is safe
 
-**`jobduck upgrade` checks the download against `SHA256SUMS` and replaces the binary.**
+**`jobduck upgrade` checks the download against `SHA256SUMS`, replaces the binary and restarts a running dashboard. The first command after it refreshes `<home>/skills/`, and the store migrates when it is next opened.**
 
-Planned (issue: Side-by-side binaries per channel): it also snapshots the store and runs the migrations, as [DATA.md](../architecture/DATA.md) section 8 says, and has the adapter reinstall the skills and the tool server.
+Planned (issue: Side-by-side binaries per channel): upgrade itself snapshots the store and runs the migrations, as [DATA.md](../architecture/DATA.md) section 8 says, and has the adapter reinstall the skills, the host's skill pointers and the tool server.
 
-- **Example.** Planned, as above: after an upgrade, the workspace's skills match the binary's prompts exactly.
+- **Example.** A new version changes the apply skill. Today the first command after the upgrade rewrites `<home>/skills/apply.md`; planned, the upgrade does it and the host's pointer with it.
 - **Edge case.** Planned, as above: the user edited an installed skill by hand. The upgrade shows the difference and asks before replacing it.
 
 ## 6. Release notes are written for users

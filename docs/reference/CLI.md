@@ -25,7 +25,7 @@ flowchart LR
 | `jobduck schedule remove` | Removes it |
 | `jobduck schedule status` | Shows whether it is installed, when it runs next and how the last run ended |
 | `jobduck schedule run` | Runs the scheduled work once, now |
-| `jobduck upgrade [version]` | Installs a newer build, migrates the store and reinstalls the skills |
+| `jobduck upgrade [version]` | Installs a newer build of this binary: [RELEASE.md](../contributing/RELEASE.md) section 5 |
 
 Planned (issue: Make the first-time setup comprehensive): `profile export` and `profile import`.
 
@@ -99,7 +99,7 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 | `[version]` | A specific version. Without it, the newest on this binary's channel |
 | `--channel <stable\|rc\|dev>` | Switches the channel, then upgrades |
 
-- **Example.** `jobduck upgrade` checks the download's checksum and replaces the binary. Planned (issue: Side-by-side binaries per channel): it also snapshots and migrates the store ([DATA.md](../architecture/DATA.md) section 8), reinstalls the skills and runs the doctor.
+- **Example.** `jobduck upgrade` checks the download's checksum, replaces the binary and restarts a running dashboard. Planned (issue: Side-by-side binaries per channel): it also snapshots and migrates the store ([DATA.md](../architecture/DATA.md) section 8), reinstalls the skills and runs the doctor.
 - **Edge case.** The newest build is already installed. The command says so and changes nothing.
 
 Planned (issue: Side-by-side binaries per channel): `--channel` installs that channel's binary beside this one instead of replacing it, `--branch <name>` installs a branch's build as `jobduck-<branch>`, `jobduck-<branch> uninstall` removes that binary, its tool-server entry and its copy of the store, and `bun run install:local` builds the checkout and installs it as `jobduck-local`. The names are in [RELEASE.md](../contributing/RELEASE.md) section 1.
