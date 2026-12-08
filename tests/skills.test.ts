@@ -311,7 +311,7 @@ test('find and apply recognise the scheduled run prompts and carry the unattende
 
 test('find holds one strictness table and drops only clearly wrong levels, listing a years gap under Gaps', () => {
   const find = read('find')
-  expect(find).toContain('`years_experience`, `match_strictness`; `summary`, `experience`, `projects` and `skills` for fit')
+  expect(find).toContain('`years_experience`, `match_strictness`; `summary`, `career_dna`, `experience`, `projects` and `skills` for fit')
   expect(find.match(/^\s*\| `match_strictness` \|/gm)).toHaveLength(1)
   expect(find).toContain('| `strict` | 0 years | all |')
   expect(find).toContain('| `balanced` | 3 years | 2/3 |')
