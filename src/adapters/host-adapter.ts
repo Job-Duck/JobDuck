@@ -1,3 +1,4 @@
+import type { BinaryIdentity } from '../engine/common/binary'
 import type { McpServerEntry } from './common/tool-server'
 
 export interface HostContext {
@@ -6,6 +7,7 @@ export interface HostContext {
   userHome?: string
   pathEnv?: string
   dryRun: boolean
+  binary?: BinaryIdentity
 }
 
 export interface FileChange {

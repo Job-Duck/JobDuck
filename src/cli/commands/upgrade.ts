@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
+import { type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
 import { HTTP_CLIENT_ERROR_MIN, HTTP_REDIRECT_MIN } from '../../engine/common/http-status'
 import { EXECUTABLE_FILE_MODE, PACKAGE_VERSION, discoverHome } from '../../engine/common/paths'
 import type { FetchLike } from '../../engine/common/fetch'
@@ -23,6 +24,7 @@ export interface UpgradeOptions {
   check?: boolean
   fetch?: FetchLike
   execPath?: string
+  binary?: BinaryIdentity
   platform?: NodeJS.Platform
   arch?: string
   restartDashboard?: () => Promise<DashboardRecord | null>
@@ -81,6 +83,10 @@ export function channelOf(version: string): Channel {
   const pre = parseVersion(version)?.pre ?? []
   if (pre[0] === 'dev') return 'dev'
   return pre.length ? 'rc' : 'stable'
+}
+
+export function binaryChannel(identity: BinaryIdentity, installed: string): Channel {
+  return identity.kind === 'rc' || identity.kind === 'dev' ? identity.kind : channelOf(installed)
 }
 
 export function assetName(platform: NodeJS.Platform, arch: string): string {
@@ -210,7 +216,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<number> 
 
   try {
     if (options.version && options.channel) throw new UpgradeError('give a version or --channel, not both')
-    const current = channelOf(installed)
+    const current = binaryChannel(options.binary ?? binaryIdentity(), installed)
     const channel = options.channel ?? current
     const { release, version: target } = await findRelease(fetch, options.version, channel, userAgent)
     if (options.check) {

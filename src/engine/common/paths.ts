@@ -3,10 +3,13 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import pkg from '../../../package.json'
 import { SKILLS, TEMPLATES } from './assets'
+import { binaryIdentity, opensStoreCopy } from './binary'
+import { copyStoreOnce } from './store-copy'
 
 export const HOME_DIR = '.jobduck'
 export const DB_FILE = 'jobduck.db'
 export const BACKUPS_DIR = 'backups'
+export const COPIES_DIR = 'copies'
 export const PERMISSIONS_FILE = 'permissions.toml'
 export const SKILLS_DIR = 'skills'
 export const SKILLS_VERSION_FILE = '.version'
@@ -60,7 +63,16 @@ export function resolveWorkspace(start: string, userHome = homedir()): string {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) ? holder : folder
 }
 
-export const dbPath = (home = jobduckHome()) => join(home, DB_FILE)
+export function storePath(home = jobduckHome(), identity = binaryIdentity()): string {
+  return opensStoreCopy(identity) ? join(home, COPIES_DIR, `${identity.suffix}.db`) : join(home, DB_FILE)
+}
+
+export function dbPath(home = jobduckHome(), identity = binaryIdentity()): string {
+  const path = storePath(home, identity)
+  if (opensStoreCopy(identity)) copyStoreOnce(join(home, DB_FILE), path)
+  return path
+}
+
 export const permissionsPath = (home = jobduckHome()) => join(home, PERMISSIONS_FILE)
 export const installedSkillsPath = (home = jobduckHome()) => join(home, SKILLS_DIR)
 export const dashboardStatePath = (home = jobduckHome()) => join(home, DASHBOARD_STATE_FILE)

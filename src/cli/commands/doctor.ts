@@ -12,6 +12,7 @@ import {
   HOME_DIR, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome, installedSkillsPath, permissionsPath,
   resolveWorkspace, skillNames,
 } from '../../engine/common/paths'
+import { type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
 import { workspaceLine } from './init'
 
 export interface Check {
@@ -26,19 +27,19 @@ export interface DoctorOptions {
   workspace?: string
   userHome?: string
   pathEnv?: string
+  binary?: BinaryIdentity
   out?: (line: string) => void
 }
 
-const EXECUTABLES = ['jobduck', 'jobduck.exe']
 const ANY_EXECUTE_BITS = 0o111
 const PERMISSION_BITS = 0o777
 const NON_PRIVATE_DIR_BITS = PERMISSION_BITS & ~PRIVATE_DIR_MODE
 const OCTAL_RADIX = 8
 export const TODO_HEADING = 'For you to do:'
 
-function findOnPath(pathEnv: string): string | undefined {
+function findOnPath(pathEnv: string, binary: string): string | undefined {
   for (const dir of pathEnv.split(delimiter).filter(Boolean)) {
-    for (const name of EXECUTABLES) {
+    for (const name of [binary, `${binary}.exe`]) {
       const candidate = join(dir, name)
       if (!existsSync(candidate)) continue
       const stat = statSync(candidate)
@@ -65,10 +66,11 @@ export function runDoctor(options: DoctorOptions = {}): number {
 
   checks.push({ name: 'runtime', ok: true, detail: `jobduck ${PACKAGE_VERSION} on bun ${Bun.version}` })
 
-  const onPath = findOnPath(options.pathEnv ?? process.env.PATH ?? '')
+  const binary = (options.binary ?? binaryIdentity()).name
+  const onPath = findOnPath(options.pathEnv ?? process.env.PATH ?? '', binary)
   checks.push(onPath
-    ? { name: 'path', ok: true, detail: `jobduck found at ${onPath}` }
-    : { name: 'path', ok: false, detail: 'not on PATH; hosts start the MCP server with `jobduck mcp`' })
+    ? { name: 'path', ok: true, detail: `${binary} found at ${onPath}` }
+    : { name: 'path', ok: false, detail: `not on PATH; hosts start the MCP server with \`${binary} mcp\`` })
 
   if (home === undefined) {
     checks.push({ name: 'home', ok: false, detail: new NoHomeError(workspace).message })

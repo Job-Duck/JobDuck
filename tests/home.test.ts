@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
-import { type Json, type Sandbox, sandbox, snapshot } from './helpers'
+import { type Json, type Sandbox, migratedDb, sandbox, snapshot } from './helpers'
+import { openDb } from '../src/engine/db/client'
+import { migrate } from '../src/engine/db/migrate'
+import { BINARY_NAME_ENV, binaryIdentity } from '../src/engine/common/binary'
 import { runDashboard } from '../src/cli/commands/dashboard'
 import { runDoctor } from '../src/cli/commands/doctor'
 import { DEDICATED_TIP, chooseHome, runInit } from '../src/cli/commands/init'
@@ -11,12 +15,14 @@ import { TEMPLATES } from '../src/engine/common/assets'
 import { claudeCode } from '../src/adapters/claude-code'
 import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
 import { mergeAgentsMd } from '../src/adapters/common/agents-file'
-import { MCP_SERVER, mcpServer } from '../src/adapters/common/tool-server'
+import { mcpServer, toolServerCommand } from '../src/adapters/common/tool-server'
 import { homeLabel, isWorkspaceLocal } from '../src/adapters/common/workspace'
 import { gemini } from '../src/adapters/gemini'
 import type { HostContext } from '../src/adapters/host-adapter'
 import { allAdapters } from '../src/adapters/registry'
-import { NoHomeError, findHome, jobduckHome, resolveWorkspace } from '../src/engine/common/paths'
+import {
+  COPIES_DIR, DB_FILE, NoHomeError, dbPath, findHome, jobduckHome, resolveWorkspace, storePath,
+} from '../src/engine/common/paths'
 
 let box: Sandbox
 let lines: string[]
@@ -143,7 +149,7 @@ test('init in a dedicated folder keeps the home and every host config in the wor
   expect(lines).toContain('Job Duck home: .jobduck')
   expect(lines).toContain(CODEX_TRUST_NOTE)
 
-  const server = { ...MCP_SERVER, env: { JOBDUCK_HOME: home } }
+  const server = { ...toolServerCommand(), env: { JOBDUCK_HOME: home } }
   expect(JSON.parse(readFileSync(join(box.workspace, '.mcp.json'), 'utf8')).mcpServers.jobduck).toEqual(server)
   expect(JSON.parse(readFileSync(join(box.workspace, '.gemini', 'settings.json'), 'utf8')).mcpServers.jobduck).toEqual(server)
   const toml = parse(readFileSync(join(box.workspace, '.codex', 'config.toml'), 'utf8')) as Record<string, Json>
@@ -182,7 +188,7 @@ test('a JOBDUCK_HOME outside the workspace keeps the global host configs, with t
   expect(readFileSync(join(box.userHome, '.codex', 'config.toml'), 'utf8'))
     .toBe(`[mcp_servers.jobduck]\ncommand = "jobduck"\nargs = ["mcp"]\nenv = { JOBDUCK_HOME = ${JSON.stringify(home)} }\n`)
   expect(JSON.parse(readFileSync(join(box.userHome, '.gemini', 'settings.json'), 'utf8')).mcpServers.jobduck)
-    .toEqual({ ...MCP_SERVER, env: { JOBDUCK_HOME: home } })
+    .toEqual({ ...toolServerCommand(), env: { JOBDUCK_HOME: home } })
   expect(lines).not.toContain(CODEX_TRUST_NOTE)
   expect(readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')).toBe(mergeAgentsMd(null, homeLabel(ctxFor(box.workspace, home))))
 })
@@ -196,13 +202,13 @@ test('every host entry carries JOBDUCK_HOME for every home', () => {
   ]
   for (const home of homes) {
     const ctx = ctxFor(box.workspace, home)
-    expect(mcpServer(ctx)).toEqual({ ...MCP_SERVER, env: { JOBDUCK_HOME: home } })
+    expect(mcpServer(ctx)).toEqual({ ...toolServerCommand(), env: { JOBDUCK_HOME: home } })
     for (const host of allAdapters()) {
       const change = host.install.register(ctx).find((candidate) => candidate.path === host.install.configPath(ctx))!
       const entry = host.id === 'codex'
         ? (parse(change.after) as Record<string, Json>).mcp_servers.jobduck
         : JSON.parse(change.after).mcpServers.jobduck
-      expect(entry).toEqual({ ...MCP_SERVER, env: { JOBDUCK_HOME: home } })
+      expect(entry).toEqual({ ...toolServerCommand(), env: { JOBDUCK_HOME: home } })
     }
   }
 
@@ -214,11 +220,11 @@ test('every host entry carries JOBDUCK_HOME for every home', () => {
 })
 
 test('Codex rewrites a jobduck table whose JOBDUCK_HOME is stale and keeps a current one', () => {
-  const entry = { ...MCP_SERVER, env: { JOBDUCK_HOME: '/srv/a' } }
+  const entry = { ...toolServerCommand(), env: { JOBDUCK_HOME: '/srv/a' } }
   const after = mergeCodexConfig('model = "o3"\n', entry)
   expect(after).toBe('model = "o3"\n\n[mcp_servers.jobduck]\ncommand = "jobduck"\nargs = ["mcp"]\nenv = { JOBDUCK_HOME = "/srv/a" }\n')
   expect(mergeCodexConfig(after, entry)).toBe(after)
-  expect(mergeCodexConfig(after, { ...MCP_SERVER, env: { JOBDUCK_HOME: '/srv/b' } })).toContain('JOBDUCK_HOME = "/srv/b"')
+  expect(mergeCodexConfig(after, { ...toolServerCommand(), env: { JOBDUCK_HOME: '/srv/b' } })).toContain('JOBDUCK_HOME = "/srv/b"')
   expect(mergeCodexConfig(after)).toBe('model = "o3"\n\n[mcp_servers.jobduck]\ncommand = "jobduck"\nargs = ["mcp"]\n')
 })
 
@@ -331,3 +337,122 @@ test('mcp without a home exits 1 with the message on stderr and nothing on stdou
   expect(result.stderr).toContain('No Job Duck home in ')
   expect(result.stderr).toContain('run jobduck init in a dedicated folder, or set JOBDUCK_HOME')
 }, 20_000)
+
+const storeFiles = (home: string) => Object.fromEntries(readdirSync(home)
+  .filter((name) => name.startsWith(DB_FILE) && !name.endsWith('-shm'))
+  .map((name) => [name, createHash('sha256').update(readFileSync(join(home, name))).digest('hex')]))
+
+function realStore(home: string, company: string): void {
+  const db = migratedDb(home)
+  db.exec('CREATE TABLE IF NOT EXISTS probe (company TEXT)')
+  db.prepare('INSERT INTO probe VALUES (?)').run(company)
+  db.close()
+}
+
+const probe = (path: string) => {
+  const db = openDb(path, { readonly: true })
+  try {
+    return (db.prepare('SELECT company FROM probe ORDER BY rowid').all() as { company: string }[]).map((row) => row.company)
+  } finally {
+    db.close()
+  }
+}
+
+const identityOf = (name: string) => binaryIdentity(join(box.root, 'bin', name), {})
+
+test('jobduck, jobduck-rc and jobduck-dev open the real store', () => {
+  realStore(box.home, 'Acme')
+  for (const name of ['jobduck', 'jobduck-rc', 'jobduck-dev']) {
+    expect(storePath(box.home, identityOf(name))).toBe(join(box.home, DB_FILE))
+    expect(dbPath(box.home, identityOf(name))).toBe(join(box.home, DB_FILE))
+  }
+  expect(existsSync(join(box.home, COPIES_DIR))).toBe(false)
+})
+
+test('jobduck-local and jobduck-<branch> open a copy made from the real store and never write the real one', () => {
+  realStore(box.home, 'Acme')
+  const writer = openDb(join(box.home, DB_FILE))
+  writer.prepare('INSERT INTO probe VALUES (?)').run('Globex')
+  const before = storeFiles(box.home)
+
+  for (const [name, suffix] of [['jobduck-local', 'local'], ['jobduck-feat-dark-mode', 'feat-dark-mode']] as const) {
+    const identity = identityOf(name)
+    const copy = join(box.home, COPIES_DIR, `${suffix}.db`)
+    expect(storePath(box.home, identity)).toBe(copy)
+    expect(existsSync(copy)).toBe(false)
+    expect(dbPath(box.home, identity)).toBe(copy)
+    expect(probe(copy)).toEqual(['Acme', 'Globex'])
+    if (process.platform !== 'win32') expect(statSync(copy).mode & 0o777).toBe(0o600)
+
+    const db = openDb(dbPath(box.home, identity))
+    migrate(db)
+    db.prepare('INSERT INTO probe VALUES (?)').run(`${suffix} only`)
+    db.close()
+    expect(probe(dbPath(box.home, identity))).toEqual(['Acme', 'Globex', `${suffix} only`])
+  }
+  expect(storeFiles(box.home)).toEqual(before)
+  writer.close()
+
+  expect(readdirSync(join(box.home, COPIES_DIR)).filter((name) => name.endsWith('.db')).sort()).toEqual(['feat-dark-mode.db', 'local.db'])
+  expect(probe(join(box.home, DB_FILE))).toEqual(['Acme', 'Globex'])
+})
+
+test('a copy is made once: later opens keep the copy\'s own changes', () => {
+  realStore(box.home, 'Acme')
+  const identity = identityOf('jobduck-feat-x')
+  const copy = dbPath(box.home, identity)
+  const db = openDb(copy)
+  db.exec('DELETE FROM probe')
+  db.close()
+  realStore(box.home, 'Initech')
+  expect(dbPath(box.home, identity)).toBe(copy)
+  expect(probe(copy)).toEqual([])
+})
+
+test('a branch build in a home without a real store copies nothing and creates no real store', () => {
+  mkdirSync(box.home, { recursive: true })
+  const copy = dbPath(box.home, identityOf('jobduck-local'))
+  expect(existsSync(copy)).toBe(false)
+  mkdirSync(join(box.home, COPIES_DIR))
+  const db = openDb(copy)
+  migrate(db)
+  db.close()
+  expect(existsSync(join(box.home, DB_FILE))).toBe(false)
+})
+
+test('init as a branch build plans and makes the copy, registers its own tool server and leaves the real store as it was', async () => {
+  const home = join(box.workspace, '.jobduck')
+  realStore(home, 'Acme')
+  const before = storeFiles(home)
+  process.env[BINARY_NAME_ENV] = 'jobduck-feat-x'
+  try {
+    expect(await runInit({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', dryRun: true, out, hosts: ['claude'] })).toBe(0)
+    expect(lines.join('\n')).toContain(`copy .jobduck/${DB_FILE} to .jobduck/${COPIES_DIR}/feat-x.db`)
+    expect(existsSync(join(home, COPIES_DIR))).toBe(false)
+    expect(await runInit({
+      workspace: box.workspace, userHome: box.userHome, pathEnv: '', isTTY: false, yes: true, out, hosts: ['claude', 'codex', 'gemini'],
+    })).toBe(0)
+  } finally {
+    delete process.env[BINARY_NAME_ENV]
+  }
+  expect(probe(join(home, COPIES_DIR, 'feat-x.db'))).toEqual(['Acme'])
+  expect(storeFiles(home)).toEqual(before)
+  const server = { command: 'jobduck-feat-x', args: ['mcp'], env: { JOBDUCK_HOME: home } }
+  expect(JSON.parse(readFileSync(join(box.workspace, '.mcp.json'), 'utf8')).mcpServers).toEqual({ 'jobduck-feat-x': server })
+  expect(JSON.parse(readFileSync(join(box.workspace, '.gemini', 'settings.json'), 'utf8')).mcpServers).toEqual({ 'jobduck-feat-x': server })
+  const toml = parse(readFileSync(join(box.workspace, '.codex', 'config.toml'), 'utf8')) as Record<string, Json>
+  expect(toml.mcp_servers).toEqual({ 'jobduck-feat-x': server })
+})
+
+test('doctor looks for the running binary\'s own name on PATH', () => {
+  const bin = join(box.root, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'jobduck'), '', { mode: 0o755 })
+  const pathCheck = (name: string) => {
+    lines = []
+    runDoctor({ workspace: box.workspace, userHome: box.userHome, pathEnv: bin, json: true, binary: identityOf(name), out })
+    return (JSON.parse(lines.join('\n')).checks as { name: string; ok: boolean; detail: string }[]).find((c) => c.name === 'path')!
+  }
+  expect(pathCheck('jobduck')).toEqual({ name: 'path', ok: true, detail: `jobduck found at ${join(bin, 'jobduck')}` })
+  expect(pathCheck('jobduck-dev')).toEqual({ name: 'path', ok: false, detail: 'not on PATH; hosts start the MCP server with `jobduck-dev mcp`' })
+})

@@ -8,7 +8,8 @@ import {
   BROWSER_SITE_PERMISSION_STEP, CLAUDE_BINARY, CLAUDE_CHROME, CLAUDE_COST_CAP_SUBTYPE, CLAUDE_FILE_TOOLS, CLAUDE_FLAGS,
   CLAUDE_ISOLATED_SETTING_SOURCES, CLAUDE_MODELS, CLAUDE_TURN_LIMIT_SUBTYPE, claudeCode,
 } from '../src/adapters/claude-code'
-import { TOOL_SERVER_NAME } from '../src/adapters/common/tool-server'
+import { TOOL_SERVER_NAME, toolServerCommand, toolServerName } from '../src/adapters/common/tool-server'
+import { BINARY_NAME_ENV, binaryIdentity } from '../src/engine/common/binary'
 import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
 import { mergeAgentsMd } from '../src/adapters/common/agents-file'
 import { unifiedDiff } from '../src/adapters/common/diff'
@@ -30,7 +31,9 @@ let entry: { command: string; args: string[]; env: { JOBDUCK_HOME: string } }
 let tomlEntry: string
 beforeEach(() => {
   box = sandbox()
-  ctx = { workspace: box.workspace, home: join(box.userHome, 'search', '.jobduck'), userHome: box.userHome, pathEnv: '', dryRun: true }
+  ctx = { workspace: box.workspace, home: join(box.userHome, 'search', '.jobduck'), userHome: box.userHome, pathEnv: '', dryRun: true,
+    binary: binaryIdentity(join(box.root, 'bin', 'jobduck'), {}),
+  }
   entry = { command: 'jobduck', args: ['mcp'], env: { JOBDUCK_HOME: ctx.home } }
   tomlEntry = `[mcp_servers.jobduck]\ncommand = "jobduck"\nargs = ["mcp"]\nenv = { JOBDUCK_HOME = ${JSON.stringify(ctx.home)} }\n`
 })
@@ -153,6 +156,52 @@ test('Codex creates a config when none exists', () => {
   const changes = codex.install.register(ctx)
   expect(changes[0]!.before).toBeNull()
   expect(changes[0]!.after).toBe(tomlEntry)
+})
+
+test('jobduck-dev registers its own tool server beside jobduck in every host, and jobduck\'s entry stays as today', () => {
+  const dev: HostContext = { ...ctx, binary: binaryIdentity(join(box.root, 'bin', 'jobduck-dev'), {}) }
+  const devEntry = { command: 'jobduck-dev', args: ['mcp'], env: { JOBDUCK_HOME: ctx.home } }
+  const servers = (host: typeof claudeCode | typeof codex | typeof gemini) => {
+    const text = readFileSync(host.install.configPath(ctx), 'utf8')
+    return host.id === 'codex' ? (parse(text) as Record<string, Json>).mcp_servers : JSON.parse(text).mcpServers
+  }
+  for (const host of [claudeCode, codex, gemini]) {
+    host.install.register({ ...ctx, dryRun: false })
+    expect(host.install.isRegistered(dev)).toBe(false)
+    host.install.register({ ...dev, dryRun: false })
+    expect(host.install.isRegistered(dev)).toBe(true)
+    expect(host.install.isRegistered(ctx)).toBe(true)
+    expect(servers(host)).toEqual({ jobduck: entry, 'jobduck-dev': devEntry })
+    expect(host.install.register(dev)).toEqual([])
+    expect(host.install.register(ctx)).toEqual([])
+  }
+  expect(readFileSync(codex.install.configPath(ctx), 'utf8')).toBe(
+    `${tomlEntry}\n[mcp_servers.jobduck-dev]\ncommand = "jobduck-dev"\nargs = ["mcp"]\nenv = { JOBDUCK_HOME = ${JSON.stringify(ctx.home)} }\n`,
+  )
+})
+
+test('a binary name with a dot is quoted as a Codex table key and found again', () => {
+  const entry = toolServerCommand(binaryIdentity('/opt/jobduck-v1.2', {}))
+  const after = mergeCodexConfig(null, entry, 'jobduck-v1.2')
+  expect(after).toBe('[mcp_servers."jobduck-v1.2"]\ncommand = "jobduck-v1.2"\nargs = ["mcp"]\n')
+  expect(mergeCodexConfig(after, entry, 'jobduck-v1.2')).toBe(after)
+})
+
+test('the binary identity comes from the executable name, an override, or jobduck when run from source', () => {
+  const at = (name: string) => binaryIdentity(join(box.root, 'bin', name), {})
+  expect(at('jobduck')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
+  expect(at('jobduck.exe')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
+  expect(at('jobduck-rc')).toEqual({ name: 'jobduck-rc', kind: 'rc', suffix: 'rc' })
+  expect(at('jobduck-dev.EXE')).toEqual({ name: 'jobduck-dev', kind: 'dev', suffix: 'dev' })
+  expect(at('jobduck-local')).toEqual({ name: 'jobduck-local', kind: 'local', suffix: 'local' })
+  expect(at('jobduck-feat-dark-mode')).toEqual({ name: 'jobduck-feat-dark-mode', kind: 'branch', suffix: 'feat-dark-mode' })
+  expect(at('bun')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
+  expect(at('jobduck-')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
+  expect(binaryIdentity(join(box.root, 'bin', 'bun'), { [BINARY_NAME_ENV]: 'jobduck-dev' }).kind).toBe('dev')
+  expect(binaryIdentity(join(box.root, 'bin', 'jobduck-dev'), { [BINARY_NAME_ENV]: '' }).kind).toBe('dev')
+  expect(() => binaryIdentity(join(box.root, 'bin', 'bun'), { [BINARY_NAME_ENV]: 'jobduck-../x' })).toThrow(BINARY_NAME_ENV)
+  expect(toolServerCommand(at('jobduck'))).toEqual({ command: 'jobduck', args: ['mcp'] })
+  expect(toolServerName(at('jobduck-rc'))).toBe('jobduck-rc')
 })
 
 test('Gemini dry run merges settings.json and adds GEMINI.md', () => {

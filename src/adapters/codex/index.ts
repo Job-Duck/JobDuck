@@ -5,7 +5,7 @@ import { agentsPointer } from '../common/agents-file'
 import { applyChanges, planChange, readText } from '../common/files'
 import { onPath } from '../common/path-lookup'
 import { skillPointers } from '../common/skills'
-import { MCP_SERVER, type McpServerEntry, mcpServer } from '../common/tool-server'
+import { type McpServerEntry, contextBinary, mcpServer, toolServerCommand, toolServerName } from '../common/tool-server'
 import { homeLabel, isWorkspaceLocal, userHomeOf } from '../common/workspace'
 import type { HostAdapter, HostContext } from '../host-adapter'
 
@@ -15,9 +15,12 @@ const globalConfigToml = (ctx: HostContext) => join(userHomeOf(ctx), '.codex', '
 const codexConfigPath = (ctx: HostContext) =>
   isWorkspaceLocal(ctx) ? join(ctx.workspace, '.codex', 'config.toml') : globalConfigToml(ctx)
 
-function block(entry: McpServerEntry): string {
+const tableKey = (name: string) => (/^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name))
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+function block(name: string, entry: McpServerEntry): string {
   const lines = [
-    '[mcp_servers.jobduck]',
+    `[mcp_servers.${tableKey(name)}]`,
     `command = ${JSON.stringify(entry.command)}`,
     `args = [${entry.args.map((arg) => JSON.stringify(arg)).join(', ')}]`,
   ]
@@ -30,8 +33,8 @@ type Table = Record<string, unknown>
 const asTable = (value: unknown): Table | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Table) : undefined
 
-function registeredServer(config: Table): Table | undefined {
-  return asTable(asTable(config.mcp_servers)?.jobduck)
+function registeredServer(config: Table, name: string): Table | undefined {
+  return asTable(asTable(config.mcp_servers)?.[name])
 }
 
 function isCurrent(server: Table | undefined, entry: McpServerEntry): boolean {
@@ -40,19 +43,20 @@ function isCurrent(server: Table | undefined, entry: McpServerEntry): boolean {
     asTable(server.env)?.JOBDUCK_HOME === entry.env?.JOBDUCK_HOME
 }
 
-function textualMerge(before: string, entry: McpServerEntry): string {
+function textualMerge(before: string, name: string, entry: McpServerEntry): string {
   const lines = before.split('\n')
-  const header = /^\s*\[\s*mcp_servers\s*\.\s*(?:jobduck|"jobduck")\s*\]\s*(#.*)?$/
+  const key = escapeRegExp(name)
+  const header = new RegExp(`^\\s*\\[\\s*mcp_servers\\s*\\.\\s*(?:${key}|"${key}")\\s*\\]\\s*(#.*)?$`)
   const start = lines.findIndex((line) => header.test(line))
   if (start === -1) {
     const trimmed = before.replace(/\n*$/, '')
-    return trimmed === '' ? block(entry) : `${trimmed}\n\n${block(entry)}`
+    return trimmed === '' ? block(name, entry) : `${trimmed}\n\n${block(name, entry)}`
   }
   let end = start + 1
   while (end < lines.length && !/^\s*\[/.test(lines[end]!)) end++
   while (end > start + 1 && lines[end - 1]!.trim() === '') end--
   const tail = lines.slice(end).join('\n')
-  return [...lines.slice(0, start), block(entry).replace(/\n$/, ''), ...(tail === '' ? [''] : ['', tail.replace(/^\n+/, '')])]
+  return [...lines.slice(0, start), block(name, entry).replace(/\n$/, ''), ...(tail === '' ? [''] : ['', tail.replace(/^\n+/, '')])]
     .join('\n')
 }
 
@@ -64,15 +68,17 @@ function tryParse(text: string): Table | undefined {
   }
 }
 
-export function mergeCodexConfig(before: string | null, entry: McpServerEntry = MCP_SERVER): string {
+export function mergeCodexConfig(
+  before: string | null, entry: McpServerEntry = toolServerCommand(), name: string = toolServerName(),
+): string {
   const text = before ?? ''
   const config = parse(text) as Table
-  if (isCurrent(registeredServer(config), entry)) return text
-  const merged = textualMerge(text, entry)
+  if (isCurrent(registeredServer(config, name), entry)) return text
+  const merged = textualMerge(text, name, entry)
   const reparsed = tryParse(merged)
-  if (reparsed && isCurrent(registeredServer(reparsed), entry)) return merged
+  if (reparsed && isCurrent(registeredServer(reparsed, name), entry)) return merged
   const servers = asTable(config.mcp_servers) ?? {}
-  return `${stringify({ ...config, mcp_servers: { ...servers, jobduck: entry } })}\n`
+  return `${stringify({ ...config, mcp_servers: { ...servers, [name]: entry } })}\n`
 }
 
 export const codex: HostAdapter<'codex'> = {
@@ -83,11 +89,11 @@ export const codex: HostAdapter<'codex'> = {
     configPath: codexConfigPath,
     isRegistered: (ctx) => {
       const config = tryParse(readText(codexConfigPath(ctx)) ?? '')
-      return config !== undefined && registeredServer(config) !== undefined
+      return config !== undefined && registeredServer(config, toolServerName(contextBinary(ctx))) !== undefined
     },
     register: (ctx) =>
       applyChanges([
-        planChange(codexConfigPath(ctx), mergeCodexConfig(readText(codexConfigPath(ctx)), mcpServer(ctx))),
+        planChange(codexConfigPath(ctx), mergeCodexConfig(readText(codexConfigPath(ctx)), mcpServer(ctx), toolServerName(contextBinary(ctx)))),
         agentsPointer(ctx),
         ...skillPointers(join(ctx.workspace, '.agents', 'skills'), homeLabel(ctx), null),
       ], ctx.dryRun),

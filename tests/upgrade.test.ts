@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEV_TAG, RELEASE_REPO, assetName, channelOf, compareVersions, runUpgrade } from '../src/cli/commands/upgrade'
 import type { FetchLike } from '../src/engine/common/fetch'
+import { binaryIdentity } from '../src/engine/common/binary'
 
 const CURRENT_VERSION = '0.1.1'
 const NEW_VERSION = '9.9.9'
@@ -57,7 +58,7 @@ function github(options: GithubOptions = {}): FetchLike {
 }
 
 const run = (fetch: FetchLike, extra: Parameters<typeof runUpgrade>[0] = {}) => runUpgrade({
-  fetch, execPath, currentVersion: CURRENT_VERSION, platform: 'darwin', arch: 'arm64', out: (line) => { lines.push(line) }, err: (line) => { errors.push(line) },
+  fetch, execPath, binary: binaryIdentity(execPath, {}), currentVersion: CURRENT_VERSION, platform: 'darwin', arch: 'arm64', out: (line) => { lines.push(line) }, err: (line) => { errors.push(line) },
   restartDashboard: async () => { restarts++; return null }, ...extra,
 })
 
@@ -157,6 +158,30 @@ test('the channel follows the installed version', () => {
   expect(channelOf('0.1.1')).toBe('stable')
   expect(channelOf('0.2.0-rc.1')).toBe('rc')
   expect(channelOf('0.1.2-dev.7+abc1234')).toBe('dev')
+})
+
+test('jobduck-rc and jobduck-dev look on their own channel, jobduck on its installed version\'s', async () => {
+  const dev = { ...release(DEV_TAG), name: '9.9.9-dev.4.gh12' }
+  const api = (url: string) => url.endsWith(DEV_TAG) ? dev : url.endsWith('latest') ? release() : [release('v9.9.9-rc.2')]
+  const checkAs = async (name: string, currentVersion = CURRENT_VERSION) => {
+    lines = []
+    expect(await run(github({ api }), { check: true, currentVersion, binary: binaryIdentity(join(dir, name), {}) })).toBe(0)
+    return lines.at(-1)
+  }
+  expect(await checkAs('jobduck-rc')).toBe('channel rc')
+  expect(await checkAs('jobduck-dev')).toBe('channel dev')
+  expect(await checkAs('jobduck-dev.exe')).toBe('channel dev')
+  expect(await checkAs('jobduck-rc', '0.1.2-dev.7.gh3')).toBe('channel rc')
+  expect(await checkAs('jobduck')).toBe('channel stable')
+  expect(await checkAs('jobduck', '0.2.0-rc.1')).toBe('channel rc')
+  expect(await checkAs('jobduck', '0.1.2-dev.7.gh3')).toBe('channel dev')
+})
+
+test('jobduck-dev upgrades from dev-latest without --channel', async () => {
+  const dev = { ...release(DEV_TAG), name: '9.9.9-dev.4.gh12' }
+  expect(await run(github({ api: () => dev }), { binary: binaryIdentity(join(dir, 'jobduck-dev'), {}) })).toBe(0)
+  expect(calls[0]!.url).toBe(`https://api.github.com/repos/${RELEASE_REPO}/releases/tags/${DEV_TAG}`)
+  expect(lines).toEqual([`upgraded ${CURRENT_VERSION} -> 9.9.9-dev.4.gh12`])
 })
 
 test('the rc channel picks the highest stable or rc release, skipping drafts and dev builds', async () => {
