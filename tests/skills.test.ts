@@ -309,6 +309,14 @@ test('find and apply recognise the scheduled run prompts and carry the unattende
   ]) expect(unattended).toContain(phrase)
 })
 
+test("find's career criterion weighs career_dna as a soft preference that never drops a posting", () => {
+  const find = read('find')
+  const rubric = find.slice(find.indexOf('4. **Fit rubric.**'), find.indexOf('5. **Shortlist.**'))
+  expect(rubric).toContain('fit `career_dna`')
+  expect(rubric).toContain('An `Any` answer or a `balanced` slider is no preference')
+  expect(rubric).toContain('`career_dna` only moves this score, never drops a posting')
+})
+
 test('find holds one strictness table and drops only clearly wrong levels, listing a years gap under Gaps', () => {
   const find = read('find')
   expect(find).toContain('`years_experience`, `match_strictness`; `summary`, `career_dna`, `experience`, `projects` and `skills` for fit')
