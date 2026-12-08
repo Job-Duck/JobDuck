@@ -1,8 +1,10 @@
 ---
-name: track
+name: jobduck-track
 description: Show and update the user's job applications. Use when the user says "show my applications", "what's my pipeline", "mark <company> as rejected", "I heard back from <company>", or "open the dashboard".
-modules: [track]
-model: small
+compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
+metadata:
+  modules: "track"
+  model: small
 ---
 
 # Track applications

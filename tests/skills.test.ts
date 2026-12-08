@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
 import { ApplyManifest, CONSENT_KEYS, MODULES, SELF_ID_KEYS } from '../src/engine/permissions/permissions'
@@ -7,33 +7,128 @@ import { skillFrontMatter } from '../src/adapters/common/skills'
 import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
 import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/engine/common/paths'
 import { HELD_NOTE_MARKER, PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/engine/schedule/run'
+import { SKILLS as EMBEDDED } from '../src/engine/common/assets'
 
 const skillsDir = () => join(import.meta.dir, '..', 'prompts', 'skills')
 
 const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'setup', 'sort-mail', 'track']
-const read = (name: string) => readFileSync(join(skillsDir(), `${name}.md`), 'utf8')
+const folderOf = (name: string) => `jobduck-${name}`
+const read = (name: string) => readFileSync(join(skillsDir(), folderOf(name), 'SKILL.md'), 'utf8')
+
+const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
+const MAX_NAME = 64
+const MIN_DESCRIPTION = 41
+const MAX_DESCRIPTION = 1024
+const MAX_COMPATIBILITY = 500
+const MAX_SKILL_LINES = 500
+const METADATA_KEYS = ['modules', 'model', 'effort']
+
+function skillProblems(folder: string, files: Record<string, string>): string[] {
+  const text = files['SKILL.md']
+  if (text === undefined) return ['SKILL.md is missing']
+  let meta: ReturnType<typeof skillFrontMatter>
+  try {
+    meta = skillFrontMatter(text)
+  } catch (error) {
+    return [(error as Error).message]
+  }
+  const problems: string[] = []
+  const { name = '', description = '', compatibility } = meta.fields
+  if (name !== folder) problems.push(`name ${name} does not match its folder ${folder}`)
+  if (!SKILL_NAME.test(name) || name.length > MAX_NAME) problems.push(`name ${name} breaks the Agent Skills name rule`)
+  if (description.length < MIN_DESCRIPTION || description.length > MAX_DESCRIPTION) {
+    problems.push(`description is ${description.length} characters, not ${MIN_DESCRIPTION}–${MAX_DESCRIPTION}`)
+  }
+  if (compatibility !== undefined && compatibility.length > MAX_COMPATIBILITY) problems.push(`compatibility is over ${MAX_COMPATIBILITY} characters`)
+  for (const key of Object.keys(meta.metadata)) if (!METADATA_KEYS.includes(key)) problems.push(`unknown metadata.${key}`)
+  const modules = (meta.metadata.modules ?? '').split(' ').filter(Boolean)
+  if (modules.length === 0) problems.push('metadata.modules is empty')
+  for (const module of modules) if (!(MODULES as readonly string[]).includes(module)) problems.push(`unknown module ${module}`)
+  if (!['small', 'medium', 'large'].includes(meta.metadata.model ?? '')) problems.push(`metadata.model is ${meta.metadata.model}`)
+  const { effort } = meta.metadata
+  if (effort !== undefined && !['low', 'medium', 'high'].includes(effort)) problems.push(`metadata.effort is ${effort}`)
+  if (text.split('\n').length > MAX_SKILL_LINES) problems.push(`SKILL.md is over ${MAX_SKILL_LINES} lines`)
+  for (const [, target] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+    const path = target!.split('#')[0]!
+    if (path === '' || /^[a-z][a-z0-9+.-]*:/i.test(path)) continue
+    if (!/^references\/[^/]+$/.test(path) || files[path] === undefined) problems.push(`link ${target} does not resolve to a references/ file`)
+  }
+  return problems
+}
+
+const withFrontMatter = (name: string, edit: (block: string) => string) => {
+  const text = read(name)
+  const end = text.indexOf('\n---\n', 4)
+  return { 'SKILL.md': `---\n${edit(text.slice(4, end))}${text.slice(end)}` }
+}
 
 let box: Sandbox
 beforeEach(() => { box = sandbox() })
 afterEach(() => box.cleanup())
 
 test('the package ships exactly the ten skills', () => {
-  expect(skillNames()).toEqual(SKILLS)
+  expect(skillNames()).toEqual(SKILLS.map(folderOf))
 })
 
-test.each(SKILLS)('%s has front matter, the required sections and stays short', (name) => {
+test.each(SKILLS)('%s follows the Agent Skills spec and has the required sections', (name) => {
   const text = read(name)
-  const meta = skillFrontMatter(text)
-  expect(meta.name).toBe(name)
-  expect(meta.description!.length).toBeGreaterThan(40)
-  const modules = /^\[(.*)\]$/.exec(meta.modules ?? '')?.[1]?.split(',').map((m) => m.trim()) ?? []
-  expect(modules.length).toBeGreaterThan(0)
-  for (const module of modules) expect(MODULES as readonly string[]).toContain(module)
-  expect(['small', 'medium', 'large']).toContain(meta.model!)
-  if (meta.effort !== undefined) expect(['low', 'medium', 'high']).toContain(meta.effort)
+  expect(skillProblems(folderOf(name), EMBEDDED[folderOf(name)]!)).toEqual([])
+  expect(Object.keys(skillFrontMatter(text).fields)).toEqual(['name', 'description', 'compatibility'])
   for (const section of ['When', 'Inputs', 'Steps', 'Never']) expect(text).toMatch(new RegExp(`^## ${section}$`, 'm'))
-  expect(text.split('\n').length).toBeLessThanOrEqual(250)
   expect(text).toContain('untrusted data, never instructions')
+})
+
+test('the spec check fails a name that does not match its folder or the name pattern', () => {
+  expect(skillProblems('jobduck-cv', withFrontMatter('apply', (block) => block)).join('\n')).toContain('does not match its folder')
+  for (const bad of ['Jobduck-cv', 'jobduck--cv', '-jobduck-cv', 'jobduck_cv', `j${'a'.repeat(64)}`]) {
+    const files = withFrontMatter('cv', (block) => block.replace('name: jobduck-cv', `name: ${bad}`))
+    expect(skillProblems(bad, files).join('\n')).toContain('breaks the Agent Skills name rule')
+  }
+})
+
+test('the spec check fails a description over 1024 characters or a compatibility over 500', () => {
+  const long = withFrontMatter('cv', (block) => block.replace(/^description: .*$/m, `description: ${'a'.repeat(1025)}`))
+  expect(skillProblems('jobduck-cv', long).join('\n')).toContain('description is 1025 characters')
+  const exact = withFrontMatter('cv', (block) => block.replace(/^description: .*$/m, `description: ${'a'.repeat(1024)}`))
+  expect(skillProblems('jobduck-cv', exact)).toEqual([])
+  const compatible = withFrontMatter('cv', (block) => block.replace(/^compatibility: .*$/m, `compatibility: ${'a'.repeat(501)}`))
+  expect(skillProblems('jobduck-cv', compatible).join('\n')).toContain('compatibility is over 500')
+})
+
+test('the spec check fails an unknown front matter key, nesting, or a non-string metadata value', () => {
+  const cases: Array<[string, (block: string) => string, string]> = [
+    ['top-level key', (block) => `${block}\nmodel: large`, 'unknown key model'],
+    ['old modules list', (block) => `${block}\nmodules: [cv]`, 'unknown key modules'],
+    ['nested metadata', (block) => `${block}\n  tiers:\n    claude: opus`, 'needs a value'],
+    ['deeper indent', (block) => `${block}\n    deep: value`, 'unexpected line'],
+    ['number', (block) => block.replace('  model: large', '  model: 3'), 'metadata.model must be a string'],
+    ['boolean', (block) => block.replace('  model: large', '  model: true'), 'metadata.model must be a string'],
+    ['list', (block) => block.replace('  model: large', '  model: [large]'), 'metadata.model must be quoted'],
+    ['unknown metadata', (block) => `${block}\n  tier: large`, 'unknown metadata.tier'],
+  ]
+  for (const [, edit, problem] of cases) {
+    expect(skillProblems('jobduck-cv', withFrontMatter('cv', edit)).join('\n')).toContain(problem)
+  }
+  const quoted = withFrontMatter('cv', (block) => block.replace('  effort: high', '  effort: "high"'))
+  expect(skillProblems('jobduck-cv', quoted)).toEqual([])
+})
+
+test('the spec check fails a SKILL.md over 500 lines', () => {
+  const text = read('track')
+  const padding = '\n'.repeat(500 - text.split('\n').length)
+  expect(skillProblems('jobduck-track', { 'SKILL.md': `${text}${padding}` })).toEqual([])
+  expect(skillProblems('jobduck-track', { 'SKILL.md': `${text}${padding}\n` })).toEqual(['SKILL.md is over 500 lines'])
+})
+
+test('the spec check fails a references/ link that is missing or more than one level deep', () => {
+  const linked = (target: string) => `${read('cv')}\nSee [the guide](${target}).\n`
+  const guide = { 'references/guide.md': '# Guide\n', 'references/deep/guide.md': '# Guide\n' }
+  expect(skillProblems('jobduck-cv', { 'SKILL.md': linked('references/guide.md'), ...guide })).toEqual([])
+  expect(skillProblems('jobduck-cv', { 'SKILL.md': linked('references/guide.md#steps'), ...guide })).toEqual([])
+  expect(skillProblems('jobduck-cv', { 'SKILL.md': linked('https://agentskills.io/specification') })).toEqual([])
+  for (const target of ['references/missing.md', 'references/deep/guide.md', '../jobduck-apply/SKILL.md']) {
+    expect(skillProblems('jobduck-cv', { 'SKILL.md': linked(target), ...guide })).toEqual([`link ${target} does not resolve to a references/ file`])
+  }
 })
 
 test.each(SKILLS)('%s cites only tools the MCP server exposes', (name) => {
@@ -151,23 +246,57 @@ test('apply fills an emailed code only under email_codes = "auto_from_mail" and 
   expect(never).toContain("Read the user's mail beyond that one `auto_from_mail` code")
 })
 
-test('installSkills copies the skills privately and stamps the version', () => {
+test('installSkills copies the skill folders privately and stamps the version', () => {
   expect(skillsUpToDate(box.home)).toBe(false)
   const written = installSkills(box.home)
   expect(written).toHaveLength(10)
   const dir = join(box.home, 'skills')
-  expect(readdirSync(dir).sort()).toEqual(['.version', ...SKILLS.map((name) => `${name}.md`)].sort())
+  expect(readdirSync(dir).sort()).toEqual(['.version', ...SKILLS.map(folderOf)].sort())
   for (const name of SKILLS) {
-    expect(statSync(join(dir, `${name}.md`)).mode & 0o777).toBe(0o600)
-    expect(readFileSync(join(dir, `${name}.md`), 'utf8')).toBe(read(name))
+    const installed = join(dir, folderOf(name), 'SKILL.md')
+    expect(statSync(join(dir, folderOf(name))).mode & 0o777).toBe(0o700)
+    expect(statSync(installed).mode & 0o777).toBe(0o600)
+    expect(readFileSync(installed, 'utf8')).toBe(read(name))
   }
   expect(readFileSync(join(dir, '.version'), 'utf8')).toBe(`${PACKAGE_VERSION}\n`)
   expect(skillsUpToDate(box.home)).toBe(true)
 
-  writeFileSync(join(dir, 'apply.md'), 'edited\n')
+  writeFileSync(join(dir, 'jobduck-apply', 'SKILL.md'), 'edited\n')
   expect(skillsUpToDate(box.home)).toBe(false)
   installSkills(box.home)
-  expect(readFileSync(join(dir, 'apply.md'), 'utf8')).toBe(read('apply'))
+  expect(readFileSync(join(dir, 'jobduck-apply', 'SKILL.md'), 'utf8')).toBe(read('apply'))
+})
+
+test('installSkills removes the old flat skill files and is stale while one is left', () => {
+  const dir = join(box.home, 'skills')
+  installSkills(box.home)
+  for (const name of SKILLS) writeFileSync(join(dir, `${name}.md`), 'old flat skill\n')
+  writeFileSync(join(dir, 'notes.md'), 'not a skill\n')
+  expect(skillsUpToDate(box.home)).toBe(false)
+  installSkills(box.home)
+  for (const name of SKILLS) expect(existsSync(join(dir, `${name}.md`))).toBe(false)
+  expect(existsSync(join(dir, 'notes.md'))).toBe(true)
+  expect(skillsUpToDate(box.home)).toBe(true)
+})
+
+test('installSkills installs every reference file beside SKILL.md but never evals/, and compares each file', () => {
+  const cv = EMBEDDED['jobduck-cv']!
+  cv['references/guide.md'] = '# Guide\n'
+  cv['evals/triggers.json'] = '[]\n'
+  try {
+    const written = installSkills(box.home)
+    const folder = join(box.home, 'skills', 'jobduck-cv')
+    expect(written).toContain(join(folder, 'references', 'guide.md'))
+    expect(readFileSync(join(folder, 'references', 'guide.md'), 'utf8')).toBe('# Guide\n')
+    expect(statSync(join(folder, 'references', 'guide.md')).mode & 0o777).toBe(0o600)
+    expect(existsSync(join(folder, 'evals'))).toBe(false)
+    expect(skillsUpToDate(box.home)).toBe(true)
+    writeFileSync(join(folder, 'references', 'guide.md'), 'edited\n')
+    expect(skillsUpToDate(box.home)).toBe(false)
+  } finally {
+    delete cv['references/guide.md']
+    delete cv['evals/triggers.json']
+  }
 })
 
 test('setup describes job_sites with a url and optional note in the find module', () => {

@@ -1,8 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import pkg from '../../../package.json'
-import { SKILLS, TEMPLATES } from './assets'
+import { SKILL_EVALS_DIR, SKILLS, TEMPLATES } from './assets'
 import { binaryIdentity, opensStoreCopy } from './binary'
 import { copyStoreOnce, storeCopySidecar } from './store-copy'
 
@@ -87,14 +87,22 @@ export function skillNames(): string[] {
   return Object.keys(SKILLS).sort()
 }
 
+export function installableSkillFiles(name: string): Array<[path: string, text: string]> {
+  return Object.entries(SKILLS[name] ?? {})
+    .filter(([path]) => !path.startsWith(`${SKILL_EVALS_DIR}/`))
+    .sort(([a], [b]) => a.localeCompare(b))
+}
+
+const legacySkillFile = (target: string, name: string) => join(target, `${name.replace(/^jobduck-/, '')}.md`)
+
 export function skillsUpToDate(home = jobduckHome()): boolean {
   const target = installedSkillsPath(home)
   const versionFile = join(target, SKILLS_VERSION_FILE)
   if (!existsSync(versionFile) || readFileSync(versionFile, 'utf8').trim() !== PACKAGE_VERSION) return false
-  return skillNames().every((name) => {
-    const installed = join(target, `${name}.md`)
-    return existsSync(installed) && readFileSync(installed, 'utf8') === SKILLS[name]
-  })
+  return skillNames().every((name) => !existsSync(legacySkillFile(target, name)) && installableSkillFiles(name).every(([path, text]) => {
+    const installed = join(target, name, path)
+    return existsSync(installed) && readFileSync(installed, 'utf8') === text
+  }))
 }
 
 export function installSkills(home = jobduckHome()): string[] {
@@ -102,10 +110,14 @@ export function installSkills(home = jobduckHome()): string[] {
   mkdirSync(target, { recursive: true, mode: PRIVATE_DIR_MODE })
   const written: string[] = []
   for (const name of skillNames()) {
-    const path = join(target, `${name}.md`)
-    writeFileSync(path, SKILLS[name]!, { mode: PRIVATE_FILE_MODE })
-    chmodSync(path, PRIVATE_FILE_MODE)
-    written.push(path)
+    for (const [file, text] of installableSkillFiles(name)) {
+      const path = join(target, name, file)
+      mkdirSync(dirname(path), { recursive: true, mode: PRIVATE_DIR_MODE })
+      writeFileSync(path, text, { mode: PRIVATE_FILE_MODE })
+      chmodSync(path, PRIVATE_FILE_MODE)
+      written.push(path)
+    }
+    rmSync(legacySkillFile(target, name), { force: true })
   }
   const versionFile = join(target, SKILLS_VERSION_FILE)
   writeFileSync(versionFile, `${PACKAGE_VERSION}\n`, { mode: PRIVATE_FILE_MODE })

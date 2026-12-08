@@ -31,7 +31,7 @@ export const UNATTENDED_NOTE = 'Nobody is watching this run: never wait for inpu
 export const OPEN_APPLICATION_STATUSES = ['saved', 'pending'] as const satisfies readonly ApplicationStatus[]
 export const NO_OPEN_APPLICATIONS = 'no saved or pending applications; not starting an apply session'
 export const OPEN_APPLICATIONS_UNREADABLE = 'could not read the open applications, so no apply session is shown'
-/** How the apply skill's note on a posting it held (saved, not submitted) starts; see skills/apply.md, step 2. */
+/** How the apply skill's note on a posting it held (saved, not submitted) starts; see skills/jobduck-apply/SKILL.md, step 2. */
 export const HELD_NOTE_MARKER = 'Not submitted:'
 
 /**

@@ -12,6 +12,7 @@ import {
   HOME_DIR, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome, installedSkillsPath, permissionsPath,
   resolveWorkspace, skillNames,
 } from '../../engine/common/paths'
+import { SKILL_FILE } from '../../engine/common/assets'
 import { type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
 import { workspaceLine } from './init'
 
@@ -182,7 +183,7 @@ function homeChecks(home: string): Check[] {
     const dir = installedSkillsPath(home)
     const versionFile = join(dir, SKILLS_VERSION_FILE)
     const names = skillNames()
-    const installed = names.filter((name) => existsSync(join(dir, `${name}.md`)))
+    const installed = names.filter((name) => existsSync(join(dir, name, SKILL_FILE)))
     if (!existsSync(versionFile)) return `${installed.length} installed (run jobduck init to install)`
     const version = readFileSync(versionFile, 'utf8').trim()
     const missing = names.filter((name) => !installed.includes(name))

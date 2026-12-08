@@ -1,8 +1,10 @@
 ---
-name: find
+name: jobduck-find
 description: Find job postings that fit the user. Use when the user says "find jobs", "search for roles", "what should I apply to", or "anything new this week".
-modules: [find]
-model: medium
+compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
+metadata:
+  modules: "find"
+  model: medium
 ---
 
 # Find jobs

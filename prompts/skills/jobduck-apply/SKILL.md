@@ -1,8 +1,10 @@
 ---
-name: apply
+name: jobduck-apply
 description: Find, fill, submit and record job applications for the user. Use when the user says "apply to jobs", "submit applications", "apply to this posting <url>", or "work through my shortlist".
-modules: [apply, find, track]
-model: medium
+compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
+metadata:
+  modules: "apply find track"
+  model: medium
 ---
 
 # Apply

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { SKILLS, TEMPLATES } from '../src/engine/common/assets'
+import { SKILL_FILE, SKILLS, TEMPLATES } from '../src/engine/common/assets'
 import type { Db } from '../src/engine/db/client'
 import { readProfile, writeProfileFields } from '../src/engine/db/profile-store'
 import { handleApi } from '../src/dashboard/api'
@@ -298,7 +298,7 @@ describe('agent guidance', () => {
   })
 
   test('setup.md imports pending files, marks them imported and no longer waits for the user', () => {
-    const setup = SKILLS.setup!
+    const setup = SKILLS['jobduck-setup']![SKILL_FILE]!
     expect(setup).toContain('get_onboarding_status')
     expect(setup).toContain('Call `mark_imported`')
     expect(setup).toContain('"Import my resume" / "import my LinkedIn": run Step 2 only.')

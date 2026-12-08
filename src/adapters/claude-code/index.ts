@@ -4,9 +4,9 @@ import { agentsPointer } from '../common/agents-file'
 import { applyChanges, planChange, readText } from '../common/files'
 import { hasJsonMcpServer, mergeMcpServersJson, unregisterJsonMcpServer } from '../common/json-tool-server'
 import { onPath } from '../common/path-lookup'
-import { skillPointers } from '../common/skills'
+import { skillFolders } from '../common/skills'
 import { contextBinary, mcpServer, toolServerName } from '../common/tool-server'
-import { homeLabel, userHomeOf } from '../common/workspace'
+import { userHomeOf } from '../common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../host-adapter'
 import { CLAUDE_BINARY, CLAUDE_BROWSE, claudeHeadless } from './headless'
 import { CLAUDE_MODELS } from './models'
@@ -40,7 +40,7 @@ export const claudeCode: HostAdapter<'claude'> = {
         planChange(mcpJson(ctx), mergeMcpServersJson(mcpJson(ctx), toolServerName(contextBinary(ctx)), mcpServer(ctx))),
         agentsPointer(ctx),
         claudeMdPointer(ctx),
-        ...skillPointers(join(ctx.workspace, '.claude', 'skills'), homeLabel(ctx), CLAUDE_MODELS),
+        ...skillFolders(join(ctx.workspace, '.claude', 'skills'), CLAUDE_MODELS),
       ], ctx.dryRun),
     unregister: (ctx) => unregisterJsonMcpServer(mcpJson(ctx), toolServerName(contextBinary(ctx)), ctx.dryRun),
   },

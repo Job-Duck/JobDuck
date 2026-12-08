@@ -70,28 +70,29 @@ function verbOf(change: FileChange): Verb {
 }
 
 export function planLines(changes: FileChange[], ctx: HostContext, tense: 'present' | 'past' = 'present'): string[] {
-  const pointer = new RegExp(`^(.*)[\\\\/]jobduck-(?:${skillNames().join('|')})[\\\\/]SKILL\\.md$`)
-  const entries: Array<{ verb: Verb; label: string; count: number }> = []
+  const skillFile = new RegExp(`^(.*)[\\\\/](${skillNames().join('|')})[\\\\/].+$`)
+  const entries: Array<{ verb: Verb; label: string; skills: Set<string> }> = []
   const groups = new Map<string, number>()
   for (const change of changes) {
-    const dir = pointer.exec(change.path)?.[1]
-    if (dir === undefined) {
-      entries.push({ verb: verbOf(change), label: shortPath(change.path, ctx), count: 1 })
+    const match = skillFile.exec(change.path)
+    if (!match) {
+      entries.push({ verb: verbOf(change), label: shortPath(change.path, ctx), skills: new Set() })
       continue
     }
+    const [, dir, skill] = match as unknown as [string, string, string]
     const index = groups.get(dir)
     if (index === undefined) {
       groups.set(dir, entries.length)
-      entries.push({ verb: verbOf(change), label: `${shortPath(dir, ctx)}/jobduck-*/SKILL.md`, count: 1 })
+      entries.push({ verb: verbOf(change), label: `${shortPath(dir, ctx)}/jobduck-*/`, skills: new Set([skill]) })
     } else {
       const entry = entries[index]!
-      entry.count++
+      entry.skills.add(skill)
       if (entry.verb !== verbOf(change)) entry.verb = 'update'
     }
   }
-  return entries.map(({ verb, label, count }) => {
+  return entries.map(({ verb, label, skills }) => {
     const word = tense === 'past' ? PAST[verb] : verb
-    return count > 1 ? `${word} ${label} (${count} skill pointers)` : `${word} ${label}`
+    return skills.size > 1 ? `${word} ${label} (${skills.size} skill folders)` : `${word} ${label}`
   })
 }
 

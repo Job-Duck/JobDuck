@@ -1,8 +1,10 @@
 ---
-name: interview-mail
+name: jobduck-interview-mail
 description: Find interview mail, propose times and reply drafts, and record the rounds. Reads interview invites, scheduling asks, booking links, assessments, recruiter questions and offers, and acts only on the user's OK. Use when the user says "check my interview mail", "any interview invites?", "reply to the recruiter at <company>" or "schedule my interview".
-modules: [interview, track]
-model: medium
+compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
+metadata:
+  modules: "interview track"
+  model: medium
 ---
 
 # Interview mail

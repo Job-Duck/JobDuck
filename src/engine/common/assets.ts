@@ -10,30 +10,34 @@ import migration009 from '../db/migrations/009_scheduled_runs.sql' with { type: 
 import migration010 from '../db/migrations/010_manual_applications.sql' with { type: 'text' }
 import migration011 from '../db/migrations/011_drop_visa_transfer.sql' with { type: 'text' }
 import migration012 from '../db/migrations/012_document_names.sql' with { type: 'text' }
-import skillApply from '../../../prompts/skills/apply.md' with { type: 'text' }
-import skillAugment from '../../../prompts/skills/augment.md' with { type: 'text' }
-import skillCv from '../../../prompts/skills/cv.md' with { type: 'text' }
-import skillFind from '../../../prompts/skills/find.md' with { type: 'text' }
-import skillFollowUp from '../../../prompts/skills/follow-up.md' with { type: 'text' }
-import skillInterview from '../../../prompts/skills/interview.md' with { type: 'text' }
-import skillInterviewMail from '../../../prompts/skills/interview-mail.md' with { type: 'text' }
-import skillSetup from '../../../prompts/skills/setup.md' with { type: 'text' }
-import skillSortMail from '../../../prompts/skills/sort-mail.md' with { type: 'text' }
-import skillTrack from '../../../prompts/skills/track.md' with { type: 'text' }
+import skillApply from '../../../prompts/skills/jobduck-apply/SKILL.md' with { type: 'text' }
+import skillAugment from '../../../prompts/skills/jobduck-augment/SKILL.md' with { type: 'text' }
+import skillCv from '../../../prompts/skills/jobduck-cv/SKILL.md' with { type: 'text' }
+import skillFind from '../../../prompts/skills/jobduck-find/SKILL.md' with { type: 'text' }
+import skillFollowUp from '../../../prompts/skills/jobduck-follow-up/SKILL.md' with { type: 'text' }
+import skillInterview from '../../../prompts/skills/jobduck-interview/SKILL.md' with { type: 'text' }
+import skillInterviewMail from '../../../prompts/skills/jobduck-interview-mail/SKILL.md' with { type: 'text' }
+import skillSetup from '../../../prompts/skills/jobduck-setup/SKILL.md' with { type: 'text' }
+import skillSortMail from '../../../prompts/skills/jobduck-sort-mail/SKILL.md' with { type: 'text' }
+import skillTrack from '../../../prompts/skills/jobduck-track/SKILL.md' with { type: 'text' }
 import templateAgents from '../../../prompts/rules/AGENTS.md' with { type: 'text' }
 import templatePermissions from '../../../templates/permissions.toml' with { type: 'text' }
 
-export const SKILLS: Record<string, string> = {
-  apply: skillApply,
-  augment: skillAugment,
-  cv: skillCv,
-  find: skillFind,
-  'follow-up': skillFollowUp,
-  interview: skillInterview,
-  'interview-mail': skillInterviewMail,
-  setup: skillSetup,
-  'sort-mail': skillSortMail,
-  track: skillTrack,
+export const SKILL_FILE = 'SKILL.md'
+export const SKILL_EVALS_DIR = 'evals'
+
+/** Skill folder name to every file in it, keyed by its path relative to the folder with `/` separators. */
+export const SKILLS: Record<string, Record<string, string>> = {
+  'jobduck-apply': { [SKILL_FILE]: skillApply },
+  'jobduck-augment': { [SKILL_FILE]: skillAugment },
+  'jobduck-cv': { [SKILL_FILE]: skillCv },
+  'jobduck-find': { [SKILL_FILE]: skillFind },
+  'jobduck-follow-up': { [SKILL_FILE]: skillFollowUp },
+  'jobduck-interview': { [SKILL_FILE]: skillInterview },
+  'jobduck-interview-mail': { [SKILL_FILE]: skillInterviewMail },
+  'jobduck-setup': { [SKILL_FILE]: skillSetup },
+  'jobduck-sort-mail': { [SKILL_FILE]: skillSortMail },
+  'jobduck-track': { [SKILL_FILE]: skillTrack },
 }
 
 export const TEMPLATES: Record<string, string> = {

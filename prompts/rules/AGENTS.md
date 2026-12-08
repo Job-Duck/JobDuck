@@ -10,7 +10,7 @@ This folder is a dedicated Job Duck workspace: one place for the user's job sear
 | Profile | `{{home}}/jobduck.db` (SQLite), read with `get_profile` | `update_profile`, or the user edits it in the dashboard (`jobduck dashboard --view profile`); `jobduck profile export` / `jobduck profile import <file>` back it up or load it as JSON |
 | Modules and permissions | `{{home}}/permissions.toml` | the user edits them in the dashboard: `jobduck dashboard --view settings` |
 | Postings and applications | `{{home}}/jobduck.db` (SQLite) | only through the Job Duck MCP tools |
-| Skills | `{{home}}/skills/*.md` | `jobduck init` reinstalls them; never edit |
+| Skills | `{{home}}/skills/jobduck-*/SKILL.md` | `jobduck init` reinstalls them; never edit |
 | Resumes, LinkedIn PDFs and exports to import | `inbox/` | the user drops files here |
 | Generated CVs | `cv/` | the cv skill |
 | Cover letters | `cover-letters/` | the apply skill |
@@ -37,14 +37,14 @@ When a request matches a trigger, read the skill file and follow it.
 
 | Skill | Use when the user says | File |
 |---|---|---|
-| setup | "set up Job Duck", "import my resume", "import my LinkedIn", "change my job search settings" | `{{home}}/skills/setup.md` |
-| find | "find jobs", "search for roles", "what should I apply to" | `{{home}}/skills/find.md` |
-| apply | "apply to jobs", "submit applications", "apply to this posting <url>" | `{{home}}/skills/apply.md` |
-| track | "show my applications", "mark <company> as rejected", "what's my pipeline" | `{{home}}/skills/track.md` |
-| sort-mail | "sort my job mail", "clean up my job emails", "file my rejections" | `{{home}}/skills/sort-mail.md` |
-| cv | "write my CV", "tailor my resume for <role>" | `{{home}}/skills/cv.md` |
-| augment | "augment my profile", "enrich my experience", "break my experience into facts" | `{{home}}/skills/augment.md` |
-| interview | "prep me for my interview at <company>", "I got an offer", "record the outcome" | `{{home}}/skills/interview.md` |
-| interview-mail | "check my interview mail", "any interview invites?", "reply to the recruiter at <company>", "schedule my interview" | `{{home}}/skills/interview-mail.md` |
-| follow-up | "any follow-ups due?", "draft a thank-you note", "follow up with <company>" | `{{home}}/skills/follow-up.md` |
+| setup | "set up Job Duck", "import my resume", "import my LinkedIn", "change my job search settings" | `{{home}}/skills/jobduck-setup/SKILL.md` |
+| find | "find jobs", "search for roles", "what should I apply to" | `{{home}}/skills/jobduck-find/SKILL.md` |
+| apply | "apply to jobs", "submit applications", "apply to this posting <url>" | `{{home}}/skills/jobduck-apply/SKILL.md` |
+| track | "show my applications", "mark <company> as rejected", "what's my pipeline" | `{{home}}/skills/jobduck-track/SKILL.md` |
+| sort-mail | "sort my job mail", "clean up my job emails", "file my rejections" | `{{home}}/skills/jobduck-sort-mail/SKILL.md` |
+| cv | "write my CV", "tailor my resume for <role>" | `{{home}}/skills/jobduck-cv/SKILL.md` |
+| augment | "augment my profile", "enrich my experience", "break my experience into facts" | `{{home}}/skills/jobduck-augment/SKILL.md` |
+| interview | "prep me for my interview at <company>", "I got an offer", "record the outcome" | `{{home}}/skills/jobduck-interview/SKILL.md` |
+| interview-mail | "check my interview mail", "any interview invites?", "reply to the recruiter at <company>", "schedule my interview" | `{{home}}/skills/jobduck-interview-mail/SKILL.md` |
+| follow-up | "any follow-ups due?", "draft a thank-you note", "follow up with <company>" | `{{home}}/skills/jobduck-follow-up/SKILL.md` |
 <!-- jobduck:end -->

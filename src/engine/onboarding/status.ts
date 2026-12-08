@@ -72,7 +72,7 @@ function setupInstructions(status: OnboardingStatus): string | undefined {
     const files = status.pending_imports.map((file) => file.path).join(', ')
     return [
       `Job Duck: the user added files to import that no agent has imported yet: ${files}.`,
-      'Before anything else, and without asking, import them now: read the setup skill (skills/setup.md in the Job Duck home)',
+      'Before anything else, and without asking, import them now: read the setup skill (skills/jobduck-setup/SKILL.md in the Job Duck home)',
       'and follow its Step 2 for these files, then call mark_imported with their paths so no agent imports them again.',
       'Then tell the user what changed in their profile and ask them to review it: jobduck dashboard --view profile.',
     ].join(' ')

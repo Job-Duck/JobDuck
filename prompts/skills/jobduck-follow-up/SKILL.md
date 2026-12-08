@@ -1,8 +1,10 @@
 ---
-name: follow-up
+name: jobduck-follow-up
 description: Find the thank-you notes and post-interview follow-ups that are due, check the mail for a company reply first, and draft each note from the posting, the round and the user's accepted profile facts. Never sends; records a note only after the user sent or skipped it. Use when the user says "any follow-ups due?", "draft a thank-you note" or "follow up with <company>".
-modules: [interview, track]
-model: medium
+compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
+metadata:
+  modules: "interview track"
+  model: medium
 ---
 
 # Follow-up
