@@ -1,17 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 import { SENIORITIES } from '../src/engine/posting/fields'
 import { SENIORITY } from '../web/src/lib/forms'
-import { LOCATION_LIMIT, targetCountries, LOCATIONS, searchLocations } from '../web/src/lib/locations'
+import { currencyFor, FALLBACK_CURRENCY, LOCATION_LIMIT, targetCountries, LOCATIONS, searchLocations } from '../web/src/lib/locations'
 import { inferTrack, levelsFor, pruneToTrack, SENIORITY_LABELS, toggleLevel, TRACKS } from '../web/src/lib/seniority'
-import { APPLICANT_QUESTIONNAIRES, EEO_DEFAULT, PROFILE_FIELDS, questionnaireFor } from '../src/engine/profile/profile-fields'
+import { APPLICANT_QUESTIONNAIRES, EEO_DEFAULT, missingFields, PROFILE_FIELDS, questionnaireFor } from '../src/engine/profile/profile-fields'
 import { Permissions as PermissionsSchema } from '../src/engine/permissions/permissions'
 import { setPath } from '../web/src/lib/paths'
 import { careerDna, DEFAULT_QUIZ, isToggle, modeOf, QUIZ, WIZARD_STEPS, workModesOf } from '../web/src/lib/wizard'
 import {
   answerOf, basicsQuestionnaires, latestRevisions, permissionsChanged, profileChanges, withAnswer, type BasicsStores,
 } from '../web/src/lib/wizard-basics'
-import { profileField, SETTINGS_GROUPS } from '../web/src/lib/forms'
-import { targetChanges, targetsOf } from '../web/src/lib/wizard-targets'
+import { choicesWith, profileField, schemaOptions, SETTINGS_GROUPS } from '../web/src/lib/forms'
+import { currencyOf, isRelocating, targetChanges, targetsMissing, targetsOf, type Targets } from '../web/src/lib/wizard-targets'
 import type { Permissions, PermissionsView, ProfileView } from '../web/src/lib/types'
 import { doneSummary, nextStep, NOTHING_SAVED, STILL_NEEDED } from '../web/src/lib/wizard-done'
 
@@ -327,6 +327,103 @@ describe('Targets salary', () => {
 
   test('an unknown profile field names itself', () => {
     expect(() => profileField('no_such_field')).toThrow('no_such_field')
+  })
+})
+
+const completeTargets = (overrides: Partial<Targets> = {}): Targets => ({
+  ...targetsOf({}),
+  target_titles: ['Lighthouse Keeper'],
+  locations: ['Berlin, DE'],
+  pay_floor: 60000,
+  relocation: 'no',
+  start_date: '1_month',
+  ...overrides,
+})
+
+describe('Targets asks everything find and apply need from it', () => {
+  test('countries are derived from the targeted locations on save', () => {
+    expect(targetChanges(completeTargets({ locations: ['Toronto, CA', 'United States', 'California, US'] })).countries)
+      .toEqual(['CA', 'US'])
+  })
+
+  test('no recognised location leaves the stored countries alone', () => {
+    expect(targetChanges(completeTargets({ locations: [] }))).not.toHaveProperty('countries')
+  })
+
+  test('the currency defaults from the first targeted country with a known one, else USD', () => {
+    expect(currencyOf(completeTargets({ locations: ['Berlin, DE', 'London, GB'] }))).toBe('EUR')
+    expect(currencyOf(completeTargets({ locations: ['Somewhere Nice', 'London, GB'] }))).toBe('GBP')
+    expect(currencyOf(completeTargets({ locations: ['Antarctica'] }))).toBe(FALLBACK_CURRENCY)
+    expect(currencyOf(completeTargets({ locations: [] }))).toBe('USD')
+    expect(currencyFor(['XX'])).toBe('USD')
+  })
+
+  test('a typed currency wins over the default and is saved with the salary', () => {
+    expect(targetChanges(completeTargets({ currency: 'chf' }))).toMatchObject({ pay_floor: 60000, currency: 'CHF' })
+    expect(targetChanges(completeTargets())).toMatchObject({ currency: 'EUR' })
+  })
+
+  test('the stored currency, relocation and start date are read back', () => {
+    expect(targetsOf({ currency: 'GBP', relocation: 'yes', relocation_locations: ['Dublin, IE'], start_date: '2_weeks' }))
+      .toMatchObject({ currency: 'GBP', relocation: 'yes', relocation_locations: ['Dublin, IE'], start_date: '2_weeks' })
+  })
+
+  test('relocation locations are saved only when the answer is yes', () => {
+    expect(targetChanges(completeTargets({ relocation: 'yes', relocation_locations: ['Dublin, IE'] })))
+      .toMatchObject({ relocation: 'yes', relocation_locations: ['Dublin, IE'] })
+    expect(targetChanges(completeTargets({ relocation: 'no', relocation_locations: ['Dublin, IE'] })))
+      .toMatchObject({ relocation: 'no', relocation_locations: [] })
+    expect(isRelocating(completeTargets({ relocation: 'yes' }))).toBe(true)
+    expect(isRelocating(completeTargets({ relocation: 'no' }))).toBe(false)
+  })
+
+  test('a complete step leaves nothing missing', () => {
+    expect(targetsMissing({}, completeTargets())).toEqual([])
+  })
+
+  test('the salary blocks the step until it is set, and 0 needs no currency', () => {
+    expect(targetsMissing({}, completeTargets({ pay_floor: undefined }))).toEqual(['pay_floor'])
+    expect(targetsMissing({}, completeTargets({ pay_floor: 0 }))).toEqual([])
+  })
+
+  test('relocation, its locations, the start date and a location are each required', () => {
+    expect(targetsMissing({}, completeTargets({ relocation: undefined }))).toEqual(['relocation'])
+    expect(targetsMissing({}, completeTargets({ relocation: 'yes' }))).toEqual(['relocation_locations'])
+    expect(targetsMissing({}, completeTargets({ start_date: undefined }))).toEqual(['start_date'])
+    expect(targetsMissing({}, completeTargets({ locations: [] }))).toEqual(['locations'])
+    expect(targetsMissing({ countries: ['US'] }, completeTargets({ locations: [] }))).toEqual([])
+  })
+
+  test('fields outside the step never block it', () => {
+    expect(targetsMissing({ sponsorship_required: undefined }, completeTargets())).toEqual([])
+  })
+
+  test('After the wizard with a resume imported, Still Needed is empty', () => {
+    const permissions = PermissionsSchema.parse({ modules: { cv: true, find: true, track: true, apply: true, interview: true } })
+    const quiz = { work_modes: workModesOf('hybrid'), career_dna: 'answers' }
+    const imported = { name: 'Robin Example', experience: [{ title: 'Engineer' }] }
+    const targets = completeTargets({ locations: ['San Francisco Bay Area, US'] })
+    const basics = { us_work_authorized: true, sponsorship_required: false, sponsorship_required_future: false }
+    const profile = { ...imported, ...quiz, ...targetChanges(targets), ...basics }
+    expect(targetsMissing({ ...imported, ...quiz }, targets)).toEqual([])
+    const missing = missingFields(profile, permissions).map((field) => field.label)
+    expect(doneSummary({ uploaded: 'resume.pdf', saved: { quiz: true, targets: true, modules: true, basics: true }, modulesOn: 5, missing }).missing)
+      .toEqual([])
+  })
+
+  test('the step labels are Title Case', () => {
+    expect(['Open To Relocating?', 'When Can You Start?', ...schemaOptions('start_date').map(([, label]) => label)]
+      .filter((text) => !titleCased(text))).toEqual([])
+  })
+})
+
+describe('a select keeps a value that matches no option', () => {
+  test('an old free-text value is offered as it is until another is picked', () => {
+    const options = schemaOptions('start_date')
+    expect(choicesWith(options, 'two weeks after an offer')).toEqual([...options, ['two weeks after an offer', 'two weeks after an offer']])
+    expect(choicesWith(options, '2_weeks')).toEqual(options)
+    expect(choicesWith(options, undefined)).toEqual(options)
+    expect(choicesWith(options, '  ')).toEqual(options)
   })
 })
 

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
 import { type BinaryIdentity, binaryIdentity, opensStoreCopy } from '../common/binary'
-import { PROFILE_SPECS, storedFieldSchema } from '../profile/profile'
+import { PROFILE_SPECS, fieldSchema } from '../profile/profile'
 import { type FieldColumn, type FieldSpec, fieldValue, isAnswered } from '../profile/profile-fields'
 import { type Db, nowIso, one, transaction } from './client'
 import { hasProfileRows, putSetting, writeProfileFields } from './profile-store'
@@ -167,7 +167,7 @@ export function convertLegacyProfile(text: string): {
   const values = new Map<string, unknown>()
   const invalid: InvalidField[] = []
   const keep = (field: FieldSpec, value: unknown) => {
-    const parsed = storedFieldSchema(field).safeParse(value)
+    const parsed = fieldSchema(field).safeParse(value)
     if (parsed.success) values.set(field.key, parsed.data)
     else invalid.push({ key: field.key, error: parsed.error.issues[0]?.message ?? 'invalid value' })
   }
