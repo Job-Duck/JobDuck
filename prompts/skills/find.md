@@ -17,7 +17,7 @@ Search, filter hard, score what is left, and hand back a short table. This skill
 
 ## Inputs
 
-- `get_profile` (`{ profile, revision, missing_fields }`, from the local Job Duck database): the fields `target_titles`, `seniority`, `countries`, `locations`, `work_modes`, `relocation`, `relocation_locations`, `pay_floor`, `currency`, `sponsorship_required`, `sponsorship_required_future`, `us_person`, `work_authorization`, `company_stages`, `deal_breakers`, `skip_companies`, `years_experience`, `match_strictness`; `summary`, `experience`, `projects` and `skills` for fit. A field absent from `profile` is unknown, never `false` or 0.
+- `get_profile` (`{ profile, revision, missing_fields }`, from the local Job Duck database): the fields `target_titles`, `seniority`, `countries`, `locations`, `work_modes`, `relocation`, `relocation_locations`, `pay_floor`, `currency`, `sponsorship_required`, `sponsorship_required_future`, `us_person`, `work_authorization`, `company_stages`, `deal_breakers`, `skip_companies`, `years_experience`, `match_strictness`; `summary`, `career_dna`, `experience`, `projects` and `skills` for fit. A field absent from `profile` is unknown, never `false` or 0.
 - `get_permissions` (`module: "apply"`): `skip_companies` there is merged with the profile's.
 - Optional from the user: extra keywords, a company, a time window, a count.
 - The profile's `job_sites` (each a `url` and a `note`) and the host's browser tool to browse them (step 2).
@@ -53,7 +53,7 @@ Search, filter hard, score what is left, and hand back a short table. This skill
 4. **Fit rubric.** When `experience` and `projects` are both empty, score logistics only (location, pay, work mode, seniority) and say the fit rubric was skipped. Otherwise score each survivor 0-100 on:
    - skills: core must-haves the profile's `experience` and `projects` show as real experience (weight 40);
    - experience: same kind of work at a similar level, judged by what was done, not the title (30);
-   - career: does it move the user toward the summary's stated direction (20);
+   - career: does it move the user toward the summary's stated direction and fit `career_dna`, the setup quiz answers (20). Team Size `Small Teams` or `Large Orgs` favours a company of that size; Build New Or Improve favours a new product or a mature one; What Drives You favours growth or pay. An `Any` answer or a `balanced` slider is no preference, and `career_dna` only moves this score, never drops a posting;
    - logistics: work mode, location, pay against preferences (10).
    Name the gaps: must-haves the profile does not show. "Nice to have" or "preferred" items are bonus only, never gaps that block. Missing core must-haves lower the skills score and are listed under Gaps; a posting whose profile covers less than the strictness table's share of core must-haves is borderline, not shortlisted. Never count a skill the profile does not contain.
 
