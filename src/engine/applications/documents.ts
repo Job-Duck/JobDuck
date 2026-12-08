@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { getApplicationWithPosting } from '../db/applications'
 import {
   type ApplicationDocument, type DocumentKind, listApplicationDocuments, saveApplicationDocument,
@@ -36,6 +36,8 @@ export interface ApplicationDocumentView {
   path: string
   absolute_path: string | null
   exists: boolean
+  /** The name the file had when the user picked it, null when unknown. */
+  original_name: string | null
 }
 
 export function companySlug(company: string): string {
@@ -66,9 +68,11 @@ export function resolveDocumentPath(workspace: string, storedPath: string): stri
 function documentView(workspace: string, document: ApplicationDocument): ApplicationDocumentView {
   try {
     const absolute = resolveDocumentPath(workspace, document.path)
-    return { kind: document.kind, path: document.path, absolute_path: absolute, exists: existsSync(absolute) }
+    return { kind: document.kind, path: document.path, absolute_path: absolute, exists: existsSync(absolute), original_name: document.original_name }
   } catch (error) {
-    if (error instanceof DocumentPathError) return { kind: document.kind, path: document.path, absolute_path: null, exists: false }
+    if (error instanceof DocumentPathError) {
+      return { kind: document.kind, path: document.path, absolute_path: null, exists: false, original_name: document.original_name }
+    }
     throw error
   }
 }
@@ -95,7 +99,9 @@ function folderFor(db: Db, workspace: string, applicationId: number, company: st
   return applicationFolder(company, applicationId)
 }
 
-export function attachJobDescription(db: Db, workspace: string, applicationId: number, bytes: Uint8Array): ApplicationDocumentView {
+export function attachJobDescription(
+  db: Db, workspace: string, applicationId: number, bytes: Uint8Array, originalName?: string,
+): ApplicationDocumentView {
   checkPdf(bytes)
   const application = getApplicationWithPosting(db, applicationId)
   if (!application) throw new Error(`application ${applicationId} not found`)
@@ -103,6 +109,9 @@ export function attachJobDescription(db: Db, workspace: string, applicationId: n
   const absolute = resolveDocumentPath(workspace, path)
   mkdirSync(dirname(absolute), { recursive: true })
   writePrivateFile(absolute, bytes)
-  const saved = saveApplicationDocument(db, { applicationId, kind: 'job_description', path, sha256: sha256Of(bytes) })
+  const name = originalName === undefined ? '' : basename(originalName.replace(/\\/g, '/')).trim()
+  const saved = saveApplicationDocument(db, {
+    applicationId, kind: 'job_description', path, sha256: sha256Of(bytes), ...(name === '' ? {} : { originalName: name }),
+  })
   return documentView(workspace, saved)
 }

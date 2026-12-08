@@ -6,7 +6,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 import type { Db } from '../src/engine/db/client'
 import {
-  getApplicationWithPosting, listEvents, softDeleteApplication, updateApplicationFields,
+  getApplicationWithPosting, listEvents, listPostingsWithApplications, softDeleteApplication, updateApplicationFields,
 } from '../src/engine/db/applications'
 import { getPosting, upsertPosting } from '../src/engine/db/postings'
 import {
@@ -147,7 +147,7 @@ describe('attachJobDescription', () => {
     const view = attachJobDescription(db, box.workspace, row.id, bytes)
     const path = `${APPLICATIONS_DIR}/acme-corp-${row.id}/${JOB_DESCRIPTION_FILE}`
     const absolute = join(box.workspace, APPLICATIONS_DIR, `acme-corp-${row.id}`, JOB_DESCRIPTION_FILE)
-    expect(view).toEqual({ kind: 'job_description', path, absolute_path: absolute, exists: true })
+    expect(view).toEqual({ kind: 'job_description', path, absolute_path: absolute, exists: true, original_name: null })
     expect(new Uint8Array(readFileSync(absolute))).toEqual(bytes)
     expect(filesUnder(join(box.workspace, APPLICATIONS_DIR))).toEqual([`acme-corp-${row.id}`, join(`acme-corp-${row.id}`, JOB_DESCRIPTION_FILE)])
     expect(db.prepare('SELECT application_id, kind, path, sha256 FROM application_documents').all())
@@ -165,6 +165,14 @@ describe('attachJobDescription', () => {
     expect(new Uint8Array(readFileSync(view.absolute_path!))).toEqual(second)
     expect(filesUnder(join(box.workspace, APPLICATIONS_DIR))).toEqual([`acme-corp-${row.id}`, join(`acme-corp-${row.id}`, JOB_DESCRIPTION_FILE)])
     expect(db.prepare('SELECT sha256 FROM application_documents').all()).toEqual([{ sha256: sha256Of(second) }])
+  })
+
+  test('keeps the picked file name without its folders, and an application with no company gets applications/application-<id>/', () => {
+    const row = createManualApplication(db, { status: 'saved' })
+    const view = attachJobDescription(db, box.workspace, row.id, pdf(), 'C:\\Downloads\\Acme role.pdf')
+    expect(view).toMatchObject({ path: `${APPLICATIONS_DIR}/application-${row.id}/${JOB_DESCRIPTION_FILE}`, original_name: 'Acme role.pdf' })
+    const posting = listPostingsWithApplications(db).find((item) => item.application_id === row.id)!
+    expect(posting).toMatchObject({ company: '', title: '', resolved_at: null, job_description_name: 'Acme role.pdf' })
   })
 
   test('a company with no ASCII letters gets the fallback folder name', () => {
@@ -221,7 +229,7 @@ describe('document paths', () => {
     expect(applicationDocuments(db, box.workspace, row.id)).toEqual([{ ...view, exists: false }])
     db.prepare("UPDATE application_documents SET path = '../outside.pdf'").run()
     expect(applicationDocuments(db, box.workspace, row.id))
-      .toEqual([{ kind: 'job_description', path: '../outside.pdf', absolute_path: null, exists: false }])
+      .toEqual([{ kind: 'job_description', path: '../outside.pdf', absolute_path: null, exists: false, original_name: null }])
   })
 })
 
@@ -296,7 +304,7 @@ describe('MCP', () => {
     const row = createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://acme.example.com/jobs/1', status: 'applied' })
     const document = attachJobDescription(db, box.workspace, row.id, pdf())
     const mcp = await connect()
-    const expected = [{ kind: 'job_description', path: document.path, absolute_path: document.absolute_path, exists: true }]
+    const expected = [{ kind: 'job_description', path: document.path, absolute_path: document.absolute_path, exists: true, original_name: null }]
     expect((await mcp.data('get_application', { id: row.id })).documents).toEqual(expected)
     expect((await mcp.data('find_application', { url: 'https://acme.example.com/jobs/1' })).documents).toEqual(expected)
     expect((await mcp.data('find_application', { company: 'acme' })).documents).toEqual(expected)

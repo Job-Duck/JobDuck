@@ -464,11 +464,11 @@ const workspaceFor = (ctx: ApiContext) => ctx.workspace ?? workspaceOf(ctx.home)
 const withDocuments = (ctx: ApiContext, row: ApplicationWithPosting) =>
   ({ ...row, documents: applicationDocuments(ctx.db, workspaceFor(ctx), row.id) })
 
-function attachUndoable(workspace: string, db: Db, application: ApplicationWithPosting, bytes: Uint8Array) {
+function attachUndoable(workspace: string, db: Db, application: ApplicationWithPosting, bytes: Uint8Array, name: string) {
   const folder = resolve(workspace, ...applicationFolder(application.company, application.id).split('/'))
   const folderExisted = existsSync(folder)
   try {
-    return attachJobDescription(db, workspace, application.id, bytes)
+    return attachJobDescription(db, workspace, application.id, bytes, name)
   } catch (error) {
     if (!folderExisted) rmSync(folder, { recursive: true, force: true })
     if (error instanceof DocumentRejectedError) throw new ApiError(HTTP_BAD_REQUEST, error.message)
@@ -493,14 +493,14 @@ function createApplicationFromDashboard(ctx: ApiContext, body: unknown) {
   const url = input.url?.trim() || undefined
   if (url === undefined && !input.pdf) throw new ApiError(HTTP_BAD_REQUEST, URL_OR_PDF_REQUIRED)
   if (input.pdf && extname(input.pdf.name).toLowerCase() !== '.pdf') throw new ApiError(HTTP_BAD_REQUEST, PDF_REQUIRED)
-  const bytes = input.pdf ? Buffer.from(input.pdf.base64, 'base64') : undefined
+  const pdf = input.pdf ? { bytes: Buffer.from(input.pdf.base64, 'base64'), name: input.pdf.name } : undefined
   const workspace = workspaceFor(ctx)
   return transaction(ctx.db, () => {
     const application = creating(() => createManualApplication(ctx.db, {
       company: input.company ?? undefined, title: input.title ?? undefined, url, status: input.status,
       appliedAt: input.applied_at ?? undefined, note: input.note ?? undefined,
     }))
-    if (bytes) attachUndoable(workspace, ctx.db, application, bytes)
+    if (pdf) attachUndoable(workspace, ctx.db, application, pdf.bytes, pdf.name)
     return { id: application.id, application: withDocuments(ctx, application) }
   })
 }

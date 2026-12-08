@@ -85,6 +85,7 @@ test('POST /api/applications with only a PDF saves a URL-less posting and the fi
   expect(body.application).toMatchObject({ url: null })
   expect(body.application.documents).toEqual([{
     kind: 'job_description', path: `applications/acme-${body.id}/job-description.pdf`, absolute_path: path, exists: true,
+    original_name: 'Acme role.pdf',
   }])
   const list = (await get('/api/applications')).body as Json[]
   expect(list.find((row) => row.id === body.id)?.documents[0]).toMatchObject({ kind: 'job_description', exists: true })
