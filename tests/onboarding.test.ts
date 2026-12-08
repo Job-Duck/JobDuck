@@ -297,7 +297,7 @@ describe('agent guidance', () => {
     }
   })
 
-  test('setup.md imports pending files, marks them imported and no longer waits for the user', () => {
+  test('the setup skill imports pending files, marks them imported and no longer waits for the user', () => {
     const setup = SKILLS['jobduck-setup']![SKILL_FILE]!
     expect(setup).toContain('get_onboarding_status')
     expect(setup).toContain('Call `mark_imported`')
