@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import {
-  AlertCircleIcon, ClipboardListIcon, EyeIcon, EyeOffIcon, KanbanIcon, ListIcon, Rows2Icon, Rows4Icon, SearchIcon, XCircleIcon,
+  AlertCircleIcon, CircleHelpIcon, ClipboardListIcon, EyeIcon, EyeOffIcon, KanbanIcon, ListIcon, Rows2Icon, Rows4Icon, SearchIcon, XCircleIcon,
 } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
 import { OnboardingBanner } from '@/components/onboarding-banner'
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useFlash } from '@/hooks/use-flash'
 import { useRefreshOnActive } from '@/hooks/use-refresh-on-active'
@@ -394,6 +395,16 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
             List
           </ToggleGroupItem>
         </ToggleGroup>
+        <Tooltip>
+          <TooltipTrigger
+            render={<Button type="button" variant="ghost" size="icon" aria-label="How to add an application" />}
+          >
+            <CircleHelpIcon aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            To add an application, ask your agent, e.g. “I applied to &lt;job URL&gt;”. It records it and fills in the posting's details.
+          </TooltipContent>
+        </Tooltip>
       </div>
 
       {failed && (

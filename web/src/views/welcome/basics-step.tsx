@@ -28,7 +28,6 @@ const fieldOfQuestion = (country: string, question: Question): Field => ({
   key: `${country}.${question.id}`,
   label: question.label,
   type: 'select',
-  help: `Source: ${question.source.name}`,
   options: question.choices.map(({ value, label }) => [value, label] as const),
 })
 
@@ -43,7 +42,6 @@ function QuestionControl({ field, answer, onAnswer }: { field: Field; answer: st
       <Label htmlFor={id}>{field.label}</Label>
       <SegmentedToggle id={id} label={field.label} options={options} value={answer ?? ''} onChange={onAnswer} />
       {answer === undefined && <p className="text-xs text-muted-foreground">{NOT_ANSWERED}</p>}
-      <p className="text-sm text-muted-foreground">{field.help}</p>
     </div>
   )
 }
