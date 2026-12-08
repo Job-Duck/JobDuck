@@ -32,7 +32,7 @@ const WELCOME_STEP = WIZARD_STEPS.indexOf('Welcome')
 const QUIZ_STEP = WIZARD_STEPS.indexOf('Career DNA')
 const TARGETS_STEP = WIZARD_STEPS.indexOf('Targets')
 const MODULES_STEP = WIZARD_STEPS.indexOf('Modules')
-const BASICS_STEP = WIZARD_STEPS.indexOf('Application Basics')
+const BASICS_STEP = WIZARD_STEPS.indexOf('Application Form')
 const DONE_STEP = WIZARD_STEPS.indexOf('Done')
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])

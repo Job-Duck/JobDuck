@@ -36,9 +36,10 @@ marketing_opt_in = false
 
 [apply.self_id]
 # Voluntary self-identification. "decline" picks the form's prefer-not-to-say option.
-gender = "decline"                  # decline | female | male | non_binary
-veteran_status = "decline"          # decline | not_veteran | veteran
-disability_status = "decline"       # decline | no | yes
+gender = "decline"                  # decline | male | female
+race = "decline"                    # decline | american_indian_or_alaskan_native | asian | black_or_african_american | hispanic_or_latino | native_hawaiian_or_other_pacific_islander | white | two_or_more_races
+veteran_status = "decline"          # decline | veteran | not_veteran
+disability_status = "decline"       # decline | yes | no
 
 [apply.answers]
 

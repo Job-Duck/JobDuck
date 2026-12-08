@@ -176,9 +176,7 @@ const flag = (path: string) => (draft: Draft) => {
 const applyOn = flag('modules.apply')
 const applyValue = (draft: Draft, key: string) => (draft.apply as Draft | undefined)?.[key]
 const selfIdOn = (draft: Draft) => applyValue(draft, 'eeo') === 'from_profile'
-const DECLINE_TO_DISCLOSE: Choice = ['decline', 'Prefer not to disclose']
-
-export const VETERAN_STATUS_OPTIONS: readonly Choice[] = (questionFor('US', 'protected_veteran')?.choices ?? [])
+const selfIdOptions = (questionId: string): Choice[] => (questionFor('US', questionId)?.choices ?? [])
   .map(({ value, label }) => [value, label] as const)
 
 export const SETTINGS_GROUPS: Group[] = [
@@ -204,9 +202,10 @@ export const SETTINGS_GROUPS: Group[] = [
       { key: 'apply.tailor_cv', label: 'Tailor The CV', type: 'select', options: [['never', 'Never, use my stock CV'], ['when_bottleneck', 'Only when the stock CV hides a must-have'], ['always', 'Always']] },
       { key: 'apply.free_text', label: 'Free-Text Questions', type: 'select', options: [['draft_for_approval', 'Draft an answer for me to approve'], ['auto_from_profile', 'Answer from my profile'], ['never', 'Stop and ask me']] },
       { key: 'apply.eeo', label: 'Demographic Questions', type: 'select', options: choicesOf(EEO_OPTIONS), help: 'Voluntary. Answers stay on this computer.' },
-      { key: 'apply.self_id.gender', label: 'Gender', type: 'select', when: selfIdOn, options: [DECLINE_TO_DISCLOSE, ['female', 'Female'], ['male', 'Male'], ['non_binary', 'Non-binary']] },
-      { key: 'apply.self_id.veteran_status', label: 'Veteran Status', type: 'select', when: selfIdOn, options: VETERAN_STATUS_OPTIONS },
-      { key: 'apply.self_id.disability_status', label: 'Disability Status', type: 'select', when: selfIdOn, options: [DECLINE_TO_DISCLOSE, ['no', 'I do not have a disability'], ['yes', 'I have a disability']] },
+      { key: 'apply.self_id.gender', label: 'Gender', type: 'select', when: selfIdOn, options: selfIdOptions('gender') },
+      { key: 'apply.self_id.race', label: 'Race', type: 'select', when: selfIdOn, options: selfIdOptions('race') },
+      { key: 'apply.self_id.veteran_status', label: 'Veteran Status', type: 'select', when: selfIdOn, options: selfIdOptions('protected_veteran') },
+      { key: 'apply.self_id.disability_status', label: 'Disability Status', type: 'select', when: selfIdOn, options: selfIdOptions('disability') },
       { key: 'apply.ats_accounts', label: 'Job-Site Accounts', type: 'select', options: [['never', 'Stop when a site needs an account'], ['reuse', 'I sign in to accounts I already have'], ['create', 'Create one with my email; I set the password']] },
       { key: 'apply.email_codes', label: 'Emailed Verification Codes', type: 'select', options: [['ask', 'Stop and ask me'], ['auto_from_mail', 'Read the code from my mail']], help: "Uses your agent's own mail tool, only for a code the open form just sent. SMS codes and CAPTCHAs always stop for you." },
       { key: 'apply.marker', label: 'Add A Tracking Line To An Optional Free-Text Field', type: 'checkbox', help: 'Lets a later email be matched to the application.' },

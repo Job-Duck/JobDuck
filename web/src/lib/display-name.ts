@@ -58,6 +58,12 @@ export function applicationName(
   })
 }
 
+export const nameLine = (name: DisplayName) => `${name.company} — ${name.title}`
+
+/** A name that carries no posting link, such as a follow-up due or a matched email. */
+export const bareName = (company: string | null, title: string | null): DisplayName =>
+  displayName({ company, title, url: null, documentName: null, resolvedAt: null })
+
 export function postingName(
   row: Pick<PostingRow, 'company' | 'title' | 'url' | 'job_description_name' | 'resolved_at'>,
 ): DisplayName {

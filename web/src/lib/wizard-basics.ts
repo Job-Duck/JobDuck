@@ -1,5 +1,5 @@
 import {
-  fieldValue, isAnswered, questionnairesFor,
+  applicationFormTitle, fieldValue, isAnswered, questionnairesFor,
   type CountryQuestionnaire, type FieldStores, type Question, type QuestionChoice, type QuestionWrite,
 } from '../../../src/engine/profile/profile-fields'
 import { targetCountries } from './locations'
@@ -7,6 +7,7 @@ import { setPath } from './paths'
 import type { Permissions, PermissionsView, ProfileView } from './types'
 
 export type { CountryQuestionnaire, Question }
+export { applicationFormTitle }
 
 export interface BasicsStores extends FieldStores {
   profile: Record<string, unknown>
@@ -21,7 +22,12 @@ const shown = (stores: FieldStores, choice: QuestionChoice) =>
   choice.shownWhen === 'any' ? choice.answer.some((write) => holds(stores, write)) : choice.answer.every((write) => holds(stores, write))
 
 export const answerOf = (stores: FieldStores, question: Question): string | undefined =>
-  question.choices.find((choice) => shown(stores, choice))?.value
+  question.choices.find((choice) => shown(stores, choice))?.value ?? question.voluntary?.declineChoice
+
+export const isVoluntary = (question: Question) => question.voluntary !== undefined
+
+export const SELF_ID_BANNER = 'These questions are voluntary. Job Duck never sends or shares your answers: they stay on this computer, '
+  + 'and your agent uses them only to fill in the same questions on job applications.'
 
 export function withAnswer<S extends BasicsStores>(stores: S, question: Question, value: string): S {
   const choice = question.choices.find((option) => option.value === value)

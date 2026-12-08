@@ -55,6 +55,14 @@ test('setup has one module section per module and asks every apply manifest key'
   for (const word of ['SQLite', 'jobduck.db', 'consent', 'search_jobs']) expect(cvSection).not.toContain(word)
 })
 
+test('apply fills every self-identification question from apply.self_id and declines instead of stopping', () => {
+  const text = read('apply')
+  for (const key of SELF_ID_KEYS) expect(text).toContain(`\`apply.self_id.${key}\``)
+  expect(text).toContain('never stop the form')
+  expect(text).toContain('a missing answer, or a form with no option that clearly means the stored answer → the form\'s decline option')
+  expect(text).toContain('never stop to ask')
+})
+
 test('find asks for 100 relevance-ordered results, pages via next_offset, reads posting text via with_text and keeps unknown pay', () => {
   const text = read('find')
   expect(text).toContain('`max_results` 100')

@@ -26,15 +26,23 @@ const Consents = z.object(
 ).strict()
 
 export const SELF_ID_CHOICES = {
-  gender: ['decline', 'female', 'male', 'non_binary'],
-  veteran_status: ['decline', 'not_veteran', 'veteran'],
-  disability_status: ['decline', 'no', 'yes'],
+  gender: ['decline', 'male', 'female'],
+  race: [
+    'decline', 'american_indian_or_alaskan_native', 'asian', 'black_or_african_american', 'hispanic_or_latino',
+    'native_hawaiian_or_other_pacific_islander', 'white', 'two_or_more_races',
+  ],
+  veteran_status: ['decline', 'veteran', 'not_veteran'],
+  disability_status: ['decline', 'yes', 'no'],
 } as const
 export type SelfIdKey = keyof typeof SELF_ID_CHOICES
 export const SELF_ID_KEYS = Object.keys(SELF_ID_CHOICES) as SelfIdKey[]
 
+/** Earlier versions offered a gender the US form has no option for; it still reads, so an existing file stays valid. */
+const LEGACY_GENDER_CHOICES = ['non_binary'] as const
+
 const SelfId = z.object({
-  gender: z.enum(SELF_ID_CHOICES.gender).default('decline'),
+  gender: z.enum([...SELF_ID_CHOICES.gender, ...LEGACY_GENDER_CHOICES]).default('decline'),
+  race: z.enum(SELF_ID_CHOICES.race).default('decline'),
   veteran_status: z.enum(SELF_ID_CHOICES.veteran_status).default('decline'),
   disability_status: z.enum(SELF_ID_CHOICES.disability_status).default('decline'),
 }).strict()
@@ -118,9 +126,10 @@ const COMMENTS: Record<string, string> = {
   'apply.approvals_before_auto': 'approved submissions before auto_after_approvals takes over',
   'apply.eeo': 'decline | from_profile (from_profile answers with [apply.self_id])',
   'apply.ats_accounts': 'never | reuse | create',
-  'apply.self_id.gender': 'decline | female | male | non_binary',
-  'apply.self_id.veteran_status': 'decline | not_veteran | veteran',
-  'apply.self_id.disability_status': 'decline | no | yes',
+  'apply.self_id.gender': 'decline | male | female',
+  'apply.self_id.race': 'decline | american_indian_or_alaskan_native | asian | black_or_african_american | hispanic_or_latino | native_hawaiian_or_other_pacific_islander | white | two_or_more_races',
+  'apply.self_id.veteran_status': 'decline | veteran | not_veteran',
+  'apply.self_id.disability_status': 'decline | yes | no',
   'apply.email_codes': 'ask | auto_from_mail',
   'apply.salary_mode': 'posting_range_upper | fixed | leave_blank',
   'apply.uploads': 'cv, cover_letter, portfolio, transcript',

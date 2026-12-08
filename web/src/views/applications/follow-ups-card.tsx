@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { GHOSTED_HINT, allFollowUpsPrompt, dueText, followUpKindLabel, followUpPrompt, waitLabel } from '@/lib/follow-ups'
+import { bareName, nameLine } from '@/lib/display-name'
 import { stageTypeLabel } from '@/lib/stages'
 import type { FollowUpItem, FollowUps } from '@/lib/types'
 
@@ -14,6 +15,7 @@ interface FollowUpsCardProps {
 
 function FollowUpRow({ item, onOpen }: { item: FollowUpItem; onOpen: (applicationId: number) => void }) {
   const kind = followUpKindLabel(item.kind)
+  const name = bareName(item.company, item.title)
   return (
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 flex-col gap-1">
@@ -22,12 +24,12 @@ function FollowUpRow({ item, onOpen }: { item: FollowUpItem; onOpen: (applicatio
             type="button"
             variant="link"
             className="h-auto min-w-0 p-0 font-medium"
-            aria-label={`Open ${item.company} — ${item.title}`}
+            aria-label={`Open ${nameLine(name)}`}
             onClick={() => onOpen(item.application_id)}
           >
-            <span className="truncate">{item.company}</span>
+            <span className="truncate">{name.company}</span>
           </Button>
-          <span className="min-w-0 truncate text-sm text-muted-foreground">{item.title}</span>
+          <span className="min-w-0 truncate text-sm text-muted-foreground">{name.title}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <Badge variant={item.kind === 'thank_you' ? 'secondary' : 'default'}>{kind}</Badge>
@@ -37,7 +39,7 @@ function FollowUpRow({ item, onOpen }: { item: FollowUpItem; onOpen: (applicatio
         {item.suggest_ghosted && <p className="text-xs text-muted-foreground">{GHOSTED_HINT}</p>}
       </div>
       <div className="shrink-0">
-        <CopyPromptButton prompt={followUpPrompt(item)} context={`for the ${kind} to ${item.company}`} />
+        <CopyPromptButton prompt={followUpPrompt(item)} context={`for the ${kind} to ${name.company}`} />
       </div>
     </li>
   )

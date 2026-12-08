@@ -3,12 +3,13 @@ import { SENIORITIES } from '../src/engine/posting/fields'
 import { SENIORITY } from '../web/src/lib/forms'
 import { currencyFor, FALLBACK_CURRENCY, LOCATION_LIMIT, targetCountries, LOCATIONS, searchLocations } from '../web/src/lib/locations'
 import { inferTrack, levelsFor, pruneToTrack, SENIORITY_LABELS, toggleLevel, TRACKS } from '../web/src/lib/seniority'
-import { APPLICANT_QUESTIONNAIRES, EEO_DEFAULT, missingFields, PROFILE_FIELDS, questionnaireFor } from '../src/engine/profile/profile-fields'
+import { APPLICANT_QUESTIONNAIRES, EEO_DEFAULT, fieldValue, missingFields, PROFILE_FIELDS, questionnaireFor } from '../src/engine/profile/profile-fields'
 import { Permissions as PermissionsSchema } from '../src/engine/permissions/permissions'
 import { setPath } from '../web/src/lib/paths'
 import { careerDna, DEFAULT_QUIZ, isToggle, modeOf, QUIZ, WIZARD_STEPS, workModesOf } from '../web/src/lib/wizard'
 import {
-  answerOf, basicsQuestionnaires, latestRevisions, permissionsChanged, profileChanges, withAnswer, type BasicsStores,
+  answerOf, applicationFormTitle, basicsQuestionnaires, isVoluntary, latestRevisions, permissionsChanged, profileChanges,
+  SELF_ID_BANNER, withAnswer, type BasicsStores, type Question,
 } from '../web/src/lib/wizard-basics'
 import { choicesWith, profileField, schemaOptions, SETTINGS_GROUPS } from '../web/src/lib/forms'
 import { currencyOf, isRelocating, targetChanges, targetsMissing, targetsOf, type Targets } from '../web/src/lib/wizard-targets'
@@ -159,8 +160,8 @@ describe('locations', () => {
 })
 
 describe('wizard steps', () => {
-  test('modules are chosen before Application Basics, which comes after Targets and before Done', () => {
-    expect([...WIZARD_STEPS]).toEqual(['Welcome', 'Career DNA', 'Targets', 'Modules', 'Application Basics', 'Done'])
+  test('modules are chosen before Application Form, which comes after Targets and before Done', () => {
+    expect([...WIZARD_STEPS]).toEqual(['Welcome', 'Career DNA', 'Targets', 'Modules', 'Application Form', 'Done'])
     expect(WIZARD_STEPS.filter((step) => !titleCased(step))).toEqual([])
     expect(titleCased(STILL_NEEDED)).toBe(true)
   })
@@ -185,24 +186,12 @@ describe('applicant questionnaire registry', () => {
     expect(Object.keys(APPLICANT_QUESTIONNAIRES)).toEqual(['US'])
   })
 
-  test('the US questionnaire is the three approved questions, worded verbatim, each with its official source', () => {
-    const questions = questionnaireFor('US')!.questions
-    expect(questions.map((question) => question.label)).toEqual([
-      'Do You Have the Legal Right to Work in the United States?',
-      'Will You Need Sponsorship for an Employment Visa?',
-      'Protected Veteran Self-Identification',
-    ])
-    expect(questions.map((question) => question.choices.map((choice) => choice.label))).toEqual([
-      ['Yes', 'No'],
-      ['Yes', 'No'],
-      ['I IDENTIFY AS ONE OR MORE OF THE CLASSIFICATIONS OF PROTECTED VETERAN LISTED BELOW', 'I AM NOT A PROTECTED VETERAN', 'I DO NOT WISH TO ANSWER'],
-    ])
-    expect(questions.map((question) => question.source.name)).toEqual([
-      'DOJ Immigrant and Employee Rights Section FAQ',
-      'DOJ Immigrant and Employee Rights Section FAQ',
-      'OFCCP VEVRAA Self-Identification Form',
-    ])
-    for (const question of questions) expect(question.source.url).toMatch(/^https:\/\/www\.(justice|dol)\.gov\//)
+  test('the US eligibility questions are Yes or No and cite the DOJ IER FAQ', () => {
+    const [work, sponsorship] = questionnaireFor('US')!.questions.slice(0, 2) as [Question, Question]
+    for (const question of [work, sponsorship]) {
+      expect(question.choices.map((choice) => choice.label)).toEqual(['Yes', 'No'])
+      expect(question.source.url).toMatch(/^https:\/\/www\.justice\.gov\//)
+    }
   })
 
   test('every key a questionnaire writes is a profile field or a permissions key with that value allowed', () => {
@@ -282,6 +271,66 @@ describe('Application Basics', () => {
     const twice = [{ country: 'US', ...US }, { country: 'US', ...US }]
     const current = withAnswer(storesWith(), question('legal_right_to_work'), 'yes')
     expect(profileChanges(twice, current)).toEqual({ us_work_authorized: true })
+  })
+
+  test('the page is titled from the country name: US Application Form', () => {
+    expect(applicationFormTitle(basicsQuestionnaires(['United States']))).toBe('US Application Form')
+    expect(titleCased(applicationFormTitle([US]))).toBe(true)
+  })
+
+  test('the US form asks the six questions in order, with the Greenhouse option labels verbatim', () => {
+    const labels = (id: string) => question(id).choices.map((choice) => choice.label)
+    expect(US.questions.map((item) => item.label)).toEqual([
+      'Do You Have the Legal Right to Work in the United States?',
+      'Will You Need Sponsorship for an Employment Visa?',
+      'Gender',
+      'Race',
+      'Veteran Status',
+      'Disability',
+    ])
+    expect(labels('gender')).toEqual(['Male', 'Female', 'Decline To Self Identify'])
+    expect(labels('race')).toEqual([
+      'American Indian or Alaskan Native', 'Asian', 'Black or African American', 'Hispanic or Latino',
+      'Native Hawaiian or Other Pacific Islander', 'White', 'Two or More Races', 'Decline To Self Identify',
+    ])
+    expect(labels('protected_veteran')).toEqual([
+      'I identify as one or more of the classifications of a protected veteran', 'I am not a protected veteran', "I don't wish to answer",
+    ])
+    expect(labels('disability')).toEqual([
+      'Yes, I have a disability (or previously had a disability)', "No, I don't have a disability", "I don't wish to answer",
+    ])
+  })
+
+  test('the banner above the voluntary questions reads the approved text exactly', () => {
+    expect(SELF_ID_BANNER).toBe('These questions are voluntary. Job Duck never sends or shares your answers: they stay on this computer, '
+      + 'and your agent uses them only to fill in the same questions on job applications.')
+    expect(US.questions.map(isVoluntary)).toEqual([false, false, true, true, true, true])
+  })
+
+  test('each self-identification question cites the Greenhouse source, disability the Samsara form', () => {
+    for (const id of ['gender', 'race', 'protected_veteran']) expect(question(id).source.url).toContain('boards-api.greenhouse.io')
+    expect(question('disability').source.name).toContain('Samsara')
+  })
+
+  const SELF_ID = { gender: 'gender', race: 'race', protected_veteran: 'veteran_status', disability: 'disability_status' } as const
+
+  test('every self-identification question starts on its decline option, so Continue never waits on it', () => {
+    for (const stores of [storesWith(), storesWith({}, PermissionsSchema.parse({}).apply)]) {
+      for (const id of Object.keys(SELF_ID)) expect(answerOf(stores, question(id))).toBe('decline')
+    }
+  })
+
+  test('each self-identification answer saves a stable id under apply.self_id and turns on answering from settings', () => {
+    for (const [id, key] of Object.entries(SELF_ID)) {
+      for (const choice of question(id).choices) {
+        const current = withAnswer(storesWith({}, { eeo: EEO_DEFAULT }), question(id), choice.value)
+        expect(fieldValue(current.permissions, `apply.self_id.${key}`)).toBe(choice.value)
+        expect(fieldValue(current.permissions, 'apply.eeo')).toBe(choice.value === 'decline' ? EEO_DEFAULT : 'from_profile')
+        expect(answerOf(current, question(id))).toBe(choice.value)
+        expect(PermissionsSchema.parse(current.permissions).apply.self_id[key]).toBe(choice.value as never)
+        expect(changes(current)).toEqual({})
+      }
+    }
   })
 
   test('the settings veteran select uses the same official choices', () => {

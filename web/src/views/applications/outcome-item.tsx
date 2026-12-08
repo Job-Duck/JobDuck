@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useFlash } from '@/hooks/use-flash'
 import { applicationsPath, errorMessage, fetchJSON, postJSON } from '@/lib/api'
+import { applicationName, bareName, nameLine } from '@/lib/display-name'
 import { stamp, statusLabel } from '@/lib/format'
 import { isSignal, matchedMessage, scheduledLabel, signalLabel } from '@/lib/outcomes'
 import { SEARCH_DEBOUNCE_MS } from '@/lib/constants'
@@ -54,7 +55,7 @@ export function OutcomeItem({ outcome, onChanged }: OutcomeItemProps) {
   const scheduled = scheduledLabel(outcome.scheduled_at)
   const items = (options ?? []).map((row) => ({
     value: String(row.id),
-    label: `${row.company} — ${row.title} (${statusLabel(row.status)})`,
+    label: `${nameLine(applicationName(row))} (${statusLabel(row.status)})`,
   }))
 
   return (
@@ -62,7 +63,7 @@ export function OutcomeItem({ outcome, onChanged }: OutcomeItemProps) {
       <div className="min-w-0 flex-1 space-y-0.5">
         <p className="font-medium">
           {isSignal(outcome.kind) && `${signalLabel(outcome.kind)} — `}
-          {outcome.company || 'Unknown Company'}
+          {bareName(outcome.company, outcome.title).company}
         </p>
         <p className="truncate text-muted-foreground">{outcome.title || outcome.job_ref || ''}</p>
         <p className="text-xs text-muted-foreground">

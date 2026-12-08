@@ -17,7 +17,7 @@ const SAFE_APPLY: Permissions['apply'] = {
     privacy_policy: false, terms: false, arbitration: false, background_check: false, e_signature: false, marketing_opt_in: false,
   },
   eeo: 'decline',
-  self_id: { gender: 'decline', veteran_status: 'decline', disability_status: 'decline' },
+  self_id: { gender: 'decline', race: 'decline', veteran_status: 'decline', disability_status: 'decline' },
   ats_accounts: 'never',
   email_codes: 'ask',
   salary_mode: 'leave_blank',
@@ -101,7 +101,8 @@ test('apply manifest rejects unknown keys and bad values', () => {
     '[apply.self_id]\ngender = "unknown"\n',
     '[apply.self_id]\nveteran_status = true\n',
     '[apply.self_id]\ndisability_status = "maybe"\n',
-    '[apply.self_id]\nrace = "decline"\n',
+    '[apply.self_id]\nrace = "martian"\n',
+    '[apply.self_id]\nethnicity = "decline"\n',
     '[apply]\nats_accounts = "sometimes"\n',
     '[apply]\nsalary_mode = "max"\n',
     '[apply]\nuploads = ["selfie"]\n',
@@ -118,20 +119,30 @@ test('apply manifest rejects unknown keys and bad values', () => {
 })
 
 test('self_id defaults every field to decline', () => {
-  expect(ApplyManifest.parse({}).self_id).toEqual({ gender: 'decline', veteran_status: 'decline', disability_status: 'decline' })
+  expect(ApplyManifest.parse({}).self_id).toEqual({ gender: 'decline', race: 'decline', veteran_status: 'decline', disability_status: 'decline' })
 })
 
 test('self_id keeps answered and declined fields apart and round-trips with comments', () => {
   const permissions = parsePermissions([
     '[apply]', 'eeo = "from_profile"',
-    '[apply.self_id]', 'gender = "non_binary"', 'veteran_status = "not_veteran"',
+    '[apply.self_id]', 'gender = "female"', 'race = "two_or_more_races"', 'veteran_status = "not_veteran"',
   ].join('\n'))
-  expect(permissions.apply.self_id).toEqual({ gender: 'non_binary', veteran_status: 'not_veteran', disability_status: 'decline' })
+  expect(permissions.apply.self_id).toEqual({ gender: 'female', race: 'two_or_more_races', veteran_status: 'not_veteran', disability_status: 'decline' })
   const text = serializePermissions(permissions)
   expect(text).toContain('[apply.self_id]')
-  expect(text).toContain('gender = "non_binary"  # decline | female | male | non_binary')
-  expect(text).toContain('disability_status = "decline"  # decline | no | yes')
+  expect(text).toContain('gender = "female"  # decline | male | female')
+  expect(text).toContain('race = "two_or_more_races"  # decline | american_indian_or_alaskan_native | asian')
+  expect(text).toContain('disability_status = "decline"  # decline | yes | no')
   expect(parsePermissions(text).apply.self_id).toEqual(permissions.apply.self_id)
+})
+
+test('a gender stored by an earlier version still reads, so an existing file stays valid', () => {
+  expect(parsePermissions('[apply.self_id]\ngender = "non_binary"\n').apply.self_id.gender).toBe('non_binary')
+})
+
+test('the template and the schema agree on every self_id answer and default', () => {
+  const template = parsePermissions(readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8'))
+  expect(template.apply.self_id).toEqual(ApplyManifest.parse({}).self_id)
 })
 
 test('email_codes defaults to ask', () => {

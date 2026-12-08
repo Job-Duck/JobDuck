@@ -155,17 +155,17 @@ describe('settings self-identification fields', () => {
   const selfIdField = (key: SelfIdKey) => applying.fields.find((f) => f.key === `apply.self_id.${key}`)
   const draft = (eeo: string) => ({ modules: { apply: true }, apply: { eeo } })
 
-  test('each field offers exactly the schema choices, Prefer not to disclose first except the official veteran choices', () => {
+  test('each field offers exactly the schema choices, with the Greenhouse wording, declining last', () => {
     for (const key of SELF_ID_KEYS) {
       const field = selfIdField(key)
       expect(field?.type).toBe('select')
       expect(field?.options?.map(([value]) => value).sort()).toEqual([...SELF_ID_CHOICES[key]].sort())
-      if (key !== 'veteran_status') expect(field?.options?.[0]).toEqual(['decline', 'Prefer not to disclose'])
+      expect(field?.options?.at(-1)?.[0]).toBe('decline')
     }
     expect(selfIdField('veteran_status')?.options).toEqual([
-      ['veteran', 'I IDENTIFY AS ONE OR MORE OF THE CLASSIFICATIONS OF PROTECTED VETERAN LISTED BELOW'],
-      ['not_veteran', 'I AM NOT A PROTECTED VETERAN'],
-      ['decline', 'I DO NOT WISH TO ANSWER'],
+      ['veteran', 'I identify as one or more of the classifications of a protected veteran'],
+      ['not_veteran', 'I am not a protected veteran'],
+      ['decline', "I don't wish to answer"],
     ])
   })
 

@@ -31,7 +31,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 | `free_text` | `draft_for_approval` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
 | `cover_letter` | `never` | `never`, `when_required`, `always` |
 | `tailor_cv` | `never` | `never`, `when_required`, `always` |
-| `self_id` | `decline` | `decline` voluntary self-identification, or `from_profile`: the user's own answers |
+| `eeo` | `decline` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
 | `salary_mode` | `ask` | How a pay question is answered: `ask` the user, `floor` from the profile, or `skip` when the field is optional |
 | `marker` | `false` | Whether the application's id may be pasted into a free-text field |
 
@@ -52,7 +52,21 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 - **Example.** A form requires the privacy consent and the key is `false`. The application is held, and the note names the consent.
 - **Edge case.** A form asks for a consent with no key. The agent never ticks it; it holds and quotes the wording.
 
-## 4. `[track]`
+## 4. `[apply.self_id]`
+
+**The user's answers to the voluntary self-identification questions US application forms ask, stored as stable ids.** The dashboard's US Application Form page sets them; every one defaults to `decline`. They stay on this computer, and the agent uses them only to fill in the same questions on application forms.
+
+| Key | Default | Values |
+| --- | --- | --- |
+| `gender` | `decline` | `male`, `female` |
+| `race` | `decline` | `american_indian_or_alaskan_native`, `asian`, `black_or_african_american`, `hispanic_or_latino`, `native_hawaiian_or_other_pacific_islander`, `white`, `two_or_more_races` |
+| `veteran_status` | `decline` | `veteran`: one or more of the classifications of a protected veteran, `not_veteran` |
+| `disability_status` | `decline` | `yes`: has or previously had a disability, `no` |
+
+- **Example.** `race = "asian"` and the form asks "Race" with an option "Asian". The agent picks it.
+- **Edge case.** The form has no option that means the stored answer, or the answer is missing. The agent picks the form's decline option and never stops to ask.
+
+## 5. `[track]`
 
 | Key | Default | Values |
 | --- | --- | --- |
@@ -64,13 +78,13 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 - **Example.** `mail = "auto"`: a plain rejection for a known application closes it, quoting the mail.
 - **Edge case.** Whatever the value, mail that does not match exactly one application is left untouched.
 
-## 5. `[cv]`
+## 6. `[cv]`
 
 | Key | Default | Values |
 | --- | --- | --- |
 | `page_limit` | `2` | The most pages a generated CV may have |
 
-## 6. `[schedule]`
+## 7. `[schedule]`
 
 | Key | Default | Values |
 | --- | --- | --- |
@@ -83,7 +97,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 - **Example.** `mode = "apply"` with `autonomy = "confirm_each"` runs find only: an unattended run cannot ask.
 - **Edge case.** `enabled = false` while the system's job is installed. Each run is recorded as skipped.
 
-## 7. `[feedback]`
+## 8. `[feedback]`
 
 Planned (issue: Feedback command: auto-submit workflow violations to our issue board when the user opts in). What a report holds is in [7_FEEDBACK.md](../flows/7_FEEDBACK.md).
 
@@ -94,7 +108,7 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 - **Example.** `auto_submit = false`: reports are saved on this machine and nothing is sent.
 - **Edge case.** `auto_submit = true` and `gh` is signed out. Reports are kept until the user signs in or sends them by the link.
 
-## 8. `[workspace]`
+## 9. `[workspace]`
 
 | Key | Default | Values |
 | --- | --- | --- |

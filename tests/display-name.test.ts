@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  AGENT_WILL_READ, UNKNOWN_COMPANY, UNTITLED_ROLE, applicationName, displayName, postingName, urlHost,
+  AGENT_WILL_READ, UNKNOWN_COMPANY, UNTITLED_ROLE, applicationName, bareName, displayName, nameLine, postingName, urlHost,
 } from '../web/src/lib/display-name'
 import type { ApplicationDocument } from '../web/src/lib/types'
 
@@ -62,5 +62,18 @@ describe('displayName', () => {
 
   test('the badge reads Agent Will Read', () => {
     expect(AGENT_WILL_READ).toBe('Agent Will Read')
+  })
+})
+
+describe('names without a posting link', () => {
+  test('a follow-up or an outcome with a blank company or title shows a placeholder, never blank', () => {
+    expect(bareName('', '')).toMatchObject({ company: UNKNOWN_COMPANY, title: UNTITLED_ROLE })
+    expect(bareName(null, null)).toMatchObject({ company: UNKNOWN_COMPANY, title: UNTITLED_ROLE })
+    expect(bareName('Acme', 'Engineer')).toMatchObject({ company: 'Acme', title: 'Engineer' })
+  })
+
+  test('an unread application in the outcome match list reads as its host, never a blank line', () => {
+    const label = nameLine(applicationName(application({ url: 'https://boards.greenhouse.io/acme/jobs/1' })))
+    expect(label).toBe(`boards.greenhouse.io — ${UNTITLED_ROLE}`)
   })
 })
