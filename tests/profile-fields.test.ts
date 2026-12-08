@@ -14,7 +14,7 @@ import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 
 const FIELDS: readonly FieldSpec[] = PROFILE_FIELDS
 const NO_DEFAULT_KEYS = [
-  'sponsorship_required', 'sponsorship_required_future', 'visa_transfer', 'us_person', 'relocation', 'years_experience', 'pay_floor',
+  'us_work_authorized', 'sponsorship_required', 'sponsorship_required_future', 'visa_transfer', 'us_person', 'relocation', 'years_experience', 'pay_floor',
 ]
 const titleCased = (text: string) =>
   text.split(/[\s-]+/).filter((word) => word !== 'or' && /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))

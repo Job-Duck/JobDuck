@@ -1,5 +1,5 @@
 import {
-  conditionHolds, EEO_OPTIONS, FIELD_GROUP, FIELD_GROUPS, PROFILE_FIELDS,
+  conditionHolds, EEO_OPTIONS, FIELD_GROUP, FIELD_GROUPS, PROFILE_FIELDS, questionFor,
   type FieldGroup, type FieldOption, type FieldSpec, type FieldStores, type FieldType,
 } from '../../../src/engine/profile/profile-fields'
 import { SENIORITIES } from '../../../src/engine/posting/fields'
@@ -173,6 +173,9 @@ const applyValue = (draft: Draft, key: string) => (draft.apply as Draft | undefi
 const selfIdOn = (draft: Draft) => applyValue(draft, 'eeo') === 'from_profile'
 const DECLINE_TO_DISCLOSE: Choice = ['decline', 'Prefer not to disclose']
 
+export const VETERAN_STATUS_OPTIONS: readonly Choice[] = (questionFor('US', 'protected_veteran')?.choices ?? [])
+  .map(({ value, label }) => [value, label] as const)
+
 export const SETTINGS_GROUPS: Group[] = [
   {
     title: 'Modules',
@@ -197,7 +200,7 @@ export const SETTINGS_GROUPS: Group[] = [
       { key: 'apply.free_text', label: 'Free-Text Questions', type: 'select', options: [['draft_for_approval', 'Draft an answer for me to approve'], ['auto_from_profile', 'Answer from my profile'], ['never', 'Stop and ask me']] },
       { key: 'apply.eeo', label: 'Demographic Questions', type: 'select', options: choicesOf(EEO_OPTIONS), help: 'Voluntary. Answers stay on this computer.' },
       { key: 'apply.self_id.gender', label: 'Gender', type: 'select', when: selfIdOn, options: [DECLINE_TO_DISCLOSE, ['female', 'Female'], ['male', 'Male'], ['non_binary', 'Non-binary']] },
-      { key: 'apply.self_id.veteran_status', label: 'Veteran Status', type: 'select', when: selfIdOn, options: [DECLINE_TO_DISCLOSE, ['not_veteran', 'I am not a protected veteran'], ['veteran', 'I identify as a protected veteran']] },
+      { key: 'apply.self_id.veteran_status', label: 'Veteran Status', type: 'select', when: selfIdOn, options: VETERAN_STATUS_OPTIONS },
       { key: 'apply.self_id.disability_status', label: 'Disability Status', type: 'select', when: selfIdOn, options: [DECLINE_TO_DISCLOSE, ['no', 'I do not have a disability'], ['yes', 'I have a disability']] },
       { key: 'apply.ats_accounts', label: 'Job-Site Accounts', type: 'select', options: [['never', 'Stop when a site needs an account'], ['reuse', 'I sign in to accounts I already have'], ['create', 'Create one with my email; I set the password']] },
       { key: 'apply.email_codes', label: 'Emailed Verification Codes', type: 'select', options: [['ask', 'Stop and ask me'], ['auto_from_mail', 'Read the code from my mail']], help: "Uses your agent's own mail tool, only for a code the open form just sent. SMS codes and CAPTCHAs always stop for you." },

@@ -66,6 +66,15 @@ describe('storage', () => {
     expect(answeredProfile(db)).toEqual({ name: 'Robin Example', links: { github: 'https://github.com/robin-example' }, sponsorship_required: false })
   })
 
+  test('us_work_authorized is a boolean field that saves, reloads and refuses a non-boolean', () => {
+    expect('us_work_authorized' in readProfile(db).profile).toBe(false)
+    for (const answer of [true, false]) {
+      writeProfileFields(db, { fields: { us_work_authorized: answer } })
+      expect(readProfile(db).profile.us_work_authorized).toBe(answer)
+    }
+    expect(() => writeProfileFields(db, { fields: { us_work_authorized: 'yes' } })).toThrow()
+  })
+
   test('a write sets only the given fields, merges links key by key and replaces lists whole', () => {
     writeProfileFields(db, { fields: { links: { linkedin: 'https://www.linkedin.com/in/robin-example' }, skills: ['Go', 'SQL'] } })
     const { profile } = writeProfileFields(db, { fields: { links: { github: 'https://github.com/robin-example' }, skills: ['Rust'] } })

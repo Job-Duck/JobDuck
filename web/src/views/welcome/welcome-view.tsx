@@ -9,7 +9,8 @@ import type { InboxUpload, PermissionsView, ProfileFields, ProfileView } from '@
 import { uploadToInbox } from '@/lib/upload'
 import { careerDna, companyStages, DEFAULT_QUIZ, modeOf, WIZARD_STEPS, workModesOf, type Quiz } from '@/lib/wizard'
 import {
-  BASICS_CONFLICT_MESSAGE, basicsFields, latestRevisions, permissionsChanged, profileChanges, type BasicsRevisions,
+  BASICS_CONFLICT_MESSAGE, basicsQuestionnaires, latestRevisions, permissionsChanged, profileChanges, type BasicsRevisions,
+  type CountryQuestionnaire,
 } from '@/lib/wizard-basics'
 import { doneSummary, NOTHING_SAVED, type SavedSteps } from '@/lib/wizard-done'
 import { targetChanges, targetsOf, type Targets } from '@/lib/wizard-targets'
@@ -37,11 +38,12 @@ const DONE_STEP = WIZARD_STEPS.indexOf('Done')
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])
 
 interface Basics extends BasicsRevisions {
+  questionnaires: CountryQuestionnaire[]
   initial: WizardStores
   current: WizardStores
 }
 
-function Progress({ step, onBack }: { step: number; onBack: (index: number) => void }) {
+function Progress({ step, skipped, onBack }: { step: number; skipped: readonly number[]; onBack: (index: number) => void }) {
   return (
     <div className="space-y-3">
       <p className="text-center text-[11px] font-medium tracking-widest text-muted-foreground uppercase" aria-live="polite">
@@ -49,6 +51,7 @@ function Progress({ step, onBack }: { step: number; onBack: (index: number) => v
       </p>
       <div className="flex justify-center gap-1.5">
         {WIZARD_STEPS.map((name, index) => {
+          if (skipped.includes(index)) return null
           const segment = cn('h-0.5 rounded-full transition-all duration-500', index <= step ? 'w-14 bg-foreground' : 'w-10 bg-border')
           if (index >= step) return <div key={name} aria-hidden="true" className={segment} />
           return (
@@ -80,6 +83,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const [saved, setSaved] = useState<SavedSteps>(NOTHING_SAVED)
   const [basics, setBasics] = useState<Basics | null>(null)
   const [missing, setMissing] = useState<string[]>([])
+  const [hasBasics, setHasBasics] = useState(false)
   const [ready, setReady] = useState(false)
   const stepRef = useRef(WELCOME_STEP)
 
@@ -96,6 +100,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
         fetchJSON<PermissionsView>(SETTINGS_DOC.url),
       ])
       setTargets(targetsOf(profile.fields))
+      setHasBasics(basicsQuestionnaires(list(profile.fields.locations)).length > 0)
       setModules({ ...permissions.permissions.modules })
       if (stepRef.current === DONE_STEP) {
         stepRef.current = WELCOME_STEP
@@ -138,8 +143,11 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
 
   const enterBasics = async () => {
     const [profile, permissions] = await fetchStores()
+    const questionnaires = basicsQuestionnaires(list(profile.fields.locations))
+    setHasBasics(questionnaires.length > 0)
+    if (questionnaires.length === 0) return finish(profile)
     const stores: WizardStores = { profile: profile.fields, permissions: permissions.permissions }
-    setBasics({ initial: stores, current: clone(stores), ...latestRevisions(profile, permissions) })
+    setBasics({ questionnaires, initial: stores, current: clone(stores), ...latestRevisions(profile, permissions) })
     goTo(BASICS_STEP)
   }
 
@@ -176,6 +184,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const saveTargets = () => guarded(async () => {
     if (targets) {
       await saveProfile(targetChanges(targets))
+      setHasBasics(basicsQuestionnaires(targets.locations).length > 0)
       setSaved((prev) => ({ ...prev, targets: true }))
     }
     goTo(MODULES_STEP)
@@ -212,14 +221,14 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
 
   const saveBasicsOnce = async () => {
     if (!basics) return
-    const { initial, current } = basics
+    const { questionnaires, initial, current } = basics
     if (permissionsChanged({ ...initial, permissions: basics.savedPermissions }, current)) {
       const stored = await putJSON<PermissionsView>(SETTINGS_DOC.url, { permissions: current.permissions, revision: basics.permissionsRevision })
       setBasics((prev) => prev && { ...prev, savedPermissions: stored.permissions, permissionsRevision: stored.revision })
       onSettingsSaved()
       setSaved((prev) => ({ ...prev, basics: true }))
     }
-    const changes = profileChanges(basicsFields(initial, current), current)
+    const changes = profileChanges(questionnaires, current)
     if (Object.keys(changes).length === 0) return finish(await fetchJSON<ProfileView>(PROFILE_DOC.url))
     const profile = await saveProfile(changes, basics.profileRevision)
     setSaved((prev) => ({ ...prev, basics: true }))
@@ -233,7 +242,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,var(--muted)_0%,transparent_60%)] opacity-60"
       />
       <div className="relative z-10 w-full max-w-lg space-y-8">
-        <Progress step={step} onBack={goTo} />
+        <Progress step={step} skipped={hasBasics ? [] : [BASICS_STEP]} onBack={goTo} />
         {ready && (
           <div key={step}>
             {step === WELCOME_STEP && (
@@ -248,7 +257,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
             )}
             {step === BASICS_STEP && basics && (
               <BasicsStep
-                initial={basics.initial}
+                questionnaires={basics.questionnaires}
                 stores={basics.current}
                 onChange={(current) => setBasics((prev) => prev && { ...prev, current })}
                 onSkip={skipBasics}

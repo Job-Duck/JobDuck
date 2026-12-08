@@ -1,35 +1,44 @@
 import {
-  fieldValue, isAnswered, isAskedAtSetup, isRequired, PROFILE_FIELDS,
-  type FieldSpec, type FieldStore, type FieldStores,
+  fieldValue, isAnswered, questionnairesFor,
+  type CountryQuestionnaire, type FieldStores, type Question, type QuestionChoice, type QuestionWrite,
 } from '../../../src/engine/profile/profile-fields'
-import { clone, setPath } from './paths'
+import { targetCountries } from './locations'
+import { setPath } from './paths'
 import type { Permissions, PermissionsView, ProfileView } from './types'
 
-const FIELDS: readonly FieldSpec[] = PROFILE_FIELDS
-const PROFILE_STORE: FieldStore = 'profile'
+export type { CountryQuestionnaire, Question }
 
 export interface BasicsStores extends FieldStores {
   profile: Record<string, unknown>
 }
 
-export const storedValue = (stores: FieldStores, field: FieldSpec): unknown => fieldValue(stores[field.store], field.key)
+export const basicsQuestionnaires = (locations: readonly string[]): CountryQuestionnaire[] =>
+  questionnairesFor(targetCountries(locations))
 
-export const basicsValue = (stores: FieldStores, field: FieldSpec): unknown => storedValue(stores, field) ?? field.default
+const holds = (stores: FieldStores, write: QuestionWrite) => fieldValue(stores[write.store], write.key) === write.value
 
-export function basicsFields(initial: FieldStores, current: FieldStores): FieldSpec[] {
-  return FIELDS.filter((field) =>
-    (isRequired(field, current) && !isAnswered(storedValue(initial, field))) || isAskedAtSetup(field, current))
+const shown = (stores: FieldStores, choice: QuestionChoice) =>
+  choice.shownWhen === 'any' ? choice.answer.some((write) => holds(stores, write)) : choice.answer.every((write) => holds(stores, write))
+
+export const answerOf = (stores: FieldStores, question: Question): string | undefined =>
+  question.choices.find((choice) => shown(stores, choice))?.value
+
+export function withAnswer<S extends BasicsStores>(stores: S, question: Question, value: string): S {
+  const choice = question.choices.find((option) => option.value === value)
+  if (!choice) return stores
+  return [...choice.answer, ...(choice.alsoWrites ?? [])].reduce<S>(
+    (next, write) => ({ ...next, [write.store]: setPath(next[write.store], write.key, write.value) }),
+    stores,
+  )
 }
 
-export function withBasic<S extends BasicsStores>(stores: S, field: FieldSpec, value: unknown): S {
-  return { ...stores, [field.store]: setPath(stores[field.store], field.key, value) }
-}
-
-export function profileChanges(fields: readonly FieldSpec[], current: FieldStores): Record<string, unknown> {
+export function profileChanges(questionnaires: readonly CountryQuestionnaire[], current: BasicsStores): Record<string, unknown> {
   let changes: Record<string, unknown> = {}
-  for (const field of fields) {
-    const value = storedValue(current, field)
-    if (field.store === PROFILE_STORE && isAnswered(value)) changes = setPath(changes, field.key, clone(value))
+  for (const write of questionnaires.flatMap((questionnaire) => questionnaire.questions)
+    .flatMap((question) => question.choices)
+    .flatMap((choice) => [...choice.answer, ...(choice.alsoWrites ?? [])])) {
+    const value = fieldValue(current.profile, write.key)
+    if (write.store === 'profile' && isAnswered(value)) changes = setPath(changes, write.key, value)
   }
   return changes
 }
@@ -49,5 +58,5 @@ export const latestRevisions = (profile: ProfileView, permissions: PermissionsVi
   profileRevision: profile.revision,
 })
 
-export const permissionsChanged =(initial: FieldStores, current: FieldStores) =>
+export const permissionsChanged = (initial: FieldStores, current: FieldStores) =>
   JSON.stringify(initial.permissions) !== JSON.stringify(current.permissions)

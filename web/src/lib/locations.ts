@@ -92,15 +92,33 @@ const METROS: Record<string, readonly string[]> = {
 }
 
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
+export const regionName = (code: string) => regionNames.of(code) ?? code
+const COUNTRY_SEPARATOR = ', '
+const inCountry = (place: string, code: string) => `${place}${COUNTRY_SEPARATOR}${code}`
 
 export const LOCATION_LIMIT = 50
 
 export const LOCATIONS: readonly string[] = [...new Set([
-  ...Object.entries(METROS).flatMap(([code, cities]) => cities.map((city) => `${city}, ${code}`)),
-  ...COUNTRY_CODES.map((code) => regionNames.of(code) ?? code),
-  ...US_STATES.map((state) => `${state}, US`),
-  ...CA_PROVINCES.map((province) => `${province}, CA`),
+  ...Object.entries(METROS).flatMap(([code, cities]) => cities.map((city) => inCountry(city, code))),
+  ...COUNTRY_CODES.map(regionName),
+  ...US_STATES.map((state) => inCountry(state, 'US')),
+  ...CA_PROVINCES.map((province) => inCountry(province, 'CA')),
 ])]
+
+const COUNTRY_BY_NAME = new Map(COUNTRY_CODES.map((code) => [regionName(code), code]))
+const KNOWN_CODES = new Set(COUNTRY_CODES)
+
+function countryOf(location: string): string | undefined {
+  const byName = COUNTRY_BY_NAME.get(location)
+  if (byName) return byName
+  const separator = location.lastIndexOf(COUNTRY_SEPARATOR)
+  if (separator < 0) return undefined
+  const code = location.slice(separator + COUNTRY_SEPARATOR.length)
+  return KNOWN_CODES.has(code) ? code : undefined
+}
+
+export const targetCountries = (locations: readonly string[]): string[] =>
+  [...new Set(locations.flatMap((location) => countryOf(location) ?? []))]
 
 const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 

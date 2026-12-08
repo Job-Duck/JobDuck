@@ -57,7 +57,6 @@ export interface FieldSpec {
   readonly requiredFor?: readonly SkillModule[]
   readonly requiredWhen?: FieldCondition
   readonly default?: FieldValue
-  readonly askAtSetup?: boolean
   readonly skills: readonly SkillModule[]
   readonly group: FieldGroup
   readonly placeholder?: string
@@ -127,6 +126,11 @@ export const PROFILE_FIELDS = [
     placeholder: 'In plain words, e.g. citizen, permanent resident, work visa',
   },
   {
+    key: 'us_work_authorized', store: 'profile', label: 'Legal Right To Work In The United States', type: 'boolean',
+    required: false, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
+    help: 'Asked as worded in the DOJ Immigrant and Employee Rights Section FAQ.',
+  },
+  {
     key: 'sponsorship_required', store: 'profile', label: 'Needs Visa Sponsorship Now', type: 'boolean', required: true,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     help: 'Whether you need an employer to sponsor a visa to start this job.',
@@ -161,7 +165,7 @@ export const PROFILE_FIELDS = [
   },
   {
     key: 'notice_period', store: 'profile', label: 'Notice Period', type: 'text', required: false, default: '',
-    askAtSetup: true, skills: ['apply'], group: FIELD_GROUP.eligibility, placeholder: 'e.g. two weeks',
+    skills: ['apply'], group: FIELD_GROUP.eligibility, placeholder: 'e.g. two weeks',
   },
   {
     key: 'education_level', store: 'profile', label: 'Highest Education', type: 'text', required: false, default: '',
@@ -242,7 +246,7 @@ export const PROFILE_FIELDS = [
   },
   {
     key: 'apply.eeo', store: 'permissions', label: 'Equal Opportunity Questions', type: 'select', options: EEO_OPTIONS,
-    required: false, default: EEO_DEFAULT, askAtSetup: true, skills: ['apply'], group: FIELD_GROUP.applications,
+    required: false, default: EEO_DEFAULT, skills: ['apply'], group: FIELD_GROUP.applications,
   },
   {
     key: 'summary', store: 'profile', label: 'Summary', type: 'text', required: false, default: '',
@@ -356,12 +360,11 @@ export function isRequired(field: FieldSpec, stores: FieldStores): boolean {
   return field.requiredWhen === undefined || conditionHolds(field.requiredWhen, stores)
 }
 
-export const isAskedAtSetup = (field: FieldSpec, stores: FieldStores): boolean =>
-  field.askAtSetup === true && field.skills.some((module) => stores.permissions.modules[module] === true)
-
 export function missingFields(profile: FieldStores['profile'], permissions: FieldStores['permissions']): MissingField[] {
   const stores = { profile, permissions }
   return FIELDS
     .filter((field) => isRequired(field, stores) && !isAnswered(fieldValue(stores[field.store], field.key)))
     .map(({ key, label, type, options, help, skills }) => ({ key, label, type, options, help, skills }))
 }
+
+export * from './questionnaires'
