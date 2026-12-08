@@ -139,18 +139,25 @@ function homeChecks(home: string): Check[] {
     return `${home} (mode ${mode.toString(OCTAL_RADIX)})`
   }))
 
+  let storeAhead = false
   checks.push(attempt('database', () => {
     const db = openDb(dbPath(home))
     try {
       migrate(db)
       const version = currentVersion(db)
       const latest = loadMigrations().at(-1)?.version ?? 0
-      if (version !== latest) throw new Error(`migration version ${version}, expected ${latest}`)
+      if (version < latest) throw new Error(`migration version ${version}, expected ${latest}`)
+      if (version > latest) {
+        storeAhead = true
+        return `migration version ${version} is newer than this build's ${latest}; `
+          + 'a newer jobduck channel wrote it, and this build reads it without migrating'
+      }
       return `migration version ${version}`
     } finally {
       db.close()
     }
   }))
+  if (storeAhead) checks.at(-1)!.warn = true
 
   checks.push(attempt('permissions.toml', () => {
     const enabled = Object.entries(loadPermissions(permissionsPath(home)).modules).filter(([, on]) => on).map(([name]) => name)

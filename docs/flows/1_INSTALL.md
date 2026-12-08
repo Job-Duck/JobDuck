@@ -50,4 +50,4 @@ flowchart LR
 **`jobduck upgrade` replaces the binary. What it does, and what is planned for it, is in [RELEASE.md](../contributing/RELEASE.md) section 5.**
 
 - **Example.** A new version changes the apply skill. The first command after the upgrade refreshes the workspace's copy.
-- **Edge case.** The store was written by a newer build. The doctor says so and names the build to install.
+- **Edge case.** The store was written by a newer build. The doctor warns, naming the store's migration version and this build's, and does not fail: this build reads the store without migrating it. That is expected when a newer channel is installed beside this one.
