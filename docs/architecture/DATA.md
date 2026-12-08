@@ -97,9 +97,22 @@ flowchart LR
 - **Edge case.** No listed CV fits the posting's role, or two do. The agent asks the user and records the answer for that role.
 - **Open, for the Human.** The name of the generated folder: `generated`, `enhanced` or `augmented`. These pages use `generated`.
 
-## 8. The store changes shape only by migration
+## 8. The store changes shape only by migration, and every version can read it
 
-**Every change to the store's tables is a numbered migration that runs forward, once, on upgrade.**
+**Every change to the store's tables is a numbered, named migration that runs forward, once. The store is copied before any migration runs, and a migration only adds, so a build older than the store still reads the user's records.**
 
-- **Example.** `jobduck upgrade` copies the store to a backup file, then runs the new migrations.
-- **Edge case.** A migration fails. The upgrade stops, the backup is named in the error, and nothing else runs until `jobduck doctor` passes.
+Planned (issue: Side-by-side binaries per channel): the copy before every migration, the name check and the rule that a migration only adds. Today the store records each migration's number alone.
+
+| Rule | Why |
+| --- | --- |
+| **Copied first.** The whole store is written to a snapshot file (SQLite's `VACUUM INTO`) before the first pending migration runs | A wrong migration is undone by restoring one file |
+| **Additive only.** A migration adds tables, columns or rows. It never drops, renames or changes the meaning of anything a supported release reads | Stable, rc and dev open the same store, so an older build must still read what a newer one wrote |
+| **Removal waits.** A column is dropped only by a later migration, once no supported release reads it (expand, then contract) | The same reason, over time |
+| **Recorded by number and name.** A build that finds its number applied under another name refuses to open the store | Two branches that both add a migration 010 cannot pass each other silently |
+
+Which binaries open the real store, and which a copy, is in [RELEASE.md](../contributing/RELEASE.md) section 1.
+
+- **Example 1.** `jobduck-dev` adds a column for interview notes. `jobduck` opens the store next, leaves the column alone and shows every application as before.
+- **Example 2.** A store holds migration 010 named `follow_up_notes`, and a build's 010 is `salary_bands`. The build refuses, names both, and changes nothing.
+- **Edge case 1.** A change cannot be made by adding alone, such as splitting one column into two. The migration adds the two columns and fills them, and the old column stays filled until no supported release reads it.
+- **Edge case 2.** A migration fails. It runs in a transaction, so the store is left as it was; the error names the snapshot, and nothing else runs until `jobduck doctor` passes.

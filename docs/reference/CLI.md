@@ -97,10 +97,12 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 | Option | Does |
 | --- | --- |
 | `[version]` | A specific version. Without it, the newest on the workspace's channel |
-| `--channel <stable\|dev>` | Switches the channel, then upgrades |
+| `--channel <stable\|rc\|dev>` | Switches the channel, then upgrades |
 
 - **Example.** `jobduck upgrade` backs up the store, replaces the binary, migrates and reinstalls the skills, then runs the doctor.
 - **Edge case.** The newest build is already installed. The command says so and changes nothing.
+
+Planned (issue: Side-by-side binaries per channel): `--channel` installs that channel's binary beside this one instead of replacing it, and `--branch <name>` installs a branch's build as `jobduck-<branch>`. The names are in [RELEASE.md](../contributing/RELEASE.md) section 1.
 
 ## 8. profile
 

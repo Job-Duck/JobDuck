@@ -11,15 +11,26 @@ flowchart LR
     RL --> ST["The stable channel"]
 ```
 
-## 1. Two channels
+## 1. One binary per channel, side by side
 
-| Channel | Gets | For |
-| --- | --- | --- |
-| **stable** | Releases: `X.Y.Z` | Every user; the default |
-| **dev** | Every dev build, through the rolling `dev-latest` | The Human and testers |
+**Each channel installs under its own name, so a build under test never replaces the stable one. Stable, rc and dev open the user's real store; a branch or local build opens a copy of it.**
 
-- **Example.** `jobduck upgrade --channel dev` moves a workspace to the newest dev build.
-- **Edge case.** A user on dev wants to go back. `jobduck upgrade --channel stable` installs the last release, if the store's migrations allow it; otherwise it says which backup to restore.
+Today one binary, `jobduck`, moves between stable, rc and dev with `jobduck upgrade --channel`. Planned (issue: Side-by-side binaries per channel): every row but the first, and the copy.
+
+| Binary | Channel | Built from | Store it opens |
+| --- | --- | --- | --- |
+| `jobduck` | stable | A `vX.Y.Z` tag on `main` | The real one |
+| `jobduck-rc` | rc | A `vX.Y.Z-rc.N` tag on `dev` | The real one |
+| `jobduck-dev` | dev | `dev`, through the rolling `dev-latest` | The real one |
+| `jobduck-<branch>` | One feature branch | A branch on GitHub, built when asked for | A copy |
+| `jobduck-local` | This checkout | The branch checked out on this machine, built and installed by a script | A copy |
+
+Each binary updates itself on its own channel, and its `init` registers the tool server under its own name, so a host starts the build the workspace was set up with. The real store can be shared because every migration only adds: [DATA.md](../architecture/DATA.md) section 8. A branch's migrations may collide with another branch's or never ship, so they run only on a copy.
+
+- **Example 1.** The user runs `jobduck` for their search and `jobduck-dev` beside it to try what is new. Both show the same applications, rejections and offers.
+- **Example 2.** `jobduck-feat-dark-mode` opens the workspace for the first time. It copies the store to `<home>/copies/feat-dark-mode.db` and works only on that copy, so the real records are never written by it.
+- **Edge case 1.** A branch is named `feat/dark-mode`. Its binary is `jobduck-feat-dark-mode`: each `/` becomes `-`. A branch named `dev`, `rc` or `local` is refused, since those names are taken.
+- **Edge case 2.** The branch merges. `jobduck-feat-dark-mode uninstall` removes the binary, its tool-server entry and its copy; the real store is untouched.
 
 ## 2. Version numbers
 
@@ -42,6 +53,7 @@ flowchart LR
 | CI | Every pull request | Tests, type check, lint, the build |
 | Dev channel | A merge into `dev` | Builds, publishes the dev build, moves `dev-latest` |
 | Release | A version tag | Builds, publishes the release with its notes |
+| Branch build | Asked for by hand, naming a branch | Builds that branch and publishes it as a prerelease named for it. Planned (issue: Side-by-side binaries per channel) |
 
 - **Example.** A pull request with a red check is not merged, whoever asks.
 - **Edge case.** The dev build fails after a merge. `dev-latest` stays on the last good build, and the fix is the next task.
