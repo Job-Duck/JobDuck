@@ -12,7 +12,7 @@ import { SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/engine/per
 import { EEO_MODES, EEO_OPTIONS, MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/engine/profile/profile-fields'
 
 const titleCased = (text: string) =>
-  text.split(/[\s-]+/).filter((word) => /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
+  text.split(/[\s-]+/).filter((word) => word !== 'or' && /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
 
 const MODES = ['remote', 'hybrid', 'onsite']
 const profileFields = () => PROFILE_GROUPS.flatMap((group) => group.fields)
@@ -116,7 +116,7 @@ describe('changedFields', () => {
 
 describe('profile target fields', () => {
   test('locations use the location combobox', () => {
-    expect(profileField('locations')).toMatchObject({ label: 'Cities Or Regions', type: 'locations' })
+    expect(profileField('locations')).toMatchObject({ label: 'Cities or Regions', type: 'locations' })
   })
 
   test('seniority uses the career track picker over backend seniorities', () => {

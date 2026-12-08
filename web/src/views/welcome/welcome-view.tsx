@@ -41,19 +41,28 @@ interface Basics extends BasicsRevisions {
   current: WizardStores
 }
 
-function Progress({ step }: { step: number }) {
+function Progress({ step, onBack }: { step: number; onBack: (index: number) => void }) {
   return (
     <div className="space-y-3">
       <p className="text-center text-[11px] font-medium tracking-widest text-muted-foreground uppercase" aria-live="polite">
         {WIZARD_STEPS[step]}
       </p>
-      <div className="flex justify-center gap-1.5" aria-hidden="true">
-        {WIZARD_STEPS.map((name, index) => (
-          <div
-            key={name}
-            className={cn('h-0.5 rounded-full transition-all duration-500', index <= step ? 'w-14 bg-foreground' : 'w-10 bg-border')}
-          />
-        ))}
+      <div className="flex justify-center gap-1.5">
+        {WIZARD_STEPS.map((name, index) => {
+          const segment = cn('h-0.5 rounded-full transition-all duration-500', index <= step ? 'w-14 bg-foreground' : 'w-10 bg-border')
+          if (index >= step) return <div key={name} aria-hidden="true" className={segment} />
+          return (
+            <button
+              key={name}
+              type="button"
+              aria-label={`Back to ${name}`}
+              onClick={() => onBack(index)}
+              className="group flex cursor-pointer items-center py-2 outline-none"
+            >
+              <span className={cn(segment, 'block group-hover:bg-muted-foreground group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background')} />
+            </button>
+          )
+        })}
       </div>
     </div>
   )
@@ -224,7 +233,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,var(--muted)_0%,transparent_60%)] opacity-60"
       />
       <div className="relative z-10 w-full max-w-lg space-y-8">
-        <Progress step={step} />
+        <Progress step={step} onBack={goTo} />
         {ready && (
           <div key={step}>
             {step === WELCOME_STEP && (

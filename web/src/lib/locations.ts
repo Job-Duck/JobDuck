@@ -96,7 +96,6 @@ const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
 export const LOCATION_LIMIT = 50
 
 export const LOCATIONS: readonly string[] = [...new Set([
-  'Remote',
   ...Object.entries(METROS).flatMap(([code, cities]) => cities.map((city) => `${city}, ${code}`)),
   ...COUNTRY_CODES.map((code) => regionNames.of(code) ?? code),
   ...US_STATES.map((state) => `${state}, US`),

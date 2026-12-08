@@ -40,8 +40,8 @@ interface ToggleQuestion {
 export type Question = SliderQuestion | ToggleQuestion
 
 export const QUIZ: readonly Question[] = [
-  { key: 'builder', title: 'Build New Or Improve?', subtitle: 'Do You Like Starting Things From Scratch, Or Making Existing Things Better?', left: 'Start From Scratch', right: 'Improve What Exists' },
-  { key: 'risk', title: 'Startup Or Established Company?', subtitle: 'What Kind Of Environment Fits You?', left: 'Startup', right: 'Established Company' },
+  { key: 'builder', title: 'Build New or Improve?', subtitle: 'Do You Like Starting Things From Scratch, or Making Existing Things Better?', left: 'Start From Scratch', right: 'Improve What Exists' },
+  { key: 'risk', title: 'Startup or Established Company?', subtitle: 'What Kind Of Environment Fits You?', left: 'Startup', right: 'Established Company' },
   { key: 'team', title: 'Team Size', subtitle: 'Where Do You Do Your Best Work?', options: [['small', 'Small Teams'], ['large', 'Large Orgs'], [ANY, 'Any']] },
   { key: 'mode', title: 'Work Mode', subtitle: 'How Do You Prefer To Work?', options: [...schemaOptions('work_modes'), [ANY, 'Any']] },
   { key: 'motivation', title: 'What Drives You?', subtitle: 'What Matters Most In Your Next Move?', left: 'Learning And Growth', right: 'Pay' },

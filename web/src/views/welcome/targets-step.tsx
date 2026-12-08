@@ -61,7 +61,7 @@ export function TargetsStep({ targets, onChange, onSkip, onContinue }: TargetsSt
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="wizard-locations">Cities Or Regions</Label>
+          <Label htmlFor="wizard-locations">Cities or Regions</Label>
           <LocationPicker
             id="wizard-locations"
             value={targets.locations}

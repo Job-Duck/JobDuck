@@ -192,7 +192,7 @@ export const PROFILE_FIELDS = [
     default: [], skills: ['find'], group: FIELD_GROUP.search, placeholder: 'ISO codes, e.g. US',
   },
   {
-    key: 'locations', store: 'profile', label: 'Cities Or Regions', type: 'strings', required: true, requiredFor: ['find'],
+    key: 'locations', store: 'profile', label: 'Cities or Regions', type: 'strings', required: true, requiredFor: ['find'],
     requiredWhen: { key: 'work_modes', includesAny: IN_PERSON_MODES }, default: [], skills: ['find'],
     group: FIELD_GROUP.search,
   },

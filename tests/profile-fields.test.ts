@@ -17,7 +17,7 @@ const NO_DEFAULT_KEYS = [
   'sponsorship_required', 'sponsorship_required_future', 'visa_transfer', 'us_person', 'relocation', 'years_experience', 'pay_floor',
 ]
 const titleCased = (text: string) =>
-  text.split(/[\s-]+/).filter((word) => /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
+  text.split(/[\s-]+/).filter((word) => word !== 'or' && /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
 
 const flatKeys = (value: Record<string, unknown>, prefix = ''): string[] => Object.entries(value).flatMap(([key, item]) =>
   item !== null && typeof item === 'object' && !Array.isArray(item)

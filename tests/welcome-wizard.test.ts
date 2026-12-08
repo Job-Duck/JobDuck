@@ -14,13 +14,13 @@ import type { Permissions, PermissionsView, ProfileView } from '../web/src/lib/t
 import { doneSummary, nextStep, NOTHING_SAVED, STILL_NEEDED } from '../web/src/lib/wizard-done'
 
 const titleCased = (text: string) =>
-  text.split(/[\s-]+/).filter((word) => /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
+  text.split(/[\s-]+/).filter((word) => word !== 'or' && /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
 
 describe('quiz', () => {
   test('asks builder, risk, team, mode, then motivation', () => {
     expect(QUIZ.map((question) => question.title)).toEqual([
-      'Build New Or Improve?',
-      'Startup Or Established Company?',
+      'Build New or Improve?',
+      'Startup or Established Company?',
       'Team Size',
       'Work Mode',
       'What Drives You?',
@@ -50,7 +50,8 @@ describe('quiz', () => {
   })
 
   test('the Title Case check rejects a lowercase word', () => {
-    expect(titleCased('Startup or Established Company?')).toBe(false)
+    expect(titleCased('Startup and Established Company?')).toBe(false)
+    expect(titleCased('Startup or Established Company?')).toBe(true)
     expect(titleCased('On-site')).toBe(false)
     expect(titleCased('On-Site')).toBe(true)
   })
@@ -128,8 +129,8 @@ describe('seniority', () => {
 })
 
 describe('locations', () => {
-  test('the list holds Remote, countries, states, provinces and metros, once each', () => {
-    expect(LOCATIONS[0]).toBe('Remote')
+  test('the list holds countries, states, provinces and metros, once each, and no Remote', () => {
+    expect(LOCATIONS).not.toContain('Remote')
     for (const place of ['United States', 'Germany', 'California, US', 'Ontario, CA', 'San Francisco Bay Area, US', 'London, GB', 'Bengaluru, IN']) {
       expect(LOCATIONS).toContain(place)
     }
