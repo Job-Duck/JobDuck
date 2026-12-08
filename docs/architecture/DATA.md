@@ -115,4 +115,5 @@ Which binaries open the real store, and which a copy, is in [RELEASE.md](../cont
 - **Example 1.** `jobduck-dev` adds a column for interview notes. `jobduck` opens the store next, leaves the column alone and shows every application as before.
 - **Example 2.** A store holds migration 010 named `follow_up_notes`, and a build's 010 is `salary_bands`. The build refuses, names both, and changes nothing.
 - **Edge case 1.** A change cannot be made by adding alone, such as splitting one column into two. The migration adds the two columns and fills them, and the old column stays filled until no supported release reads it.
-- **Edge case 2.** A migration fails. It runs in a transaction, so the store is left as it was; the error names the snapshot, and nothing else runs until `jobduck doctor` passes.
+- **Edge case 2.** A migration widens a CHECK constraint, such as a new status. SQLite can do that only by rebuilding the table, so the migration copies every row into the new table unchanged. An older build that meets a status or kind it does not know shows it as it is and does not change it.
+- **Edge case 3.** A migration fails. It runs in a transaction, so the store is left as it was; the error names the snapshot, and nothing else runs until `jobduck doctor` passes.

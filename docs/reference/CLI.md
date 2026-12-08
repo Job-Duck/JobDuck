@@ -96,13 +96,13 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 
 | Option | Does |
 | --- | --- |
-| `[version]` | A specific version. Without it, the newest on the workspace's channel |
+| `[version]` | A specific version. Without it, the newest on this binary's channel |
 | `--channel <stable\|rc\|dev>` | Switches the channel, then upgrades |
 
-- **Example.** `jobduck upgrade` backs up the store, replaces the binary, migrates and reinstalls the skills, then runs the doctor.
+- **Example.** `jobduck upgrade` checks the download's checksum and replaces the binary. Planned (issue: Side-by-side binaries per channel): it also snapshots and migrates the store ([DATA.md](../architecture/DATA.md) section 8), reinstalls the skills and runs the doctor.
 - **Edge case.** The newest build is already installed. The command says so and changes nothing.
 
-Planned (issue: Side-by-side binaries per channel): `--channel` installs that channel's binary beside this one instead of replacing it, and `--branch <name>` installs a branch's build as `jobduck-<branch>`. The names are in [RELEASE.md](../contributing/RELEASE.md) section 1.
+Planned (issue: Side-by-side binaries per channel): `--channel` installs that channel's binary beside this one instead of replacing it, `--branch <name>` installs a branch's build as `jobduck-<branch>`, `jobduck-<branch> uninstall` removes that binary, its tool-server entry and its copy of the store, and `bun run install:local` builds the checkout and installs it as `jobduck-local`. The names are in [RELEASE.md](../contributing/RELEASE.md) section 1.
 
 ## 8. profile
 

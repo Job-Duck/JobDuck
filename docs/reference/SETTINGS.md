@@ -99,7 +99,6 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 | Key | Default | Values |
 | --- | --- | --- |
 | `host` | Set by `jobduck init` | The host this workspace is set up for |
-| `channel` | `stable` | `stable`, `rc` or `dev`: where `jobduck upgrade` looks. Planned (issue: Side-by-side binaries per channel): the binary's name fixes its channel, as [RELEASE.md](../contributing/RELEASE.md) section 1 says, and this key goes |
 
-- **Example.** `jobduck upgrade --channel dev` rewrites `channel`.
+- **Example.** `host = "claude-code"`: commands that need the host use the Claude Code adapter.
 - **Edge case.** `host` names a host with no adapter in this build. Every command that needs the host says so and names the hosts it has.

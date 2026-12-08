@@ -28,8 +28,8 @@ Today one binary, `jobduck`, moves between stable, rc and dev with `jobduck upgr
 Each binary updates itself on its own channel, and its `init` registers the tool server under its own name, so a host starts the build the workspace was set up with. The real store can be shared because every migration only adds: [DATA.md](../architecture/DATA.md) section 8. A branch's migrations may collide with another branch's or never ship, so they run only on a copy.
 
 - **Example 1.** The user runs `jobduck` for their search and `jobduck-dev` beside it to try what is new. Both show the same applications, rejections and offers.
-- **Example 2.** `jobduck-feat-dark-mode` opens the workspace for the first time. It copies the store to `<home>/copies/feat-dark-mode.db` and works only on that copy, so the real records are never written by it.
-- **Edge case 1.** A branch is named `feat/dark-mode`. Its binary is `jobduck-feat-dark-mode`: each `/` becomes `-`. A branch named `dev`, `rc` or `local` is refused, since those names are taken.
+- **Example 2.** `jobduck-feat-dark-mode` opens the workspace for the first time. It copies the store to `<home>/copies/feat-dark-mode.db` and works only on that copy, so the real records are never written by it. Each install or upgrade of the branch build takes the copy again, so it tests against current records.
+- **Edge case 1.** A branch is named `feat/dark-mode`. Its binary is `jobduck-feat-dark-mode`: each `/` becomes `-`. A branch named `dev`, `rc` or `local` is refused, since those names are taken, and so is a second branch that maps to an installed name, such as `feat-dark-mode`.
 - **Edge case 2.** The branch merges. `jobduck-feat-dark-mode uninstall` removes the binary, its tool-server entry and its copy; the real store is untouched.
 
 ## 2. Version numbers
@@ -60,7 +60,9 @@ Each binary updates itself on its own channel, and its `init` registers the tool
 
 ## 5. An upgrade is safe
 
-**`jobduck upgrade` backs up the store, replaces the binary, runs the migrations, and has the adapter reinstall the skills and the tool server.**
+**`jobduck upgrade` checks the download against `SHA256SUMS` and replaces the binary.**
+
+Planned (issue: Side-by-side binaries per channel): it also snapshots the store and runs the migrations, as [DATA.md](../architecture/DATA.md) section 8 says, and has the adapter reinstall the skills and the tool server.
 
 - **Example.** After an upgrade, the workspace's skills match the binary's prompts exactly.
 - **Edge case.** The user edited an installed skill by hand. The upgrade shows the difference and asks before replacing it.
