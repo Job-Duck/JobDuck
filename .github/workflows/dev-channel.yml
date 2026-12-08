@@ -34,7 +34,7 @@ jobs:
           BRANCH: ${{ inputs.branch }}
         run: |
           if [ -n "$BRANCH" ]; then
-            suffix="${BRANCH//\//-}"
+            suffix=$(printf '%s' "${BRANCH//\//-}" | tr '[:upper:]' '[:lower:]')
             case "$suffix" in
               dev|rc|local|darwin-arm64|darwin-x64|linux-x64|linux-arm64|windows-x64)
                 echo "::error::branch $BRANCH would install as jobduck-$suffix, a name Job Duck keeps for itself"; exit 1 ;;

@@ -26,10 +26,9 @@ const CHANNEL_SUFFIXES: Readonly<Record<string, BinaryKind>> = { rc: 'rc', dev: 
 function identityOf(name: string): BinaryIdentity | undefined {
   const match = BINARY_NAME.exec(name)
   if (!match) return undefined
-  const suffix = match[1] ?? null
-  if (suffix === null) return { name, kind: 'stable', suffix }
-  if ((RELEASE_TARGETS as readonly string[]).includes(suffix)) return { name: STABLE_BINARY, kind: 'stable', suffix: null }
-  return { name, kind: CHANNEL_SUFFIXES[suffix] ?? 'branch', suffix }
+  const suffix = match[1]?.toLowerCase()
+  if (suffix === undefined || (RELEASE_TARGETS as readonly string[]).includes(suffix)) return { name: STABLE_BINARY, kind: 'stable', suffix: null }
+  return { name: `${STABLE_BINARY}-${suffix}`, kind: CHANNEL_SUFFIXES[suffix] ?? 'branch', suffix }
 }
 
 export function binaryIdentity(execPath = process.execPath, env: NodeJS.ProcessEnv = process.env): BinaryIdentity {

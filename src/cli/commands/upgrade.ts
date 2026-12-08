@@ -104,7 +104,7 @@ export function assetName(platform: NodeJS.Platform, arch: string): string {
 export const channelBinary = (channel: Channel): string => channel === 'stable' ? STABLE_BINARY : `${STABLE_BINARY}-${channel}`
 
 export function branchSuffix(branch: string): string {
-  const suffix = branch.trim().replaceAll('/', '-')
+  const suffix = branch.trim().replaceAll('/', '-').toLowerCase()
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(suffix)) {
     throw new UpgradeError(`branch '${branch}' does not give a binary name: use letters, digits, '.', '_', '-' and '/'`)
   }
@@ -258,6 +258,9 @@ async function plan(options: UpgradeOptions, fetch: FetchLike, installed: string
   const given = [options.version, options.channel, options.branch].filter((value) => value !== undefined)
   if (given.length > 1) throw new UpgradeError('give only one of a version, --channel or --branch')
   const identity = options.binary ?? binaryIdentity()
+  if (identity.kind === 'local' && options.channel === undefined && options.branch === undefined) {
+    throw new UpgradeError(`${identity.name} is a local build installed by \`bun run install:local\` and has no release to upgrade from; run that again to update it, or give --channel or --branch to install a release beside it`)
+  }
   const ownBranch = identity.kind === 'branch' && given.length === 0 ? identity.suffix : null
   if (options.branch !== undefined || ownBranch !== null) {
     const name = options.branch ?? ownBranch!
@@ -270,7 +273,7 @@ async function plan(options: UpgradeOptions, fetch: FetchLike, installed: string
   const current = binaryChannel(identity, installed)
   const channel = options.channel ?? current
   const found = await findRelease(fetch, options.version, channel, userAgent)
-  const self = options.version !== undefined || channel === current || channelBinary(channel) === identity.name
+  const self = identity.kind !== 'local' && (options.version !== undefined || channel === current || channelBinary(channel) === identity.name)
   return {
     ...found,
     label: `channel ${channel}`,

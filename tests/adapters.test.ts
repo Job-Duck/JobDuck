@@ -226,6 +226,10 @@ test('the binary identity comes from the executable name, an override, or jobduc
     expect(at(raw)).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
   }
   expect(at('jobduck-linux-x64-fix').kind).toBe('branch')
+  expect(at('jobduck-Dev')).toEqual({ name: 'jobduck-dev', kind: 'dev', suffix: 'dev' })
+  expect(at('jobduck-LOCAL')).toEqual({ name: 'jobduck-local', kind: 'local', suffix: 'local' })
+  expect(at('jobduck-DARWIN-ARM64')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
+  expect(at('jobduck-Feat-X')).toEqual({ name: 'jobduck-feat-x', kind: 'branch', suffix: 'feat-x' })
   expect(at('bun')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
   expect(at('jobduck-')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
   expect(binaryIdentity(join(box.root, 'bin', 'bun'), { [BINARY_NAME_ENV]: 'jobduck-dev' }).kind).toBe('dev')

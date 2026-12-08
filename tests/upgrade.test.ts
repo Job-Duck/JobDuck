@@ -335,13 +335,39 @@ test('a branch build checks its checksum like every download', async () => {
   expect(existsSync(join(dir, BRANCH_MANIFEST))).toBe(false)
 })
 
-test('branches named dev, rc, local, a release target or no binary name are refused before any download', async () => {
-  for (const branch of ['dev', 'rc', 'local', 'darwin-arm64', 'feat x', '/x', '']) {
+test('branches named dev, rc, local, a release target in any case, or no binary name are refused before any download', async () => {
+  for (const branch of ['dev', 'rc', 'local', 'darwin-arm64', 'Dev', 'RC', 'Local', 'DARWIN-ARM64', 'feat x', '/x', '']) {
     errors = []
     expect(await run(github({ api: branchApi }), { branch, home: null })).toBe(1)
     expect(errors[0]).toMatch(/a name Job Duck keeps for itself|does not give a binary name/)
   }
   expect(calls).toHaveLength(0)
+})
+
+test('upgrade --branch feat/X installs the lower-cased branch-feat-x release as jobduck-feat-x', async () => {
+  expect(await run(github({ api: branchApi }), { branch: 'feat/X', home: null })).toBe(0)
+  expect(calls[0]!.url).toBe(`https://api.github.com/repos/${RELEASE_REPO}/releases/tags/branch-feat-x`)
+  expect(readFileSync(join(dir, 'jobduck-feat-x'), 'utf8')).toBe(NEW_BYTES)
+  expect(JSON.parse(readFileSync(join(dir, BRANCH_MANIFEST), 'utf8'))).toEqual({ 'feat-x': 'feat/X' })
+})
+
+test('jobduck-local upgrade with no options or a version refuses and leaves its binary unchanged', async () => {
+  const localPath = join(dir, 'jobduck-local')
+  writeFileSync(localPath, 'local build', { mode: 0o755 })
+  const local = { execPath: localPath, binary: binaryIdentity(localPath, {}), home: null }
+  expect(await run(github(), local)).toBe(1)
+  expect(errors[0]).toContain('bun run install:local')
+  expect(await run(github(), { ...local, version: NEW_VERSION })).toBe(1)
+  expect(calls).toHaveLength(0)
+  expect(readFileSync(localPath, 'utf8')).toBe('local build')
+})
+
+test('jobduck-local upgrade --channel stable installs jobduck beside it', async () => {
+  const localPath = join(dir, 'jobduck-local')
+  writeFileSync(localPath, 'local build', { mode: 0o755 })
+  expect(await run(github(), { channel: 'stable', execPath: localPath, binary: binaryIdentity(localPath, {}), home: null })).toBe(0)
+  expect(readFileSync(execPath, 'utf8')).toBe(NEW_BYTES)
+  expect(readFileSync(localPath, 'utf8')).toBe('local build')
 })
 
 test('a second branch that maps to an installed name is refused; the same branch upgrades it', async () => {
@@ -409,4 +435,20 @@ test('the dev-channel workflow builds a named branch only when dispatched with o
   expect(workflow).toMatch(/- name: Replace the branch prerelease\n {8}if: needs\.check\.outputs\.tag != ''/)
   expect(workflow).toMatch(/- name: Replace the dev-latest prerelease\n {8}if: needs\.check\.outputs\.tag == ''/)
   expect(workflow).toContain("group: ${{ inputs.branch && format('branch-build-{0}', inputs.branch) || 'dev-channel' }}")
+})
+
+test.if(Bun.which('bash') !== null)('the dev-channel workflow refuses reserved names in any case and tags the lower-cased suffix', () => {
+  const workflow = readFileSync(join(import.meta.dir, '..', '.github', 'workflows', 'dev-channel.yml'), 'utf8')
+  const start = workflow.indexOf('suffix=')
+  const nameCheck = workflow.slice(start, workflow.indexOf('sha=$(', start)).replace(/^ +/gm, '')
+  const runCheck = (branch: string) => {
+    const result = Bun.spawnSync(['bash', '-c', `${nameCheck}\necho "tag=branch-$suffix"`], { env: { ...process.env, BRANCH: branch } })
+    return { code: result.exitCode, output: `${result.stdout.toString()}${result.stderr.toString()}` }
+  }
+  for (const branch of ['dev', 'Dev', 'RC', 'Local', 'DARWIN-ARM64', 'Windows-X64']) {
+    const result = runCheck(branch)
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('a name Job Duck keeps for itself')
+  }
+  expect(runCheck('feat/X')).toEqual({ code: 0, output: 'tag=branch-feat-x\n' })
 })
