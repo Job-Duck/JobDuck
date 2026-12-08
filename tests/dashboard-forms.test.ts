@@ -78,8 +78,6 @@ describe('profile fields come from the schema', () => {
     const shown = (draft: Record<string, unknown>) => visibleFields(eligibility, draft).map((field) => field.key)
     expect(shown({})).not.toContain('relocation_locations')
     expect(shown({ relocation: 'yes' })).toContain('relocation_locations')
-    expect(shown({ sponsorship_required: false })).not.toContain('visa_transfer')
-    expect(shown({ sponsorship_required: true })).toContain('visa_transfer')
   })
 })
 

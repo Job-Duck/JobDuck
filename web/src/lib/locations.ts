@@ -91,6 +91,22 @@ const METROS: Record<string, readonly string[]> = {
   CR: ['San José'],
 }
 
+const EURO_COUNTRIES = ['IE', 'DE', 'FR', 'NL', 'BE', 'LU', 'AT', 'ES', 'PT', 'IT', 'FI', 'EE', 'LV', 'LT', 'GR']
+
+const CURRENCIES: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(EURO_COUNTRIES.map((code) => [code, 'EUR'])),
+  US: 'USD', CA: 'CAD', GB: 'GBP', CH: 'CHF', DK: 'DKK', SE: 'SEK', NO: 'NOK', PL: 'PLN', CZ: 'CZK', HU: 'HUF',
+  RO: 'RON', BG: 'BGN', RS: 'RSD', UA: 'UAH', TR: 'TRY', IL: 'ILS', AE: 'AED', SA: 'SAR', QA: 'QAR', EG: 'EGP',
+  ZA: 'ZAR', NG: 'NGN', KE: 'KES', MA: 'MAD', GH: 'GHS', IN: 'INR', CN: 'CNY', TW: 'TWD', JP: 'JPY', KR: 'KRW',
+  AU: 'AUD', NZ: 'NZD', MY: 'MYR', TH: 'THB', VN: 'VND', PH: 'PHP', ID: 'IDR', PK: 'PKR', BD: 'BDT', MX: 'MXN',
+  BR: 'BRL', AR: 'ARS', CL: 'CLP', CO: 'COP', PE: 'PEN', UY: 'UYU', CR: 'CRC', SG: 'SGD', HK: 'HKD',
+}
+
+export const FALLBACK_CURRENCY = 'USD'
+
+export const currencyFor = (countries: readonly string[]): string =>
+  countries.map((code) => CURRENCIES[code]).find((currency) => currency !== undefined) ?? FALLBACK_CURRENCY
+
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
 export const regionName = (code: string) => regionNames.of(code) ?? code
 const COUNTRY_SEPARATOR = ', '

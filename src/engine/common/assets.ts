@@ -8,6 +8,7 @@ import migration007 from '../db/migrations/007_follow_ups.sql' with { type: 'tex
 import migration008 from '../db/migrations/008_outcome_kinds.sql' with { type: 'text' }
 import migration009 from '../db/migrations/009_scheduled_runs.sql' with { type: 'text' }
 import migration010 from '../db/migrations/010_manual_applications.sql' with { type: 'text' }
+import migration011 from '../db/migrations/011_drop_visa_transfer.sql' with { type: 'text' }
 import skillApply from '../../../prompts/skills/apply.md' with { type: 'text' }
 import skillAugment from '../../../prompts/skills/augment.md' with { type: 'text' }
 import skillCv from '../../../prompts/skills/cv.md' with { type: 'text' }
@@ -50,4 +51,5 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
   { name: '008_outcome_kinds.sql', sql: migration008 },
   { name: '009_scheduled_runs.sql', sql: migration009 },
   { name: '010_manual_applications.sql', sql: migration010 },
+  { name: '011_drop_visa_transfer.sql', sql: migration011 },
 ]

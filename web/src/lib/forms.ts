@@ -109,6 +109,11 @@ export function schemaOptions(key: string): Choice[] {
   return (spec?.options ?? []).map(({ value, label }) => [value, label] as const)
 }
 
+export const choicesWith = (options: readonly Choice[], value: unknown): readonly Choice[] =>
+  typeof value === 'string' && value.trim() !== '' && !options.some(([option]) => option === value)
+    ? [...options, [value, value]]
+    : options
+
 const choicesOf = (options: readonly FieldOption[]): Choice[] => options.map(({ value, label }) => [value, label] as const)
 
 export function fieldOf(spec: FieldSpec): Field {

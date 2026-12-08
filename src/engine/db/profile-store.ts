@@ -1,5 +1,5 @@
 import { RevisionConflict, parseOrExplain, revisionOf } from '../common/files'
-import { PROFILE_SPECS, Profile, ProfileUpdate, fieldSchema } from '../profile/profile'
+import { PROFILE_SPECS, Profile, ProfileUpdate, storedFieldSchema } from '../profile/profile'
 import { fieldValue } from '../profile/profile-fields'
 import { type Db, nowIso, transaction } from './client'
 
@@ -60,7 +60,7 @@ export function answeredProfile(db: Db): Record<string, unknown> {
     } catch {
       throw new Error(`${PROFILE_ERROR_PREFIX} ${field.key}: stored value is not JSON`)
     }
-    setPath(answered, field.key, parseOrExplain(fieldSchema(field), value, `${PROFILE_ERROR_PREFIX} ${field.key}`))
+    setPath(answered, field.key, parseOrExplain(storedFieldSchema(field), value, `${PROFILE_ERROR_PREFIX} ${field.key}`))
   }
   return answered
 }

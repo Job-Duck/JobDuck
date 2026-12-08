@@ -185,7 +185,7 @@ test('setup asks every missing_fields entry in one message instead of a hand-kep
   expect(missing).toContain('ask every entry of `missing_fields` in one message, never one by one')
   expect(missing).toContain('its `label`, its `options` as the choices and its `help` as the hint')
   expect(missing).toContain("A `boolean` with no default (such as `sponsorship_required` or `us_person`) is written only from the user's explicit answer; never assume `false`.")
-  expect(missing).toContain('`apply.answers.heard_about_us` → `[apply.answers] heard_about_us`')
+  expect(missing).toContain('`apply.eeo` → `[apply] eeo`')
   expect(setup).toContain('When `profile_migration` is set, tell the user')
   const findSection = setup.slice(setup.indexOf('## Module: find'), setup.indexOf('## Module: track'))
   expect(findSection).not.toMatch(/^\|/m)
@@ -206,10 +206,32 @@ test('find and apply tell the user the missing fields they read instead of guess
   expect(fit).toContain('Hold, before opening any form')
   expect(fit).toContain('`sponsorship_required` is true or unanswered')
   expect(fit).toContain('`us_person` is false or unanswered')
-  for (const key of ['sponsorship_required_future', 'visa_transfer', 'us_person', 'relocation_locations', 'notice_period']) {
+  for (const key of ['sponsorship_required_future', 'us_person', 'relocation_locations', 'notice_period']) {
     expect(apply).toContain(`\`${key}\``)
   }
   expect(apply).toContain('never answer it as "no"')
+})
+
+test('apply asks work_authorization, us_person and heard_about_us on the form that needs them, never before', () => {
+  const apply = read('apply')
+  const fill = apply.slice(apply.indexOf('### 5. Fill the form'), apply.indexOf('### 6. Approval gate'))
+  for (const key of ['`work_authorization` (free text)', '`us_person`', '`[apply.answers] heard_about_us`']) {
+    const line = fill.split('\n').find((text) => text.startsWith(`- ${key} is not asked at setup`))
+    expect(line).toBeDefined()
+    expect(line).toContain('never before a form needs it')
+  }
+})
+
+test('setup derives years_experience from the imported work history', () => {
+  const setup = read('setup')
+  const intake = setup.slice(setup.indexOf('### Step 2'), setup.indexOf('### Missing fields'))
+  expect(intake).toContain('Set `years_experience` from the imported work history')
+  expect(intake).toContain('full-time roles')
+  expect(intake).toContain('overlap once')
+})
+
+test('no skill names the removed visa_transfer field', () => {
+  for (const name of SKILLS) expect(read(name)).not.toContain('visa_transfer')
 })
 
 test('sort-mail carries one rubric block and moves only on a verified quote', () => {

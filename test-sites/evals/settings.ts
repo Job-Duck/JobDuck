@@ -40,7 +40,7 @@ export const EVAL_PROFILE_ELIGIBILITY = {
   us_person: true,
   relocation: 'yes',
   relocation_locations: ['Anywhere in the United States'],
-  start_date: 'Two weeks after an offer',
+  start_date: '2_weeks',
   work_modes: ['remote', 'hybrid', 'onsite'],
   countries: ['US'],
   locations: [APPLICANT.city],

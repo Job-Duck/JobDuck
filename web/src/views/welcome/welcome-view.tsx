@@ -13,7 +13,7 @@ import {
   type CountryQuestionnaire,
 } from '@/lib/wizard-basics'
 import { doneSummary, NOTHING_SAVED, type SavedSteps } from '@/lib/wizard-done'
-import { targetChanges, targetsOf, type Targets } from '@/lib/wizard-targets'
+import { targetChanges, targetsMissing, targetsOf, type Targets } from '@/lib/wizard-targets'
 import { cn } from '@/lib/utils'
 import { BasicsStep, type WizardStores } from '@/views/welcome/basics-step'
 import { DoneStep } from '@/views/welcome/done-step'
@@ -79,6 +79,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const [noInbox, setNoInbox] = useState(false)
   const [quiz, setQuiz] = useState<Quiz>(DEFAULT_QUIZ)
   const [targets, setTargets] = useState<Targets | null>(null)
+  const [storedFields, setStoredFields] = useState<ProfileFields>({})
   const [modules, setModules] = useState<Record<string, boolean> | null>(null)
   const [saved, setSaved] = useState<SavedSteps>(NOTHING_SAVED)
   const [basics, setBasics] = useState<Basics | null>(null)
@@ -100,6 +101,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
         fetchJSON<PermissionsView>(SETTINGS_DOC.url),
       ])
       setTargets(targetsOf(profile.fields))
+      setStoredFields(profile.fields)
       setHasBasics(basicsQuestionnaires(list(profile.fields.locations)).length > 0)
       setModules({ ...permissions.permissions.modules })
       if (stepRef.current === DONE_STEP) {
@@ -177,13 +179,15 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
       career_dna: careerDna(quiz),
     })
     setTargets(targetsOf(profile.fields))
+    setStoredFields(profile.fields)
     setSaved((prev) => ({ ...prev, quiz: true }))
     goTo(TARGETS_STEP)
   })
 
   const saveTargets = () => guarded(async () => {
     if (targets) {
-      await saveProfile(targetChanges(targets))
+      const profile = await saveProfile(targetChanges(targets))
+      setStoredFields(profile.fields)
       setHasBasics(basicsQuestionnaires(targets.locations).length > 0)
       setSaved((prev) => ({ ...prev, targets: true }))
     }
@@ -250,7 +254,13 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
             )}
             {step === QUIZ_STEP && <QuizStep quiz={quiz} onChange={setQuiz} onContinue={saveQuiz} />}
             {step === TARGETS_STEP && targets && (
-              <TargetsStep targets={targets} onChange={setTargets} onSkip={() => goTo(MODULES_STEP)} onContinue={saveTargets} />
+              <TargetsStep
+                targets={targets}
+                missing={targetsMissing(storedFields, targets)}
+                onChange={setTargets}
+                onSkip={() => goTo(MODULES_STEP)}
+                onContinue={saveTargets}
+              />
             )}
             {step === MODULES_STEP && modules && (
               <ModulesStep modules={modules} onChange={setModules} onSkip={skipModules} onContinue={saveModules} />

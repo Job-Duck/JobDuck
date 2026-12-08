@@ -51,6 +51,7 @@ export interface FieldSpec {
   readonly label: string
   readonly type: FieldType
   readonly options?: readonly FieldOption[]
+  readonly legacyText?: boolean
   readonly columns?: readonly FieldColumn[]
   readonly min?: number
   readonly required: boolean
@@ -68,6 +69,7 @@ const optionsOf = <V extends string>(values: readonly V[], labels: Record<V, str
 
 export const MATCH_STRICTNESS = ['strict', 'balanced', 'stretch'] as const
 export const RELOCATION_CHOICES = ['yes', 'no', 'ask'] as const
+export const START_DATES = ['immediately', '2_weeks', '1_month', '2_plus_months'] as const
 export const EEO_MODES = ['decline', 'from_profile'] as const
 export const EEO_DEFAULT = 'decline' satisfies (typeof EEO_MODES)[number]
 
@@ -78,6 +80,10 @@ const MATCH_STRICTNESS_OPTIONS = optionsOf(MATCH_STRICTNESS, {
 })
 
 const RELOCATION_OPTIONS = optionsOf(RELOCATION_CHOICES, { yes: 'Yes', no: 'No', ask: 'Ask me each time' })
+
+const START_DATE_OPTIONS = optionsOf(START_DATES, {
+  immediately: 'Immediately', '2_weeks': '2 Weeks', '1_month': '1 Month', '2_plus_months': '2+ Months',
+})
 
 const WORK_MODE_OPTIONS = optionsOf<WorkMode>(WORK_MODES, { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-Site' })
 
@@ -121,7 +127,7 @@ export const PROFILE_FIELDS = [
     skills: ['cv', 'apply'], group: FIELD_GROUP.contact, placeholder: 'https://…',
   },
   {
-    key: 'work_authorization', store: 'profile', label: 'Work Authorization', type: 'text', required: true,
+    key: 'work_authorization', store: 'profile', label: 'Work Authorization', type: 'text', required: false,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     placeholder: 'In plain words, e.g. citizen, permanent resident, work visa',
   },
@@ -141,12 +147,7 @@ export const PROFILE_FIELDS = [
     help: 'Whether you will need sponsorship in the future, e.g. when a student or temporary visa ends.',
   },
   {
-    key: 'visa_transfer', store: 'profile', label: 'Can Transfer An Existing Visa', type: 'boolean', required: true,
-    requiredFor: ['apply'], requiredWhen: { key: 'sponsorship_required', equals: true },
-    skills: ['apply'], group: FIELD_GROUP.eligibility, help: 'For example an H-1B transfer to a new employer.',
-  },
-  {
-    key: 'us_person', store: 'profile', label: 'US Person', type: 'boolean', required: true, requiredFor: ['apply'],
+    key: 'us_person', store: 'profile', label: 'US Person', type: 'boolean', required: false,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     help: 'A US citizen, permanent resident, refugee or asylee, as export-control (ITAR) roles require.',
   },
@@ -160,8 +161,8 @@ export const PROFILE_FIELDS = [
     placeholder: 'e.g. New York, Berlin',
   },
   {
-    key: 'start_date', store: 'profile', label: 'Earliest Start', type: 'text', required: true, default: '',
-    skills: ['apply'], group: FIELD_GROUP.eligibility, placeholder: 'e.g. immediately, two weeks after an offer',
+    key: 'start_date', store: 'profile', label: 'Earliest Start', type: 'select', options: START_DATE_OPTIONS,
+    legacyText: true, required: true, skills: ['apply'], group: FIELD_GROUP.eligibility,
   },
   {
     key: 'notice_period', store: 'profile', label: 'Notice Period', type: 'text', required: false, default: '',
@@ -172,7 +173,7 @@ export const PROFILE_FIELDS = [
     skills: ['cv', 'find', 'apply'], group: FIELD_GROUP.eligibility, placeholder: "e.g. Bachelor's degree",
   },
   {
-    key: 'years_experience', store: 'profile', label: 'Years Of Experience', type: 'number', min: 0, required: true,
+    key: 'years_experience', store: 'profile', label: 'Years Of Experience', type: 'number', min: 0, required: false,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
   },
   {
@@ -241,7 +242,7 @@ export const PROFILE_FIELDS = [
   },
   {
     key: 'apply.answers.heard_about_us', store: 'permissions', label: 'How You Heard About Us', type: 'text',
-    required: true, skills: ['apply'], group: FIELD_GROUP.applications,
+    required: false, skills: ['apply'], group: FIELD_GROUP.applications,
     placeholder: 'e.g. Company website', help: 'The default answer to "How did you hear about us?"',
   },
   {

@@ -33,7 +33,7 @@ Get the profile and settings filled in with as little typing in chat as possible
 
 ### Step 1: Setup wizard in the browser
 
-1. Run `jobduck dashboard --background --view welcome --workspace <workspace>`. It reuses the running dashboard or starts one in the background, opens the browser on the setup wizard and prints its URL. Tell the user to finish the wizard there, in one message: drop a resume (it lands in `inbox/`; or skip it and say "import my LinkedIn" afterwards), answer the five Career DNA questions, set target titles, locations, seniority and minimum pay, and pick modules. They need not come back to tell you they are done: any agent they open in this folder afterwards imports what they uploaded on its own. If they return to this session, go on.
+1. Run `jobduck dashboard --background --view welcome --workspace <workspace>`. It reuses the running dashboard or starts one in the background, opens the browser on the setup wizard and prints its URL. Tell the user to finish the wizard there, in one message: drop a resume (it lands in `inbox/`; or skip it and say "import my LinkedIn" afterwards), answer the five Career DNA questions, set target titles, locations, relocation, start date, seniority and minimum pay, and pick modules. They need not come back to tell you they are done: any agent they open in this folder afterwards imports what they uploaded on its own. If they return to this session, go on.
 2. Call `get_profile` and `get_permissions` to see what the wizard saved. If `interview` is on without `track`, say that recording outcomes needs `track` and let the user choose.
 3. Go on with Step 2 to import the files now in `inbox/`.
 
@@ -61,7 +61,8 @@ Skip what `get_profile` already holds. Call `get_onboarding_status`. When `profi
 
 To import, for each file in `pending_imports` or in `inbox/` the user pointed at (or all of them), and for a LinkedIn page you read:
 
-1. Read it with your file tools; unzip a LinkedIn export first. Extract the fields `name`, `email`, `phone`, `location`, `links` (`linkedin`, `github`, `portfolio`), `work_authorization`, `years_experience`, `education_level`, `target_titles` (when the user states a goal), `summary`, `skills`, and the records `experience` (`title`, `company`, `location`, `start`, `end`, `bullets`), `projects` (`name`, `description`, `stack`, `bullets`) and `education` (`degree`, `institution`, `start`, `end`).
+1. Read it with your file tools; unzip a LinkedIn export first. Extract the fields `name`, `email`, `phone`, `location`, `links` (`linkedin`, `github`, `portfolio`), `work_authorization`, `education_level`, `target_titles` (when the user states a goal), `summary`, `skills`, and the records `experience` (`title`, `company`, `location`, `start`, `end`, `bullets`), `projects` (`name`, `description`, `stack`, `bullets`) and `education` (`degree`, `institution`, `start`, `end`).
+   Set `years_experience` from the imported work history: add up the time in full-time roles from their `start` and `end` dates, counting a period where roles overlap once, rounded down to the half year.
 2. Copy facts exactly: titles, employers, dates, numbers and degree names as written. Never round, upgrade or merge them. When two sources disagree (dates, titles, degree names), list each conflict and ask which is right before writing.
 3. Mark anything you inferred rather than read as `(inferred, confirm)`.
 4. Show a short summary of what you will write, then call `update_profile` with those `fields` and the `revision` from `get_profile`. Lists such as `experience` are replaced whole, so merge with what the profile already holds first. If it fails with a revision error, call `get_profile` again and redo the write on the new version.
@@ -72,7 +73,7 @@ The user can back up or hand-edit the whole profile as JSON with `jobduck profil
 
 ### Missing fields
 
-Call `get_profile` again and ask every entry of `missing_fields` in one message, never one by one: its `label`, its `options` as the choices and its `help` as the hint. Write the answers with `update_profile`, except keys starting with `apply.`, which live in `permissions.toml` (`apply.answers.heard_about_us` → `[apply.answers] heard_about_us`, `apply.eeo` → `[apply] eeo`) and go there with your file tools. A `boolean` with no default (such as `sponsorship_required` or `us_person`) is written only from the user's explicit answer; never assume `false`. A field the user skips stays blank, and the skills that read it say so. When `missing_fields` is empty, ask nothing.
+Call `get_profile` again and ask every entry of `missing_fields` in one message, never one by one: its `label`, its `options` as the choices and its `help` as the hint. Write the answers with `update_profile`, except keys starting with `apply.`, which live in `permissions.toml` (`apply.eeo` → `[apply] eeo`) and go there with your file tools. A `boolean` with no default (such as `sponsorship_required` or `us_person`) is written only from the user's explicit answer; never assume `false`. A field the user skips stays blank, and the skills that read it say so. When `missing_fields` is empty, ask nothing.
 
 ### Step 3: Module settings
 
@@ -124,7 +125,7 @@ The `[apply]` manifest in `permissions.toml`; defaults in brackets. The dashboar
 10. **Free-text questions** `free_text` [`draft_for_approval`]: `never`, `draft_for_approval`, `auto_from_profile`.
 11. **Companies to skip** `skip_companies`; **applications per run** `max_per_run` [10].
 12. **Marker** `marker` [true]: paste the `JobDuck-Application-Id` line into an optional free-text field so a later email can be matched.
-13. **Recurring answers** `[apply.answers]`, string values: at least `non_compete`, `sponsorship_detail`, `government_official`; `heard_about_us` comes with `missing_fields`. Relocation, notice period, experience, education, start date, authorization and sponsorship are profile fields; do not ask them again.
+13. **Recurring answers** `[apply.answers]`, string values: at least `non_compete`, `sponsorship_detail`, `government_official`; the apply skill asks `heard_about_us` on the first form that needs it. Relocation, notice period, experience, education, start date, authorization and sponsorship are profile fields; do not ask them again.
 
 State plainly, without asking: CAPTCHAs and SMS verification codes always stop for the user. That is not configurable. Emailed codes stop too unless `email_codes = "auto_from_mail"`.
 
