@@ -41,16 +41,27 @@ flowchart LR
 
 | Group | The questions |
 | --- | --- |
-| Eligibility | Current work authorization; whether sponsorship is needed now or later, and of which kind; whether a transfer is possible; any export-control or citizenship limits |
+| Eligibility | The right to work and whether sponsorship is needed now or later, per targeted country |
 | Location | Where the user is; whether they would relocate, and to where; which work modes they accept |
-| Experience | Years of experience; seniority sought |
+| Experience | Seniority sought |
 | Pay | The floor, the currency, and how to answer a pay question on a form |
-| Timing | Earliest start date, or notice period |
-| Standing answers | How they heard about a job; whether they have worked for the employer before; referrals |
+| Timing | When they can start: immediately, 2 weeks, 1 month or 2+ months |
+| Standing answers | Whether they have worked for the employer before; referrals |
 | Self-identification | Decline, or the user's own answers |
 
 - **Example.** "Do you need sponsorship?" is asked in plain words with its follow-ups, and the answers become the fields that apply checks against every posting.
 - **Edge case.** The user says "skip that". The field stays unset, and the closing check names it as something apply will stop on.
+
+Setup never asks what it can derive or what only one form needs:
+
+| Field | Where it comes from |
+| --- | --- |
+| Countries | The targeted cities and regions |
+| Years of experience | The imported work history: full-time roles, overlaps counted once |
+| Work authorization in words, US person, how they heard about the job | The apply skill asks each one on the first form that needs it |
+
+- **Example.** The user targets Berlin and Toronto. The countries become DE and CA, and the currency defaults to EUR.
+- **Edge case.** No form ever asks "US person?". The user is never asked it.
 
 ## 5. Modules and gates come last
 

@@ -20,19 +20,18 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 
 | Field | Type | Required | Used by |
 | --- | --- | --- | --- |
-| `work_authorization` | Text: the user's status, in their words | Yes | find, apply |
+| `work_authorization` | Text: the user's status, in their words; asked by apply on a form that needs it | No | find, apply |
 | `sponsorship_required` | Yes or no | Yes | find, apply |
 | `sponsorship_required_future` | Yes or no | Yes | find, apply |
-| `visa_transfer` | Yes or no | When sponsorship is needed | apply |
-| `us_person` | Yes or no | For apply | find, apply |
+| `us_person` | Yes or no; asked by apply on a form that needs it | No | find, apply |
 | `relocation` | `yes`, `no`, `depends` | Yes | find, apply |
 | `relocation_locations` | List | When relocation is yes | find, apply |
-| `start_date` | Text | Yes | apply |
+| `start_date` | `immediately`, `2_weeks`, `1_month`, `2_plus_months` | For apply | apply |
 | `notice_period` | Text | No | apply |
 | `education_level` | Text | No | cv, find, apply |
-| `years_experience` | Number | Yes | find, apply |
+| `years_experience` | Number: set from the imported work history | No | find, apply |
 
-- **Example.** `sponsorship_required = yes`, `visa_transfer = yes`: a posting that says "no new sponsorship, transfers welcome" passes.
+- **Example.** `start_date = 2_weeks`: a form that asks "When can you start?" gets two weeks.
 - **Edge case.** `us_person` is unset and a posting is export-controlled. The application is held, and the note names the field.
 
 ## 3. Search
@@ -43,7 +42,7 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 | `seniority` | Any of: intern, junior, mid, senior, staff, principal, manager | No | find |
 | `match_strictness` | `strict`, `balanced`, `broad`; default `balanced` | No | find |
 | `work_modes` | Any of: remote, hybrid, onsite | For find | find |
-| `countries` | List of ISO codes | For find | find |
+| `countries` | List of ISO codes, derived from `locations` | For find | find |
 | `locations` | List of cities or regions | When a work mode is in person | find |
 | `pay_floor` | Number: the lowest yearly base pay; `0` for none | For find | find, apply |
 | `currency` | ISO code | When there is a floor | find, apply |
@@ -62,7 +61,7 @@ The user's standing answers to questions forms often ask.
 
 | Field | Type | Required | Used by |
 | --- | --- | --- | --- |
-| `answers.heard_about_us` | Text | For apply | apply |
+| `answers.heard_about_us` | Text; asked by apply on a form that needs it | No | apply |
 | `answers.worked_here_before` | Records: `company`, `detail` | No | apply |
 | `answers.referrals` | Records: `company`, `name` | No | apply |
 | `answers.custom` | Records: `question`, `answer` | No | apply |
