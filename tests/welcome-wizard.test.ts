@@ -82,6 +82,13 @@ describe('work mode', () => {
   test('Career DNA names Any', () => {
     expect(careerDna({ ...DEFAULT_QUIZ, mode: 'any' })).toContain('- Work Mode: Any')
   })
+
+  test('Team Size offers Any last and Career DNA names it', () => {
+    const team = QUIZ.find((question) => question.key === 'team')
+    expect(team && isToggle(team) && team.options.map(([, label]) => label)).toEqual(['Small Teams', 'Large Orgs', 'Any'])
+    expect(careerDna({ ...DEFAULT_QUIZ, team: 'any' })).toContain('- Team Size: Any')
+    expect(DEFAULT_QUIZ.team).toBe('small')
+  })
 })
 
 describe('seniority', () => {

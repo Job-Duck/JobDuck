@@ -4,7 +4,7 @@ import { MAX_UPLOAD_BYTES } from './inbox'
 
 export const WIZARD_STEPS = ['Welcome', 'Career DNA', 'Targets', 'Modules', 'Application Basics', 'Done'] as const
 export const RESUME_TYPES = ['.pdf', '.docx', '.md', '.txt'] as const
-export const ANY_MODE = 'any'
+export const ANY = 'any'
 
 export interface Quiz {
   builder: number
@@ -42,17 +42,17 @@ export type Question = SliderQuestion | ToggleQuestion
 export const QUIZ: readonly Question[] = [
   { key: 'builder', title: 'Build New Or Improve?', subtitle: 'Do You Like Starting Things From Scratch, Or Making Existing Things Better?', left: 'Start From Scratch', right: 'Improve What Exists' },
   { key: 'risk', title: 'Startup Or Established Company?', subtitle: 'What Kind Of Environment Fits You?', left: 'Startup', right: 'Established Company' },
-  { key: 'team', title: 'Team Size', subtitle: 'Where Do You Do Your Best Work?', options: [['small', 'Small Teams'], ['large', 'Large Orgs']] },
-  { key: 'mode', title: 'Work Mode', subtitle: 'How Do You Prefer To Work?', options: [...schemaOptions('work_modes'), [ANY_MODE, 'Any']] },
+  { key: 'team', title: 'Team Size', subtitle: 'Where Do You Do Your Best Work?', options: [['small', 'Small Teams'], ['large', 'Large Orgs'], [ANY, 'Any']] },
+  { key: 'mode', title: 'Work Mode', subtitle: 'How Do You Prefer To Work?', options: [...schemaOptions('work_modes'), [ANY, 'Any']] },
   { key: 'motivation', title: 'What Drives You?', subtitle: 'What Matters Most In Your Next Move?', left: 'Learning And Growth', right: 'Pay' },
 ]
 
 export const isToggle = (question: Question): question is ToggleQuestion => 'options' in question
 
-export const workModesOf = (mode: string): string[] => (mode === ANY_MODE ? [...WORK_MODES] : [mode])
+export const workModesOf = (mode: string): string[] => (mode === ANY ? [...WORK_MODES] : [mode])
 
 export function modeOf(workModes: readonly string[]): string | undefined {
-  if (WORK_MODES.every((mode) => workModes.includes(mode))) return ANY_MODE
+  if (WORK_MODES.every((mode) => workModes.includes(mode))) return ANY
   const first = workModes[0]
   return first !== undefined && (WORK_MODES as readonly string[]).includes(first) ? first : undefined
 }
