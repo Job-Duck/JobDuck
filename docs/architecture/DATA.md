@@ -101,7 +101,7 @@ flowchart LR
 
 **Every change to the store's tables is a numbered, named migration that runs forward, once. The store is copied before any migration runs, and a migration only adds, so a build older than the store still reads the user's records.**
 
-Planned (issue: Side-by-side binaries per channel): the copy before every migration, the name check, the rule that a migration only adds, and an older build showing a status or kind it does not know as it is. Today the store records each migration's number alone.
+Planned (issue: Side-by-side binaries per channel): an older build showing a status or kind it does not know as it is.
 
 | Rule | Why |
 | --- | --- |
