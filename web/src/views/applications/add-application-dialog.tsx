@@ -21,21 +21,21 @@ import { Choice } from '@/views/applications/stage-fields'
 interface AddApplicationDialogProps {
   open: boolean
   onClose: () => void
-  onCreated: (id: number) => Promise<void>
+  onAdded: () => Promise<void>
   onOpenExisting: (id: number) => void
 }
 
-export function AddApplicationDialog({ open, onClose, onCreated, onOpenExisting }: AddApplicationDialogProps) {
+export function AddApplicationDialog({ open, onClose, onAdded, onOpenExisting }: AddApplicationDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
-        {open && <AddApplicationForm onCreated={onCreated} onOpenExisting={onOpenExisting} />}
+        {open && <AddApplicationForm onAdded={onAdded} onOpenExisting={onOpenExisting} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function AddApplicationForm({ onCreated, onOpenExisting }: Pick<AddApplicationDialogProps, 'onCreated' | 'onOpenExisting'>) {
+function AddApplicationForm({ onAdded, onOpenExisting }: Pick<AddApplicationDialogProps, 'onAdded' | 'onOpenExisting'>) {
   const [draft, setDraft] = useState<ManualApplicationDraft>(() => emptyDraft(dateInputValue(new Date().toISOString())))
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
@@ -55,8 +55,8 @@ function AddApplicationForm({ onCreated, onOpenExisting }: Pick<AddApplicationDi
     setError(null)
     setExistingId(null)
     try {
-      const { id } = await addApplication(draft, file)
-      await onCreated(id)
+      await addApplication(draft, file)
+      await onAdded()
     } catch (failure) {
       const existing = existingApplicationId(failure)
       if (existing !== null) setExistingId(existing)

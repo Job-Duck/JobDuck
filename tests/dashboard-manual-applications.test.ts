@@ -11,10 +11,11 @@ import { ApiError as WebApiError } from '../web/src/lib/api'
 import { jobDescriptionOf, jobDescriptionPath, revealJobDescriptionPath } from '../web/src/lib/documents'
 import { safeUrl } from '../web/src/lib/format'
 import {
-  JOB_DESCRIPTION_MAX_BYTES as WEB_PDF_MAX_BYTES, JOB_SOURCE_LABELS, type ManualApplicationDraft, PDF_NEEDED, URL_NEEDED, draftProblem,
+  ADDED_MESSAGE, JOB_DESCRIPTION_MAX_BYTES as WEB_PDF_MAX_BYTES, JOB_SOURCE_LABELS, type ManualApplicationDraft, PDF_NEEDED, URL_NEEDED, draftProblem,
   emptyDraft, existingApplicationId, manualApplicationBody, pdfProblem, withSource,
 } from '../web/src/lib/manual-application'
-import type { ApplicationDocument } from '../web/src/lib/types'
+import { groupTimeline, timelineLabel } from '../web/src/lib/status-entries'
+import type { ApplicationDocument, ApplicationEvent } from '../web/src/lib/types'
 
 let box: Sandbox
 let db: Db
@@ -68,6 +69,19 @@ test('POST /api/applications creates an applied application from a URL, dated to
     company: 'Acme', title: 'AI Engineer', url: 'https://jobs.example.com/1', status: 'applied', note: 'Referred by a friend', documents: [],
   })
   expect(detail.application.applied_at.slice(0, 10)).toBe(new Date().toISOString().slice(0, 10))
+})
+
+test('an add as Applied records one dashboard event, shown in the timeline as Created as applied', async () => {
+  const { body } = await create({ url: 'https://jobs.example.com/single', applied_at: '2026-11-02' })
+  const events = (await get(`/api/applications/${body.id}`)).body.events as ApplicationEvent[]
+  expect(events).toHaveLength(1)
+  expect(events[0]).toMatchObject({ from_status: null, to_status: 'applied', source: 'dashboard', occurred_at: '2026-11-02' })
+  expect(groupTimeline(events)).toEqual(events)
+  expect(timelineLabel(events[0]!)).toBe('Created as applied')
+})
+
+test('the add confirmation tells the user the agent reads the posting at its next session', () => {
+  expect(ADDED_MESSAGE).toBe('Added. Your agent reads it at its next session.')
 })
 
 test('POST /api/applications keeps a chosen date and a saved status', async () => {

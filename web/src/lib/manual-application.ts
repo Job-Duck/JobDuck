@@ -14,6 +14,7 @@ export const JOB_SOURCES = ['url', 'pdf'] as const
 export type JobSource = (typeof JOB_SOURCES)[number]
 export const JOB_SOURCE_LABELS: Record<JobSource, string> = { url: 'Job URL', pdf: 'Job Description PDF' }
 export const AGENT_READS_HINT = 'Your agent reads the posting at its next session and fills in the company, title and details.'
+export const ADDED_MESSAGE = 'Added. Your agent reads it at its next session.'
 export const URL_NEEDED = 'Enter the job URL.'
 export const PDF_NEEDED = 'Choose the job description PDF.'
 

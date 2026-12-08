@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useVisiblePoll } from '@/hooks/use-visible-poll'
+import { POLL_MS, useVisiblePoll } from '@/hooks/use-visible-poll'
 import { fetchJSON } from '@/lib/api'
 import type { OnboardingStatus } from '@/lib/types'
 
-export function useOnboarding(active: boolean, refreshKey: unknown = null) {
+/** Polls the onboarding status, every pendingPollMs while files wait for the agent and every POLL_MS otherwise. */
+export function useOnboarding(active: boolean, refreshKey: unknown = null, pendingPollMs: number = POLL_MS) {
   const [status, setStatus] = useState<OnboardingStatus | null>(null)
 
   const refresh = useCallback(() => {
@@ -20,7 +21,8 @@ export function useOnboarding(active: boolean, refreshKey: unknown = null) {
     return () => window.removeEventListener('focus', refresh)
   }, [active, refresh])
 
-  useVisiblePoll(refresh, active)
+  const pending = (status?.pending_imports.length ?? 0) > 0
+  useVisiblePoll(refresh, active, pending ? pendingPollMs : POLL_MS)
 
   return { status, refresh }
 }

@@ -49,9 +49,7 @@ interface OnboardingBannerProps {
 export function OnboardingBanner({ page, active, refreshKey, className }: OnboardingBannerProps) {
   const flash = useFlash()
   const { status, refresh } = useOnboarding(active, refreshKey)
-  const [dismissed, setDismissed] = useState<Set<BannerKind>>(
-    () => new Set((['empty', 'pending'] as const).filter(wasDismissed)),
-  )
+  const [dismissed, setDismissed] = useState<Set<BannerKind>>(() => new Set((['empty'] as const).filter(wasDismissed)))
   const [linkedIn, setLinkedIn] = useState(false)
   const [uploading, setUploading] = useState(false)
   const input = useRef<HTMLInputElement>(null)

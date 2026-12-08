@@ -1,11 +1,13 @@
-import { Fragment, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import type { MissingField } from '../../../../src/engine/profile/profile-fields'
 import { FieldControl } from '@/components/fields/field-control'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { OnboardingBanner, PROFILE_FORM_ID } from '@/components/onboarding-banner'
+import { PendingImportModal } from '@/components/pending-import-modal'
 import { SaveBar } from '@/components/save-bar'
 import { Badge } from '@/components/ui/badge'
 import type { DocForm } from '@/hooks/use-doc-form'
+import { usePendingImport } from '@/hooks/use-pending-import'
 import { type Draft, type Group, visibleFields, withField } from '@/lib/forms'
 import { getPath } from '@/lib/paths'
 import { hashFor, profileSection } from '@/lib/routing'
@@ -31,8 +33,8 @@ interface NavProps {
 function DirtyDot({ className }: { className: string }) {
   return (
     <>
-      <span aria-hidden="true" className={cn('inline-block h-1.5 w-1.5 rounded-full bg-muted-foreground/70 align-middle', className)} />
-      <span className="sr-only">, unsaved changes</span>
+        <span aria-hidden="true" className={cn('inline-block h-1.5 w-1.5 rounded-full bg-muted-foreground/70 align-middle', className)} />
+        <span className="sr-only">, unsaved changes</span>
     </>
   )
 }
@@ -220,9 +222,17 @@ export function ProfileView({ form, active, section }: { form: DocForm<ProfileDo
 
   const facts = useProfileFacts(active, active && current === FACTS_SLUG)
   const proposed = facts.facts.filter((fact) => fact.status === 'proposed').length
+  const refreshFacts = facts.refresh
+  const imported = useCallback(() => {
+    void load()
+    void refreshFacts()
+  }, [load, refreshFacts])
+  const pending = usePendingImport(active, imported)
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-500">
+    <>
+    <PendingImportModal pending={pending} />
+    <div className="space-y-4 animate-in fade-in duration-500" inert={pending !== null}>
       <p className="max-w-2xl text-sm text-muted-foreground">
         Your career ground truth. Every skill reads this first, and your agent writes CVs and applications from it.
       </p>
@@ -246,5 +256,6 @@ export function ProfileView({ form, active, section }: { form: DocForm<ProfileDo
         </div>
       )}
     </div>
+    </>
   )
 }

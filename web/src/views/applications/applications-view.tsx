@@ -20,6 +20,7 @@ import { SEARCH_DEBOUNCE_MS } from '@/lib/constants'
 import { applicationName } from '@/lib/display-name'
 import { FOLLOW_UPS_PATH } from '@/lib/follow-ups'
 import { statusLabel } from '@/lib/format'
+import { ADDED_MESSAGE } from '@/lib/manual-application'
 import { BULK_TARGETS, type DialogScope, type StatusEntry, statusRequest } from '@/lib/status-entries'
 import { SCHEDULE_PATH } from '@/lib/schedule'
 import type { ApplicationRow, FollowUps, Outcome, ScheduleStatus, StageTypes, Summary } from '@/lib/types'
@@ -216,11 +217,10 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
     await refresh()
   }
 
-  const openCreated = async (id: number) => {
+  const added = async () => {
     setAdding(false)
-    flash('Application added.')
+    flash(ADDED_MESSAGE)
     await refresh()
-    setSelected(id)
   }
 
   const openExisting = (id: number) => {
@@ -466,7 +466,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
 
       <StatusDialog request={dialog?.request ?? null} types={types} onClose={() => setDialog(null)} onSubmit={submitStatus} />
 
-      <AddApplicationDialog open={adding} onClose={() => setAdding(false)} onCreated={openCreated} onOpenExisting={openExisting} />
+      <AddApplicationDialog open={adding} onClose={() => setAdding(false)} onAdded={added} onOpenExisting={openExisting} />
 
       <ApplicationSheet id={selected} terminal={terminal} onClose={close} onChanged={refresh} />
     </div>
