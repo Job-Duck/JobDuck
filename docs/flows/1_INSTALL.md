@@ -47,7 +47,7 @@ flowchart LR
 
 ## 5. Upgrade keeps the workspace current
 
-**`jobduck upgrade` replaces the binary, migrates the store after backing it up, and reinstalls the host's files.**
+**`jobduck upgrade` replaces the binary. What it does, and what is planned for it, is in [RELEASE.md](../contributing/RELEASE.md) section 5.**
 
-- **Example.** A new version changes the apply skill. After upgrade, the workspace's copy is the new one.
-- **Edge case.** The user edited an installed skill by hand. Upgrade shows the difference and asks before replacing it.
+- **Example.** A new version changes the apply skill. The first command after the upgrade refreshes the workspace's copy.
+- **Edge case.** The store was written by a newer build. The doctor warns, naming the store's migration version and this build's, and does not fail: this build reads the store without migrating it. That is expected when a newer channel is installed beside this one.

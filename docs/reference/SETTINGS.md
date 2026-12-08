@@ -99,7 +99,6 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 | Key | Default | Values |
 | --- | --- | --- |
 | `host` | Set by `jobduck init` | The host this workspace is set up for |
-| `channel` | `stable` | `stable` or `dev`: where `jobduck upgrade` looks |
 
-- **Example.** `jobduck upgrade --channel dev` rewrites `channel`.
+- **Example.** `host = "claude"`: commands that need the host use the Claude Code adapter.
 - **Edge case.** `host` names a host with no adapter in this build. Every command that needs the host says so and names the hosts it has.

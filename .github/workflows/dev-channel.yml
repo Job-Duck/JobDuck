@@ -4,12 +4,18 @@ on:
   schedule:
     - cron: '23 9 * * *'
   workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Build this branch and publish it as the branch-<name> prerelease (each / as -); empty builds dev'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: dev-channel
+  group: ${{ inputs.branch && format('branch-build-{0}', inputs.branch) || 'dev-channel' }}
   cancel-in-progress: true
 
 jobs:
@@ -19,12 +25,30 @@ jobs:
     outputs:
       build: ${{ steps.compare.outputs.build }}
       sha: ${{ steps.compare.outputs.sha }}
+      tag: ${{ steps.compare.outputs.tag }}
     steps:
       - id: compare
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          BRANCH: ${{ inputs.branch }}
         run: |
+          if [ -n "$BRANCH" ]; then
+            suffix=$(printf '%s' "${BRANCH//\//-}" | tr '[:upper:]' '[:lower:]')
+            case "$suffix" in
+              dev|rc|local|darwin-arm64|darwin-x64|linux-x64|linux-arm64|windows-x64)
+                echo "::error::branch $BRANCH would install as jobduck-$suffix, a name Job Duck keeps for itself"; exit 1 ;;
+            esac
+            if ! printf '%s' "$suffix" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
+              echo "::error::branch $BRANCH does not give a binary name"; exit 1
+            fi
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)
+            echo "branch $BRANCH $sha, publishing branch-$suffix"
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+            echo "tag=branch-$suffix" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha)
           built=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/dev-latest" --jq .object.sha 2>/dev/null || true)
           echo "dev $sha, dev-latest ${built:-none}"
@@ -70,7 +94,20 @@ jobs:
             require("fs").writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n")'
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: bun run build:all
+      - name: Replace the branch prerelease
+        if: needs.check.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.stamp.outputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          gh release delete "$TAG" --cleanup-tag --yes || true
+          gh release create "$TAG" dist/jobduck-* dist/SHA256SUMS --prerelease --latest=false \
+            --target "$SHA" --title "v$VERSION" \
+            --notes "Build of branch \`$BRANCH\` at $SHA for testing. Install with \`jobduck upgrade --branch $BRANCH\`; rebuilt only when this workflow is run by hand for the branch."
       - name: Replace the dev-latest prerelease
+        if: needs.check.outputs.tag == ''
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.stamp.outputs.version }}

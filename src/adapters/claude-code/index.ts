@@ -2,10 +2,10 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { agentsPointer } from '../common/agents-file'
 import { applyChanges, planChange, readText } from '../common/files'
-import { hasJsonMcpServer, mergeMcpServersJson } from '../common/json-tool-server'
+import { hasJsonMcpServer, mergeMcpServersJson, unregisterJsonMcpServer } from '../common/json-tool-server'
 import { onPath } from '../common/path-lookup'
 import { skillPointers } from '../common/skills'
-import { mcpServer } from '../common/tool-server'
+import { contextBinary, mcpServer, toolServerName } from '../common/tool-server'
 import { homeLabel, userHomeOf } from '../common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../host-adapter'
 import { CLAUDE_BINARY, CLAUDE_BROWSE, claudeHeadless } from './headless'
@@ -34,14 +34,15 @@ export const claudeCode: HostAdapter<'claude'> = {
     existsSync(mcpJson(ctx)) || existsSync(join(userHomeOf(ctx), '.claude.json')) || onPath(CLAUDE_BINARY, ctx.pathEnv),
   install: {
     configPath: mcpJson,
-    isRegistered: (ctx) => hasJsonMcpServer(mcpJson(ctx)),
+    isRegistered: (ctx) => hasJsonMcpServer(mcpJson(ctx), toolServerName(contextBinary(ctx))),
     register: (ctx) =>
       applyChanges([
-        planChange(mcpJson(ctx), mergeMcpServersJson(mcpJson(ctx), mcpServer(ctx))),
+        planChange(mcpJson(ctx), mergeMcpServersJson(mcpJson(ctx), toolServerName(contextBinary(ctx)), mcpServer(ctx))),
         agentsPointer(ctx),
         claudeMdPointer(ctx),
         ...skillPointers(join(ctx.workspace, '.claude', 'skills'), homeLabel(ctx), CLAUDE_MODELS),
       ], ctx.dryRun),
+    unregister: (ctx) => unregisterJsonMcpServer(mcpJson(ctx), toolServerName(contextBinary(ctx)), ctx.dryRun),
   },
   models: CLAUDE_MODELS,
   capabilities: ['browse', 'mail', 'headless', 'ask'],

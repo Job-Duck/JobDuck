@@ -1,3 +1,4 @@
+import type { BinaryIdentity } from '../engine/common/binary'
 import type { McpServerEntry } from './common/tool-server'
 
 export interface HostContext {
@@ -6,6 +7,7 @@ export interface HostContext {
   userHome?: string
   pathEnv?: string
   dryRun: boolean
+  binary?: BinaryIdentity
 }
 
 export interface FileChange {
@@ -111,6 +113,8 @@ export interface HostInstall {
   configPath(ctx: HostContext): string
   isRegistered(ctx: HostContext): boolean
   register(ctx: HostContext): FileChange[]
+  /** Removes only the tool-server entry named for ctx's binary; every other entry stays. */
+  unregister(ctx: HostContext): FileChange[]
 }
 
 export interface UserStep {

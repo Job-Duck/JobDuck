@@ -25,7 +25,8 @@ flowchart LR
 | `jobduck schedule remove` | Removes it |
 | `jobduck schedule status` | Shows whether it is installed, when it runs next and how the last run ended |
 | `jobduck schedule run` | Runs the scheduled work once, now |
-| `jobduck upgrade [version]` | Installs a newer build, migrates the store and reinstalls the skills |
+| `jobduck upgrade [version]` | Installs a newer build of this binary, or another channel's or branch's binary beside it: [RELEASE.md](../contributing/RELEASE.md) sections 1 and 5 |
+| `jobduck-<branch> uninstall` | Removes a branch or local build: its binary, its tool-server entry and its copy of the store |
 
 Planned (issue: Make the first-time setup comprehensive): `profile export` and `profile import`.
 
@@ -96,11 +97,21 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 
 | Option | Does |
 | --- | --- |
-| `[version]` | A specific version. Without it, the newest on the workspace's channel |
-| `--channel <stable\|dev>` | Switches the channel, then upgrades |
+| `[version]` | A specific version. Without it, the newest on this binary's channel |
+| `--channel <stable\|rc\|dev>` | Another channel installs that channel's binary beside this one; this binary's own channel upgrades it |
+| `--branch <name>` | Installs the branch's build as `jobduck-<branch>` beside this one and takes its copy of the store again. Not with `[version]` or `--channel` |
 
-- **Example.** `jobduck upgrade` backs up the store, replaces the binary, migrates and reinstalls the skills, then runs the doctor.
-- **Edge case.** The newest build is already installed. The command says so and changes nothing.
+- **Example 1.** `jobduck upgrade` checks the download's checksum, replaces the binary and restarts a running dashboard. Planned (issue: Side-by-side binaries per channel): it also reinstalls the skills and runs the doctor.
+- **Edge case 1.** The newest build is already installed. The command says so and changes nothing.
+- **Example 2.** `jobduck upgrade --branch feat/dark-mode` installs `jobduck-feat-dark-mode` beside `jobduck`.
+- **Edge case 2.** `--branch dev`, `rc` or `local`, or a branch that maps to a name another branch installed, is refused before any download.
+
+`bun run install:local`, in a checkout, builds it and installs it as `jobduck-local` beside the `jobduck` on PATH. The names are in [RELEASE.md](../contributing/RELEASE.md) section 1.
+
+`uninstall` is run by a branch or local build only. It removes its tool-server entry from each host's config, its copy of the store, then the binary itself. The real store is never touched.
+
+- **Example.** `jobduck-feat-dark-mode uninstall` once the branch merges.
+- **Edge case.** `jobduck`, `jobduck-rc` or `jobduck-dev` uninstall refuses and changes nothing: they open the real store.
 
 ## 8. profile
 

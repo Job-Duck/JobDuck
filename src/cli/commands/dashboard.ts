@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { onPath } from '../../adapters/common/path-lookup'
 import { TOOL_SERVER_NAME, mcpServer } from '../../adapters/common/tool-server'
 import { streamedCommand } from '../../adapters/headless'
@@ -9,8 +10,9 @@ import type { SessionHost } from '../../dashboard/agent'
 import {
   DASHBOARD_HOST, DASHBOARD_VIEWS, DEFAULT_PORT, MAX_PORT, type Dashboard, type DashboardView, openBrowser, pageUrl, startDashboard,
 } from '../../dashboard/server'
+import { BINARY_NAME_ENV, type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
 import {
-  NoHomeError, PRIVATE_FILE_MODE, dashboardStatePath, discoverHome, jobduckHome, resolveWorkspace,
+  NoHomeError, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, dashboardStatePath, discoverHome, jobduckHome, resolveWorkspace,
 } from '../../engine/common/paths'
 import { MS_PER_SECOND } from '../../engine/common/time'
 
@@ -26,6 +28,7 @@ export type Stopper = (record: DashboardRecord) => void | Promise<void>
 
 export interface BackgroundOptions {
   home?: string
+  binary?: BinaryIdentity
   workspace?: string
   view?: DashboardView
   port?: number
@@ -39,6 +42,7 @@ export interface BackgroundOptions {
 
 export interface DashboardCommandOptions {
   port?: string | number
+  binary?: BinaryIdentity
   open?: boolean
   printUrl?: boolean
   view?: string
@@ -97,8 +101,8 @@ const PROBE_MS = 1000
 const START_MS = 5000
 const POLL_MS = 100
 
-function readRecord(home: string): DashboardRecord | null {
-  const path = dashboardStatePath(home)
+function readRecord(home: string, binary: BinaryIdentity): DashboardRecord | null {
+  const path = dashboardStatePath(home, binary)
   if (!existsSync(path)) return null
   try {
     const record = JSON.parse(readFileSync(path, 'utf8')) as Partial<DashboardRecord>
@@ -119,21 +123,24 @@ async function answers(url: string): Promise<boolean> {
   }
 }
 
-export async function liveDashboard(home: string, pid?: number): Promise<DashboardRecord | null> {
-  const record = readRecord(home)
+export async function liveDashboard(
+  home: string, pid?: number, binary: BinaryIdentity = binaryIdentity(),
+): Promise<DashboardRecord | null> {
+  const record = readRecord(home, binary)
   if (!record || (pid !== undefined && record.pid !== pid)) return null
   return (await answers(record.url)) ? record : null
 }
 
-function writeRecord(home: string, dashboard: Dashboard, workspace: string): void {
-  const path = dashboardStatePath(home)
+function writeRecord(home: string, binary: BinaryIdentity, dashboard: Dashboard, workspace: string): void {
+  const path = dashboardStatePath(home, binary)
+  mkdirSync(dirname(path), { recursive: true, mode: PRIVATE_DIR_MODE })
   const record: DashboardRecord = { pid: process.pid, port: dashboard.port, url: dashboard.url, workspace }
   writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`, { mode: PRIVATE_FILE_MODE })
   chmodSync(path, PRIVATE_FILE_MODE)
 }
 
-function removeRecord(home: string): void {
-  if (readRecord(home)?.pid === process.pid) rmSync(dashboardStatePath(home), { force: true })
+function removeRecord(home: string, binary: BinaryIdentity): void {
+  if (readRecord(home, binary)?.pid === process.pid) rmSync(dashboardStatePath(home, binary), { force: true })
 }
 
 export function selfCommand(): string[] {
@@ -163,13 +170,16 @@ async function replaceDashboard(record: DashboardRecord, stop: Stopper, timeoutM
   }
 }
 
-async function spawnDashboard(home: string, args: string[], spawn: Spawner, timeoutMs: number): Promise<DashboardRecord> {
+async function spawnDashboard(
+  home: string, binary: BinaryIdentity, args: string[], spawn: Spawner, timeoutMs: number,
+): Promise<DashboardRecord> {
   const [command, ...script] = selfCommand()
-  const { pid } = spawn(command!, [...script, 'dashboard', '--no-open', ...args], { ...process.env, JOBDUCK_HOME: home })
+  const env = { ...process.env, JOBDUCK_HOME: home, [BINARY_NAME_ENV]: binary.name }
+  const { pid } = spawn(command!, [...script, 'dashboard', '--no-open', ...args], env)
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     await Bun.sleep(POLL_MS)
-    const started = await liveDashboard(home, pid)
+    const started = await liveDashboard(home, pid, binary)
     if (started) return started
   }
   throw new Error(`the dashboard did not start within ${timeoutMs / MS_PER_SECOND}s; run jobduck dashboard to see why`)
@@ -178,6 +188,7 @@ async function spawnDashboard(home: string, args: string[], spawn: Spawner, time
 export async function launchDashboard(options: BackgroundOptions = {}): Promise<string> {
   const workspace = resolveWorkspace(options.workspace ?? process.cwd())
   const home = options.home ?? jobduckHome(workspace)
+  const binary = options.binary ?? binaryIdentity()
   const timeoutMs = options.timeoutMs ?? START_MS
   const browse = options.openBrowser ?? ((url: string) => openBrowser(url))
   const show = (record: DashboardRecord) => {
@@ -186,7 +197,7 @@ export async function launchDashboard(options: BackgroundOptions = {}): Promise<
     return page
   }
 
-  const running = await liveDashboard(home)
+  const running = await liveDashboard(home, undefined, binary)
   if (running?.workspace === workspace) return show(running)
   if (running) {
     options.out?.(`Restarting the dashboard for ${workspace} (it was serving ${running.workspace}).`)
@@ -195,18 +206,19 @@ export async function launchDashboard(options: BackgroundOptions = {}): Promise<
 
   const args = ['--workspace', workspace]
   if (options.port !== undefined) args.push('--port', String(options.port))
-  return show(await spawnDashboard(home, args, options.spawn ?? spawnDetached, timeoutMs))
+  return show(await spawnDashboard(home, binary, args, options.spawn ?? spawnDetached, timeoutMs))
 }
 
 export async function restartDashboard(
-  home: string, options: { spawn?: Spawner; stopDashboard?: Stopper; timeoutMs?: number } = {},
+  home: string, options: { binary?: BinaryIdentity; spawn?: Spawner; stopDashboard?: Stopper; timeoutMs?: number } = {},
 ): Promise<DashboardRecord | null> {
-  const record = await liveDashboard(home)
+  const binary = options.binary ?? binaryIdentity()
+  const record = await liveDashboard(home, undefined, binary)
   if (!record) return null
   const timeoutMs = options.timeoutMs ?? START_MS
   await replaceDashboard(record, options.stopDashboard ?? terminate, timeoutMs)
   const args = ['--workspace', record.workspace, '--port', String(record.port)]
-  return spawnDashboard(home, args, options.spawn ?? spawnDetached, timeoutMs)
+  return spawnDashboard(home, binary, args, options.spawn ?? spawnDetached, timeoutMs)
 }
 
 function waitForSignal(): Promise<void> {
@@ -248,7 +260,7 @@ export async function runDashboard(options: DashboardCommandOptions = {}): Promi
   if (options.background) {
     try {
       const page = await launchDashboard({
-        home, workspace, view, port: explicitPort ? port : undefined, open: options.open,
+        home, binary: options.binary, workspace, view, port: explicitPort ? port : undefined, open: options.open,
         openBrowser: options.openBrowser, spawn: options.spawn, stopDashboard: options.stopDashboard, out: err,
       })
       out(options.printUrl ? page : `Dashboard: ${page}`)
@@ -268,14 +280,15 @@ export async function runDashboard(options: DashboardCommandOptions = {}): Promi
     if (explicitPort || !inUse(error)) throw error
     dashboard = await start(0)
   }
-  writeRecord(home, dashboard, workspace)
+  const binary = options.binary ?? binaryIdentity()
+  writeRecord(home, binary, dashboard, workspace)
   const page = pageUrl(dashboard.url, view)
   out(options.printUrl ? page : `Dashboard: ${page}`)
   if (!options.printUrl) out('Press Ctrl+C to stop.')
   try {
     await (options.stop ?? waitForSignal())
   } finally {
-    removeRecord(home)
+    removeRecord(home, binary)
     await dashboard.close()
   }
   return 0

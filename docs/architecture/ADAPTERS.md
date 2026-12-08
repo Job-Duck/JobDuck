@@ -37,7 +37,7 @@ flowchart LR
 | Part | What it does | Claude Code |
 | --- | --- | --- |
 | **Detect** | Finds the host's program on the machine | Looks for `claude` on the path |
-| **Install** | Registers the tool server, writes each skill in the host's format, and writes the workspace's agent file that points at them. Run by `jobduck init` and `jobduck upgrade` | Skill files under `.claude/skills/`, the server in `.mcp.json` |
+| **Install** | Registers the tool server, writes each skill in the host's format, and writes the workspace's agent file that points at them. Run by `jobduck init`; `uninstall` removes the entry. The server is registered under the binary's own name, such as `jobduck-dev`: [RELEASE.md](../contributing/RELEASE.md) section 1. Planned (issue: Side-by-side binaries per channel): `jobduck upgrade` runs it too | Skill files under `.claude/skills/`, the server in `.mcp.json` |
 | **Model tiers** | Maps a skill's tier (small, medium, large) to one of the host's models | haiku, sonnet, opus |
 | **Capabilities** | Declares what the host can do: browse, read mail, run headless, ask the user a question | All four |
 | **Headless run** | Starts one unattended session with a prompt, a tool allowlist, a turn limit and a timeout, and returns its result and cost | `claude -p` |

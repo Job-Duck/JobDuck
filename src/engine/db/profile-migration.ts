@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
+import { type BinaryIdentity, binaryIdentity, opensStoreCopy } from '../common/binary'
 import { PROFILE_SPECS, fieldSchema } from '../profile/profile'
 import { type FieldColumn, type FieldSpec, fieldValue, isAnswered } from '../profile/profile-fields'
 import { type Db, nowIso, one, transaction } from './client'
@@ -283,7 +284,11 @@ function moveToBackup(db: Db, home: string, report: ProfileMigrationReport): Pro
   }
 }
 
-export function importLegacyProfile(db: Db, home: string): ProfileMigrationReport | undefined {
+/** Only the build that opens the real store consumes profile.md; a store copy leaves it for that build. */
+export function importLegacyProfile(
+  db: Db, home: string, identity: BinaryIdentity = binaryIdentity(),
+): ProfileMigrationReport | undefined {
+  if (opensStoreCopy(identity)) return undefined
   const from = join(home, LEGACY_PROFILE_FILE)
   if (!existsSync(from)) return undefined
   let report: ProfileMigrationReport | undefined

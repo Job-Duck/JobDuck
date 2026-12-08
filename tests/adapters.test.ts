@@ -8,8 +8,9 @@ import {
   BROWSER_SITE_PERMISSION_STEP, CLAUDE_BINARY, CLAUDE_CHROME, CLAUDE_COST_CAP_SUBTYPE, CLAUDE_FILE_TOOLS, CLAUDE_FLAGS,
   CLAUDE_ISOLATED_SETTING_SOURCES, CLAUDE_MODELS, CLAUDE_TURN_LIMIT_SUBTYPE, claudeCode,
 } from '../src/adapters/claude-code'
-import { TOOL_SERVER_NAME } from '../src/adapters/common/tool-server'
-import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
+import { TOOL_SERVER_NAME, toolServerCommand, toolServerName } from '../src/adapters/common/tool-server'
+import { BINARY_NAME_ENV, binaryIdentity } from '../src/engine/common/binary'
+import { CODEX_TRUST_NOTE, codex, mergeCodexConfig, removeCodexServer } from '../src/adapters/codex'
 import { mergeAgentsMd } from '../src/adapters/common/agents-file'
 import { unifiedDiff } from '../src/adapters/common/diff'
 import { skillFrontMatter } from '../src/adapters/common/skills'
@@ -30,7 +31,9 @@ let entry: { command: string; args: string[]; env: { JOBDUCK_HOME: string } }
 let tomlEntry: string
 beforeEach(() => {
   box = sandbox()
-  ctx = { workspace: box.workspace, home: join(box.userHome, 'search', '.jobduck'), userHome: box.userHome, pathEnv: '', dryRun: true }
+  ctx = { workspace: box.workspace, home: join(box.userHome, 'search', '.jobduck'), userHome: box.userHome, pathEnv: '', dryRun: true,
+    binary: binaryIdentity(join(box.root, 'bin', 'jobduck'), {}),
+  }
   entry = { command: 'jobduck', args: ['mcp'], env: { JOBDUCK_HOME: ctx.home } }
   tomlEntry = `[mcp_servers.jobduck]\ncommand = "jobduck"\nargs = ["mcp"]\nenv = { JOBDUCK_HOME = ${JSON.stringify(ctx.home)} }\n`
 })
@@ -155,6 +158,87 @@ test('Codex creates a config when none exists', () => {
   expect(changes[0]!.after).toBe(tomlEntry)
 })
 
+test('jobduck-dev registers its own tool server beside jobduck in every host, and jobduck\'s entry stays as today', () => {
+  const dev: HostContext = { ...ctx, binary: binaryIdentity(join(box.root, 'bin', 'jobduck-dev'), {}) }
+  const devEntry = { command: 'jobduck-dev', args: ['mcp'], env: { JOBDUCK_HOME: ctx.home } }
+  const servers = (host: typeof claudeCode | typeof codex | typeof gemini) => {
+    const text = readFileSync(host.install.configPath(ctx), 'utf8')
+    return host.id === 'codex' ? (parse(text) as Record<string, Json>).mcp_servers : JSON.parse(text).mcpServers
+  }
+  for (const host of [claudeCode, codex, gemini]) {
+    host.install.register({ ...ctx, dryRun: false })
+    expect(host.install.isRegistered(dev)).toBe(false)
+    host.install.register({ ...dev, dryRun: false })
+    expect(host.install.isRegistered(dev)).toBe(true)
+    expect(host.install.isRegistered(ctx)).toBe(true)
+    expect(servers(host)).toEqual({ jobduck: entry, 'jobduck-dev': devEntry })
+    expect(host.install.register(dev)).toEqual([])
+    expect(host.install.register(ctx)).toEqual([])
+  }
+  expect(readFileSync(codex.install.configPath(ctx), 'utf8')).toBe(
+    `${tomlEntry}\n[mcp_servers.jobduck-dev]\ncommand = "jobduck-dev"\nargs = ["mcp"]\nenv = { JOBDUCK_HOME = ${JSON.stringify(ctx.home)} }\n`,
+  )
+})
+
+test('unregister removes only the entry named for its binary in every host, and is a no-op when it is absent', () => {
+  const branch: HostContext = { ...ctx, binary: binaryIdentity(join(box.root, 'bin', 'jobduck-feat-x'), {}) }
+  for (const host of [claudeCode, codex, gemini]) {
+    host.install.register({ ...ctx, dryRun: false })
+    const stableOnly = readFileSync(host.install.configPath(ctx), 'utf8')
+    host.install.register({ ...branch, dryRun: false })
+    expect(host.install.unregister(branch)).toHaveLength(1)
+    expect(host.install.isRegistered(branch)).toBe(true)
+    expect(host.install.unregister({ ...branch, dryRun: false })).toHaveLength(1)
+    expect(host.install.isRegistered(branch)).toBe(false)
+    expect(host.install.isRegistered(ctx)).toBe(true)
+    expect(readFileSync(host.install.configPath(ctx), 'utf8')).toBe(stableOnly)
+    expect(host.install.unregister({ ...branch, dryRun: false })).toEqual([])
+  }
+})
+
+test('removing a Codex server keeps the rest of the file as written, comments included', () => {
+  const other = '# my settings\nmodel = "o3"\n\n[mcp_servers.other]\ncommand = "other"\n'
+  const branchBlock = '[mcp_servers.jobduck-feat-x]\ncommand = "jobduck-feat-x"\nargs = ["mcp"]\n'
+  expect(removeCodexServer(`${other}\n${branchBlock}`, 'jobduck-feat-x')).toBe(other)
+  const otherTable = '[mcp_servers.other]\ncommand = "other"\n'
+  expect(removeCodexServer(`${branchBlock}\n${otherTable}`, 'jobduck-feat-x')).toBe(otherTable)
+  expect(removeCodexServer(branchBlock, 'jobduck-feat-x')).toBe('')
+  expect(removeCodexServer(other, 'jobduck-feat-x')).toBeNull()
+  expect(removeCodexServer(null, 'jobduck-feat-x')).toBeNull()
+})
+
+test('a binary name with a dot is quoted as a Codex table key and found again', () => {
+  const entry = toolServerCommand(binaryIdentity('/opt/jobduck-v1.2', {}))
+  const after = mergeCodexConfig(null, entry, 'jobduck-v1.2')
+  expect(after).toBe('[mcp_servers."jobduck-v1.2"]\ncommand = "jobduck-v1.2"\nargs = ["mcp"]\n')
+  expect(mergeCodexConfig(after, entry, 'jobduck-v1.2')).toBe(after)
+})
+
+test('the binary identity comes from the executable name, an override, or jobduck when run from source', () => {
+  const at = (name: string) => binaryIdentity(join(box.root, 'bin', name), {})
+  expect(at('jobduck')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
+  expect(at('jobduck.exe')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
+  expect(at('jobduck-rc')).toEqual({ name: 'jobduck-rc', kind: 'rc', suffix: 'rc' })
+  expect(at('jobduck-dev.EXE')).toEqual({ name: 'jobduck-dev', kind: 'dev', suffix: 'dev' })
+  expect(at('jobduck-local')).toEqual({ name: 'jobduck-local', kind: 'local', suffix: 'local' })
+  expect(at('jobduck-feat-dark-mode')).toEqual({ name: 'jobduck-feat-dark-mode', kind: 'branch', suffix: 'feat-dark-mode' })
+  for (const raw of ['jobduck-darwin-arm64', 'jobduck-darwin-x64', 'jobduck-linux-x64', 'jobduck-linux-arm64', 'jobduck-windows-x64.exe']) {
+    expect(at(raw)).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
+  }
+  expect(at('jobduck-linux-x64-fix').kind).toBe('branch')
+  expect(at('jobduck-Dev')).toEqual({ name: 'jobduck-dev', kind: 'dev', suffix: 'dev' })
+  expect(at('jobduck-LOCAL')).toEqual({ name: 'jobduck-local', kind: 'local', suffix: 'local' })
+  expect(at('jobduck-DARWIN-ARM64')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
+  expect(at('jobduck-Feat-X')).toEqual({ name: 'jobduck-feat-x', kind: 'branch', suffix: 'feat-x' })
+  expect(at('bun')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
+  expect(at('jobduck-')).toEqual({ name: 'jobduck', kind: 'stable', suffix: null })
+  expect(binaryIdentity(join(box.root, 'bin', 'bun'), { [BINARY_NAME_ENV]: 'jobduck-dev' }).kind).toBe('dev')
+  expect(binaryIdentity(join(box.root, 'bin', 'jobduck-dev'), { [BINARY_NAME_ENV]: '' }).kind).toBe('dev')
+  expect(() => binaryIdentity(join(box.root, 'bin', 'bun'), { [BINARY_NAME_ENV]: 'jobduck-../x' })).toThrow(BINARY_NAME_ENV)
+  expect(toolServerCommand(at('jobduck'))).toEqual({ command: 'jobduck', args: ['mcp'] })
+  expect(toolServerName(at('jobduck-rc'))).toBe('jobduck-rc')
+})
+
 test('Gemini dry run merges settings.json and adds GEMINI.md', () => {
   const path = join(box.userHome, '.gemini', 'settings.json')
   write(path, JSON.stringify({ theme: 'Dracula', mcpServers: { other: { command: 'y' } } }, null, 2))
@@ -198,7 +282,7 @@ test('Codex gets the AGENTS.md block, since Codex reads AGENTS.md itself', () =>
 })
 
 const ALL_CAPABILITIES: Capability[] = ['browse', 'mail', 'headless', 'ask']
-const INSTALL_PARTS = ['configPath', 'isRegistered', 'register']
+const INSTALL_PARTS = ['configPath', 'isRegistered', 'register', 'unregister']
 
 test('every adapter provides the six parts of the contract', () => {
   for (const adapter of allAdapters()) {

@@ -28,6 +28,7 @@
     "build:test-sites": "cd web && bun run build:test-sites",
     "build:web": "cd web && bun install --frozen-lockfile && bun run build",
     "dev": "bun scripts/dev.ts",
+    "install:local": "bun scripts/install-local.ts",
     "lint": "eslint .",
     "lint:md": "markdownlint-cli2 --config .markdownlint-cli2.jsonc \"docs/**/*.md\"",
     "smoke": "bun scripts/smoke.ts",

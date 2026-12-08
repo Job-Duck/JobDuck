@@ -1,9 +1,8 @@
 import { resolve } from 'node:path'
+import { type BinaryIdentity, STABLE_BINARY, binaryIdentity } from '../../engine/common/binary'
 import type { HostContext } from '../host-adapter'
 
-export const TOOL_SERVER_NAME = 'jobduck'
-
-export const MCP_SERVER = { command: 'jobduck', args: ['mcp'] }
+export const TOOL_SERVER_NAME = STABLE_BINARY
 
 export interface McpServerEntry {
   command: string
@@ -11,6 +10,13 @@ export interface McpServerEntry {
   env?: { JOBDUCK_HOME: string }
 }
 
+export const toolServerName = (identity: BinaryIdentity = binaryIdentity()): string => identity.name
+
+export const toolServerCommand = (identity: BinaryIdentity = binaryIdentity()): McpServerEntry =>
+  ({ command: identity.name, args: ['mcp'] })
+
+export const contextBinary = (ctx: Pick<HostContext, 'binary'>): BinaryIdentity => ctx.binary ?? binaryIdentity()
+
 export function mcpServer(ctx: HostContext): McpServerEntry {
-  return { ...MCP_SERVER, env: { JOBDUCK_HOME: resolve(ctx.home) } }
+  return { ...toolServerCommand(contextBinary(ctx)), env: { JOBDUCK_HOME: resolve(ctx.home) } }
 }

@@ -49,7 +49,7 @@ flowchart LR
 
 **An error names what failed, why, and the next step. It is written for the reader who will see it: the user or the agent.**
 
-- **Example.** "The store is at migration 12 and this build needs 14: run `jobduck upgrade`."
+- **Example.** "The store is at migration 14 and this build knows only 12: run `jobduck upgrade`."
 - **Edge case.** The failure is unexpected. The error says so, names where the log is, and never invents a cause.
 
 ## 7. Cross-platform by default

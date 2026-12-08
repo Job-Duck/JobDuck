@@ -11,7 +11,8 @@ import { handleApi } from '../src/dashboard/api'
 import { createServer } from '../src/mcp/server'
 import { importsPath, markImported, readLedger, scanImports, sha256Of } from '../src/engine/onboarding/ledger'
 import { DASHBOARD_HINT, onboardingStatus, profileEmpty, serverInstructions, workspaceOf } from '../src/engine/onboarding/status'
-import { ensureHome } from '../src/engine/common/paths'
+import { binaryIdentity } from '../src/engine/common/binary'
+import { COPIES_DIR, ensureHome } from '../src/engine/common/paths'
 
 let box: Sandbox
 let inbox: string
@@ -301,5 +302,25 @@ describe('agent guidance', () => {
     expect(setup).toContain('Call `mark_imported`')
     expect(setup).toContain('"Import my resume" / "import my LinkedIn": run Step 2 only.')
     expect(setup).not.toContain('Wait until they say they are done')
+  })
+})
+
+describe('a store copy build keeps its own import ledger', () => {
+  const local = binaryIdentity('/bin/jobduck-local', {})
+  const stable = binaryIdentity('/bin/jobduck', {})
+
+  test('mark_imported from a copy build writes beside the copy and leaves imports.json unchanged', () => {
+    put('inbox/resume.pdf', 'resume')
+    put('inbox/linkedin.pdf', 'linkedin')
+    markImported(box.home, box.workspace, ['inbox/linkedin.pdf'], new Date(), stable)
+    const realLedger = readFileSync(importsPath(box.home, stable), 'utf8')
+
+    markImported(box.home, box.workspace, ['inbox/resume.pdf'], new Date(), local)
+
+    expect(importsPath(box.home, local)).toBe(join(box.home, COPIES_DIR, 'local.imports.json'))
+    expect(readFileSync(importsPath(box.home, stable), 'utf8')).toBe(realLedger)
+    expect(paths(scanImports(box.home, box.workspace, stable).pending)).toEqual(['inbox/resume.pdf'])
+    expect(paths(scanImports(box.home, box.workspace, local).pending)).toEqual(['inbox/linkedin.pdf'])
+    expect(readLedger(box.home, local).map((entry) => entry.name)).toEqual(['resume.pdf'])
   })
 })

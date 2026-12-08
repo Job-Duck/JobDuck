@@ -8,6 +8,7 @@ import { runMcp } from './commands/mcp'
 import { runProfileExport, runProfileImport } from './commands/profile'
 import { runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatus } from './commands/schedule'
 import { CHANNELS, type Channel, runUpgrade } from './commands/upgrade'
+import { runUninstall } from './commands/uninstall'
 import { SCHEDULE_MODES } from '../engine/db/scheduled-runs'
 import { FALLBACK_HOST_ID, HOST_DIRECTORY, HOST_IDS } from '../adapters/registry'
 import { provideHostDirectory } from '../engine/common/host-directory'
@@ -155,10 +156,19 @@ program
 program
   .command('upgrade [version]')
   .description('Replace this jobduck binary with the latest (or the given) GitHub release after verifying its SHA-256')
-  .addOption(new Option('--channel <channel>', 'stable (releases from main), rc (release candidates) or dev (rolling build of dev); default: the channel of this binary').choices(CHANNELS))
+  .addOption(new Option('--channel <channel>', 'stable (releases from main), rc (release candidates) or dev (rolling build of dev); default: the channel of this binary; another channel installs as jobduck, jobduck-rc or jobduck-dev beside this one').choices(CHANNELS))
+  .option('--branch <name>', 'install the build of a GitHub branch beside this binary as jobduck-<name>, each / as -')
   .option('--check', 'print the current and latest versions without downloading')
-  .action(async (version: string | undefined, opts: { channel?: Channel; check?: boolean }) => {
-    process.exitCode = await runUpgrade({ version, channel: opts.channel, check: opts.check })
+  .action(async (version: string | undefined, opts: { channel?: Channel; branch?: string; check?: boolean }) => {
+    process.exitCode = await runUpgrade({ version, channel: opts.channel, branch: opts.branch, check: opts.check })
+  })
+
+program
+  .command('uninstall')
+  .description('Remove this branch or local build: its binary, its tool-server entry and its store copy (never the real store)')
+  .option(WORKSPACE_OPTION, 'Job Duck workspace whose host configs hold the tool-server entry', process.cwd())
+  .action((opts: { workspace: string }) => {
+    process.exitCode = runUninstall({ workspace: opts.workspace })
   })
 
 program.parseAsync(process.argv).catch((error: unknown) => {
