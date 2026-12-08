@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { parse } from 'smol-toml'
 import { type Json, type Sandbox, sandbox, snapshot } from './helpers'
-import { TEMPLATES } from '../src/engine/common/assets'
+import { SKILLS, TEMPLATES } from '../src/engine/common/assets'
 import {
   BROWSER_SITE_PERMISSION_STEP, CLAUDE_BINARY, CLAUDE_CHROME, CLAUDE_COST_CAP_SUBTYPE, CLAUDE_FILE_TOOLS, CLAUDE_FLAGS,
   CLAUDE_ISOLATED_SETTING_SOURCES, CLAUDE_MODELS, CLAUDE_TURN_LIMIT_SUBTYPE, claudeCode,
@@ -41,7 +41,8 @@ afterEach(() => box.cleanup())
 
 const block = () => mergeAgentsMd(null, LABEL)
 
-const pointerPaths = (dir: string) => skillNames().map((name) => join(dir, `jobduck-${name}`, 'SKILL.md'))
+const skillPaths = (dir: string) => skillNames().map((name) => join(dir, name, 'SKILL.md'))
+const shipped = (name: string) => SKILLS[name]!['SKILL.md']!
 
 const write = (path: string, text: string) => {
   mkdirSync(join(path, '..'), { recursive: true })
@@ -63,7 +64,7 @@ test('detection uses config files or binaries on PATH', () => {
   expect([claudeCode, codex, gemini].map((host) => host.detect(withPath))).toEqual([false, true, true])
 })
 
-test('Claude Code dry run merges .mcp.json, adds pointers, and writes nothing', () => {
+test('Claude Code dry run merges .mcp.json, adds the skill folders, and writes nothing', () => {
   write(join(box.workspace, '.mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } }, extra: 1 }, null, 2))
   write(join(box.workspace, 'CLAUDE.md'), '# Project\n')
   const before = snapshot(box.root)
@@ -72,7 +73,7 @@ test('Claude Code dry run merges .mcp.json, adds pointers, and writes nothing', 
   expect(snapshot(box.root)).toEqual(before)
   expect(changes.map((c) => c.path)).toEqual([
     ...['.mcp.json', 'AGENTS.md', 'CLAUDE.md'].map((f) => join(box.workspace, f)),
-    ...pointerPaths(join(box.workspace, '.claude', 'skills')),
+    ...skillPaths(join(box.workspace, '.claude', 'skills')),
   ])
 
   const merged = JSON.parse(changes[0]!.after)
@@ -95,35 +96,34 @@ test('Claude Code registration is idempotent once applied', () => {
   expect(readFileSync(join(box.workspace, 'CLAUDE.md'), 'utf8')).toBe('@AGENTS.md\n')
   expect(claudeCode.install.register(ctx)).toEqual([])
   expect(readFileSync(join(box.workspace, '.claude', 'skills', 'jobduck-apply', 'SKILL.md'), 'utf8'))
-    .toContain(`Read and follow \`${LABEL}/skills/apply.md\`.`)
+    .toContain(shipped('jobduck-apply').slice(shipped('jobduck-apply').indexOf('\n---\n') + 5))
 })
 
-test('skill pointers carry the jobduck- name and the skill description', () => {
+test('host skill folders carry the whole shipped skill under its jobduck- name', () => {
   const changes = claudeCode.install.register(ctx).filter((change) => change.path.endsWith('SKILL.md'))
   expect(changes).toHaveLength(skillNames().length)
   for (const [index, name] of skillNames().entries()) {
-    const meta = skillFrontMatter(changes[index]!.after)
-    expect(meta.name).toBe(`jobduck-${name}`)
-    expect(meta.description!.length).toBeGreaterThan(20)
-    expect(changes[index]!.after).toEndWith(`Read and follow \`${LABEL}/skills/${name}.md\`.\n`)
+    const meta = skillFrontMatter(changes[index]!.after, ['model', 'effort'])
+    expect(meta.fields.name).toBe(name)
+    expect(meta.fields.description).toBe(skillFrontMatter(shipped(name)).fields.description!)
+    expect(changes[index]!.after).not.toContain('Read and follow')
+    expect(changes[index]!.after).toEndWith(shipped(name).slice(shipped(name).indexOf('\n---\n')))
     expect(changes[index]!.diff).toContain('--- /dev/null')
   }
 })
 
-test('Claude Code skill pointers map the model tier and keep the effort; Codex pointers carry neither', () => {
-  const pointer = (changes: ReturnType<typeof claudeCode.install.register>, name: string) =>
+test('Claude Code skills map the model tier and keep the effort at the top level; Codex gets SKILL.md as shipped', () => {
+  const skill = (changes: ReturnType<typeof claudeCode.install.register>, name: string) =>
     changes.find((change) => change.path.endsWith(join(`jobduck-${name}`, 'SKILL.md')))!.after
   const claude = claudeCode.install.register(ctx)
-  expect(pointer(claude, 'cv')).toContain('model: opus\neffort: high\n')
-  expect(pointer(claude, 'sort-mail')).toContain('model: haiku\n')
-  expect(pointer(claude, 'sort-mail')).not.toContain('effort:')
-  expect(skillFrontMatter(pointer(claude, 'apply')).model).toBe('sonnet')
-  const codexPointers = codex.install.register(ctx).filter((change) => change.path.endsWith('SKILL.md'))
-  expect(codexPointers).toHaveLength(skillNames().length)
-  for (const change of codexPointers) {
-    expect(change.after).not.toContain('model:')
-    expect(change.after).not.toContain('effort:')
-  }
+  expect(skill(claude, 'cv')).toContain('  effort: high\nmodel: opus\neffort: high\n---\n')
+  expect(skill(claude, 'sort-mail')).toContain('  model: small\nmodel: haiku\n---\n')
+  expect(skill(claude, 'sort-mail')).not.toContain('effort:')
+  expect(skillFrontMatter(skill(claude, 'apply'), ['model', 'effort']).fields.model).toBe('sonnet')
+  expect(() => skillFrontMatter(skill(claude, 'apply'))).toThrow('unknown key model')
+  const codexSkills = codex.install.register(ctx).filter((change) => change.path.endsWith('SKILL.md'))
+  expect(codexSkills).toHaveLength(skillNames().length)
+  for (const [index, name] of skillNames().entries()) expect(codexSkills[index]!.after).toBe(shipped(name))
 })
 
 test('Codex dry run appends the server table and preserves other sections byte for byte', () => {
@@ -135,7 +135,7 @@ test('Codex dry run appends the server table and preserves other sections byte f
   const changes = codex.install.register(ctx)
   expect(snapshot(box.root)).toEqual(before)
   expect(changes.map((c) => c.path)).toEqual([
-    path, join(box.workspace, 'AGENTS.md'), ...pointerPaths(join(box.workspace, '.agents', 'skills')),
+    path, join(box.workspace, 'AGENTS.md'), ...skillPaths(join(box.workspace, '.agents', 'skills')),
   ])
   expect(changes[0]!.after.startsWith(fixture)).toBe(true)
   expect(changes[0]!.after.slice(fixture.length)).toBe(`\n${tomlEntry}`)

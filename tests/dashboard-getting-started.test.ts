@@ -16,8 +16,8 @@ import { AGENTS } from '../web/src/lib/onboarding'
 import { VIEWS } from '../web/src/lib/routing'
 
 const skillStems = readdirSync(join(import.meta.dir, '..', 'prompts', 'skills'))
-  .filter((file) => file.endsWith('.md'))
-  .map((file) => file.slice(0, -3))
+  .filter((folder) => folder.startsWith('jobduck-'))
+  .map((folder) => folder.slice('jobduck-'.length))
 
 const isTitleCase = (text: string) => text.split(/\s+/).every((word) => /^[A-Z]/.test(word))
 

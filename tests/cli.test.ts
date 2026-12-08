@@ -55,7 +55,7 @@ test('init --dry-run --diff prints the three host diffs and touches nothing', as
   expect(text).toContain('Dry run: nothing written.')
 })
 
-test('init --dry-run --diff for claude and codex diffs twenty SKILL.md pointers', async () => {
+test('init --dry-run --diff for claude and codex diffs twenty SKILL.md files', async () => {
   const before = snapshot(box.root)
   expect(await runInit({ ...base(), hosts: ['claude', 'codex'], dryRun: true, diff: true })).toBe(0)
   expect(snapshot(box.root)).toEqual(before)
@@ -68,16 +68,16 @@ test('init --dry-run --diff for claude and codex diffs twenty SKILL.md pointers'
   expect(lines.some((line) => line.startsWith('- install 10 skills'))).toBe(true)
 })
 
-test('init --dry-run without --diff prints one line per file and groups skill pointers', async () => {
+test('init --dry-run without --diff prints one line per file and groups the skill folders', async () => {
   fixtures()
   expect(await runInit({ ...base(), hosts: ['claude', 'codex'], dryRun: true })).toBe(0)
   expect(lines).toContain(`Job Duck home: ${box.home}`)
   expect(lines).toContain('- create .mcp.json')
   expect(lines).toContain('- create AGENTS.md')
   expect(lines).toContain('- update CLAUDE.md')
-  expect(lines).toContain('- create .claude/skills/jobduck-*/SKILL.md (10 skill pointers)')
+  expect(lines).toContain('- create .claude/skills/jobduck-*/ (10 skill folders)')
   expect(lines).toContain('- update ~/.codex/config.toml')
-  expect(lines).toContain('- create .agents/skills/jobduck-*/SKILL.md (10 skill pointers)')
+  expect(lines).toContain('- create .agents/skills/jobduck-*/ (10 skill folders)')
   expect(lines).toContain('Pass --diff to see every change in full.')
   expect(lines).toContain('- create inbox/, cv/, cover-letters/ for your documents')
   expect(lines.filter((line) => line.startsWith('- '))).toHaveLength(11)
@@ -101,7 +101,7 @@ test('init asks on a TTY and aborts on no', async () => {
 test('init --yes creates the home, migrates, and registers hosts; doctor then passes', async () => {
   fixtures()
   expect(await runInit({ ...base(), hosts: ['claude', 'codex', 'gemini'], yes: true })).toBe(0)
-  expect(lines).toContain('created .claude/skills/jobduck-*/SKILL.md (10 skill pointers)')
+  expect(lines).toContain('created .claude/skills/jobduck-*/ (10 skill folders)')
   expect(lines).toContain('updated ~/.codex/config.toml')
   expect(lines).toContain('Done. Open your agent in this workspace once the setup wizard is finished.')
   expect(lines.some((line) => line.startsWith('Finish setup in your browser: jobduck dashboard --background --view welcome'))).toBe(true)
@@ -110,7 +110,7 @@ test('init --yes creates the home, migrates, and registers hosts; doctor then pa
   for (const file of ['.mcp.json', 'AGENTS.md', 'GEMINI.md']) expect(existsSync(join(box.workspace, file))).toBe(true)
   const skills = join(box.home, 'skills')
   for (const name of SKILLS) {
-    expect(statSync(join(skills, `${name}.md`)).mode & 0o777).toBe(0o600)
+    expect(statSync(join(skills, `jobduck-${name}`, 'SKILL.md')).mode & 0o777).toBe(0o600)
     expect(existsSync(join(box.workspace, '.claude', 'skills', `jobduck-${name}`, 'SKILL.md'))).toBe(true)
   }
   expect(readFileSync(join(skills, '.version'), 'utf8').trim()).toBe(PACKAGE_VERSION)
@@ -129,10 +129,36 @@ test('init --yes creates the home, migrates, and registers hosts; doctor then pa
   expect(report.hosts.every((h: { registered: boolean }) => h.registered)).toBe(true)
   expect(report.checks.find((c: { name: string }) => c.name === 'skills').detail).toBe(`10 installed (version ${PACKAGE_VERSION})`)
 
-  rmSync(join(box.home, 'skills', 'apply.md'))
+  rmSync(join(box.home, 'skills', 'jobduck-apply', 'SKILL.md'))
   lines = []
   expect(runDoctor({ ...doctorBase() })).toBe(1)
-  expect(lines.some((line) => line.startsWith('FAIL skills: missing apply'))).toBe(true)
+  expect(lines.some((line) => line.startsWith('FAIL skills: missing jobduck-apply'))).toBe(true)
+})
+
+test('a re-run of init replaces the old one-line pointers in place and removes the old flat skill files', async () => {
+  fixtures()
+  const claudeSkill = join(box.workspace, '.claude', 'skills', 'jobduck-cv', 'SKILL.md')
+  const codexSkill = join(box.workspace, '.agents', 'skills', 'jobduck-cv', 'SKILL.md')
+  const oldPointer = '---\nname: jobduck-cv\ndescription: "old"\nmodel: opus\n---\n\nRead and follow `.jobduck/skills/cv.md`.\n'
+  for (const path of [claudeSkill, codexSkill]) {
+    mkdirSync(join(path, '..'), { recursive: true })
+    writeFileSync(path, oldPointer)
+  }
+  mkdirSync(join(box.home, 'skills'), { recursive: true })
+  for (const name of SKILLS) writeFileSync(join(box.home, 'skills', `${name}.md`), 'old flat skill\n')
+
+  expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
+  const shipped = readFileSync(join(import.meta.dir, '..', 'prompts', 'skills', 'jobduck-cv', 'SKILL.md'), 'utf8')
+  expect(readFileSync(codexSkill, 'utf8')).toBe(shipped)
+  const claude = readFileSync(claudeSkill, 'utf8')
+  expect(claude).not.toContain('Read and follow')
+  expect(claude).toContain('model: opus\neffort: high\n---\n')
+  expect(claude).toEndWith(shipped.slice(shipped.indexOf('\n---\n')))
+  for (const name of SKILLS) {
+    expect(existsSync(join(box.home, 'skills', `${name}.md`))).toBe(false)
+    expect(readFileSync(join(box.home, 'skills', `jobduck-${name}`, 'SKILL.md'), 'utf8'))
+      .toBe(readFileSync(join(import.meta.dir, '..', 'prompts', 'skills', `jobduck-${name}`, 'SKILL.md'), 'utf8'))
+  }
 })
 
 test('doctor lists what is left for each registered host under For you to do, after the host lines', async () => {
@@ -230,7 +256,7 @@ test('doctor warns when the installed skills are from another version', () => {
 
 test('the cli refreshes stale skills before a command', () => {
   stampSkills('0.0.1')
-  writeFileSync(join(box.home, 'skills', 'find.md'), 'stale\n')
+  writeFileSync(join(box.home, 'skills', 'jobduck-find', 'SKILL.md'), 'stale\n')
   const result = spawnSync('bun', [join(import.meta.dir, '..', 'src', 'cli', 'index.ts'), 'doctor', '--json'], {
     cwd: box.workspace,
     env: { ...process.env, JOBDUCK_HOME: box.home, HOME: box.userHome },
@@ -238,7 +264,7 @@ test('the cli refreshes stale skills before a command', () => {
   })
   expect(result.stderr).toBe('')
   expect(readFileSync(join(box.home, 'skills', '.version'), 'utf8').trim()).toBe(PACKAGE_VERSION)
-  expect(readFileSync(join(box.home, 'skills', 'find.md'), 'utf8')).not.toBe('stale\n')
+  expect(readFileSync(join(box.home, 'skills', 'jobduck-find', 'SKILL.md'), 'utf8')).not.toBe('stale\n')
   const report = JSON.parse(result.stdout)
   expect(report.checks.find((c: { name: string }) => c.name === 'skills').detail).toBe(`10 installed (version ${PACKAGE_VERSION})`)
 }, 20_000)

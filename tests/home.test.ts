@@ -11,7 +11,7 @@ import { BINARY_NAME_ENV, binaryIdentity } from '../src/engine/common/binary'
 import { runDashboard } from '../src/cli/commands/dashboard'
 import { runDoctor } from '../src/cli/commands/doctor'
 import { DEDICATED_TIP, chooseHome, runInit } from '../src/cli/commands/init'
-import { TEMPLATES } from '../src/engine/common/assets'
+import { SKILLS, TEMPLATES } from '../src/engine/common/assets'
 import { claudeCode } from '../src/adapters/claude-code'
 import { CODEX_TRUST_NOTE, codex, mergeCodexConfig } from '../src/adapters/codex'
 import { mergeAgentsMd } from '../src/adapters/common/agents-file'
@@ -156,10 +156,9 @@ test('init in a dedicated folder keeps the home and every host config in the wor
   expect(toml.mcp_servers.jobduck).toEqual(server)
 
   const agents = readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')
-  expect(agents).toContain('`.jobduck/skills/cv.md`')
+  expect(agents).toContain('`.jobduck/skills/jobduck-cv/SKILL.md`')
   expect(agents).not.toContain('{{home}}')
-  expect(readFileSync(join(box.workspace, '.agents', 'skills', 'jobduck-cv', 'SKILL.md'), 'utf8'))
-    .toEndWith('Read and follow `.jobduck/skills/cv.md`.\n')
+  expect(readFileSync(join(box.workspace, '.agents', 'skills', 'jobduck-cv', 'SKILL.md'), 'utf8')).toBe(SKILLS['jobduck-cv']!['SKILL.md']!)
 
   lines = []
   expect(await runInit({
@@ -234,7 +233,7 @@ test('the home label is .jobduck in the workspace, ~/ under the user home, else 
   expect(homeLabel(ctxFor(box.workspace, join(box.root, 'other')))).toBe(join(box.root, 'other'))
 })
 
-test('AGENTS.md and skill pointers name the home by its label', () => {
+test('AGENTS.md names the home by its label and the host skill folders hold no home path', () => {
   expect(TEMPLATES['AGENTS.md']).toContain('| Profile | `{{home}}/jobduck.db` (SQLite), read with `get_profile` |')
   expect(TEMPLATES['AGENTS.md']).not.toContain('profile.md')
   expect(TEMPLATES['AGENTS.md']).toContain('`jobduck profile export` / `jobduck profile import <file>`')
@@ -250,9 +249,12 @@ test('AGENTS.md and skill pointers name the home by its label', () => {
   const legacy = readFileSync(join(import.meta.dir, 'fixtures', 'agents-0.1.md'), 'utf8')
   expect(mergeAgentsMd(legacy, '.jobduck')).toBe(block)
 
-  const pointers = claudeCode.install.register(ctxFor(box.workspace, join(box.userHome, 'search', '.jobduck')))
+  expect(block).toContain('`.jobduck/skills/jobduck-cv/SKILL.md`')
+  const body = SKILLS['jobduck-cv']!['SKILL.md']!
+  const skills = claudeCode.install.register(ctxFor(box.workspace, join(box.userHome, 'search', '.jobduck')))
     .filter((change) => change.path.endsWith(join('jobduck-cv', 'SKILL.md')))
-  expect(pointers[0]!.after).toEndWith('Read and follow `~/search/.jobduck/skills/cv.md`.\n')
+  expect(skills[0]!.after).not.toContain('search/.jobduck')
+  expect(skills[0]!.after).toEndWith(body.slice(body.indexOf('\n---\n')))
 })
 
 test('resolveWorkspace snaps a folder inside a workspace home to the folder that holds .jobduck/', () => {
