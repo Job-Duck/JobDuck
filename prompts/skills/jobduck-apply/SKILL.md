@@ -121,7 +121,7 @@ A table: `Company | Title | Location / mode | CV | Submitted | Recorded`. Then: 
 - A missing Submit button is not proof the form was sent; only a confirmation page or email is. Recording `applied` without one leaves a posting the user believes was sent.
 - An unanswered yes/no field is unknown, not "no". Answering "no" to sponsorship or US-person status the user never gave puts a false statement on the form.
 - Self-identification never stops the form: anything not clearly stored becomes the form's decline option.
-- `agreements` covers the standard privacy, data-processing and terms boxes; every other consent follows its own `[apply.consents]` key. An attestation that no AI was used is never ticked.
+- `agreements` alone covers the privacy policy, data-processing and terms boxes; arbitration, background check, e-signature and marketing opt-in follow their `[apply.consents]` keys; any other kind is a stop to ask. An attestation that no AI was used is never ticked.
 - An emailed code is read only under `email_codes = "auto_from_mail"` and the five conditions; anything else is the same stop as a CAPTCHA.
 - `update_status` with `status: "pending"` works only while the application is still `saved` or `pending`; nothing moves back from `applied`.
 

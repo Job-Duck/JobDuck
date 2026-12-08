@@ -204,7 +204,7 @@ export const SETTINGS_GROUPS: Group[] = [
       { key: 'apply.cover_letter', label: 'Cover Letters', type: 'select', options: [['only_when_required', 'Only when required'], ['never', 'Never'], ['always', 'Always']] },
       { key: 'apply.tailor_cv', label: 'Tailor The CV', type: 'select', options: [['never', 'Never, use my stock CV'], ['when_bottleneck', 'Only when the stock CV hides a must-have'], ['always', 'Always']] },
       { key: 'apply.free_text', label: 'Free-Text Questions', type: 'select', options: [['draft_for_approval', 'Draft an answer for me to approve'], ['auto_from_profile', 'Answer from my profile'], ['never', 'Stop and ask me']] },
-      { key: 'apply.agreements', label: 'Standard Application Agreements', type: 'select', options: choicesOf(AGREEMENT_OPTIONS), help: 'Privacy notices, data processing consent and the terms of the application.' },
+      { key: 'apply.agreements', label: 'Standard Application Agreements', type: 'select', options: choicesOf(AGREEMENT_OPTIONS), help: 'The privacy policy, data processing consent and terms boxes of the application.' },
       { key: 'apply.eeo', label: 'Demographic Questions', type: 'select', options: choicesOf(EEO_OPTIONS), help: 'Voluntary. Answers stay on this computer.' },
       { key: 'apply.self_id.gender', label: 'Gender', type: 'select', when: selfIdOn, options: selfIdOptions('gender') },
       { key: 'apply.self_id.race', label: 'Race', type: 'select', when: selfIdOn, options: selfIdOptions('race') },
@@ -231,8 +231,8 @@ export const SETTINGS_GROUPS: Group[] = [
     help: 'Checked boxes are agreed to without asking. Unchecked means the agent stops and asks you each time.',
     when: applyOn,
     fields: [
-      ['privacy_policy', 'Privacy Policy'], ['terms', 'Terms Of Use'], ['arbitration', 'Arbitration Agreements'],
-      ['background_check', 'Background Checks'], ['e_signature', 'Electronic Signature'], ['marketing_opt_in', 'Marketing Emails'],
+      ['arbitration', 'Arbitration Agreements'], ['background_check', 'Background Checks'], ['e_signature', 'Electronic Signature'],
+      ['marketing_opt_in', 'Marketing Emails'],
     ].map(([key, label]) => ({ key: `apply.consents.${key}`, label: label!, type: 'checkbox' as const })),
   },
   {

@@ -103,6 +103,7 @@ test('init --yes creates the home, migrates, and registers hosts; doctor then pa
   expect(await runInit({ ...base(), hosts: ['claude', 'codex', 'gemini'], yes: true })).toBe(0)
   expect(lines).toContain('created .claude/skills/jobduck-*/ (10 skill folders)')
   expect(lines).toContain('updated ~/.codex/config.toml')
+  expect(lines.filter((line) => line.startsWith('installed ')).map((line) => line.split(' ')[1])).toEqual([String(SKILLS.length)])
   expect(lines).toContain('Done. Open your agent in this workspace once the setup wizard is finished.')
   expect(lines.some((line) => line.startsWith('Finish setup in your browser: jobduck dashboard --background --view welcome'))).toBe(true)
   expect(lines.some((line) => line.includes('set up Job Duck'))).toBe(false)

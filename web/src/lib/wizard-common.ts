@@ -38,7 +38,7 @@ export const COMMON_COPY = {
   languages: 'Languages You Speak',
   sponsorship: 'Visa Sponsorship',
   agreements: 'Standard Application Agreements',
-  agreementsHelp: 'Privacy notices, data processing consent and the terms of the application.',
+  agreementsHelp: 'The privacy policy, data processing consent and terms boxes of the application.',
 } as const
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])

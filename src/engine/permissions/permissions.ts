@@ -16,7 +16,7 @@ const Modules = z.object(
 ).strict()
 
 export const AUTONOMY_MODES = ['confirm_each', 'confirm_batch', 'auto_after_approvals'] as const
-export const CONSENT_KEYS = ['privacy_policy', 'terms', 'arbitration', 'background_check', 'e_signature', 'marketing_opt_in'] as const
+export const CONSENT_KEYS = ['arbitration', 'background_check', 'e_signature', 'marketing_opt_in'] as const
 export const UPLOAD_KINDS = ['cv', 'cover_letter', 'portfolio', 'transcript'] as const
 
 const Consents = z.object(
@@ -46,6 +46,23 @@ const SelfId = z.object({
   veteran_status: z.enum(SELF_ID_CHOICES.veteran_status).default('decline'),
   disability_status: z.enum(SELF_ID_CHOICES.disability_status).default('decline'),
 }).strict()
+
+/** Earlier versions had consent keys for the boxes `agreements` now covers; both true read as `accept` when `agreements` is unset, and they are dropped either way. */
+const LEGACY_AGREEMENT_CONSENTS = ['privacy_policy', 'terms'] as const
+
+const isTable = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function migrateLegacyAgreementConsents(apply: unknown): unknown {
+  if (!isTable(apply) || !isTable(apply.consents)) return apply
+  const consents = apply.consents
+  if (!LEGACY_AGREEMENT_CONSENTS.some((key) => key in consents)) return apply
+  const legacyAccepted = LEGACY_AGREEMENT_CONSENTS.every((key) => consents[key] === true)
+  const current = Object.fromEntries(Object.entries(consents).filter(([key]) => !(LEGACY_AGREEMENT_CONSENTS as readonly string[]).includes(key)))
+  const migrated: Record<string, unknown> = { ...apply, consents: current }
+  if (legacyAccepted && apply.agreements === undefined) migrated.agreements = 'accept'
+  return migrated
+}
 
 const DEFAULT_APPROVALS_BEFORE_AUTO = 10
 const DEFAULT_MAX_PER_RUN = 10
@@ -97,7 +114,7 @@ export type ScheduleSettings = z.infer<typeof ScheduleSettings>
 
 export const Permissions = z.object({
   modules: Modules.default(() => Modules.parse({})),
-  apply: ApplyManifest.default(() => ApplyManifest.parse({})),
+  apply: z.preprocess(migrateLegacyAgreementConsents, ApplyManifest).default(() => ApplyManifest.parse({})),
   track: TrackSettings.default(() => TrackSettings.parse({})),
   cv: CvSettings.default(() => CvSettings.parse({})),
   schedule: ScheduleSettings.default(() => ScheduleSettings.parse({})),
@@ -126,7 +143,7 @@ const COMMENTS: Record<string, string> = {
   'apply.autonomy': 'confirm_each | confirm_batch | auto_after_approvals',
   'apply.approvals_before_auto': 'approved submissions before auto_after_approvals takes over',
   'apply.eeo': 'decline | from_profile (from_profile answers with [apply.self_id])',
-  'apply.agreements': 'accept | ask (accept: the agent accepts standard application agreements: privacy notice, data processing, terms of the application)',
+  'apply.agreements': 'accept | ask (accept: the agent accepts the standard application agreements: privacy policy, data processing and terms boxes)',
   'apply.ats_accounts': 'never | reuse | create',
   'apply.self_id.gender': 'decline | male | female',
   'apply.self_id.race': 'decline | american_indian_or_alaskan_native | asian | black_or_african_american | hispanic_or_latino | native_hawaiian_or_other_pacific_islander | white | two_or_more_races',

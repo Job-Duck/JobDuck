@@ -14,7 +14,7 @@ const SAFE_APPLY: Permissions['apply'] = {
   autonomy: 'confirm_each',
   approvals_before_auto: 10,
   consents: {
-    privacy_policy: false, terms: false, arbitration: false, background_check: false, e_signature: false, marketing_opt_in: false,
+    arbitration: false, background_check: false, e_signature: false, marketing_opt_in: false,
   },
   eeo: 'decline',
   agreements: 'ask',
@@ -113,7 +113,7 @@ test('apply manifest rejects unknown keys and bad values', () => {
     '[apply]\nmax_per_run = 0\n',
     '[apply]\nmarker = "yes"\n',
     '[apply.consents]\nsell_my_data = true\n',
-    '[apply.consents]\nterms = "yes"\n',
+    '[apply.consents]\narbitration = "yes"\n',
     '[apply.answers]\nrelocation = true\n',
     '[modules]\nteleport = true\n',
   ]) expect(() => parsePermissions(bad)).toThrow()
@@ -139,6 +139,51 @@ test('self_id keeps answered and declined fields apart and round-trips with comm
 
 test('a gender stored by an earlier version still reads, so an existing file stays valid', () => {
   expect(parsePermissions('[apply.self_id]\ngender = "non_binary"\n').apply.self_id.gender).toBe('non_binary')
+})
+
+test('agreements is the one setting for the privacy policy and terms boxes, so [apply.consents] has no key for them', () => {
+  const consents = parsePermissions('').apply.consents
+  expect(Object.keys(consents).sort()).toEqual(['arbitration', 'background_check', 'e_signature', 'marketing_opt_in'])
+  const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  expect(template).not.toMatch(/^(privacy_policy|terms) =/m)
+})
+
+test('a file whose legacy privacy_policy and terms consents are both true and has no agreements reads as agreements = "accept"', () => {
+  const permissions = parsePermissions('[apply.consents]\nprivacy_policy = true\nterms = true\narbitration = true\n')
+  expect(permissions.apply.agreements).toBe('accept')
+  expect(permissions.apply.consents).toEqual({ ...SAFE_APPLY.consents, arbitration: true })
+})
+
+test('any other legacy privacy_policy and terms combination is dropped without changing agreements', () => {
+  for (const [text, agreements] of [
+    ['[apply.consents]\nprivacy_policy = true\n', 'ask'],
+    ['[apply.consents]\nterms = true\n', 'ask'],
+    ['[apply.consents]\nprivacy_policy = true\nterms = false\n', 'ask'],
+    ['[apply.consents]\nprivacy_policy = false\nterms = false\n', 'ask'],
+    ['[apply.consents]\nprivacy_policy = "yes"\nterms = 1\n', 'ask'],
+    ['[apply]\nagreements = "ask"\n[apply.consents]\nprivacy_policy = true\nterms = true\n', 'ask'],
+    ['[apply]\nagreements = "accept"\n[apply.consents]\nprivacy_policy = false\nterms = false\n', 'accept'],
+  ] as const) {
+    const permissions = parsePermissions(text)
+    expect(permissions.apply.agreements).toBe(agreements)
+    expect(permissions.apply.consents).toEqual(SAFE_APPLY.consents)
+  }
+})
+
+test('an unknown consent key beside the legacy ones still fails', () => {
+  expect(() => parsePermissions('[apply.consents]\nprivacy_policy = true\nterms = true\nsell_my_data = true\n')).toThrow(ZodError)
+})
+
+test('the next write of a file with legacy consents omits them and keeps the mapped agreements', () => {
+  ensureHome()
+  writeFileSync(permissionsPath(), '[apply.consents]\nprivacy_policy = true\nterms = true\nbackground_check = true\n')
+  const stored = readStoredPermissions()
+  writePermissions(stored.permissions, stored.revision)
+  const text = readFileSync(permissionsPath(), 'utf8')
+  expect(text).not.toMatch(/^(privacy_policy|terms) =/m)
+  expect(text).toMatch(/^agreements = "accept"/m)
+  expect(text).toMatch(/^background_check = true/m)
+  expect(loadPermissions().apply.agreements).toBe('accept')
 })
 
 test('the template and the schema agree on every self_id answer and default', () => {
@@ -169,7 +214,7 @@ test('agreements defaults to ask, accepts accept, rejects anything else, and rou
   const permissions = parsePermissions('[apply]\nagreements = "accept"\n')
   expect(permissions.apply.agreements).toBe('accept')
   const text = serializePermissions(permissions)
-  expect(text).toMatch(/^agreements = "accept" {2}# accept \| ask \(accept: the agent accepts standard application agreements/m)
+  expect(text).toMatch(/^agreements = "accept" {2}# accept \| ask \(accept: the agent accepts the standard application agreements: privacy policy, data processing and terms boxes\)/m)
   expect(parsePermissions(text).apply.agreements).toBe('accept')
   expect(() => parsePermissions('[apply]\nagreements = "always"\n')).toThrow()
 })

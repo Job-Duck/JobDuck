@@ -1,5 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import type { DashboardView } from '../../dashboard/server'
 import { openDb } from '../../engine/db/client'
@@ -220,7 +220,8 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
     chmodSync(gitignore, PRIVATE_FILE_MODE)
     created.push(gitignore)
   }
-  const skills = installSkills(home)
+  const skillsDir = installedSkillsPath(home)
+  const skillCount = new Set(installSkills(home).map((path) => relative(skillsDir, path).split(sep)[0])).size
   const db = openDb(dbPath(home))
   let applied: number[]
   try {
@@ -232,7 +233,7 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
   const written = dedupe(hosts.flatMap((host) => host.install.register({ ...ctx, dryRun: false })))
   for (const folder of folders) mkdirSync(join(ctx.workspace, folder), { recursive: true })
   for (const path of created) out(`created ${show(path)}`)
-  out(`installed ${skills.length} skills to ${show(installedSkillsPath(home))}`)
+  out(`installed ${skillCount} skills to ${show(skillsDir)}`)
   if (applied.length > 0) out(`applied migrations ${applied.join(', ')}`)
   for (const line of planLines(written, ctx, 'past')) out(line)
   if (folders.length > 0) out(`created ${folders.map((folder) => `${folder}/`).join(', ')}`)

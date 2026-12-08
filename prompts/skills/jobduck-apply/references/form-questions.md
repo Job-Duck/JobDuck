@@ -37,10 +37,11 @@ Setup does not ask these. Ask each once, on the form that needs it, and save it 
 
 ## Agreements, consents and attestations
 
-`agreements` and `[apply.consents]` are separate settings today; read each as written.
+`agreements` is the one setting for the privacy policy, data processing and terms boxes; `[apply.consents]` holds the four other consents.
 
-- Standard application agreements (the privacy notice, data processing consent, the terms of the application) per `agreements`: `accept` → tick them; `ask` → a stop to ask the user (Stops).
-- Other consents: tick a box only when its `[apply.consents]` key is true; otherwise ask. Unknown kinds of agreement: ask.
+- Standard application agreements (the privacy policy, data processing consent, the terms of the application) per `agreements`: `accept` → tick them; `ask` → a stop to ask the user (Stops).
+- Arbitration, background check, electronic signature and marketing opt-in: tick a box only when its `[apply.consents]` key (`arbitration`, `background_check`, `e_signature`, `marketing_opt_in`) is true; otherwise ask.
+- Unknown kinds of agreement: ask.
 - An attestation about how the application was made (that no AI or automated tool was used, that the user filled it in personally): always a stop to ask the user (Stops), in every mode; never tick or answer it.
 
 ## A question nothing above covers

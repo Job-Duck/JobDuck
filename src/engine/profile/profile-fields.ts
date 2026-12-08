@@ -278,7 +278,7 @@ export const PROFILE_FIELDS = [
   {
     key: 'apply.agreements', store: 'permissions', label: 'Standard Application Agreements', type: 'select',
     options: AGREEMENT_OPTIONS, required: false, default: AGREEMENTS_DEFAULT, skills: ['apply'], group: FIELD_GROUP.applications,
-    help: 'The privacy notice, data processing consent and terms of the application that most forms ask you to accept.',
+    help: 'The privacy policy, data processing consent and terms boxes that most application forms ask you to accept.',
   },
   {
     key: 'summary', store: 'profile', label: 'Summary', type: 'text', required: false, default: '',

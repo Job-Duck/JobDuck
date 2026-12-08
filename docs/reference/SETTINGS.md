@@ -31,7 +31,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 | `free_text` | `draft_for_approval` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
 | `cover_letter` | `never` | `never`, `when_required`, `always` |
 | `tailor_cv` | `never` | `never`, `when_required`, `always` |
-| `agreements` | `ask` | `accept`: the agent accepts standard application agreements (the privacy notice, data processing consent, the terms of the application), or `ask` the user each time. Set in the setup wizard's Common Questions step |
+| `agreements` | `ask` | The one setting for the privacy policy, data processing and terms boxes. `accept`: the agent accepts these standard application agreements, or `ask` the user each time. Set in the setup wizard's Common Questions step |
 | `eeo` | `decline` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
 | `salary_mode` | `ask` | How a pay question is answered: `ask` the user, `floor` from the profile, or `skip` when the field is optional |
 | `marker` | `false` | Whether the application's id may be pasted into a free-text field |
@@ -41,16 +41,16 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 
 ## 3. `[apply.consents]`
 
-**Each legal consent a form may ask for is its own key, `false` until the user allows it by name.**
+**Each legal consent beyond the standard agreements is its own key, `false` until the user allows it by name.** The privacy policy, data processing and terms boxes are not here: `agreements` (section 2) is the one setting for them. An older file's `privacy_policy` and `terms` keys still read: both `true` with no `agreements` reads as `agreements = "accept"`, and the next write drops them.
 
 | Key | Allows the agent to tick |
 | --- | --- |
-| `privacy_policy` | "I have read the privacy policy" |
-| `data_retention` | "Keep my data for future roles" |
+| `arbitration` | "I agree to resolve disputes by arbitration" |
 | `background_check` | "I agree to a background check" |
-| `sms` | "Contact me by text message" |
+| `e_signature` | "I agree to sign electronically" |
+| `marketing_opt_in` | "Send me news and job alerts" |
 
-- **Example.** A form requires the privacy consent and the key is `false`. The application is held, and the note names the consent.
+- **Example.** A form requires consent to a background check and `background_check` is `false`. The application is held, and the note names the consent.
 - **Edge case.** A form asks for a consent with no key. The agent never ticks it; it holds and quotes the wording.
 
 ## 4. `[apply.self_id]`
