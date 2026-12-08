@@ -8,10 +8,10 @@ Every tool checks its module's switch first and refuses, with the reason, when t
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `get_onboarding_status` | Says what setup has done, what is left, which files wait in `inbox/`, and which applications added in the dashboard have a posting no agent has read yet (`postings_to_read`: application id, company, title, URL or null, job-description absolute path or null) | Nothing |
+| `get_onboarding_status` | Says what setup has done, what is left, which files wait in `inbox/`, and which applications added in the dashboard have a posting no agent has read yet (`postings_to_read`: application id, company and title (empty until read), URL or null, job-description absolute path or null) | Nothing |
 | `mark_imported` | Records that a file in `inbox/` has been imported | A file that is not in `inbox/` |
 
-- **Example.** The user adds Acme's role in the dashboard with only a PDF. `postings_to_read` lists it with the PDF's path, and the server's start-up instructions name it, until the agent reads the PDF and passes its text to `resolve_posting`.
+- **Example.** The user adds Acme's role in the dashboard with only a PDF, and no company or title. `postings_to_read` lists it with the PDF's path, and the server's start-up instructions name it, until the agent reads the PDF and passes its text, with the company and title as quoted fields, to `resolve_posting`.
 
 ## 2. Profile
 
@@ -35,7 +35,7 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `resolve_posting` | Fills a saved posting's empty fields from the page text or quoted fields the agent read, found by URL or by application id; a posting with no URL is found by application id only and is never fetched | A call with neither or both of URL and application id |
+| `resolve_posting` | Fills a saved posting's empty fields from the page text or quoted fields the agent read, found by URL or by application id; a posting with no URL is found by application id only and is never fetched. An empty company or title, as a posting added in the dashboard has, is listed in `missing` and filled from a quoted field; one already set is never replaced | A call with neither or both of URL and application id; a proposal for a field already set |
 | `search_jobs` | Searches an extra source that is switched on, and returns postings | A source that is off |
 
 ## 5. Applications

@@ -56,11 +56,11 @@ flowchart LR
 
 **One posting per URL. A posting with no known URL is identified by its application's job description. At most one live application per posting.**
 
-The user adds an application in the dashboard with a URL, a job-description PDF, or both. The dashboard saves what the user typed and the file, and reads neither. The posting stays unresolved until the agent reads it: at its next session start, the onboarding status lists it, and the agent reads the PDF with its file tools or opens the URL in the browser, then fills the posting's fields.
+The user adds an application in the dashboard from a job URL or a job-description PDF, chosen with a toggle; only the chosen one is sent. The dashboard asks for no company or title, saves the URL or the file, and reads neither. The posting keeps an empty company and title, and stays unresolved, until the agent reads it: at its next session start, the onboarding status lists it, and the agent reads the PDF with its file tools or opens the URL in the browser, then fills the posting's fields with `resolve_posting`, the company and title included. A company or title already set is never replaced. Until then, the dashboard shows the URL's host or the PDF's file name in their place, with an **Agent Will Read** badge, never a blank.
 
 - **Example 1.** A find run meets a posting it has seen before. The lookup by URL finds it, and nothing is recorded twice.
 - **Example 2.** The same job appears on a job board and on the employer's own site. They are two URLs; the lookup by company and title finds the first, and the agent links them and keeps one application.
-- **Example 3.** A recruiter mails the user a PDF of a role that is not posted anywhere. The user adds it in the dashboard with the company, the title and the PDF. The posting has no URL; at the next session the agent reads the PDF and fills in the location, work mode and pay.
+- **Example 3.** A recruiter mails the user a PDF of a role that is not posted anywhere. The user picks **Job Description PDF** in the dashboard and adds the file. The board shows the file's name with an **Agent Will Read** badge. The posting has no URL; at the next session the agent reads the PDF and fills in the company, the title, the location, the work mode and the pay.
 - **Edge case 1.** The user withdrew and applies again a year later. The old application is closed, so a new one is allowed.
 - **Edge case 2.** The user adds a job with a URL that already has a live application. The dashboard refuses and links to the existing one.
 
@@ -97,7 +97,7 @@ The user adds an application in the dashboard with a URL, a job-description PDF,
 
 **A CV or a job description is a file the user can open. The store holds its path, never its content.**
 
-Each application gets its own folder in the workspace, `applications/<company>-<id>/`, named once when the first file arrives and never renamed, so a stored path stays valid. A job description is `job-description.pdf` there. The store keeps each application document's path, relative to the workspace, with its SHA-256 and the time it was added. The dashboard opens the file in the browser's PDF viewer or shows it in the system's file manager; the agent gets its full path from the application's record.
+Each application gets its own folder in the workspace, `applications/<company>-<id>/`, or `applications/application-<id>/` while it has no company yet, named once when the first file arrives and never renamed, so a stored path stays valid. A job description is `job-description.pdf` there. The store keeps each application document's path, relative to the workspace, with its SHA-256, the name the file had when the user picked it, and the time it was added. The dashboard opens the file in the browser's PDF viewer or shows it in the system's file manager; the agent gets its full path from the application's record.
 
 - **Example 1.** The user adds Acme's role with a PDF, and it becomes application 42. The file is `applications/acme-42/job-description.pdf`. Before the interview, the interview skill reads it from the path the application's record gives.
 - **Example 2.** During an interview, the user clicks **Show in Folder** on the application and Finder opens with the file selected.
