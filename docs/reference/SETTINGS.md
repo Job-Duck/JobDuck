@@ -31,6 +31,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 | `free_text` | `draft_for_approval` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
 | `cover_letter` | `never` | `never`, `when_required`, `always` |
 | `tailor_cv` | `never` | `never`, `when_required`, `always` |
+| `agreements` | `ask` | `accept`: the agent accepts standard application agreements (the privacy notice, data processing consent, the terms of the application), or `ask` the user each time. Set in the setup wizard's Common Questions step |
 | `eeo` | `decline` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
 | `salary_mode` | `ask` | How a pay question is answered: `ask` the user, `floor` from the profile, or `skip` when the field is optional |
 | `marker` | `false` | Whether the application's id may be pasted into a free-text field |

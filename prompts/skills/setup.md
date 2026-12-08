@@ -33,7 +33,7 @@ Get the profile and settings filled in with as little typing in chat as possible
 
 ### Step 1: Setup wizard in the browser
 
-1. Run `jobduck dashboard --background --view welcome --workspace <workspace>`. It reuses the running dashboard or starts one in the background, opens the browser on the setup wizard and prints its URL. Tell the user to finish the wizard there, in one message: drop a resume (it lands in `inbox/`; or skip it and say "import my LinkedIn" afterwards), answer the five Career DNA questions, set target titles, locations, relocation, start date, seniority and minimum pay, and pick modules. They need not come back to tell you they are done: any agent they open in this folder afterwards imports what they uploaded on its own. If they return to this session, go on.
+1. Run `jobduck dashboard --background --view welcome --workspace <workspace>`. It reuses the running dashboard or starts one in the background, opens the browser on the setup wizard and prints its URL. Tell the user to finish the wizard there, in one message: drop a resume (it lands in `inbox/`; or skip it and say "import my LinkedIn" afterwards), answer the five Career DNA questions, set target titles, locations, seniority and minimum pay, pick modules, and answer the Common Questions (start date, non-compete, where they live, languages, standard agreements). They need not come back to tell you they are done: any agent they open in this folder afterwards imports what they uploaded on its own. If they return to this session, go on.
 2. Call `get_profile` and `get_permissions` to see what the wizard saved. If `interview` is on without `track`, say that recording outcomes needs `track` and let the user choose.
 3. Go on with Step 2 to import the files now in `inbox/`.
 
@@ -110,7 +110,7 @@ The required find answers come from `missing_fields` (Missing fields above); nev
 The `[apply]` manifest in `permissions.toml`; defaults in brackets. The dashboard Settings tab shows all of it.
 
 1. **Autonomy** `autonomy` [`confirm_each`]: `confirm_each` (approve each submit; the agent moves on to the next form by itself), `confirm_batch` (approve a filled batch by name), `auto_after_approvals` (confirm each until `approvals_before_auto` [10] approvals with no corrections, then submit without asking).
-2. **Consents** `[apply.consents]` [false each]: `privacy_policy`, `terms`, `arbitration`, `background_check`, `e_signature`, `marketing_opt_in`. False means "ask me each time", not "refuse".
+2. **Consents** `[apply.consents]` [false each]: `privacy_policy`, `terms`, `arbitration`, `background_check`, `e_signature`, `marketing_opt_in`. False means "ask me each time", not "refuse". **Standard agreements** `agreements` [`ask`]: `accept` (the agent accepts the privacy notice, data processing consent and terms of the application) or `ask`; the wizard's Common Questions step sets it.
 3. **Demographic questions** `eeo` [`decline`] and `self_id` (`[apply.self_id]`, [`decline`] each): almost every application asks these. Say first that answering is voluntary, that the answers stay in `permissions.toml` on this machine, and that "prefer not to disclose" is always fine. Then ask the four in one message, each with its choices:
    - `gender`: `male`, `female`, or `decline`;
    - `race`: `american_indian_or_alaskan_native`, `asian`, `black_or_african_american`, `hispanic_or_latino`, `native_hawaiian_or_other_pacific_islander`, `white`, `two_or_more_races`, or `decline`;
@@ -126,7 +126,7 @@ The `[apply]` manifest in `permissions.toml`; defaults in brackets. The dashboar
 10. **Free-text questions** `free_text` [`draft_for_approval`]: `never`, `draft_for_approval`, `auto_from_profile`.
 11. **Companies to skip** `skip_companies`; **applications per run** `max_per_run` [10].
 12. **Marker** `marker` [true]: paste the `JobDuck-Application-Id` line into an optional free-text field so a later email can be matched.
-13. **Recurring answers** `[apply.answers]`, string values: at least `non_compete`, `sponsorship_detail`, `government_official`; the apply skill asks `heard_about_us` on the first form that needs it. Relocation, notice period, experience, education, start date, authorization and sponsorship are profile fields; do not ask them again.
+13. **Recurring answers** `[apply.answers]`, string values: at least `sponsorship_detail`, `government_official`; the apply skill asks `heard_about_us` on the first form that needs it. Non-compete, notice period, experience, education, start date, languages, authorization and sponsorship are profile fields; do not ask them again. Relocation is never asked: the apply skill derives it from the targeted locations.
 
 State plainly, without asking: CAPTCHAs and SMS verification codes always stop for the user. That is not configurable. Emailed codes stop too unless `email_codes = "auto_from_mail"`.
 

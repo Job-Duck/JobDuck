@@ -214,7 +214,7 @@ test('find and apply tell the user the missing fields they read instead of guess
   expect(fit).toContain('Hold, before opening any form')
   expect(fit).toContain('`sponsorship_required` is true or unanswered')
   expect(fit).toContain('`us_person` is false or unanswered')
-  for (const key of ['sponsorship_required_future', 'us_person', 'relocation_locations', 'notice_period']) {
+  for (const key of ['sponsorship_required_future', 'us_person', 'non_compete', 'notice_period']) {
     expect(apply).toContain(`\`${key}\``)
   }
   expect(apply).toContain('never answer it as "no"')
@@ -228,6 +228,41 @@ test('apply asks work_authorization, us_person and heard_about_us on the form th
     expect(line).toBeDefined()
     expect(line).toContain('never before a form needs it')
   }
+})
+
+test('apply derives relocation from the targets and office willingness from work_modes, and maps each Common Questions field', () => {
+  const apply = read('apply')
+  const fill = apply.slice(apply.indexOf('### 5. Fill the form'), apply.indexOf('### 6. Approval gate'))
+  const relocation = fill.split('\n').find((line) => line.startsWith('- Relocation'))!
+  expect(relocation).toContain('derived, never asked')
+  expect(relocation).toContain('targeted `locations` or `countries` and outside that home metro → yes')
+  expect(relocation).toContain('remote, or inside the home metro')
+  expect(fill).not.toContain('relocation → `relocation`')
+  expect(fill).toContain('Willing to work in an office: yes when `work_modes` includes `hybrid` or `onsite`')
+  for (const mapping of [
+    'non-compete or non-solicitation agreement → `non_compete`', 'zip or postal code → `postal_code`', 'languages → `languages`',
+    'preferred name → `preferred_name`', 'pronouns → `pronouns`',
+  ]) expect(fill).toContain(mapping)
+  const inputs = apply.slice(apply.indexOf('## Inputs'), apply.indexOf('## Steps'))
+  for (const key of ['non_compete', 'postal_code', 'languages', 'preferred_name', 'pronouns', 'agreements']) expect(inputs).toContain(`\`${key}\``)
+})
+
+test('apply accepts standard agreements only under agreements = "accept" and always stops on an attestation', () => {
+  const fill = read('apply').slice(read('apply').indexOf('### 5. Fill the form'), read('apply').indexOf('### 6. Approval gate'))
+  const agreements = fill.split('\n').find((line) => line.startsWith('- Standard application agreements'))!
+  expect(agreements).toContain('`accept` → tick them; `ask` → a stop to ask the user')
+  const attestation = fill.split('\n').find((line) => line.startsWith('- An attestation about how the application was made'))!
+  expect(attestation).toContain('always a stop')
+  expect(attestation).toContain('AI')
+})
+
+test('setup no longer asks non_compete in [apply.answers] nor relocation', () => {
+  const setup = read('setup')
+  const answers = setup.split('\n').find((line) => line.includes('**Recurring answers** `[apply.answers]`'))!
+  expect(answers).not.toContain('`non_compete`')
+  expect(answers).toContain('Relocation is never asked')
+  const wizard = setup.slice(setup.indexOf('### Step 1'), setup.indexOf('### Step 2'))
+  expect(wizard).not.toContain('relocation')
 })
 
 test('setup derives years_experience from the imported work history', () => {

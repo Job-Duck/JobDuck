@@ -9,9 +9,12 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 | Field | Type | Required | Used by |
 | --- | --- | --- | --- |
 | `name` | Text | For apply | cv, apply |
+| `preferred_name` | Text; asked in the setup wizard's Common Questions step | No | apply |
+| `pronouns` | Text; asked in the Common Questions step | No | apply |
 | `email` | Email | For apply | cv, apply |
 | `phone` | Phone | No | cv, apply |
 | `location` | Text: city, region, country | For apply | cv, find, apply |
+| `postal_code` | Text: ZIP or postal code; asked in the Common Questions step when blank | No | apply |
 | `links.linkedin` | URL | No | cv, apply |
 | `links.github` | URL | No | cv, apply |
 | `links.portfolio` | URL | No | cv, apply |
@@ -24,14 +27,18 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 | `sponsorship_required` | Yes or no | Yes | find, apply |
 | `sponsorship_required_future` | Yes or no | Yes | find, apply |
 | `us_person` | Yes or no; asked by apply on a form that needs it | No | find, apply |
-| `relocation` | `yes`, `no`, `depends` | Yes | find, apply |
-| `relocation_locations` | List | When relocation is yes | find, apply |
-| `start_date` | `immediately`, `2_weeks`, `1_month`, `2_plus_months` | For apply | apply |
+| `relocation` | `yes`, `no`, `ask`; kept for reading, never asked | No | find, apply |
+| `relocation_locations` | List; kept for reading, never asked | No | find, apply |
+| `start_date` | `immediately`, `2_weeks`, `1_month`, `2_plus_months`; asked in the Common Questions step | For apply | apply |
 | `notice_period` | Text | No | apply |
+| `non_compete` | Yes or no: bound by a non-compete or non-solicitation agreement; asked in the Common Questions step | For apply | apply |
+| `languages` | List; prefilled from the imported resume and confirmed in the Common Questions step | No | cv, apply |
 | `education_level` | Text | No | cv, find, apply |
 | `years_experience` | Number: set from the imported work history | No | find, apply |
 
 - **Example.** `start_date = 2_weeks`: a form that asks "When can you start?" gets two weeks.
+- **Relocation is derived, not stored.** The targeted `locations` are where the user will work. A form that asks about relocating gets yes when the posting is inside them and outside the home metro of `location`, and not applicable when the posting is remote or in the home metro.
+- **Sponsorship without a US target.** The Common Questions step asks `sponsorship_required` and `sponsorship_required_future` when the US Application Form step is skipped, so they are never left for the Profile page.
 - **Edge case.** `us_person` is unset and a posting is export-controlled. The application is held, and the note names the field.
 
 ## 3. Search
