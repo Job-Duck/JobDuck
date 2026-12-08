@@ -1,0 +1,20 @@
+[
+  { "query": "ok I just ran jobduck init in ~/JobDuck, set up Job Duck for me", "should_trigger": true },
+  { "query": "I dropped my resume (resume-2026.pdf) into inbox/, can you import it into my profile?", "should_trigger": true },
+  { "query": "import my LinkedIn, I saved the profile PDF from LinkedIn into the inbox folder", "should_trigger": true },
+  { "query": "here's my linkedin data export zip, it's in inbox/Basic_LinkedInDataExport.zip, pull my positions and education from it", "should_trigger": true },
+  { "query": "onboard me, I'm <your name> and I want to start looking for backend roles", "should_trigger": true },
+  { "query": "turn on auto-apply, I'm fine with it submitting after I've approved 10 in a row", "should_trigger": true },
+  { "query": "change my job search settings: cover letters only when required and skip Acme from now on", "should_trigger": true },
+  { "query": "re-run setup for the apply module, I want to redo the demographic questions", "should_trigger": true },
+  { "query": "I don't want the interview stuff anymore, can you switch that module off and turn on find?", "should_trigger": true },
+  { "query": "write me a one-page CV for a senior data engineer role at Acme", "should_trigger": false },
+  { "query": "tailor my resume for this posting https://example.com/jobs/4521", "should_trigger": false },
+  { "query": "find remote staff backend jobs posted this week that pay over 200k", "should_trigger": false },
+  { "query": "apply to the top three jobs on my shortlist", "should_trigger": false },
+  { "query": "break my experience at Acme into facts, I want the story behind the billing migration", "should_trigger": false },
+  { "query": "what's my pipeline looking like, anything waiting on me?", "should_trigger": false },
+  { "query": "prep me for my onsite at Acme on Thursday, it's a system design round", "should_trigger": false },
+  { "query": "sort my job mail and file the rejections", "should_trigger": false },
+  { "query": "I applied to https://example.com/careers/123 yesterday, please log it", "should_trigger": false }
+]

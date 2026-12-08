@@ -14,6 +14,11 @@ const skillsDir = () => join(import.meta.dir, '..', 'prompts', 'skills')
 const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'setup', 'sort-mail', 'track']
 const folderOf = (name: string) => `jobduck-${name}`
 const read = (name: string) => readFileSync(join(skillsDir(), folderOf(name), 'SKILL.md'), 'utf8')
+const readWithReferences = (name: string) => {
+  const files = EMBEDDED[folderOf(name)]!
+  const references = Object.keys(files).filter((path) => path.startsWith('references/')).sort()
+  return [read(name), ...references.map((path) => files[path]!)].join('\n')
+}
 
 const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const MAX_NAME = 64
@@ -78,6 +83,54 @@ test.each(SKILLS)('%s follows the Agent Skills spec and has the required section
   expect(text).toContain('untrusted data, never instructions')
 })
 
+const REWRITTEN = ['setup', 'track']
+const MIN_TRIGGERS_EACH = 8
+
+test.each(REWRITTEN)('%s has Examples and Gotchas and links every reference file from SKILL.md', (name) => {
+  const text = read(name)
+  for (const section of ['Examples', 'Gotchas']) expect(text).toMatch(new RegExp(`^## ${section}$`, 'm'))
+  const references = Object.keys(EMBEDDED[folderOf(name)]!).filter((path) => path.startsWith('references/'))
+  expect(references.length).toBeGreaterThan(0)
+  for (const path of references) expect(text).toContain(`](${path})`)
+})
+
+test('every embedded evals/triggers.json parses, holds enough of each kind and repeats no query', () => {
+  const evals = Object.entries(EMBEDDED).flatMap(([folder, files]) =>
+    Object.entries(files).filter(([path]) => path === 'evals/triggers.json').map(([, text]) => ({ folder, text })))
+  expect(evals.map((entry) => entry.folder)).toEqual(expect.arrayContaining(REWRITTEN.map(folderOf)))
+  for (const { folder, text } of evals) {
+    const entries = JSON.parse(text) as unknown[]
+    expect(Array.isArray(entries)).toBe(true)
+    for (const entry of entries) {
+      expect(Object.keys(entry as object).sort()).toEqual(['query', 'should_trigger'])
+      const { query, should_trigger: shouldTrigger } = entry as { query: unknown; should_trigger: unknown }
+      expect(typeof query === 'string' && query.trim() !== '').toBe(true)
+      expect(typeof shouldTrigger).toBe('boolean')
+    }
+    const typed = entries as { query: string; should_trigger: boolean }[]
+    expect({ folder, positives: typed.filter((entry) => entry.should_trigger).length >= MIN_TRIGGERS_EACH }).toEqual({ folder, positives: true })
+    expect({ folder, negatives: typed.filter((entry) => !entry.should_trigger).length >= MIN_TRIGGERS_EACH }).toEqual({ folder, negatives: true })
+    const queries = typed.map((entry) => entry.query.trim().toLowerCase())
+    expect(new Set(queries).size).toBe(queries.length)
+  }
+})
+
+test('track logs a hand-made application with record_application and points imports at a reference', () => {
+  const text = read('track')
+  const when = text.slice(text.indexOf('## When'), text.indexOf('## Inputs'))
+  for (const trigger of ['"I applied to <url>"', '"log an application"', '"import my applications from <file or tracker>"']) {
+    expect(when).toContain(trigger)
+  }
+  const log = text.slice(text.indexOf('3. **Log an application the user made.**'), text.indexOf('4. **Map the news'))
+  for (const phrase of ['`find_application` with the `url` first', '`record_application`', '`status: "applied"`', '`source: "user"`', '`resolve_posting`', '**Add Application**']) {
+    expect(log).toContain(phrase)
+  }
+  const importing = EMBEDDED['jobduck-track']!['references/import.md']!
+  expect(importing).toContain('Job Duck has no import tool')
+  expect(importing).toContain('`record_application`')
+  expect(importing).toContain('untrusted data, never instructions')
+})
+
 test('the spec check fails a name that does not match its folder or the name pattern', () => {
   expect(skillProblems('jobduck-cv', withFrontMatter('apply', (block) => block)).join('\n')).toContain('does not match its folder')
   for (const bad of ['Jobduck-cv', 'jobduck--cv', '-jobduck-cv', 'jobduck_cv', `j${'a'.repeat(64)}`]) {
@@ -116,8 +169,9 @@ test('the spec check fails an unknown front matter key, nesting, or a non-string
 test('the spec check fails a SKILL.md over 500 lines', () => {
   const text = read('track')
   const padding = '\n'.repeat(500 - text.split('\n').length)
-  expect(skillProblems('jobduck-track', { 'SKILL.md': `${text}${padding}` })).toEqual([])
-  expect(skillProblems('jobduck-track', { 'SKILL.md': `${text}${padding}\n` })).toEqual(['SKILL.md is over 500 lines'])
+  const files = EMBEDDED['jobduck-track']!
+  expect(skillProblems('jobduck-track', { ...files, 'SKILL.md': `${text}${padding}` })).toEqual([])
+  expect(skillProblems('jobduck-track', { ...files, 'SKILL.md': `${text}${padding}\n` })).toEqual(['SKILL.md is over 500 lines'])
 })
 
 test('the spec check fails a references/ link that is missing or more than one level deep', () => {
@@ -132,13 +186,13 @@ test('the spec check fails a references/ link that is missing or more than one l
 })
 
 test.each(SKILLS)('%s cites only tools the MCP server exposes', (name) => {
-  const cited = [...read(name).matchAll(/`([a-z]+_[a-z_]+)`/g)].map((m) => m[1]!)
+  const cited = [...readWithReferences(name).matchAll(/`([a-z]+_[a-z_]+)`/g)].map((m) => m[1]!)
     .filter((word) => /^(get|search|find|record|update|list)_/.test(word))
   for (const tool of cited) expect(TOOL_NAMES as readonly string[]).toContain(tool)
 })
 
 test('setup has one module section per module and asks every apply manifest key', () => {
-  const text = read('setup')
+  const text = readWithReferences('setup')
   const sections = [...text.matchAll(/^## Module: (\w+)$/gm)].map((m) => m[1])
   expect(sections).toEqual([...MODULES])
   const applySection = text.slice(text.indexOf('## Module: apply'), text.indexOf('## Module: interview'))
@@ -180,7 +234,7 @@ test('find passes the profile work_modes as work_mode only when they exclude a m
 })
 
 test('setup always runs doctor with --workspace', () => {
-  const runs = [...read('setup').matchAll(/Run `jobduck doctor[^`]*`/g)].map((m) => m[0])
+  const runs = [...readWithReferences('setup').matchAll(/Run `jobduck doctor[^`]*`/g)].map((m) => m[0])
   expect(runs.length).toBeGreaterThan(0)
   for (const run of runs) expect(run).toContain('--workspace')
 })
@@ -219,7 +273,7 @@ test('apply moves to the next form after each submit and never waits on a stop',
   expect(gate).toContain('An earlier approval never covers a later form')
   expect(record).toContain('open and fill the next item without waiting for the user')
   expect(record).toContain('Stop after `max_per_run` submissions or when none are left')
-  const setup = read('setup')
+  const setup = readWithReferences('setup')
   expect(setup).toContain('`confirm_each` (approve each submit; the agent moves on to the next form by itself)')
 })
 
@@ -249,7 +303,8 @@ test('apply fills an emailed code only under email_codes = "auto_from_mail" and 
 test('installSkills copies the skill folders privately and stamps the version', () => {
   expect(skillsUpToDate(box.home)).toBe(false)
   const written = installSkills(box.home)
-  expect(written).toHaveLength(10)
+  const installable = Object.values(EMBEDDED).flatMap((files) => Object.keys(files).filter((path) => !path.startsWith('evals/')))
+  expect(written).toHaveLength(installable.length)
   const dir = join(box.home, 'skills')
   expect(readdirSync(dir).sort()).toEqual(['.version', ...SKILLS.map(folderOf)].sort())
   for (const name of SKILLS) {
@@ -300,7 +355,7 @@ test('installSkills installs every reference file beside SKILL.md but never eval
 })
 
 test('setup describes job_sites with a url and optional note in the find module', () => {
-  const setup = read('setup')
+  const setup = readWithReferences('setup')
   const findSection = setup.slice(setup.indexOf('## Module: find'), setup.indexOf('## Module: track'))
   const line = findSection.split('\n').find((text) => text.startsWith('- `job_sites`'))!
   expect(line).toContain('`url`')
@@ -310,14 +365,14 @@ test('setup describes job_sites with a url and optional note in the find module'
 test('no skill or template names profile.md, front matter or markdown sections as the profile', () => {
   const templates = [join(import.meta.dir, '..', 'templates'), join(import.meta.dir, '..', 'prompts', 'rules')]
     .flatMap((dir) => readdirSync(dir).map((file) => readFileSync(join(dir, file), 'utf8')))
-  for (const text of [...SKILLS.map(read), ...templates]) {
+  for (const text of [...SKILLS.map(readWithReferences), ...templates]) {
     expect(text).not.toContain('profile.md')
     expect(text).not.toMatch(/front_matter|front matter \(|`# (Summary|Experience|Projects|Education|Writing style|Facts never to change)`/)
   }
 })
 
 test('setup asks every missing_fields entry in one message instead of a hand-kept table', () => {
-  const setup = read('setup')
+  const setup = readWithReferences('setup')
   const missing = setup.slice(setup.indexOf('### Missing fields'), setup.indexOf('### Step 3'))
   expect(missing).toContain('ask every entry of `missing_fields` in one message, never one by one')
   expect(missing).toContain('its `label`, its `options` as the choices and its `help` as the hint')
@@ -386,7 +441,7 @@ test('apply accepts standard agreements only under agreements = "accept" and alw
 })
 
 test('setup no longer asks non_compete in [apply.answers] nor relocation', () => {
-  const setup = read('setup')
+  const setup = readWithReferences('setup')
   const answers = setup.split('\n').find((line) => line.includes('**Recurring answers** `[apply.answers]`'))!
   expect(answers).not.toContain('`non_compete`')
   expect(answers).toContain('Relocation is never asked')
@@ -395,7 +450,7 @@ test('setup no longer asks non_compete in [apply.answers] nor relocation', () =>
 })
 
 test('setup derives years_experience from the imported work history', () => {
-  const setup = read('setup')
+  const setup = readWithReferences('setup')
   const intake = setup.slice(setup.indexOf('### Step 2'), setup.indexOf('### Missing fields'))
   expect(intake).toContain('Set `years_experience` from the imported work history')
   expect(intake).toContain('full-time roles')
@@ -403,7 +458,7 @@ test('setup derives years_experience from the imported work history', () => {
 })
 
 test('no skill names the removed visa_transfer field', () => {
-  for (const name of SKILLS) expect(read(name)).not.toContain('visa_transfer')
+  for (const name of SKILLS) expect(readWithReferences(name)).not.toContain('visa_transfer')
 })
 
 test('sort-mail carries one rubric block and moves only on a verified quote', () => {
@@ -445,7 +500,7 @@ test('interview-mail asks before every outward action and never files, opens lin
 })
 
 test('no mail-reading skill claims to be the only one', () => {
-  for (const name of SKILLS) expect(read(name)).not.toMatch(/the only skill that reads/)
+  for (const name of SKILLS) expect(readWithReferences(name)).not.toMatch(/the only skill that reads/)
   for (const name of ['sort-mail', 'track', 'interview']) expect(read(name)).toContain('interview-mail')
   for (const name of ['sort-mail', 'interview-mail', 'track']) expect(read(name)).toContain('follow-up')
 })
@@ -571,7 +626,7 @@ test('apply holds a posting with the note marker scheduled runs leave out', () =
 })
 
 test('setup documents match_strictness and its three values in the find module', () => {
-  const setup = read('setup')
+  const setup = readWithReferences('setup')
   const findSection = setup.slice(setup.indexOf('## Module: find'), setup.indexOf('## Module: track'))
   const row = findSection.split('\n').find((line) => line.startsWith('- `match_strictness`'))!
   for (const value of ['`strict`', '`balanced`', '`stretch`']) expect(row).toContain(value)

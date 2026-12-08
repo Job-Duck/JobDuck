@@ -297,6 +297,18 @@ describe('agent guidance', () => {
     }
   })
 
+  test('the AGENTS.md session-start rule reads each of postings_to_read and passes it to resolve_posting', () => {
+    const agents = TEMPLATES['AGENTS.md']!
+    const rule = agents.split('\n').find((line) => line.includes('get_onboarding_status'))!
+    for (const word of ['postings_to_read', '`job_description_path`', '`url`', '`resolve_posting`', '`application_id`']) {
+      expect(rule).toContain(word)
+    }
+    expect(agents).toContain('| `applications/` |')
+    const track = agents.split('\n').find((line) => line.startsWith('| track |'))!
+    expect(track).toContain('"I applied to <url>"')
+    expect(track).toContain('"log an application"')
+  })
+
   test('the setup skill imports pending files, marks them imported and no longer waits for the user', () => {
     const setup = SKILLS['jobduck-setup']![SKILL_FILE]!
     expect(setup).toContain('get_onboarding_status')

@@ -14,13 +14,14 @@ This folder is a dedicated Job Duck workspace: one place for the user's job sear
 | Resumes, LinkedIn PDFs and exports to import | `inbox/` | the user drops files here |
 | Generated CVs | `cv/` | the cv skill |
 | Cover letters | `cover-letters/` | the apply skill |
+| Job description PDFs attached from the dashboard, kept per application | `applications/` | the user attaches one with Add Application on the dashboard Applications page |
 | Notes about this search | `notes.md` | you, when the user tells you something worth keeping that the profile does not hold |
 
 `{{home}}` is this workspace's Job Duck home; `jobduck doctor` shows where it is.
 
 ## Rules
 
-- At session start, call `get_onboarding_status` and act on it: import every file in `pending_imports` right away, without asking, with Step 2 of the setup skill, then call `mark_imported` with their paths and tell the user what changed; when `profile_empty` is true and nothing is pending, point the user to `dashboard_hint` or to drop a resume in `inbox/`.
+- At session start, call `get_onboarding_status` and act on it: import every file in `pending_imports` right away, without asking, with Step 2 of the setup skill, then call `mark_imported` with their paths and tell the user what changed; when `profile_empty` is true and nothing is pending, point the user to `dashboard_hint` or to drop a resume in `inbox/`. For each posting in `postings_to_read` (applications the user added in the dashboard that no agent has read yet), read the posting, its `job_description_path` with your file tools or its `url` in the browser, and call `resolve_posting` with its `application_id` and the text you read, proposing an empty company or title as `fields` with their quote.
 - Only use a module when it is enabled under `[modules]` in `permissions.toml`. If it is off, run the setup skill.
 - When `get_onboarding_status` reports `profile_migration`, tell the user once what was imported from their old profile and ask them to review it.
 - `missing_fields` (from `get_onboarding_status` or `get_profile`) lists required answers still blank: ask them all in one message, never guess, and never default a yes/no answer to no.
@@ -40,7 +41,7 @@ When a request matches a trigger, read the skill file and follow it.
 | setup | "set up Job Duck", "import my resume", "import my LinkedIn", "change my job search settings" | `{{home}}/skills/jobduck-setup/SKILL.md` |
 | find | "find jobs", "search for roles", "what should I apply to" | `{{home}}/skills/jobduck-find/SKILL.md` |
 | apply | "apply to jobs", "submit applications", "apply to this posting <url>" | `{{home}}/skills/jobduck-apply/SKILL.md` |
-| track | "show my applications", "mark <company> as rejected", "what's my pipeline" | `{{home}}/skills/jobduck-track/SKILL.md` |
+| track | "show my applications", "mark <company> as rejected", "what's my pipeline", "I applied to <url>", "log an application", "import my applications from <file or tracker>" | `{{home}}/skills/jobduck-track/SKILL.md` |
 | sort-mail | "sort my job mail", "clean up my job emails", "file my rejections" | `{{home}}/skills/jobduck-sort-mail/SKILL.md` |
 | cv | "write my CV", "tailor my resume for <role>" | `{{home}}/skills/jobduck-cv/SKILL.md` |
 | augment | "augment my profile", "enrich my experience", "break my experience into facts" | `{{home}}/skills/jobduck-augment/SKILL.md` |

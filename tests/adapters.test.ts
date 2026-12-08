@@ -21,7 +21,7 @@ import type { SessionEvent as ChatSessionEvent } from '../src/dashboard/agent'
 import {
   FALLBACK_HOST_ID, HOST_IDS, adapterById, allAdapters, defaultHostId, detectedAdapters,
 } from '../src/adapters/registry'
-import { skillNames } from '../src/engine/common/paths'
+import { installableSkillFiles, skillNames } from '../src/engine/common/paths'
 
 const LABEL = '~/search/.jobduck'
 
@@ -41,7 +41,7 @@ afterEach(() => box.cleanup())
 
 const block = () => mergeAgentsMd(null, LABEL)
 
-const skillPaths = (dir: string) => skillNames().map((name) => join(dir, name, 'SKILL.md'))
+const skillPaths = (dir: string) => skillNames().flatMap((name) => installableSkillFiles(name).map(([file]) => join(dir, name, file)))
 const shipped = (name: string) => SKILLS[name]!['SKILL.md']!
 
 const write = (path: string, text: string) => {

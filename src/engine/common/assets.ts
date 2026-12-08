@@ -18,13 +18,25 @@ import skillFollowUp from '../../../prompts/skills/jobduck-follow-up/SKILL.md' w
 import skillInterview from '../../../prompts/skills/jobduck-interview/SKILL.md' with { type: 'text' }
 import skillInterviewMail from '../../../prompts/skills/jobduck-interview-mail/SKILL.md' with { type: 'text' }
 import skillSetup from '../../../prompts/skills/jobduck-setup/SKILL.md' with { type: 'text' }
+import skillSetupTriggers from '../../../prompts/skills/jobduck-setup/evals/triggers.json' with { type: 'text' }
+import skillSetupModules from '../../../prompts/skills/jobduck-setup/references/modules.md' with { type: 'text' }
+import skillSetupModulesInChat from '../../../prompts/skills/jobduck-setup/references/modules-in-chat.md' with { type: 'text' }
 import skillSortMail from '../../../prompts/skills/jobduck-sort-mail/SKILL.md' with { type: 'text' }
 import skillTrack from '../../../prompts/skills/jobduck-track/SKILL.md' with { type: 'text' }
+import skillTrackTriggers from '../../../prompts/skills/jobduck-track/evals/triggers.json' with { type: 'text' }
+import skillTrackImport from '../../../prompts/skills/jobduck-track/references/import.md' with { type: 'text' }
+import skillTrackNeedsAMatch from '../../../prompts/skills/jobduck-track/references/needs-a-match.md' with { type: 'text' }
 import templateAgents from '../../../prompts/rules/AGENTS.md' with { type: 'text' }
 import templatePermissions from '../../../templates/permissions.toml' with { type: 'text' }
 
 export const SKILL_FILE = 'SKILL.md'
 export const SKILL_EVALS_DIR = 'evals'
+
+/** A `.json` text import is the file's text at runtime, though TypeScript types it as the parsed value. */
+function jsonText(imported: unknown): string {
+  if (typeof imported !== 'string') throw new Error('a skill eval file must be imported with { type: \'text\' }')
+  return imported
+}
 
 /** Skill folder name to every file in it, keyed by its path relative to the folder with `/` separators. */
 export const SKILLS: Record<string, Record<string, string>> = {
@@ -35,9 +47,19 @@ export const SKILLS: Record<string, Record<string, string>> = {
   'jobduck-follow-up': { [SKILL_FILE]: skillFollowUp },
   'jobduck-interview': { [SKILL_FILE]: skillInterview },
   'jobduck-interview-mail': { [SKILL_FILE]: skillInterviewMail },
-  'jobduck-setup': { [SKILL_FILE]: skillSetup },
+  'jobduck-setup': {
+    [SKILL_FILE]: skillSetup,
+    'references/modules.md': skillSetupModules,
+    'references/modules-in-chat.md': skillSetupModulesInChat,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillSetupTriggers),
+  },
   'jobduck-sort-mail': { [SKILL_FILE]: skillSortMail },
-  'jobduck-track': { [SKILL_FILE]: skillTrack },
+  'jobduck-track': {
+    [SKILL_FILE]: skillTrack,
+    'references/import.md': skillTrackImport,
+    'references/needs-a-match.md': skillTrackNeedsAMatch,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillTrackTriggers),
+  },
 }
 
 export const TEMPLATES: Record<string, string> = {
