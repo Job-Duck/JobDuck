@@ -100,5 +100,5 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 | --- | --- | --- |
 | `host` | Set by `jobduck init` | The host this workspace is set up for |
 
-- **Example.** `host = "claude-code"`: commands that need the host use the Claude Code adapter.
+- **Example.** `host = "claude"`: commands that need the host use the Claude Code adapter.
 - **Edge case.** `host` names a host with no adapter in this build. Every command that needs the host says so and names the hosts it has.

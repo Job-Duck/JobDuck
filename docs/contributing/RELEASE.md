@@ -64,8 +64,8 @@ Each binary updates itself on its own channel, and its `init` registers the tool
 
 Planned (issue: Side-by-side binaries per channel): it also snapshots the store and runs the migrations, as [DATA.md](../architecture/DATA.md) section 8 says, and has the adapter reinstall the skills and the tool server.
 
-- **Example.** After an upgrade, the workspace's skills match the binary's prompts exactly.
-- **Edge case.** The user edited an installed skill by hand. The upgrade shows the difference and asks before replacing it.
+- **Example.** Planned, as above: after an upgrade, the workspace's skills match the binary's prompts exactly.
+- **Edge case.** Planned, as above: the user edited an installed skill by hand. The upgrade shows the difference and asks before replacing it.
 
 ## 6. Release notes are written for users
 
