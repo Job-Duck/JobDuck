@@ -26,3 +26,9 @@ export function copyStoreOnce(real: string, copy: string): boolean {
     rmSync(staging, { force: true })
   }
 }
+
+export function dropStoreCopy(copy: string): boolean {
+  const existed = existsSync(copy)
+  for (const path of [copy, `${copy}-wal`, `${copy}-shm`]) rmSync(path, { force: true })
+  return existed
+}

@@ -1,32 +1,38 @@
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { basename } from 'node:path'
-import { type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import {
+  type BinaryIdentity, RELEASE_TARGETS, RESERVED_SUFFIXES, type ReleaseTarget, STABLE_BINARY, binaryIdentity, releaseAssetName,
+} from '../../engine/common/binary'
 import { HTTP_CLIENT_ERROR_MIN, HTTP_REDIRECT_MIN } from '../../engine/common/http-status'
-import { EXECUTABLE_FILE_MODE, PACKAGE_VERSION, discoverHome } from '../../engine/common/paths'
+import { EXECUTABLE_FILE_MODE, PACKAGE_VERSION, discoverHome, storePath } from '../../engine/common/paths'
+import { dropStoreCopy } from '../../engine/common/store-copy'
 import type { FetchLike } from '../../engine/common/fetch'
 import { type DashboardRecord, restartDashboard } from './dashboard'
 
 export const RELEASE_REPO = 'Job-Duck/JobDuck'
 export const CHECKSUMS_ASSET = 'SHA256SUMS'
 export const DEV_TAG = 'dev-latest'
+export const BRANCH_TAG_PREFIX = 'branch-'
+export const BRANCH_MANIFEST = 'jobduck-branches.json'
 export const CHANNELS = ['stable', 'rc', 'dev'] as const
 export type Channel = typeof CHANNELS[number]
 
 const MAX_REDIRECTS = 5
 const OS_NAMES: Partial<Record<NodeJS.Platform, string>> = { darwin: 'darwin', linux: 'linux', win32: 'windows' }
-const ARCHES = new Set(['arm64', 'x64'])
 
 export interface UpgradeOptions {
   version?: string
   currentVersion?: string
   channel?: Channel
+  branch?: string
   check?: boolean
   fetch?: FetchLike
   execPath?: string
   binary?: BinaryIdentity
   platform?: NodeJS.Platform
   arch?: string
+  home?: string | null
   restartDashboard?: () => Promise<DashboardRecord | null>
   out?: (line: string) => void
   err?: (line: string) => void
@@ -90,9 +96,34 @@ export function binaryChannel(identity: BinaryIdentity, installed: string): Chan
 }
 
 export function assetName(platform: NodeJS.Platform, arch: string): string {
-  const os = OS_NAMES[platform]
-  if (!os || !ARCHES.has(arch)) throw new UpgradeError(`no jobduck release for ${platform}-${arch}`)
-  return `jobduck-${os}-${arch}${os === 'windows' ? '.exe' : ''}`
+  const target = `${OS_NAMES[platform] ?? platform}-${arch}`
+  if (!(RELEASE_TARGETS as readonly string[]).includes(target)) throw new UpgradeError(`no jobduck release for ${platform}-${arch}`)
+  return releaseAssetName(target as ReleaseTarget)
+}
+
+export const channelBinary = (channel: Channel): string => channel === 'stable' ? STABLE_BINARY : `${STABLE_BINARY}-${channel}`
+
+export function branchSuffix(branch: string): string {
+  const suffix = branch.trim().replaceAll('/', '-')
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(suffix)) {
+    throw new UpgradeError(`branch '${branch}' does not give a binary name: use letters, digits, '.', '_', '-' and '/'`)
+  }
+  if (RESERVED_SUFFIXES.includes(suffix)) throw new UpgradeError(`branch '${branch}' would install as jobduck-${suffix}, a name Job Duck keeps for itself`)
+  return suffix
+}
+
+type BranchManifest = Record<string, string>
+
+function readManifest(dir: string): BranchManifest {
+  const path = join(dir, BRANCH_MANIFEST)
+  if (!existsSync(path)) return {}
+  const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new UpgradeError(`${path} is not a JSON object of binary suffix to branch`)
+  return parsed as BranchManifest
+}
+
+function writeManifest(dir: string, manifest: BranchManifest): void {
+  writeFileSync(join(dir, BRANCH_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`)
 }
 
 export function isGithubHost(url: URL): boolean {
@@ -135,6 +166,13 @@ async function getReleases(fetch: FetchLike, path: string, userAgent: string, wh
     'User-Agent': userAgent,
   }, what)
   return res.json()
+}
+
+async function findTitledRelease(fetch: FetchLike, tag: string, userAgent: string, what: string): Promise<{ release: Release; version: string }> {
+  const release = toRelease(await getReleases(fetch, `releases/tags/${tag}`, userAgent, what))
+  const name = (release.name?.trim() ?? '').replace(/^v/, '')
+  if (!parseVersion(name)) throw new UpgradeError(`the ${tag} release is not titled with a version`)
+  return { release, version: name }
 }
 
 async function findRelease(
@@ -206,6 +244,53 @@ function swap(execPath: string, bytes: Uint8Array, platform: NodeJS.Platform): v
   }
 }
 
+interface Plan {
+  release: Release
+  version: string
+  label: string
+  binaryName: string
+  self: boolean
+  neverDowngrade: Channel | null
+  branch?: { name: string; suffix: string }
+}
+
+async function plan(options: UpgradeOptions, fetch: FetchLike, installed: string, userAgent: string): Promise<Plan> {
+  const given = [options.version, options.channel, options.branch].filter((value) => value !== undefined)
+  if (given.length > 1) throw new UpgradeError('give only one of a version, --channel or --branch')
+  const identity = options.binary ?? binaryIdentity()
+  const ownBranch = identity.kind === 'branch' && given.length === 0 ? identity.suffix : null
+  if (options.branch !== undefined || ownBranch !== null) {
+    const name = options.branch ?? ownBranch!
+    const suffix = options.branch === undefined ? ownBranch! : branchSuffix(options.branch)
+    const binaryName = `${STABLE_BINARY}-${suffix}`
+    const tag = `${BRANCH_TAG_PREFIX}${suffix}`
+    const found = await findTitledRelease(fetch, tag, userAgent, `branch build ${tag}`)
+    return { ...found, label: `branch ${name}`, binaryName, self: binaryName === identity.name, neverDowngrade: null, branch: { name, suffix } }
+  }
+  const current = binaryChannel(identity, installed)
+  const channel = options.channel ?? current
+  const found = await findRelease(fetch, options.version, channel, userAgent)
+  const self = options.version !== undefined || channel === current || channelBinary(channel) === identity.name
+  return {
+    ...found,
+    label: `channel ${channel}`,
+    binaryName: self ? identity.name : channelBinary(channel),
+    self,
+    neverDowngrade: !options.version && channel === current && channel !== 'dev' ? channel : null,
+  }
+}
+
+function claimBranch(dir: string, branch: { name: string; suffix: string }, explicit: boolean): BranchManifest {
+  const manifest = readManifest(dir)
+  const owner = manifest[branch.suffix]
+  if (explicit && owner !== undefined && owner !== branch.name) {
+    throw new UpgradeError(`${STABLE_BINARY}-${branch.suffix} is already installed from branch '${owner}'; branch '${branch.name}' maps to the same name`)
+  }
+  return { ...manifest, [branch.suffix]: owner ?? branch.name }
+}
+
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
+
 export async function runUpgrade(options: UpgradeOptions = {}): Promise<number> {
   const out = options.out ?? ((line: string) => console.log(line))
   const err = options.err ?? ((line: string) => console.error(line))
@@ -215,28 +300,28 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<number> 
   const userAgent = `jobduck/${installed}`
 
   try {
-    if (options.version && options.channel) throw new UpgradeError('give a version or --channel, not both')
-    const current = binaryChannel(options.binary ?? binaryIdentity(), installed)
-    const channel = options.channel ?? current
-    const { release, version: target } = await findRelease(fetch, options.version, channel, userAgent)
+    const { release, version: target, label, binaryName, self, neverDowngrade, branch } = await plan(options, fetch, installed, userAgent)
     if (options.check) {
       out(`current ${installed}`)
       out(`${options.version ? 'requested' : 'latest'} ${target}`)
-      if (!options.version) out(`channel ${channel}`)
+      if (!options.version) out(label)
       return 0
     }
-    if (target === installed) {
+    if (self && target === installed) {
       out(`already up to date (${installed})`)
       return 0
     }
     const newer = compareVersions(target, installed) > 0
-    if (!options.version && channel === current && channel !== 'dev' && !newer) {
-      out(`current ${installed} is newer than the latest ${channel} release ${target}; \`jobduck upgrade ${target}\` installs it anyway`)
+    if (self && neverDowngrade && !newer) {
+      out(`current ${installed} is newer than the latest ${neverDowngrade} release ${target}; \`jobduck upgrade ${target}\` installs it anyway`)
       return 0
     }
 
     const name = assetName(platform, options.arch ?? process.arch)
     const execPath = options.execPath ?? defaultExecPath()
+    const dir = dirname(execPath)
+    const destination = self ? execPath : join(dir, `${binaryName}${platform === 'win32' ? '.exe' : ''}`)
+    const manifest = branch ? claimBranch(dir, branch, options.branch !== undefined) : undefined
     const binary = release.assets.find((asset) => asset.name === name)
     const sumsAsset = release.assets.find((asset) => asset.name === CHECKSUMS_ASSET)
     if (!binary) throw new UpgradeError(`release ${release.tag_name} has no ${name}`)
@@ -246,15 +331,27 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<number> 
     const sums = await (await fetchOk(fetch, sumsAsset.browser_download_url, headers, CHECKSUMS_ASSET)).text()
     const expected = expectedChecksum(sums, name)
     if (!expected) throw new UpgradeError(`${CHECKSUMS_ASSET} has no line for ${name}; refusing to upgrade`)
+    if (!self && existsSync(destination) && sha256(readFileSync(destination)) === expected) {
+      out(`${binaryName} is already up to date (${target})`)
+      return 0
+    }
 
     const bytes = new Uint8Array(await (await fetchOk(fetch, binary.browser_download_url, headers, name)).arrayBuffer())
-    const actual = createHash('sha256').update(bytes).digest('hex')
+    const actual = sha256(bytes)
     if (actual !== expected) {
       throw new UpgradeError(`checksum mismatch for ${name} (expected ${expected}, got ${actual}); refusing to upgrade`)
     }
 
-    swap(execPath, bytes, platform)
-    out(`${newer ? 'upgraded' : 'downgraded'} ${installed} -> ${target}`)
+    swap(destination, bytes, platform)
+    out(self ? `${newer ? 'upgraded' : 'downgraded'} ${installed} -> ${target}` : `installed ${binaryName} ${target} at ${destination}`)
+    if (manifest) {
+      writeManifest(dir, manifest)
+      const home = options.home === undefined ? discoverHome() : options.home
+      if (home && dropStoreCopy(storePath(home, binaryIdentity(join(dir, binaryName), {})))) {
+        out(`dropped the ${binaryName} store copy; its next open copies the real store again`)
+      }
+    }
+    if (!self) return 0
     try {
       const restarted = await (options.restartDashboard ?? restartRunningDashboard)()
       if (restarted) out(`restarted the dashboard at ${restarted.url} on ${target}`)
