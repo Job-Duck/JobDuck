@@ -71,3 +71,33 @@ describe('pageRangeText', () => {
     expect(pageRangeText(50, 50, 120, 'No applications')).toBe('Showing 51–100 of 120')
   })
 })
+
+describe('day', () => {
+  const inZone = (zone: string, check: () => void) => {
+    const before = process.env.TZ
+    process.env.TZ = zone
+    try {
+      check()
+    } finally {
+      if (before === undefined) delete process.env.TZ
+      else process.env.TZ = before
+    }
+  }
+
+  const utcDate = (year: number, monthIndex: number, date: number) =>
+    new Intl.DateTimeFormat(undefined, { timeZone: 'UTC' }).format(Date.UTC(year, monthIndex, date))
+
+  test('a date-only value is that calendar date in a time zone behind UTC', () => {
+    inZone('America/Los_Angeles', () => {
+      expect(new Date('2026-12-08').getDate()).toBe(7)
+      expect(day('2026-12-08')).toBe(utcDate(2026, 11, 8))
+      expect(day('2026-12-08')).not.toBe(utcDate(2026, 11, 7))
+    })
+  })
+
+  test('a value with a clock part still shows in local time, and null is blank', () => {
+    const stamp = '2026-12-08T03:00:00.000Z'
+    expect(day(stamp)).toBe(new Date(stamp).toLocaleDateString())
+    expect(day(null)).toBe('')
+  })
+})
