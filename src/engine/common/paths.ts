@@ -6,6 +6,7 @@ import { SKILLS, TEMPLATES } from './assets'
 
 export const HOME_DIR = '.jobduck'
 export const DB_FILE = 'jobduck.db'
+export const BACKUPS_DIR = 'backups'
 export const PERMISSIONS_FILE = 'permissions.toml'
 export const SKILLS_DIR = 'skills'
 export const SKILLS_VERSION_FILE = '.version'

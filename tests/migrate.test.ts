@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, realpathSync } from 'node:fs'
+import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { openDb } from '../src/engine/db/client'
-import { currentVersion, loadMigrations, migrate } from '../src/engine/db/migrate'
-import { dbPath } from '../src/engine/common/paths'
+import { type Db, openDb } from '../src/engine/db/client'
+import {
+  type Migration, MigrationFailedError, MigrationMismatchError, currentVersion, loadMigrations, migrate,
+} from '../src/engine/db/migrate'
+import { BACKUPS_DIR, dbPath } from '../src/engine/common/paths'
 
 let box: Sandbox
 beforeEach(() => { box = sandbox() })
@@ -282,5 +285,137 @@ test('schema v3 check constraints reject bad profile fact values', () => {
   insert()
   expect(db.prepare("SELECT status, sort_order FROM profile_facts WHERE slug = 'pm-001'").get())
     .toEqual({ status: 'proposed', sort_order: 0 })
+  db.close()
+})
+
+const NEWEST_REVIEWED_MIGRATION = 9
+const DESTRUCTIVE_SQL = /\b(DROP|RENAME)\s+COLUMN\b/i
+
+const destructiveMigrations = (migrations: Migration[]) =>
+  migrations.filter((m) => m.version > NEWEST_REVIEWED_MIGRATION && DESTRUCTIVE_SQL.test(m.sql)).map((m) => m.name)
+
+test('no migration after the newest reviewed one drops or renames a column', () => {
+  expect(destructiveMigrations(loadMigrations())).toEqual([])
+})
+
+test('the additive-only check catches a dropped or renamed column but allows a table rebuild', () => {
+  const later = (name: string, sql: string) => ({ version: NEWEST_REVIEWED_MIGRATION + 1, name, sql })
+  expect(destructiveMigrations([
+    later('010_drop.sql', 'ALTER TABLE postings DROP COLUMN summary;'),
+    later('010_rename.sql', 'alter table postings rename  column summary to blurb;'),
+    later('010_rebuild.sql', 'CREATE TABLE t2 (a TEXT); INSERT INTO t2 SELECT a FROM t; DROP TABLE t; ALTER TABLE t2 RENAME TO t;'),
+    { version: NEWEST_REVIEWED_MIGRATION, name: '009_old.sql', sql: 'ALTER TABLE x DROP COLUMN y;' },
+  ])).toEqual(['010_drop.sql', '010_rename.sql'])
+})
+
+const fileDb = (home: string) => {
+  mkdirSync(home, { recursive: true })
+  return openDb(dbPath(home))
+}
+const backups = (home: string) => existsSync(join(home, BACKUPS_DIR)) ? readdirSync(join(home, BACKUPS_DIR)) : []
+const seedPosting = (db: Db) => {
+  const now = '2026-01-02T03:04:05.000Z'
+  db.prepare(`INSERT INTO postings (id, source, url, url_key, title, company, created_at, updated_at)
+    VALUES (1, 'manual', 'https://acme.com/jobs/1', 'acme.com/jobs/1', 'Engineer', 'Acme', ?, ?)`).run(now, now)
+}
+
+test('a file store is snapshotted with every row before its first pending migration runs', () => {
+  const db = fileDb(box.home)
+  migrate(db, loadMigrations().filter((m) => m.version <= 8))
+  seedPosting(db)
+  const postings = db.prepare('SELECT * FROM postings').all()
+  expect(backups(box.home)).toEqual([])
+
+  expect(migrate(db)).toEqual([9])
+  const files = backups(box.home)
+  expect(files).toHaveLength(1)
+  expect(files[0]).toMatch(/^jobduck-[0-9T-]+Z-m8-to-m9\.db$/)
+  db.close()
+
+  const snapshot = openDb(join(box.home, BACKUPS_DIR, files[0]!), { readonly: true })
+  expect(snapshot.prepare('SELECT * FROM postings').all()).toEqual(postings)
+  expect(currentVersion(snapshot)).toBe(8)
+  expect(snapshot.prepare("SELECT 1 FROM sqlite_master WHERE name = 'scheduled_runs'").get()).toBeNull()
+  snapshot.close()
+})
+
+test('no snapshot is written when nothing is pending or the store is in memory', () => {
+  const db = migratedDb(box.home)
+  expect(migrate(db)).toEqual([])
+  db.close()
+  expect(backups(box.home)).toEqual([])
+  const memory = openDb(':memory:')
+  migrate(memory, loadMigrations().filter((m) => m.version <= 8))
+  expect(migrate(memory)).toEqual([9])
+  memory.close()
+})
+
+test('a failing migration names the snapshot, leaves the store as it was and the snapshot holds its rows', () => {
+  const db = fileDb(box.home)
+  migrate(db)
+  seedPosting(db)
+  const broken = [...loadMigrations(), { version: 10, name: '010_broken.sql', sql: 'ALTER TABLE postings ADD COLUMN x TEXT; SELECT * FROM nowhere;' }]
+  let error: unknown
+  try { migrate(db, broken) } catch (caught) { error = caught }
+  expect(error).toBeInstanceOf(MigrationFailedError)
+  const snapshot = realpathSync(join(box.home, BACKUPS_DIR, backups(box.home)[0]!))
+  expect((error as MigrationFailedError).snapshot).toBe(snapshot)
+  expect((error as Error).message).toContain('010_broken.sql')
+  expect((error as Error).message).toContain(snapshot)
+  expect(currentVersion(db)).toBe(9)
+  expect(columns(db, 'postings')).not.toContain('x')
+  const postings = db.prepare('SELECT * FROM postings').all()
+  db.close()
+  const copy = openDb(snapshot, { readonly: true })
+  expect(copy.prepare('SELECT * FROM postings').all()).toEqual(postings)
+  copy.close()
+})
+
+test('each applied migration records its file name, and rows from before get theirs filled', () => {
+  const db = fileDb(box.home)
+  db.exec('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
+  const first = loadMigrations().filter((m) => m.version <= 2)
+  for (const m of first) {
+    db.exec(m.sql)
+    db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(m.version, '2026-01-01T00:00:00.000Z')
+  }
+  migrate(db)
+  expect(db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all())
+    .toEqual(loadMigrations().map(({ version, name }) => ({ version, name })))
+  db.close()
+})
+
+test('a store whose applied migration has another name is refused, naming both, and left unchanged', () => {
+  const db = fileDb(box.home)
+  migrate(db, loadMigrations().filter((m) => m.version <= 8))
+  seedPosting(db)
+  db.prepare("UPDATE schema_migrations SET name = '008_salary_bands.sql' WHERE version = 8").run()
+  const before = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()
+
+  let error: unknown
+  try { migrate(db) } catch (caught) { error = caught }
+  expect(error).toBeInstanceOf(MigrationMismatchError)
+  expect((error as Error).message).toContain('008_salary_bands.sql')
+  expect((error as Error).message).toContain('008_outcome_kinds.sql')
+  expect((error as MigrationMismatchError).version).toBe(8)
+  expect(db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()).toEqual(before)
+  expect(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'scheduled_runs'").get()).toBeNull()
+  expect(backups(box.home)).toEqual([])
+  db.close()
+})
+
+test('a store with migrations newer than the build opens, applies nothing and keeps the unknown rows', () => {
+  const db = fileDb(box.home)
+  const newer = [...loadMigrations(), { version: 10, name: '010_interview_notes.sql', sql: 'ALTER TABLE applications ADD COLUMN interview_notes TEXT;' }]
+  migrate(db, newer)
+  seedPosting(db)
+  const before = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()
+
+  expect(migrate(db)).toEqual([])
+  expect(db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()).toEqual(before)
+  expect(currentVersion(db)).toBe(10)
+  expect(columns(db, 'applications')).toContain('interview_notes')
+  expect(db.prepare('SELECT COUNT(*) AS n FROM postings').get()).toEqual({ n: 1 })
+  expect(backups(box.home)).toEqual([])
   db.close()
 })

@@ -1,4 +1,7 @@
+import { chmodSync, mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { MIGRATIONS } from '../common/assets'
+import { BACKUPS_DIR, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from '../common/paths'
 import { type Db, nowIso, one, transaction } from './client'
 
 export interface Migration {
@@ -35,7 +38,8 @@ export const runsWithForeignKeysOff = (migration: Migration) => migration.sql.sp
 
 function apply(db: Db, migration: Migration): void {
   db.exec(migration.sql)
-  db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(migration.version, nowIso())
+  db.prepare('INSERT INTO schema_migrations (version, applied_at, name) VALUES (?, ?, ?)')
+    .run(migration.version, nowIso(), migration.name)
 }
 
 function applyWithForeignKeysOff(db: Db, migration: Migration): void {
@@ -57,12 +61,83 @@ function applyWithForeignKeysOff(db: Db, migration: Migration): void {
   }
 }
 
-export function migrate(db: Db, migrations = loadMigrations()): number[] {
+export class MigrationMismatchError extends Error {
+  constructor(readonly version: number, readonly storeName: string, readonly buildName: string) {
+    super(`The store's migration ${version} is ${storeName}, but this build's migration ${version} is ${buildName}; `
+      + 'they come from different branches, so the store was left unchanged. Open it with the build that wrote it.')
+    this.name = 'MigrationMismatchError'
+  }
+}
+
+export class MigrationFailedError extends Error {
+  constructor(readonly migration: string, readonly snapshot: string | undefined, override readonly cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause)
+    const restore = snapshot === undefined ? '' : `; the store before migrating is saved at ${snapshot}`
+    super(`migration ${migration} failed: ${reason}${restore}`)
+    this.name = 'MigrationFailedError'
+  }
+}
+
+function ensureMigrationsTable(db: Db): void {
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
+  const hasName = one(db.prepare("SELECT 1 AS ok FROM pragma_table_info('schema_migrations') WHERE name = 'name'")) !== undefined
+  if (!hasName) db.exec('ALTER TABLE schema_migrations ADD COLUMN name TEXT')
+}
+
+function refuseMismatch(db: Db, migrations: Migration[]): void {
+  const recorded = db.prepare('SELECT version, name FROM schema_migrations WHERE name IS NOT NULL').all() as
+    { version: number; name: string }[]
+  const byVersion = new Map(migrations.map((m) => [m.version, m.name]))
+  for (const { version, name } of recorded) {
+    const buildName = byVersion.get(version)
+    if (buildName !== undefined && buildName !== name) throw new MigrationMismatchError(version, name, buildName)
+  }
+}
+
+function fillMissingNames(db: Db, migrations: Migration[]): void {
+  const update = db.prepare('UPDATE schema_migrations SET name = ? WHERE version = ? AND name IS NULL')
+  transaction(db, () => {
+    for (const migration of migrations) update.run(migration.name, migration.version)
+  })
+}
+
+function storeFile(db: Db): string | undefined {
+  const main = one<{ file: string }>(db.prepare("SELECT file FROM pragma_database_list WHERE name = 'main'"))
+  return main?.file ? main.file : undefined
+}
+
+const fileSafeTimestamp = () => nowIso().replace(/[:.]/g, '-')
+
+export function snapshotStore(db: Db, from: number, to: number): string | undefined {
+  const file = storeFile(db)
+  if (file === undefined) return undefined
+  if (db.inTransaction) {
+    throw new Error('migrate() snapshots the store first, which SQLite cannot do inside a transaction; run migrate() outside one')
+  }
+  const folder = join(dirname(file), BACKUPS_DIR)
+  mkdirSync(folder, { recursive: true, mode: PRIVATE_DIR_MODE })
+  const snapshot = join(folder, `jobduck-${fileSafeTimestamp()}-m${from}-to-m${to}.db`)
+  db.prepare('VACUUM INTO ?').run(snapshot)
+  chmodSync(snapshot, PRIVATE_FILE_MODE)
+  return snapshot
+}
+
+export function migrate(db: Db, migrations = loadMigrations()): number[] {
+  ensureMigrationsTable(db)
+  refuseMismatch(db, migrations)
+  fillMissingNames(db, migrations)
+  const pending = pendingMigrations(db, migrations)
+  if (pending.length === 0) return []
+  const from = currentVersion(db)
+  const snapshot = from === 0 ? undefined : snapshotStore(db, from, pending.at(-1)!.version)
   const applied: number[] = []
-  for (const migration of pendingMigrations(db, migrations)) {
-    if (runsWithForeignKeysOff(migration)) applyWithForeignKeysOff(db, migration)
-    else transaction(db, () => apply(db, migration))
+  for (const migration of pending) {
+    try {
+      if (runsWithForeignKeysOff(migration)) applyWithForeignKeysOff(db, migration)
+      else transaction(db, () => apply(db, migration))
+    } catch (error) {
+      throw new MigrationFailedError(migration.name, snapshot, error)
+    }
     applied.push(migration.version)
   }
   return applied
