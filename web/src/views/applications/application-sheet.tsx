@@ -11,9 +11,11 @@ import { Separator } from '@/components/ui/separator'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { StatusBadge } from '@/components/status-badge'
+import { AgentWillReadBadge } from '@/components/agent-will-read-badge'
 import { useFlash } from '@/hooks/use-flash'
 import { POLL_MS, isVisible } from '@/hooks/use-visible-poll'
 import { type SaveResult, deleteJSON, errorMessage, fetchJSON, isConflict, patchJSON, postJSON } from '@/lib/api'
+import { applicationName } from '@/lib/display-name'
 import { jobDescriptionOf } from '@/lib/documents'
 import { postingPay, safeUrl } from '@/lib/format'
 import {
@@ -217,12 +219,16 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
   const app = detail?.application.id === id ? detail.application : null
   const undoable = detail ? undoableEntryId(detail.events) : null
   const jobDescription = app ? jobDescriptionOf(app) : null
+  const name = app ? applicationName(app) : null
 
   return (
     <Sheet open={id !== null} onOpenChange={(open) => { if (!open) onClose() }}>
       <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-lg">
         <SheetHeader className="pr-10">
-          <SheetTitle>{app ? `${app.company} — ${app.title}` : 'Loading…'}</SheetTitle>
+          <SheetTitle className="flex flex-wrap items-center gap-2">
+            {name ? `${name.company} — ${name.title}` : 'Loading…'}
+            {name?.unread && <AgentWillReadBadge />}
+          </SheetTitle>
           <SheetDescription>{app ? [app.location, app.work_mode].filter(Boolean).join(' · ') : ''}</SheetDescription>
           {app && safeUrl(app.url) && (
             <a
@@ -265,7 +271,7 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
                   <StatusActionsMenu
                     row={app}
                     busy={false}
-                    onAction={(_row, action) => setStatusDialog({ target: action.target, title: action.label, subject: app.company })}
+                    onAction={(_row, action) => setStatusDialog({ target: action.target, title: action.label, subject: applicationName(app).company })}
                   />
                 </div>
               </div>

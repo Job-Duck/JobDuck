@@ -17,6 +17,7 @@ import { MOVE_REFUSED, type StageMove, type StatusAction, stageColumns } from '@
 import { type Density, readDensity, saveDensity } from '@/lib/board-density'
 import { bulkSummary } from '@/lib/bulk'
 import { SEARCH_DEBOUNCE_MS } from '@/lib/constants'
+import { applicationName } from '@/lib/display-name'
 import { FOLLOW_UPS_PATH } from '@/lib/follow-ups'
 import { statusLabel } from '@/lib/format'
 import { BULK_TARGETS, type DialogScope, type StatusEntry, statusRequest } from '@/lib/status-entries'
@@ -189,7 +190,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
   }
 
   const runAction = (row: ApplicationRow, action: StatusAction) =>
-    setDialog({ request: { target: action.target, title: action.label, subject: row.company }, rows: [row] })
+    setDialog({ request: { target: action.target, title: action.label, subject: applicationName(row).company }, rows: [row] })
 
   const moveCard = (row: ApplicationRow, move: StageMove) => {
     if (!move.allowed) {
@@ -197,7 +198,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
       return
     }
     const column = stageColumns(terminal).find((candidate) => candidate.key === move.to)?.label ?? statusLabel(move.target)
-    setDialog({ request: { target: move.target, title: `Move To ${column}`, subject: row.company }, rows: [row] })
+    setDialog({ request: { target: move.target, title: `Move To ${column}`, subject: applicationName(row).company }, rows: [row] })
   }
 
   const submitOne = async (row: ApplicationRow, title: string, scope: DialogScope, entry: StatusEntry) => {
@@ -210,7 +211,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
     } finally {
       setBusyId(null)
     }
-    flash(`${title}: ${row.company}`)
+    flash(`${title}: ${applicationName(row).company}`)
     setDialog(null)
     await refresh()
   }

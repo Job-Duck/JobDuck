@@ -7,10 +7,12 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { errorMessage } from '@/lib/api'
 import {
-  JOB_DESCRIPTION_ACCEPT, JOB_DESCRIPTION_MAX_MIB, MANUAL_STATUSES, MANUAL_STATUS_LABELS, type ManualApplicationDraft, type ManualStatus, URL_OR_PDF_HINT,
-  draftProblem, emptyDraft, existingApplicationId, pdfProblem,
+  AGENT_READS_HINT, JOB_DESCRIPTION_ACCEPT, JOB_DESCRIPTION_MAX_MIB, JOB_SOURCES, JOB_SOURCE_LABELS, type JobSource, MANUAL_STATUSES,
+  MANUAL_STATUS_LABELS, type ManualApplicationDraft, type ManualStatus, draftProblem, emptyDraft, existingApplicationId, pdfProblem,
+  withSource,
 } from '@/lib/manual-application'
 import { dateInputValue } from '@/lib/stages'
 import { addApplication } from '@/lib/upload'
@@ -42,6 +44,10 @@ function AddApplicationForm({ onCreated, onOpenExisting }: Pick<AddApplicationDi
   const set = (patch: Partial<ManualApplicationDraft>) => setDraft((current) => ({ ...current, ...patch }))
   const fileError = pdfProblem(file)
   const problem = draftProblem(draft, file)
+  const chooseSource = (source: JobSource) => {
+    setDraft((current) => withSource(current, source))
+    setFile(null)
+  }
 
   const submit = async () => {
     if (problem !== null || busy) return
@@ -65,43 +71,51 @@ function AddApplicationForm({ onCreated, onOpenExisting }: Pick<AddApplicationDi
       <DialogHeader>
         <DialogTitle>Add Application</DialogTitle>
         <DialogDescription>
-          Track a job you found yourself. Your agent reads the posting or the PDF at its next session and fills in the details.
+          Track a job you found yourself, from its URL or its job description PDF.
         </DialogDescription>
       </DialogHeader>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="add-company">Company</Label>
-          <Input id="add-company" required value={draft.company} onChange={(event) => set({ company: event.target.value })} />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="add-title">Title</Label>
-          <Input id="add-title" required value={draft.title} onChange={(event) => set({ title: event.target.value })} />
-        </div>
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="add-url">Job URL</Label>
-        <Input
-          id="add-url"
-          type="url"
-          placeholder="https://"
-          aria-describedby="add-source-hint"
-          value={draft.url}
-          onChange={(event) => set({ url: event.target.value })}
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="add-pdf">Job Description PDF</Label>
-        <Input
-          id="add-pdf"
-          type="file"
-          accept={JOB_DESCRIPTION_ACCEPT}
-          aria-describedby="add-source-hint"
-          aria-invalid={fileError !== null || undefined}
-          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-        />
-        {fileError && <p className="text-xs text-destructive">{fileError}</p>}
-        <p id="add-source-hint" className="text-xs text-muted-foreground">{URL_OR_PDF_HINT} PDFs up to {JOB_DESCRIPTION_MAX_MIB} MB.</p>
-      </div>
+      <ToggleGroup
+        variant="outline"
+        size="sm"
+        spacing={0}
+        value={[draft.source]}
+        onValueChange={(value: string[]) => { const next = value[0] as JobSource | undefined; if (next) chooseSource(next) }}
+        aria-label="Add From"
+      >
+        {JOB_SOURCES.map((source) => <ToggleGroupItem key={source} value={source}>{JOB_SOURCE_LABELS[source]}</ToggleGroupItem>)}
+      </ToggleGroup>
+      {draft.source === 'url'
+        ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="add-url">{JOB_SOURCE_LABELS.url}</Label>
+            <Input
+              id="add-url"
+              type="url"
+              placeholder="https://"
+              aria-describedby="add-source-hint"
+              value={draft.url}
+              onChange={(event) => set({ url: event.target.value })}
+            />
+            <p id="add-source-hint" className="text-xs text-muted-foreground">{AGENT_READS_HINT}</p>
+          </div>
+        )
+        : (
+          <div className="space-y-1.5">
+            <Label htmlFor="add-pdf">{JOB_SOURCE_LABELS.pdf}</Label>
+            <Input
+              id="add-pdf"
+              type="file"
+              accept={JOB_DESCRIPTION_ACCEPT}
+              aria-describedby="add-source-hint"
+              aria-invalid={fileError !== null || undefined}
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            />
+            {fileError && <p className="text-xs text-destructive">{fileError}</p>}
+            <p id="add-source-hint" className="text-xs text-muted-foreground">
+              {AGENT_READS_HINT} PDFs up to {JOB_DESCRIPTION_MAX_MIB} MB.
+            </p>
+          </div>
+        )}
       <div className="grid grid-cols-2 gap-2">
         <Choice
           id="add-status"

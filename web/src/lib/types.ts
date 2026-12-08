@@ -5,6 +5,7 @@ export interface ApplicationDocument {
   path: string
   absolute_path: string | null
   exists: boolean
+  original_name: string | null
 }
 
 export interface ApplicationRow {
@@ -45,6 +46,7 @@ export interface ApplicationRow {
   posting_pay_period: string | null
   posting_currency: string | null
   posting_pay_stated: number | null
+  posting_resolved_at: string | null
   documents: ApplicationDocument[]
 }
 
@@ -156,6 +158,8 @@ export interface PostingRow {
   application_id: number | null
   application_status: string | null
   applied_at: string | null
+  resolved_at: string | null
+  job_description_name: string | null
 }
 
 export interface Statuses {

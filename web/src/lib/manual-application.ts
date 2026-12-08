@@ -10,11 +10,15 @@ export const MANUAL_STATUS_LABELS: Record<ManualStatus, string> = { saved: 'Save
 export const JOB_DESCRIPTION_MAX_MIB = 5
 export const JOB_DESCRIPTION_MAX_BYTES = JOB_DESCRIPTION_MAX_MIB * BYTES_PER_MIB
 export const JOB_DESCRIPTION_ACCEPT = '.pdf,application/pdf'
-export const URL_OR_PDF_HINT = 'Add the job URL or a job description PDF; one of them is needed.'
+export const JOB_SOURCES = ['url', 'pdf'] as const
+export type JobSource = (typeof JOB_SOURCES)[number]
+export const JOB_SOURCE_LABELS: Record<JobSource, string> = { url: 'Job URL', pdf: 'Job Description PDF' }
+export const AGENT_READS_HINT = 'Your agent reads the posting at its next session and fills in the company, title and details.'
+export const URL_NEEDED = 'Enter the job URL.'
+export const PDF_NEEDED = 'Choose the job description PDF.'
 
 export interface ManualApplicationDraft {
-  company: string
-  title: string
+  source: JobSource
   url: string
   status: ManualStatus
   appliedAt: string
@@ -32,7 +36,11 @@ export interface PdfPayload {
 }
 
 export const emptyDraft = (today: string): ManualApplicationDraft =>
-  ({ company: '', title: '', url: '', status: 'applied', appliedAt: today, note: '' })
+  ({ source: 'url', url: '', status: 'applied', appliedAt: today, note: '' })
+
+/** The draft switched to the other input, with the URL it leaves behind cleared; the caller drops the picked file. */
+export const withSource = (draft: ManualApplicationDraft, source: JobSource): ManualApplicationDraft =>
+  ({ ...draft, source, url: '' })
 
 export function pdfProblem(file: PickedFile | null): string | null {
   if (!file) return null
@@ -41,26 +49,28 @@ export function pdfProblem(file: PickedFile | null): string | null {
   return null
 }
 
-/** The first thing that keeps the draft from being sent, or null when it is ready. */
-export function draftProblem(draft: ManualApplicationDraft, file: PickedFile | null): string | null {
-  if (draft.company.trim() === '') return 'Enter the company.'
-  if (draft.title.trim() === '') return 'Enter the title.'
+function sourceProblem(draft: ManualApplicationDraft, file: PickedFile | null): string | null {
+  if (draft.source === 'pdf') return file ? pdfProblem(file) : PDF_NEEDED
   const url = draft.url.trim()
-  if (url === '' && !file) return URL_OR_PDF_HINT
-  if (url !== '' && !safeUrl(url)) return 'Enter a job URL that starts with http:// or https://.'
-  if (draft.status === 'applied' && !isEntryDate(draft.appliedAt)) return 'Pick the date you applied.'
-  return pdfProblem(file)
+  if (url === '') return URL_NEEDED
+  return safeUrl(url) ? null : 'Enter a job URL that starts with http:// or https://.'
 }
 
+/** The first thing that keeps the draft from being sent, or null when it is ready. */
+export function draftProblem(draft: ManualApplicationDraft, file: PickedFile | null): string | null {
+  const problem = sourceProblem(draft, file)
+  if (problem !== null) return problem
+  if (draft.status === 'applied' && !isEntryDate(draft.appliedAt)) return 'Pick the date you applied.'
+  return null
+}
+
+/** The request body: only the chosen input, the URL or the PDF, is sent. */
 export function manualApplicationBody(draft: ManualApplicationDraft, pdf: PdfPayload | null) {
-  const url = draft.url.trim()
   const note = draft.note.trim()
   return {
-    company: draft.company.trim(),
-    title: draft.title.trim(),
     status: draft.status,
-    ...(url === '' ? {} : { url }),
-    ...(pdf ? { pdf } : {}),
+    ...(draft.source === 'url' ? { url: draft.url.trim() } : {}),
+    ...(draft.source === 'pdf' && pdf ? { pdf } : {}),
     ...(draft.status === 'applied' ? { applied_at: draft.appliedAt } : {}),
     ...(note === '' ? {} : { note }),
   }

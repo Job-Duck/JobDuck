@@ -8,6 +8,6 @@ export async function uploadToInbox(file: File): Promise<InboxUpload> {
 }
 
 export async function addApplication(draft: ManualApplicationDraft, pdf: File | null): Promise<{ id: number }> {
-  const payload = pdf ? { name: pdf.name, base64: await base64Of(pdf) } : null
+  const payload = draft.source === 'pdf' && pdf ? { name: pdf.name, base64: await base64Of(pdf) } : null
   return postJSON<{ id: number }>('/api/applications', manualApplicationBody(draft, payload))
 }
