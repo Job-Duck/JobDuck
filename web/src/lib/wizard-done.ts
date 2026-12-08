@@ -4,6 +4,7 @@ export interface SavedSteps {
   quiz: boolean
   targets: boolean
   modules: boolean
+  common: boolean
   basics: boolean
 }
 
@@ -26,7 +27,7 @@ export interface DoneSummary {
   missing: readonly string[]
 }
 
-export const NOTHING_SAVED: SavedSteps = { quiz: false, targets: false, modules: false, basics: false }
+export const NOTHING_SAVED: SavedSteps = { quiz: false, targets: false, modules: false, common: false, basics: false }
 export const STILL_NEEDED = 'Still Needed'
 
 export function nextStep(uploaded: string | null): NextStep {
@@ -49,6 +50,7 @@ export function doneSummary({ uploaded, saved, modulesOn, missing = [] }: DoneIn
     saved.quiz && 'your Career DNA answers',
     saved.targets && "what you're looking for",
     saved.modules && 'what Job Duck should do',
+    saved.common && 'your answers to common questions',
     saved.basics && 'your application basics',
   ].filter((item): item is string => Boolean(item))
 

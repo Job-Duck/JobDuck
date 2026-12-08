@@ -12,10 +12,15 @@ import {
   BASICS_CONFLICT_MESSAGE, basicsQuestionnaires, latestRevisions, permissionsChanged, profileChanges, type BasicsRevisions,
   type CountryQuestionnaire,
 } from '@/lib/wizard-basics'
+import {
+  agreementsChanged, asksSponsorship, commonAnswersOf, commonChanges, residenceAsked, withAgreements, type CommonAnswers,
+  type ResidenceKey,
+} from '@/lib/wizard-common'
 import { doneSummary, NOTHING_SAVED, type SavedSteps } from '@/lib/wizard-done'
 import { targetChanges, targetsMissing, targetsOf, type Targets } from '@/lib/wizard-targets'
 import { cn } from '@/lib/utils'
 import { BasicsStep, type WizardStores } from '@/views/welcome/basics-step'
+import { CommonStep } from '@/views/welcome/common-step'
 import { DoneStep } from '@/views/welcome/done-step'
 import { ModulesStep } from '@/views/welcome/modules-step'
 import { QuizStep } from '@/views/welcome/quiz-step'
@@ -32,10 +37,18 @@ const WELCOME_STEP = WIZARD_STEPS.indexOf('Welcome')
 const QUIZ_STEP = WIZARD_STEPS.indexOf('Career DNA')
 const TARGETS_STEP = WIZARD_STEPS.indexOf('Targets')
 const MODULES_STEP = WIZARD_STEPS.indexOf('Modules')
+const COMMON_STEP = WIZARD_STEPS.indexOf('Common Questions')
 const BASICS_STEP = WIZARD_STEPS.indexOf('Application Form')
 const DONE_STEP = WIZARD_STEPS.indexOf('Done')
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])
+
+interface Common {
+  answers: CommonAnswers
+  stored: ProfileFields
+  residence: ResidenceKey[]
+  sponsorship: boolean
+}
 
 interface Basics extends BasicsRevisions {
   questionnaires: CountryQuestionnaire[]
@@ -82,6 +95,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const [storedFields, setStoredFields] = useState<ProfileFields>({})
   const [modules, setModules] = useState<Record<string, boolean> | null>(null)
   const [saved, setSaved] = useState<SavedSteps>(NOTHING_SAVED)
+  const [common, setCommon] = useState<Common | null>(null)
   const [basics, setBasics] = useState<Basics | null>(null)
   const [missing, setMissing] = useState<string[]>([])
   const [hasBasics, setHasBasics] = useState(false)
@@ -110,6 +124,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
         setFile(null)
         setUploaded(null)
         setSaved(NOTHING_SAVED)
+        setCommon(null)
         setBasics(null)
         setMissing([])
       }
@@ -142,6 +157,19 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
     fetchJSON<ProfileView>(PROFILE_DOC.url),
     fetchJSON<PermissionsView>(SETTINGS_DOC.url),
   ])
+
+  const enterCommon = async () => {
+    const [profile, permissions] = await fetchStores()
+    const hasApplicationForm = basicsQuestionnaires(list(profile.fields.locations)).length > 0
+    setHasBasics(hasApplicationForm)
+    setCommon({
+      answers: commonAnswersOf(profile.fields, permissions.permissions),
+      stored: profile.fields,
+      residence: residenceAsked(profile.fields),
+      sponsorship: asksSponsorship(hasApplicationForm),
+    })
+    goTo(COMMON_STEP)
+  }
 
   const enterBasics = async () => {
     const [profile, permissions] = await fetchStores()
@@ -201,10 +229,31 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
     await putJSON<PermissionsView>(SETTINGS_DOC.url, { permissions, revision: current.revision })
     onSettingsSaved()
     setSaved((prev) => ({ ...prev, modules: true }))
+    await enterCommon()
+  })
+
+  const skipModules = () => guarded(enterCommon)
+
+  const saveCommon = () => guarded(async () => {
+    if (!common) return
+    const permissions = await fetchJSON<PermissionsView>(SETTINGS_DOC.url)
+    if (agreementsChanged(common.answers, permissions.permissions)) {
+      await putJSON<PermissionsView>(SETTINGS_DOC.url, {
+        permissions: withAgreements(permissions.permissions, common.answers.agreements),
+        revision: permissions.revision,
+      })
+      onSettingsSaved()
+      setSaved((prev) => ({ ...prev, common: true }))
+    }
+    const changes = commonChanges(common.answers, common.stored, common.sponsorship)
+    if (Object.keys(changes).length > 0) {
+      setStoredFields((await saveProfile(changes)).fields)
+      setSaved((prev) => ({ ...prev, common: true }))
+    }
     await enterBasics()
   })
 
-  const skipModules = () => guarded(enterBasics)
+  const skipCommon = () => guarded(enterBasics)
 
   const skipBasics = () => guarded(async () => finish(await fetchJSON<ProfileView>(PROFILE_DOC.url)))
 
@@ -264,6 +313,16 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
             )}
             {step === MODULES_STEP && modules && (
               <ModulesStep modules={modules} onChange={setModules} onSkip={skipModules} onContinue={saveModules} />
+            )}
+            {step === COMMON_STEP && common && (
+              <CommonStep
+                answers={common.answers}
+                residence={common.residence}
+                sponsorship={common.sponsorship}
+                onChange={(answers) => setCommon((prev) => prev && { ...prev, answers })}
+                onSkip={skipCommon}
+                onContinue={saveCommon}
+              />
             )}
             {step === BASICS_STEP && basics && (
               <BasicsStep

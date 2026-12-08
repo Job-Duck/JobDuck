@@ -17,6 +17,7 @@ const SAFE_APPLY: Permissions['apply'] = {
     privacy_policy: false, terms: false, arbitration: false, background_check: false, e_signature: false, marketing_opt_in: false,
   },
   eeo: 'decline',
+  agreements: 'ask',
   self_id: { gender: 'decline', race: 'decline', veteran_status: 'decline', disability_status: 'decline' },
   ats_accounts: 'never',
   email_codes: 'ask',
@@ -161,6 +162,21 @@ test('email_codes = "auto_from_mail" round-trips through serializePermissions wi
 test('email_codes rejects an unknown value', () => {
   for (const bad of ['always', 'sms', '', true]) expect(() => ApplyManifest.parse({ email_codes: bad })).toThrow()
   expect(() => parsePermissions('[apply]\nemail_codes = "auto"\n')).toThrow()
+})
+
+test('agreements defaults to ask, accepts accept, rejects anything else, and round-trips with its comment', () => {
+  expect(parsePermissions('[apply]\n').apply.agreements).toBe('ask')
+  const permissions = parsePermissions('[apply]\nagreements = "accept"\n')
+  expect(permissions.apply.agreements).toBe('accept')
+  const text = serializePermissions(permissions)
+  expect(text).toMatch(/^agreements = "accept" {2}# accept \| ask \(accept: the agent accepts standard application agreements/m)
+  expect(parsePermissions(text).apply.agreements).toBe('accept')
+  expect(() => parsePermissions('[apply]\nagreements = "always"\n')).toThrow()
+})
+
+test('the template documents agreements = "ask" with its options', () => {
+  const text = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  expect(text).toMatch(/^agreements = "ask" +# accept \| ask/m)
 })
 
 test('the template documents email_codes = "ask" with its options', () => {

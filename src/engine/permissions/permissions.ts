@@ -6,7 +6,7 @@ import { SCHEDULE_MODES } from '../db/scheduled-runs'
 import { hostDirectory } from '../common/host-directory'
 import { permissionsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
-import { EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
+import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
 
 export const MODULES = ['cv', 'find', 'track', 'apply', 'interview'] as const
 export type ModuleName = (typeof MODULES)[number]
@@ -57,6 +57,7 @@ export const ApplyManifest = z.object({
   approvals_before_auto: z.number().int().positive().default(DEFAULT_APPROVALS_BEFORE_AUTO),
   consents: Consents.default(() => Consents.parse({})),
   eeo: z.enum(EEO_MODES).default(EEO_DEFAULT),
+  agreements: z.enum(AGREEMENT_MODES).default(AGREEMENTS_DEFAULT),
   self_id: SelfId.default(() => SelfId.parse({})),
   ats_accounts: z.enum(['never', 'reuse', 'create']).default('never'),
   email_codes: z.enum(['ask', 'auto_from_mail']).default('ask'),
@@ -125,6 +126,7 @@ const COMMENTS: Record<string, string> = {
   'apply.autonomy': 'confirm_each | confirm_batch | auto_after_approvals',
   'apply.approvals_before_auto': 'approved submissions before auto_after_approvals takes over',
   'apply.eeo': 'decline | from_profile (from_profile answers with [apply.self_id])',
+  'apply.agreements': 'accept | ask (accept: the agent accepts standard application agreements: privacy notice, data processing, terms of the application)',
   'apply.ats_accounts': 'never | reuse | create',
   'apply.self_id.gender': 'decline | male | female',
   'apply.self_id.race': 'decline | american_indian_or_alaskan_native | asian | black_or_african_american | hispanic_or_latino | native_hawaiian_or_other_pacific_islander | white | two_or_more_races',

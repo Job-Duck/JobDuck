@@ -1,5 +1,5 @@
 import {
-  conditionHolds, EEO_OPTIONS, FIELD_GROUP, FIELD_GROUPS, PROFILE_FIELDS, questionFor,
+  AGREEMENT_OPTIONS, conditionHolds, EEO_OPTIONS, FIELD_GROUP, FIELD_GROUPS, PROFILE_FIELDS, questionFor,
   type FieldGroup, type FieldOption, type FieldSpec, type FieldStores, type FieldType,
 } from '../../../src/engine/profile/profile-fields'
 import { SENIORITIES } from '../../../src/engine/posting/fields'
@@ -74,6 +74,9 @@ const PRESENTATION: Readonly<Record<string, Partial<Field>>> = {
   name: { autocomplete: 'name' },
   email: { autocomplete: 'email' },
   phone: { autocomplete: 'tel' },
+  preferred_name: { autocomplete: 'nickname' },
+  postal_code: { autocomplete: 'postal-code' },
+  languages: WIDE,
   relocation_locations: WIDE,
   years_experience: { step: HALF_YEAR },
   target_titles: WIDE,
@@ -201,6 +204,7 @@ export const SETTINGS_GROUPS: Group[] = [
       { key: 'apply.cover_letter', label: 'Cover Letters', type: 'select', options: [['only_when_required', 'Only when required'], ['never', 'Never'], ['always', 'Always']] },
       { key: 'apply.tailor_cv', label: 'Tailor The CV', type: 'select', options: [['never', 'Never, use my stock CV'], ['when_bottleneck', 'Only when the stock CV hides a must-have'], ['always', 'Always']] },
       { key: 'apply.free_text', label: 'Free-Text Questions', type: 'select', options: [['draft_for_approval', 'Draft an answer for me to approve'], ['auto_from_profile', 'Answer from my profile'], ['never', 'Stop and ask me']] },
+      { key: 'apply.agreements', label: 'Standard Application Agreements', type: 'select', options: choicesOf(AGREEMENT_OPTIONS), help: 'Privacy notices, data processing consent and the terms of the application.' },
       { key: 'apply.eeo', label: 'Demographic Questions', type: 'select', options: choicesOf(EEO_OPTIONS), help: 'Voluntary. Answers stay on this computer.' },
       { key: 'apply.self_id.gender', label: 'Gender', type: 'select', when: selfIdOn, options: selfIdOptions('gender') },
       { key: 'apply.self_id.race', label: 'Race', type: 'select', when: selfIdOn, options: selfIdOptions('race') },

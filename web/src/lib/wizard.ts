@@ -2,7 +2,7 @@ import { WORK_MODES } from '../../../src/engine/posting/fields'
 import { COMPANY_STAGES, schemaOptions } from './forms'
 import { MAX_UPLOAD_BYTES } from './inbox'
 
-export const WIZARD_STEPS = ['Welcome', 'Career DNA', 'Targets', 'Modules', 'Application Form', 'Done'] as const
+export const WIZARD_STEPS = ['Welcome', 'Career DNA', 'Targets', 'Modules', 'Common Questions', 'Application Form', 'Done'] as const
 export const RESUME_TYPES = ['.pdf', '.docx', '.md', '.txt'] as const
 export const ANY = 'any'
 

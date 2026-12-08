@@ -3,11 +3,10 @@ import { NumberInput } from '@/components/fields/number-input'
 import { TagInput } from '@/components/fields/tag-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { choicesWith, profileField, YES_NO } from '@/lib/forms'
+import { profileField } from '@/lib/forms'
 import { inferTrack, pruneToTrack, TRACKS, type Track } from '@/lib/seniority'
 import { cn } from '@/lib/utils'
-import { currencyOf, isRelocating, type Targets } from '@/lib/wizard-targets'
+import { currencyOf, type Targets } from '@/lib/wizard-targets'
 import { LocationPicker } from '@/components/fields/location-picker'
 import { SegmentedToggle } from '@/components/fields/segmented-toggle'
 import { SeniorityPicker } from '@/components/fields/seniority-picker'
@@ -15,8 +14,6 @@ import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
 
 const PAY_FLOOR = profileField('pay_floor')
 const CURRENCY = profileField('currency')
-const START_DATE = profileField('start_date')
-const RELOCATION_LOCATIONS = profileField('relocation_locations')
 const SALARY_STEP = 1000
 const CURRENCY_CODE_LENGTH = 3
 
@@ -78,25 +75,6 @@ export function TargetsStep({ targets, missing, onChange, onSkip, onContinue }: 
           />
         </div>
         <div className="space-y-1.5">
-          <p className="text-sm leading-none font-medium">Open To Relocating?</p>
-          <SegmentedToggle
-            label="Open To Relocating?"
-            options={YES_NO}
-            value={targets.relocation ?? ''}
-            onChange={(relocation) => onChange({ ...targets, relocation })}
-          />
-        </div>
-        {isRelocating(targets) && (
-          <div className="space-y-1.5">
-            <Label htmlFor="wizard-relocation_locations">{RELOCATION_LOCATIONS.label}</Label>
-            <LocationPicker
-              id="wizard-relocation_locations"
-              value={targets.relocation_locations}
-              onChange={(relocation_locations) => onChange({ ...targets, relocation_locations })}
-            />
-          </div>
-        )}
-        <div className="space-y-1.5">
           <p className="text-sm leading-none font-medium">Career Track</p>
           <SegmentedToggle label="Career Track" options={TRACKS} value={track} onChange={switchTrack} />
         </div>
@@ -108,10 +86,6 @@ export function TargetsStep({ targets, missing, onChange, onSkip, onContinue }: 
             value={targets.seniority}
             onChange={(seniority) => onChange({ ...targets, seniority })}
           />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="wizard-start_date">When Can You Start?</Label>
-          <StartDateSelect value={targets.start_date} onChange={(start_date) => onChange({ ...targets, start_date })} />
         </div>
         <div className="flex gap-3">
           <div className="flex-1 space-y-1.5">
@@ -151,23 +125,5 @@ export function TargetsStep({ targets, missing, onChange, onSkip, onContinue }: 
 
       <StepActions label={label} disabled={missing.length > 0} onSkip={onSkip} onContinue={onContinue} />
     </div>
-  )
-}
-
-function StartDateSelect({ value, onChange }: { value?: string; onChange: (value: string) => void }) {
-  const options = choicesWith(START_DATE.options ?? [], value)
-  return (
-    <Select
-      items={options.map(([option, label]) => ({ value: option, label }))}
-      value={value ?? null}
-      onValueChange={(next) => typeof next === 'string' && onChange(next)}
-    >
-      <SelectTrigger id="wizard-start_date" className="w-full">
-        <SelectValue placeholder="Choose One" />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map(([option, label]) => <SelectItem key={option} value={option}>{label}</SelectItem>)}
-      </SelectContent>
-    </Select>
   )
 }

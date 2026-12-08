@@ -12,6 +12,7 @@ interview = false
 autonomy = "confirm_each"           # confirm_each | confirm_batch | auto_after_approvals
 approvals_before_auto = 10          # approved submissions before auto_after_approvals takes over
 eeo = "decline"                     # decline | from_profile (from_profile answers with [apply.self_id])
+agreements = "ask"                  # accept | ask (accept: the agent accepts standard application agreements: privacy notice, data processing, terms of the application)
 ats_accounts = "never"              # never | reuse | create
 email_codes = "ask"                 # ask | auto_from_mail
 salary_mode = "leave_blank"         # posting_range_upper | fixed | leave_blank

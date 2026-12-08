@@ -8,18 +8,13 @@ export interface Targets {
   seniority: string[]
   pay_floor?: number
   currency: string
-  relocation?: string
-  relocation_locations: string[]
-  start_date?: string
 }
 
 const TARGET_KEYS = [
-  'target_titles', 'locations', 'seniority', 'pay_floor', 'currency', 'relocation', 'relocation_locations', 'start_date',
-  'countries',
+  'target_titles', 'locations', 'seniority', 'pay_floor', 'currency', 'countries',
 ] as const
 
 const EVERY_MODULE = { modules: Object.fromEntries(SKILL_MODULES.map((module) => [module, true])) }
-const RELOCATING = 'yes'
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value : undefined)
@@ -30,26 +25,19 @@ export const targetsOf = (fields: ProfileFields): Targets => ({
   seniority: list(fields.seniority),
   pay_floor: typeof fields.pay_floor === 'number' && Number.isFinite(fields.pay_floor) ? fields.pay_floor : undefined,
   currency: text(fields.currency) ?? '',
-  relocation: text(fields.relocation),
-  relocation_locations: list(fields.relocation_locations),
-  start_date: text(fields.start_date),
 })
 
 export const currencyOf = (targets: Targets): string =>
   targets.currency.trim().toUpperCase() || currencyFor(targetCountries(targets.locations))
 
-export const isRelocating = (targets: Targets) => targets.relocation === RELOCATING
-
 export function targetChanges(targets: Targets): ProfileFields {
-  const { target_titles, locations, seniority, pay_floor, relocation, start_date } = targets
+  const { target_titles, locations, seniority, pay_floor } = targets
   const countries = targetCountries(locations)
   return {
     target_titles,
     locations,
     seniority,
     ...(pay_floor !== undefined && { pay_floor, currency: currencyOf(targets) }),
-    ...(relocation !== undefined && { relocation, relocation_locations: isRelocating(targets) ? targets.relocation_locations : [] }),
-    ...(start_date !== undefined && { start_date }),
     ...(countries.length > 0 && { countries }),
   }
 }

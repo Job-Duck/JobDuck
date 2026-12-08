@@ -72,6 +72,9 @@ export const RELOCATION_CHOICES = ['yes', 'no', 'ask'] as const
 export const START_DATES = ['immediately', '2_weeks', '1_month', '2_plus_months'] as const
 export const EEO_MODES = ['decline', 'from_profile'] as const
 export const EEO_DEFAULT = 'decline' satisfies (typeof EEO_MODES)[number]
+export const AGREEMENT_MODES = ['accept', 'ask'] as const
+export type AgreementMode = (typeof AGREEMENT_MODES)[number]
+export const AGREEMENTS_DEFAULT = 'ask' satisfies AgreementMode
 
 const MATCH_STRICTNESS_OPTIONS = optionsOf(MATCH_STRICTNESS, {
   strict: 'Strict: only roles I fully meet',
@@ -94,6 +97,8 @@ const SENIORITY_OPTIONS = optionsOf<Seniority>(SENIORITIES, {
 
 export const EEO_OPTIONS = optionsOf(EEO_MODES, { decline: 'Decline to answer', from_profile: 'Answer from my self-identification' })
 
+export const AGREEMENT_OPTIONS = optionsOf(AGREEMENT_MODES, { accept: 'Your Agent Accepts Them', ask: 'Ask Me Each Time' })
+
 const NO_MINIMUM = 0
 
 const textColumn = <K extends string>(key: K, label: string, placeholder: string, required = false) =>
@@ -108,11 +113,23 @@ export const PROFILE_FIELDS = [
     key: 'name', store: 'profile', label: 'Full Name', type: 'text', required: false, default: '',
     skills: ['cv', 'apply'], group: FIELD_GROUP.contact, placeholder: 'As it should appear on applications',
   },
+  {
+    key: 'preferred_name', store: 'profile', label: 'Preferred Name', type: 'text', required: false, default: '',
+    skills: ['apply'], group: FIELD_GROUP.contact, placeholder: 'Only if it differs from your full name',
+  },
+  {
+    key: 'pronouns', store: 'profile', label: 'Pronouns', type: 'text', required: false, default: '',
+    skills: ['apply'], group: FIELD_GROUP.contact, placeholder: 'e.g. she/her',
+  },
   { key: 'email', store: 'profile', label: 'Email', type: 'email', required: false, default: '', skills: ['cv', 'apply'], group: FIELD_GROUP.contact },
   { key: 'phone', store: 'profile', label: 'Phone', type: 'tel', required: false, default: '', skills: ['cv', 'apply'], group: FIELD_GROUP.contact },
   {
     key: 'location', store: 'profile', label: 'Where You Live', type: 'text', required: false, default: '',
     skills: ['cv', 'find', 'apply'], group: FIELD_GROUP.contact, placeholder: 'City, region, country',
+  },
+  {
+    key: 'postal_code', store: 'profile', label: 'ZIP or Postal Code', type: 'text', required: false, default: '',
+    skills: ['apply'], group: FIELD_GROUP.contact,
   },
   {
     key: 'links.linkedin', store: 'profile', label: 'LinkedIn', type: 'url', required: false, default: '',
@@ -153,10 +170,10 @@ export const PROFILE_FIELDS = [
   },
   {
     key: 'relocation', store: 'profile', label: 'Open To Relocating', type: 'select', options: RELOCATION_OPTIONS,
-    required: true, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
+    required: false, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
   },
   {
-    key: 'relocation_locations', store: 'profile', label: 'Where You Would Relocate', type: 'strings', required: true,
+    key: 'relocation_locations', store: 'profile', label: 'Where You Would Relocate', type: 'strings', required: false,
     requiredWhen: { key: 'relocation', equals: 'yes' }, default: [], skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     placeholder: 'e.g. New York, Berlin',
   },
@@ -169,8 +186,17 @@ export const PROFILE_FIELDS = [
     skills: ['apply'], group: FIELD_GROUP.eligibility, placeholder: 'e.g. two weeks',
   },
   {
+    key: 'non_compete', store: 'profile', label: 'Bound By A Non-Compete or Non-Solicitation Agreement', type: 'boolean',
+    required: true, skills: ['apply'], group: FIELD_GROUP.eligibility,
+    help: 'Whether an agreement with a current or past employer limits where you may work or whom you may approach.',
+  },
+  {
     key: 'education_level', store: 'profile', label: 'Highest Education', type: 'text', required: false, default: '',
     skills: ['cv', 'find', 'apply'], group: FIELD_GROUP.eligibility, placeholder: "e.g. Bachelor's degree",
+  },
+  {
+    key: 'languages', store: 'profile', label: 'Languages', type: 'strings', required: false, default: [],
+    skills: ['cv', 'apply'], group: FIELD_GROUP.eligibility, placeholder: 'e.g. English, Spanish',
   },
   {
     key: 'years_experience', store: 'profile', label: 'Years Of Experience', type: 'number', min: 0, required: false,
@@ -248,6 +274,11 @@ export const PROFILE_FIELDS = [
   {
     key: 'apply.eeo', store: 'permissions', label: 'Equal Opportunity Questions', type: 'select', options: EEO_OPTIONS,
     required: false, default: EEO_DEFAULT, skills: ['apply'], group: FIELD_GROUP.applications,
+  },
+  {
+    key: 'apply.agreements', store: 'permissions', label: 'Standard Application Agreements', type: 'select',
+    options: AGREEMENT_OPTIONS, required: false, default: AGREEMENTS_DEFAULT, skills: ['apply'], group: FIELD_GROUP.applications,
+    help: 'The privacy notice, data processing consent and terms of the application that most forms ask you to accept.',
   },
   {
     key: 'summary', store: 'profile', label: 'Summary', type: 'text', required: false, default: '',
