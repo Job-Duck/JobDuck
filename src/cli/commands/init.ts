@@ -9,7 +9,7 @@ import { isWorkspaceLocal, userHomeOf } from '../../adapters/common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../../adapters/host-adapter'
 import { adapterById, detectedAdapters } from '../../adapters/registry'
 import {
-  DB_FILE, HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, PRIVATE_FILE_MODE, dbPath, discoverHome, ensureHome, findHome, installSkills,
+  HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, PRIVATE_FILE_MODE, dbPath, discoverHome, ensureHome, findHome, installSkills,
   installedSkillsPath, resolveWorkspace, skillNames, skillsUpToDate, storePath,
 } from '../../engine/common/paths'
 import { launchDashboard } from './dashboard'
@@ -110,10 +110,7 @@ function homePlan(home: string, local: boolean, show: (path: string) => string):
     steps.push(`install ${skillNames().length} skills (version ${PACKAGE_VERSION}) to ${show(installedSkillsPath(home))}`)
   }
   const db = storePath(home)
-  const real = join(home, DB_FILE)
-  if (!existsSync(db) && db !== real && existsSync(real)) {
-    steps.push(`copy ${show(real)} to ${show(db)}; this build never writes the real store`)
-  } else if (!existsSync(db)) {
+  if (!existsSync(db)) {
     steps.push(`create ${show(db)} and apply migrations ${pendingMigrations(null).map((m) => m.version).join(', ')}`)
   } else {
     const conn = openDb(db, { readonly: true })

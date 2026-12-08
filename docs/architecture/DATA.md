@@ -116,11 +116,11 @@ Planned (issue: Side-by-side binaries per channel): an older build showing a sta
 | Rule | Why |
 | --- | --- |
 | **Copied first.** The whole store is written to a snapshot file (SQLite's `VACUUM INTO`) before the first pending migration runs | A wrong migration is undone by restoring one file |
-| **Additive only.** A migration adds tables, columns or rows. It never drops, renames or changes the meaning of anything a supported release reads | Stable, rc and dev open the same store, so an older build must still read what a newer one wrote |
+| **Additive only.** A migration adds tables, columns or rows. It never drops, renames or changes the meaning of anything a supported release reads | Every binary opens the same store, so an older build must still read what a newer one wrote |
 | **Removal waits.** A column is dropped only by a later migration, once no supported release reads it (expand, then contract) | The same reason, over time |
 | **Recorded by number and name.** A build that finds its number applied under another name refuses to open the store | Two branches that both add a migration 010 cannot pass each other silently |
 
-Which binaries open the real store, and which a copy, is in [RELEASE.md](../contributing/RELEASE.md) section 1.
+Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) section 1), so a migration still under review is never tested with a branch or local build against a workspace that holds real data.
 
 - **Example 1.** `jobduck-dev` adds a column for interview notes. `jobduck` opens the store next, leaves the column alone and shows every application as before.
 - **Example 2.** A store holds migration 010 named `follow_up_notes`, and a build's 010 is `salary_bands`. The build refuses, names both, and changes nothing.

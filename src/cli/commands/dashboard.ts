@@ -101,8 +101,8 @@ const PROBE_MS = 1000
 const START_MS = 5000
 const POLL_MS = 100
 
-function readRecord(home: string, binary: BinaryIdentity): DashboardRecord | null {
-  const path = dashboardStatePath(home, binary)
+function readRecord(home: string): DashboardRecord | null {
+  const path = dashboardStatePath(home)
   if (!existsSync(path)) return null
   try {
     const record = JSON.parse(readFileSync(path, 'utf8')) as Partial<DashboardRecord>
@@ -123,24 +123,22 @@ async function answers(url: string): Promise<boolean> {
   }
 }
 
-export async function liveDashboard(
-  home: string, pid?: number, binary: BinaryIdentity = binaryIdentity(),
-): Promise<DashboardRecord | null> {
-  const record = readRecord(home, binary)
+export async function liveDashboard(home: string, pid?: number): Promise<DashboardRecord | null> {
+  const record = readRecord(home)
   if (!record || (pid !== undefined && record.pid !== pid)) return null
   return (await answers(record.url)) ? record : null
 }
 
-function writeRecord(home: string, binary: BinaryIdentity, dashboard: Dashboard, workspace: string): void {
-  const path = dashboardStatePath(home, binary)
+function writeRecord(home: string, dashboard: Dashboard, workspace: string): void {
+  const path = dashboardStatePath(home)
   mkdirSync(dirname(path), { recursive: true, mode: PRIVATE_DIR_MODE })
   const record: DashboardRecord = { pid: process.pid, port: dashboard.port, url: dashboard.url, workspace }
   writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`, { mode: PRIVATE_FILE_MODE })
   chmodSync(path, PRIVATE_FILE_MODE)
 }
 
-function removeRecord(home: string, binary: BinaryIdentity): void {
-  if (readRecord(home, binary)?.pid === process.pid) rmSync(dashboardStatePath(home, binary), { force: true })
+function removeRecord(home: string): void {
+  if (readRecord(home)?.pid === process.pid) rmSync(dashboardStatePath(home), { force: true })
 }
 
 export function selfCommand(): string[] {
@@ -179,7 +177,7 @@ async function spawnDashboard(
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     await Bun.sleep(POLL_MS)
-    const started = await liveDashboard(home, pid, binary)
+    const started = await liveDashboard(home, pid)
     if (started) return started
   }
   throw new Error(`the dashboard did not start within ${timeoutMs / MS_PER_SECOND}s; run jobduck dashboard to see why`)
@@ -197,7 +195,7 @@ export async function launchDashboard(options: BackgroundOptions = {}): Promise<
     return page
   }
 
-  const running = await liveDashboard(home, undefined, binary)
+  const running = await liveDashboard(home)
   if (running?.workspace === workspace) return show(running)
   if (running) {
     options.out?.(`Restarting the dashboard for ${workspace} (it was serving ${running.workspace}).`)
@@ -213,7 +211,7 @@ export async function restartDashboard(
   home: string, options: { binary?: BinaryIdentity; spawn?: Spawner; stopDashboard?: Stopper; timeoutMs?: number } = {},
 ): Promise<DashboardRecord | null> {
   const binary = options.binary ?? binaryIdentity()
-  const record = await liveDashboard(home, undefined, binary)
+  const record = await liveDashboard(home)
   if (!record) return null
   const timeoutMs = options.timeoutMs ?? START_MS
   await replaceDashboard(record, options.stopDashboard ?? terminate, timeoutMs)
@@ -280,15 +278,14 @@ export async function runDashboard(options: DashboardCommandOptions = {}): Promi
     if (explicitPort || !inUse(error)) throw error
     dashboard = await start(0)
   }
-  const binary = options.binary ?? binaryIdentity()
-  writeRecord(home, binary, dashboard, workspace)
+  writeRecord(home, dashboard, workspace)
   const page = pageUrl(dashboard.url, view)
   out(options.printUrl ? page : `Dashboard: ${page}`)
   if (!options.printUrl) out('Press Ctrl+C to stop.')
   try {
     await (options.stop ?? waitForSignal())
   } finally {
-    removeRecord(home, binary)
+    removeRecord(home)
     await dashboard.close()
   }
   return 0

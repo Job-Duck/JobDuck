@@ -12,7 +12,7 @@ import { openDb } from '../src/engine/db/client'
 import { upsertPosting } from '../src/engine/db/postings'
 import { ABANDONED_ERROR, type ScheduledRun } from '../src/engine/db/scheduled-runs'
 import { HOST_IDS, adapterById } from '../src/adapters/registry'
-import { COPIES_DIR, dbPath, ensureHome, permissionsPath } from '../src/engine/common/paths'
+import { dbPath, ensureHome, permissionsPath } from '../src/engine/common/paths'
 import { BINARY_NAME_ENV } from '../src/engine/common/binary'
 import {
   jobName, launchAgentPath, nextRunAt, readCrontab, scheduleHash, withCrontabJob, withoutCrontabJob,
@@ -427,7 +427,7 @@ describe('remove and status', () => {
     expect(out.at(-1)).toContain('found 4, applied 0, pending 1')
   })
 
-  test('status and a dry run from a branch build read no store copy and never create one', async () => {
+  test('status and a dry run from a branch build read the real store and create no copy', async () => {
     migratedDb(box.home).close()
     process.env[BINARY_NAME_ENV] = 'jobduck-feat-x'
     try {
@@ -438,7 +438,7 @@ describe('remove and status', () => {
       expect(await runScheduleRun({ ...options, dryRun: true, runHost: async () => {
         throw new Error('must not run')
       } })).toBe(0)
-      expect(existsSync(join(box.home, COPIES_DIR))).toBe(false)
+      expect(existsSync(join(box.home, 'copies'))).toBe(false)
     } finally {
       delete process.env[BINARY_NAME_ENV]
     }

@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import { type BinaryIdentity, binaryIdentity } from '../common/binary'
 import { parseOrExplain, writePrivateFile } from '../common/files'
 import { IMPORTS_FILE, PRIVATE_DIR_MODE, storeStatePath } from '../common/paths'
 
@@ -35,14 +34,14 @@ export interface ImportScan {
   imported: ImportedCandidate[]
 }
 
-export const importsPath = (home: string, identity: BinaryIdentity = binaryIdentity()) => storeStatePath(IMPORTS_FILE, home, identity)
+export const importsPath = (home: string) => storeStatePath(IMPORTS_FILE, home)
 
 export const sha256Of = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
 export const sha256File = (path: string) => sha256Of(readFileSync(path))
 
-export function readLedger(home: string, identity: BinaryIdentity = binaryIdentity()): LedgerEntry[] {
-  const path = importsPath(home, identity)
+export function readLedger(home: string): LedgerEntry[] {
+  const path = importsPath(home)
   if (!existsSync(path)) return []
   let raw: unknown
   try {
@@ -71,8 +70,8 @@ export function importCandidates(workspace: string): string[] {
   ]
 }
 
-export function scanImports(home: string, workspace: string, identity: BinaryIdentity = binaryIdentity()): ImportScan {
-  const ledger = new Map(readLedger(home, identity).map((entry) => [entry.sha256, entry]))
+export function scanImports(home: string, workspace: string): ImportScan {
+  const ledger = new Map(readLedger(home).map((entry) => [entry.sha256, entry]))
   const pending: ImportCandidate[] = []
   const imported: ImportedCandidate[] = []
   const seen = new Set<string>()
@@ -102,11 +101,9 @@ export function resolveInWorkspace(workspace: string, file: string): string {
   return path
 }
 
-export function markImported(
-  home: string, workspace: string, files: string[], now = new Date(), identity: BinaryIdentity = binaryIdentity(),
-): MarkResult {
+export function markImported(home: string, workspace: string, files: string[], now = new Date()): MarkResult {
   const paths = files.map((file) => resolveInWorkspace(workspace, file))
-  const entries = readLedger(home, identity)
+  const entries = readLedger(home)
   const known = new Set(entries.map((entry) => entry.sha256))
   const result: MarkResult = { marked: [], already: [] }
   for (const path of paths) {
@@ -120,7 +117,7 @@ export function markImported(
     result.marked.push(candidate)
   }
   if (result.marked.length > 0) {
-    const path = importsPath(home, identity)
+    const path = importsPath(home)
     mkdirSync(dirname(path), { recursive: true, mode: PRIVATE_DIR_MODE })
     writePrivateFile(path, `${JSON.stringify({ imports: entries }, null, 2)}\n`)
   }

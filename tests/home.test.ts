@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
 import { type Json, type Sandbox, migratedDb, sandbox, snapshot } from './helpers'
 import { openDb } from '../src/engine/db/client'
-import { migrate } from '../src/engine/db/migrate'
 import { BINARY_NAME_ENV, binaryIdentity } from '../src/engine/common/binary'
 import { runDashboard } from '../src/cli/commands/dashboard'
 import { runDoctor } from '../src/cli/commands/doctor'
@@ -21,7 +19,7 @@ import { gemini } from '../src/adapters/gemini'
 import type { HostContext } from '../src/adapters/host-adapter'
 import { allAdapters } from '../src/adapters/registry'
 import {
-  COPIES_DIR, DB_FILE, NoHomeError, dbPath, findHome, jobduckHome, resolveWorkspace, storePath,
+  DB_FILE, NoHomeError, dbPath, findHome, jobduckHome, resolveWorkspace, storePath, storeStatePath,
 } from '../src/engine/common/paths'
 
 let box: Sandbox
@@ -340,10 +338,6 @@ test('mcp without a home exits 1 with the message on stderr and nothing on stdou
   expect(result.stderr).toContain('run jobduck init in a dedicated folder, or set JOBDUCK_HOME')
 }, 20_000)
 
-const storeFiles = (home: string) => Object.fromEntries(readdirSync(home)
-  .filter((name) => name.startsWith(DB_FILE) && !name.endsWith('-shm'))
-  .map((name) => [name, createHash('sha256').update(readFileSync(join(home, name))).digest('hex')]))
-
 function realStore(home: string, company: string): void {
   const db = migratedDb(home)
   db.exec('CREATE TABLE IF NOT EXISTS probe (company TEXT)')
@@ -362,83 +356,70 @@ const probe = (path: string) => {
 
 const identityOf = (name: string) => binaryIdentity(join(box.root, 'bin', name), {})
 
-test('jobduck, jobduck-rc and jobduck-dev open the real store', () => {
-  realStore(box.home, 'Acme')
-  for (const name of ['jobduck', 'jobduck-rc', 'jobduck-dev']) {
-    expect(storePath(box.home, identityOf(name))).toBe(join(box.home, DB_FILE))
-    expect(dbPath(box.home, identityOf(name))).toBe(join(box.home, DB_FILE))
+const BINARY_NAMES = ['jobduck', 'jobduck-rc', 'jobduck-dev', 'jobduck-local', 'jobduck-feat-dark-mode']
+
+function asBinary<T>(name: string, run: () => T): T {
+  process.env[BINARY_NAME_ENV] = name
+  try {
+    return run()
+  } finally {
+    delete process.env[BINARY_NAME_ENV]
   }
-  expect(existsSync(join(box.home, COPIES_DIR))).toBe(false)
+}
+
+test.each(BINARY_NAMES)('%s opens the real store and keeps its files beside it in the home', (name) => {
+  realStore(box.home, 'Acme')
+  asBinary(name, () => {
+    expect(binaryIdentity().name).toBe(name)
+    expect(storePath(box.home)).toBe(join(box.home, DB_FILE))
+    expect(dbPath(box.home)).toBe(join(box.home, DB_FILE))
+    expect(storeStatePath('dashboard.json', box.home)).toBe(join(box.home, 'dashboard.json'))
+    expect(storeStatePath('imports.json', box.home)).toBe(join(box.home, 'imports.json'))
+  })
+  expect(existsSync(join(box.home, 'copies'))).toBe(false)
 })
 
-test('jobduck-local and jobduck-<branch> open a copy made from the real store and never write the real one', () => {
+test('every binary writes the one real store, so each sees what the others wrote', () => {
   realStore(box.home, 'Acme')
-  const writer = openDb(join(box.home, DB_FILE))
-  writer.prepare('INSERT INTO probe VALUES (?)').run('Globex')
-  const before = storeFiles(box.home)
-
-  for (const [name, suffix] of [['jobduck-local', 'local'], ['jobduck-feat-dark-mode', 'feat-dark-mode']] as const) {
-    const identity = identityOf(name)
-    const copy = join(box.home, COPIES_DIR, `${suffix}.db`)
-    expect(storePath(box.home, identity)).toBe(copy)
-    expect(existsSync(copy)).toBe(false)
-    expect(dbPath(box.home, identity)).toBe(copy)
-    expect(probe(copy)).toEqual(['Acme', 'Globex'])
-    if (process.platform !== 'win32') expect(statSync(copy).mode & 0o777).toBe(0o600)
-
-    const db = openDb(dbPath(box.home, identity))
-    migrate(db)
-    db.prepare('INSERT INTO probe VALUES (?)').run(`${suffix} only`)
-    db.close()
-    expect(probe(dbPath(box.home, identity))).toEqual(['Acme', 'Globex', `${suffix} only`])
+  for (const name of BINARY_NAMES) {
+    asBinary(name, () => {
+      const db = openDb(dbPath(box.home))
+      db.prepare('INSERT INTO probe VALUES (?)').run(name)
+      db.close()
+    })
   }
-  expect(storeFiles(box.home)).toEqual(before)
-  writer.close()
-
-  expect(readdirSync(join(box.home, COPIES_DIR)).filter((name) => name.endsWith('.db')).sort()).toEqual(['feat-dark-mode.db', 'local.db'])
-  expect(probe(join(box.home, DB_FILE))).toEqual(['Acme', 'Globex'])
+  expect(probe(join(box.home, DB_FILE))).toEqual(['Acme', ...BINARY_NAMES])
+  expect(existsSync(join(box.home, 'copies'))).toBe(false)
 })
 
-test('a copy is made once: later opens keep the copy\'s own changes', () => {
+test('an existing copies/ folder is never read and never removed', () => {
   realStore(box.home, 'Acme')
-  const identity = identityOf('jobduck-feat-x')
-  const copy = dbPath(box.home, identity)
-  const db = openDb(copy)
-  db.exec('DELETE FROM probe')
-  db.close()
-  realStore(box.home, 'Initech')
-  expect(dbPath(box.home, identity)).toBe(copy)
-  expect(probe(copy)).toEqual([])
+  const copies = join(box.home, 'copies')
+  mkdirSync(copies)
+  writeFileSync(join(copies, 'local.db'), 'stale copy')
+  writeFileSync(join(copies, 'local.imports.json'), '{not json')
+  asBinary('jobduck-local', () => {
+    expect(probe(dbPath(box.home))).toEqual(['Acme'])
+  })
+  expect(readdirSync(copies).sort()).toEqual(['local.db', 'local.imports.json'])
+  expect(readFileSync(join(copies, 'local.db'), 'utf8')).toBe('stale copy')
 })
 
-test('a branch build in a home without a real store copies nothing and creates no real store', () => {
-  mkdirSync(box.home, { recursive: true })
-  const copy = dbPath(box.home, identityOf('jobduck-local'))
-  expect(existsSync(copy)).toBe(false)
-  mkdirSync(join(box.home, COPIES_DIR))
-  const db = openDb(copy)
-  migrate(db)
-  db.close()
-  expect(existsSync(join(box.home, DB_FILE))).toBe(false)
-})
-
-test('init as a branch build plans and makes the copy, registers its own tool server and leaves the real store as it was', async () => {
+test('init as a branch build migrates the real store, registers its own tool server and makes no copy', async () => {
   const home = join(box.workspace, '.jobduck')
   realStore(home, 'Acme')
-  const before = storeFiles(home)
   process.env[BINARY_NAME_ENV] = 'jobduck-feat-x'
   try {
     expect(await runInit({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', dryRun: true, out, hosts: ['claude'] })).toBe(0)
-    expect(lines.join('\n')).toContain(`copy .jobduck/${DB_FILE} to .jobduck/${COPIES_DIR}/feat-x.db`)
-    expect(existsSync(join(home, COPIES_DIR))).toBe(false)
+    expect(lines.join('\n')).not.toContain('copies')
     expect(await runInit({
       workspace: box.workspace, userHome: box.userHome, pathEnv: '', isTTY: false, yes: true, out, hosts: ['claude', 'codex', 'gemini'],
     })).toBe(0)
   } finally {
     delete process.env[BINARY_NAME_ENV]
   }
-  expect(probe(join(home, COPIES_DIR, 'feat-x.db'))).toEqual(['Acme'])
-  expect(storeFiles(home)).toEqual(before)
+  expect(probe(join(home, DB_FILE))).toEqual(['Acme'])
+  expect(existsSync(join(home, 'copies'))).toBe(false)
   const server = { command: 'jobduck-feat-x', args: ['mcp'], env: { JOBDUCK_HOME: home } }
   expect(JSON.parse(readFileSync(join(box.workspace, '.mcp.json'), 'utf8')).mcpServers).toEqual({ 'jobduck-feat-x': server })
   expect(JSON.parse(readFileSync(join(box.workspace, '.gemini', 'settings.json'), 'utf8')).mcpServers).toEqual({ 'jobduck-feat-x': server })

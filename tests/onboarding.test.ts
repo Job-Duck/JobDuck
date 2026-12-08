@@ -11,8 +11,8 @@ import { handleApi } from '../src/dashboard/api'
 import { createServer } from '../src/mcp/server'
 import { importsPath, markImported, readLedger, scanImports, sha256Of } from '../src/engine/onboarding/ledger'
 import { DASHBOARD_HINT, onboardingStatus, profileEmpty, serverInstructions, workspaceOf } from '../src/engine/onboarding/status'
-import { binaryIdentity } from '../src/engine/common/binary'
-import { COPIES_DIR, ensureHome } from '../src/engine/common/paths'
+import { BINARY_NAME_ENV } from '../src/engine/common/binary'
+import { ensureHome } from '../src/engine/common/paths'
 
 let box: Sandbox
 let inbox: string
@@ -318,22 +318,18 @@ describe('agent guidance', () => {
   })
 })
 
-describe('a store copy build keeps its own import ledger', () => {
-  const local = binaryIdentity('/bin/jobduck-local', {})
-  const stable = binaryIdentity('/bin/jobduck', {})
-
-  test('mark_imported from a copy build writes beside the copy and leaves imports.json unchanged', () => {
+describe('every build shares one import ledger', () => {
+  test.each(['jobduck-local', 'jobduck-feat-x'])('mark_imported from %s writes imports.json in the home, seen by jobduck', (name) => {
     put('inbox/resume.pdf', 'resume')
-    put('inbox/linkedin.pdf', 'linkedin')
-    markImported(box.home, box.workspace, ['inbox/linkedin.pdf'], new Date(), stable)
-    const realLedger = readFileSync(importsPath(box.home, stable), 'utf8')
-
-    markImported(box.home, box.workspace, ['inbox/resume.pdf'], new Date(), local)
-
-    expect(importsPath(box.home, local)).toBe(join(box.home, COPIES_DIR, 'local.imports.json'))
-    expect(readFileSync(importsPath(box.home, stable), 'utf8')).toBe(realLedger)
-    expect(paths(scanImports(box.home, box.workspace, stable).pending)).toEqual(['inbox/resume.pdf'])
-    expect(paths(scanImports(box.home, box.workspace, local).pending)).toEqual(['inbox/linkedin.pdf'])
-    expect(readLedger(box.home, local).map((entry) => entry.name)).toEqual(['resume.pdf'])
+    process.env[BINARY_NAME_ENV] = name
+    try {
+      markImported(box.home, box.workspace, ['inbox/resume.pdf'])
+    } finally {
+      delete process.env[BINARY_NAME_ENV]
+    }
+    expect(importsPath(box.home)).toBe(join(box.home, 'imports.json'))
+    expect(readLedger(box.home).map((entry) => entry.name)).toEqual(['resume.pdf'])
+    expect(scanImports(box.home, box.workspace).pending).toEqual([])
+    expect(existsSync(join(box.home, 'copies'))).toBe(false)
   })
 })

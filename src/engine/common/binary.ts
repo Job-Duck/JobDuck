@@ -41,4 +41,3 @@ export function binaryIdentity(execPath = process.execPath, env: NodeJS.ProcessE
   return identityOf(basename(execPath).replace(/\.exe$/i, '')) ?? identityOf(STABLE_BINARY)!
 }
 
-export const opensStoreCopy = (identity: BinaryIdentity): boolean => identity.kind === 'local' || identity.kind === 'branch'

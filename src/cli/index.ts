@@ -165,7 +165,7 @@ program
 
 program
   .command('uninstall')
-  .description('Remove this branch or local build: its binary, its tool-server entry and its store copy (never the real store)')
+  .description('Remove this branch or local build: its binary and its tool-server entry (never a store file)')
   .option(WORKSPACE_OPTION, 'Job Duck workspace whose host configs hold the tool-server entry', process.cwd())
   .action((opts: { workspace: string }) => {
     process.exitCode = runUninstall({ workspace: opts.workspace })

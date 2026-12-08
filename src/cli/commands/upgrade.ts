@@ -5,8 +5,7 @@ import {
   type BinaryIdentity, RELEASE_TARGETS, RESERVED_SUFFIXES, type ReleaseTarget, STABLE_BINARY, binaryIdentity, releaseAssetName,
 } from '../../engine/common/binary'
 import { HTTP_CLIENT_ERROR_MIN, HTTP_REDIRECT_MIN } from '../../engine/common/http-status'
-import { EXECUTABLE_FILE_MODE, PACKAGE_VERSION, discoverHome, storePath } from '../../engine/common/paths'
-import { dropStoreCopy } from '../../engine/common/store-copy'
+import { EXECUTABLE_FILE_MODE, PACKAGE_VERSION, discoverHome } from '../../engine/common/paths'
 import type { FetchLike } from '../../engine/common/fetch'
 import { type DashboardRecord, restartDashboard } from './dashboard'
 
@@ -32,7 +31,6 @@ export interface UpgradeOptions {
   binary?: BinaryIdentity
   platform?: NodeJS.Platform
   arch?: string
-  home?: string | null
   restartDashboard?: () => Promise<DashboardRecord | null>
   out?: (line: string) => void
   err?: (line: string) => void
@@ -347,13 +345,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<number> 
 
     swap(destination, bytes, platform)
     out(self ? `${newer ? 'upgraded' : 'downgraded'} ${installed} -> ${target}` : `installed ${binaryName} ${target} at ${destination}`)
-    if (manifest) {
-      writeManifest(dir, manifest)
-      const home = options.home === undefined ? discoverHome() : options.home
-      if (home && dropStoreCopy(storePath(home, binaryIdentity(join(dir, binaryName), {})))) {
-        out(`dropped the ${binaryName} store copy; its next open copies the real store again`)
-      }
-    }
+    if (manifest) writeManifest(dir, manifest)
     if (!self) return 0
     try {
       const restarted = await (options.restartDashboard ?? restartRunningDashboard)()

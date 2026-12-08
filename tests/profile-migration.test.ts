@@ -15,7 +15,7 @@ import { startDashboard } from '../src/dashboard/server'
 import { createServer } from '../src/mcp/server'
 import { onboardingStatus } from '../src/engine/onboarding/status'
 import { dbPath, ensureHome } from '../src/engine/common/paths'
-import { binaryIdentity } from '../src/engine/common/binary'
+import { BINARY_NAME_ENV } from '../src/engine/common/binary'
 
 const FIXTURE = join(import.meta.dir, 'fixtures', 'legacy-profile', LEGACY_PROFILE_FILE)
 
@@ -307,18 +307,18 @@ describe('the migration report', () => {
   })
 })
 
-describe('a build that opens a store copy', () => {
-  test('leaves profile.md unimported and unrenamed for the real store build, which still imports it', () => {
+describe('a branch or local build', () => {
+  test.each(['jobduck-feat-x', 'jobduck-local'])('%s imports profile.md into the real store like jobduck', (name) => {
     placeLegacy()
-    const legacy = readFileSync(legacyPath(), 'utf8')
-    expect(importLegacyProfile(db, box.home, binaryIdentity('/bin/jobduck-feat-x', {}))).toBeUndefined()
-    expect(readFileSync(legacyPath(), 'utf8')).toBe(legacy)
-    expect(existsSync(backupPath())).toBe(false)
-    expect(profileRowCount()).toBe(0)
-
-    const report = importLegacyProfile(db, box.home, binaryIdentity('/bin/jobduck', {}))!
-    expect(report.fields.length).toBeGreaterThan(0)
+    process.env[BINARY_NAME_ENV] = name
+    try {
+      const report = importLegacyProfile(db, box.home)!
+      expect(report.fields.length).toBeGreaterThan(0)
+    } finally {
+      delete process.env[BINARY_NAME_ENV]
+    }
     expect(existsSync(legacyPath())).toBe(false)
     expect(existsSync(backupPath())).toBe(true)
+    expect(profileRowCount()).toBeGreaterThan(0)
   })
 })
