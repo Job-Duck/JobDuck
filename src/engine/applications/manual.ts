@@ -8,8 +8,8 @@ export const MANUAL_STATUSES = ['saved', 'applied'] as const
 export type ManualStatus = (typeof MANUAL_STATUSES)[number]
 
 export interface ManualApplicationInput {
-  company: string
-  title: string
+  company?: string
+  title?: string
   url?: string
   status: ManualStatus
   appliedAt?: string
@@ -21,12 +21,6 @@ export class DuplicateApplicationError extends Error {
     super(`${url} already has a live application, #${applicationId}`)
     this.name = 'DuplicateApplicationError'
   }
-}
-
-function required(value: string, field: string): string {
-  const trimmed = value.trim()
-  if (trimmed === '') throw new Error(`${field} is required`)
-  return trimmed
 }
 
 function checkUrl(url: string | undefined): string | null {
@@ -46,11 +40,11 @@ function checkUrl(url: string | undefined): string | null {
 
 /**
  * Saves what the user typed as a posting with source manual, left unresolved for the agent to read later, and its
- * application. Nothing is fetched or parsed here.
+ * application. Nothing is fetched or parsed here; a company or title left out stays empty until resolve_posting fills it.
  */
 export function createManualApplication(db: Db, input: ManualApplicationInput): ApplicationWithPosting {
-  const company = required(input.company, 'company')
-  const title = required(input.title, 'title')
+  const company = input.company?.trim() ?? ''
+  const title = input.title?.trim() ?? ''
   const url = checkUrl(input.url)
   if (!(MANUAL_STATUSES as readonly string[]).includes(input.status)) {
     throw new Error(`status must be one of ${MANUAL_STATUSES.join(', ')}, got ${JSON.stringify(input.status)}`)

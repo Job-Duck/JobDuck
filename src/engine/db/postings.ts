@@ -66,8 +66,11 @@ function encode(field: PostingField, value: NonNullable<PostingFields[PostingFie
   return value as string | number
 }
 
+/** An empty string is no value: a posting added without a company or title stores '' until one is read. */
+const isUnset = (value: unknown): value is null | undefined | '' => value === null || value === undefined || (typeof value === 'string' && value.trim() === '')
+
 function decode(field: PostingField, value: unknown): PostingFields[PostingField] | undefined {
-  if (value === null || value === undefined) return undefined
+  if (isUnset(value)) return undefined
   if (JSON_FIELDS.includes(field)) {
     try {
       return JSON.parse(String(value)) as PostingFields[PostingField]
@@ -98,7 +101,7 @@ export function postingSources(posting: Posting): FieldSources {
   }
   const sources: FieldSources = {}
   for (const field of POSTING_FIELDS) {
-    if (posting[field] === null) continue
+    if (isUnset(posting[field])) continue
     const source = recorded[field]
     sources[field] = isFieldSource(source) ? source : ROW_SOURCE[posting.source]
   }
@@ -139,7 +142,7 @@ function merge(existing: Posting | undefined, input: PostingInput) {
 
   for (const field of POSTING_FIELDS) {
     const value = input[field]
-    if (value === null || value === undefined) continue
+    if (isUnset(value)) continue
     if ((PAY_FIELDS as readonly string[]).includes(field) && storedPay) continue
     if (!wins(field)) continue
     const current = existing?.[field]
@@ -170,6 +173,10 @@ function writePosting(db: Db, existing: Posting | undefined, input: PostingInput
   if (input.source_id != null) columns.source_id = input.source_id
   if (input.raw != null) columns.raw = input.raw
   if (input.resolved_at != null) columns.resolved_at = input.resolved_at
+  if (!existing) {
+    columns.title ??= ''
+    columns.company ??= ''
+  }
   const names = Object.keys(columns)
   const params = Object.values(columns)
   const row = existing

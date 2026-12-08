@@ -44,6 +44,10 @@ export function companySlug(company: string): string {
   return ascii.replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, COMPANY_SLUG_MAX_LENGTH).replace(/-+$/, '')
 }
 
+/** The folder an application's documents live in, named once from the company it had then; `application-<id>` when it had none. */
+export const applicationFolder = (company: string, applicationId: number) =>
+  `${APPLICATIONS_DIR}/${companySlug(company)}-${applicationId}`
+
 const isInside = (root: string, path: string) => {
   const rel = relative(root, path)
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
@@ -88,7 +92,7 @@ function folderFor(db: Db, workspace: string, applicationId: number, company: st
     resolveDocumentPath(workspace, existing.path)
     return existing.path.split('/').slice(0, -1).join('/')
   }
-  return `${APPLICATIONS_DIR}/${companySlug(company)}-${applicationId}`
+  return applicationFolder(company, applicationId)
 }
 
 export function attachJobDescription(db: Db, workspace: string, applicationId: number, bytes: Uint8Array): ApplicationDocumentView {

@@ -87,10 +87,22 @@ describe('createManualApplication', () => {
     expect(network).toEqual([])
   })
 
-  test('refuses a blank company or title, a URL that is not http(s), an unknown status and a bad date', () => {
+  test('saves an application with no company or title, both stored empty until read', () => {
+    const row = createManualApplication(db, { url: 'https://boards.example.com/acme/jobs/9', status: 'saved' })
+    expect(row).toMatchObject({ company: '', title: '' })
+    const blank = createManualApplication(db, { company: '  ', title: '', status: 'saved' })
+    expect(getPosting(db, blank.posting_id)).toMatchObject({ company: '', title: '', source: 'manual', resolved_at: null })
+  })
+
+  test('a URL search already saved keeps its company and title when the user adds it without them', () => {
+    const known = upsertPosting(db, { source: 'freehire', url: 'https://acme.example.com/jobs/7', title: 'Engineer', company: 'Acme' })
+    const row = createManualApplication(db, { url: 'https://acme.example.com/jobs/7', status: 'saved' })
+    expect(row.posting_id).toBe(known.id)
+    expect(row).toMatchObject({ company: 'Acme', title: 'Engineer' })
+  })
+
+  test('refuses a URL that is not http(s), an unknown status and a bad date', () => {
     const base = { company: 'Acme', title: 'Engineer', status: 'saved' as const }
-    expect(() => createManualApplication(db, { ...base, company: '  ' })).toThrow('company is required')
-    expect(() => createManualApplication(db, { ...base, title: '' })).toThrow('title is required')
     expect(() => createManualApplication(db, { ...base, url: 'ftp://acme.example.com/jobs/1' })).toThrow('http or https')
     expect(() => createManualApplication(db, { ...base, url: 'not a url' })).toThrow('http or https')
     expect(() => createManualApplication(db, { ...base, status: 'offered' as never })).toThrow('status must be one of saved, applied')
@@ -238,6 +250,13 @@ describe('postings to read', () => {
     expect(text).toContain('resolve_posting')
   })
 
+  test('a posting with no company or title yet is named as not read in the instructions, never blank', () => {
+    const row = createManualApplication(db, { url: 'https://boards.example.com/acme/jobs/3', status: 'saved' })
+    const text = serverInstructions(onboardingStatus(db, box.home, box.workspace))!
+    expect(text).toContain(`#${row.id} company and title not read yet (https://boards.example.com/acme/jobs/3)`)
+    expect(text).not.toContain(`#${row.id} ,`)
+  })
+
   test('no postings to read add no instructions to a filled profile', () => {
     const status = onboardingStatus(db, box.home, box.workspace)
     expect(status.postings_to_read).toEqual([])
@@ -313,6 +332,42 @@ describe('MCP', () => {
     const resolved = await mcp.data('resolve_posting', { application_id: row.id })
     expect(resolved.resolution).toMatchObject({ fetched: [], next: 'agent_fill' })
     expect(fetchCalls).toEqual([])
+    await mcp.close()
+  })
+
+  const DESCRIPTION = 'Data Engineer at Acme. Location: Toronto, ON, Canada. This is a fully remote role. The salary range '
+    + 'for this position is CA$110,000 - CA$135,000 per year. Acme builds data tools for example.com customers.'
+  const identity = [
+    { field: 'title', value: 'Data Engineer', quote: 'Data Engineer at Acme' },
+    { field: 'company', value: 'Acme', quote: 'Data Engineer at Acme' },
+  ]
+
+  test('resolve_posting lists an empty company and title as missing, then fills them from quoted fields', async () => {
+    const row = createManualApplication(db, { status: 'saved' })
+    attachJobDescription(db, box.workspace, row.id, pdf())
+    const mcp = await connect()
+    const first = await mcp.data('resolve_posting', { application_id: row.id, text: DESCRIPTION })
+    expect(first.resolution).toMatchObject({ next: 'agent_fill' })
+    expect(first.resolution.missing).toEqual(expect.arrayContaining(['title', 'company']))
+    expect(getApplicationWithPosting(db, row.id)).toMatchObject({ company: '', title: '' })
+
+    const second = await mcp.data('resolve_posting', { application_id: row.id, text: DESCRIPTION, fields: identity })
+    expect(second.resolution.missing).not.toContain('title')
+    expect(second.resolution.missing).not.toContain('company')
+    expect(second.resolution.rejected).toEqual([])
+    expect(getApplicationWithPosting(db, row.id)).toMatchObject({ company: 'Acme', title: 'Data Engineer' })
+    expect(fetchCalls).toEqual([])
+    await mcp.close()
+  })
+
+  test('resolve_posting never replaces a company or title already set', async () => {
+    const row = createManualApplication(db, { company: 'Globex', title: 'Analyst', status: 'saved' })
+    const mcp = await connect()
+    const resolved = await mcp.data('resolve_posting', { application_id: row.id, text: DESCRIPTION, fields: identity })
+    expect((resolved.resolution.rejected as { reason: string }[]).map((item) => item.reason))
+      .toEqual(['title is already set by an earlier layer', 'company is already set by an earlier layer'])
+    expect(resolved.resolution.missing).not.toContain('title')
+    expect(getApplicationWithPosting(db, row.id)).toMatchObject({ company: 'Globex', title: 'Analyst' })
     await mcp.close()
   })
 })

@@ -53,7 +53,8 @@ export function onboardingStatus(db: Db, home: string, workspace: string): Onboa
 
 const postingLabel = (posting: PostingToRead) => {
   const where = [posting.job_description_path, posting.url].filter((value) => value !== null).join(' or ')
-  return `#${posting.application_id} ${posting.company}, ${posting.title}${where === '' ? '' : ` (${where})`}`
+  const name = [posting.company, posting.title].filter((value) => value !== '').join(', ') || 'company and title not read yet'
+  return `#${posting.application_id} ${name}${where === '' ? '' : ` (${where})`}`
 }
 
 function readingInstructions(postings: PostingToRead[]): string | undefined {
@@ -62,7 +63,7 @@ function readingInstructions(postings: PostingToRead[]): string | undefined {
     `Job Duck: the user added ${postings.length === 1 ? 'an application' : `${postings.length} applications`} in the dashboard`,
     `whose posting no agent has read yet: ${postings.map(postingLabel).join('; ')}.`,
     'Read each job description PDF with your file tools, or open its URL in your browser, then call resolve_posting with',
-    'its application_id and the text you read.',
+    'its application_id and the text you read, proposing an empty company or title as fields with their quote.',
   ].join(' ')
 }
 

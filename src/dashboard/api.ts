@@ -2,8 +2,8 @@ import { chmodSync, existsSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, extname, join, resolve } from 'node:path'
 import { z } from 'zod'
 import {
-  APPLICATIONS_DIR, DocumentPathError, DocumentRejectedError, JOB_DESCRIPTION_FILE, JOB_DESCRIPTION_MAX_BYTES, applicationDocuments, attachJobDescription,
-  companySlug, resolveDocumentPath,
+  DocumentPathError, DocumentRejectedError, JOB_DESCRIPTION_FILE, JOB_DESCRIPTION_MAX_BYTES, applicationDocuments, applicationFolder,
+  attachJobDescription, resolveDocumentPath,
 } from '../engine/applications/documents'
 import { DuplicateApplicationError, MANUAL_STATUSES, createManualApplication } from '../engine/applications/manual'
 import { listApplicationDocuments } from '../engine/db/application-documents'
@@ -217,8 +217,8 @@ export const BODY_LIMITS: Record<string, number> = {
 }
 
 const createApplicationSchema = z.object({
-  company: z.string().max(OVERRIDE_MAX_LENGTH),
-  title: z.string().max(OVERRIDE_MAX_LENGTH),
+  company: z.string().max(OVERRIDE_MAX_LENGTH).nullable().optional(),
+  title: z.string().max(OVERRIDE_MAX_LENGTH).nullable().optional(),
   url: z.string().max(URL_MAX_LENGTH).nullable().optional(),
   pdf: z.object({ name: z.string().max(INBOX_MAX_NAME_BYTES), base64 }).strict().nullable().optional(),
   status: z.enum(MANUAL_STATUSES).default('applied'),
@@ -465,7 +465,7 @@ const withDocuments = (ctx: ApiContext, row: ApplicationWithPosting) =>
   ({ ...row, documents: applicationDocuments(ctx.db, workspaceFor(ctx), row.id) })
 
 function attachUndoable(workspace: string, db: Db, application: ApplicationWithPosting, bytes: Uint8Array) {
-  const folder = resolve(workspace, APPLICATIONS_DIR, `${companySlug(application.company)}-${application.id}`)
+  const folder = resolve(workspace, ...applicationFolder(application.company, application.id).split('/'))
   const folderExisted = existsSync(folder)
   try {
     return attachJobDescription(db, workspace, application.id, bytes)
@@ -497,7 +497,7 @@ function createApplicationFromDashboard(ctx: ApiContext, body: unknown) {
   const workspace = workspaceFor(ctx)
   return transaction(ctx.db, () => {
     const application = creating(() => createManualApplication(ctx.db, {
-      company: input.company, title: input.title, url, status: input.status,
+      company: input.company ?? undefined, title: input.title ?? undefined, url, status: input.status,
       appliedAt: input.applied_at ?? undefined, note: input.note ?? undefined,
     }))
     if (bytes) attachUndoable(workspace, ctx.db, application, bytes)

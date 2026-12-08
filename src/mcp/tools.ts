@@ -224,9 +224,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'profile_migration: set once, right after the old markdown profile was imported into the database; tell the user '
       + 'which fields came across and which sections were kept as verbatim text, and ask them to review the profile. '
       + 'postings_to_read: applications the user added in the dashboard whose posting no agent has read yet, each with '
-      + 'application_id, company, title, url (null when none) and job_description_path (absolute, null when none); read '
-      + 'the PDF with your file tools or open the URL in your browser, then call resolve_posting with the application_id '
-      + 'and the text.',
+      + 'application_id, company and title (empty until read), url (null when none) and job_description_path (absolute, '
+      + 'null when none); read the PDF with your file tools or open the URL in your browser, then call resolve_posting '
+      + 'with the application_id, the text, and fields proposals for an empty company or title.',
   }, () => run(() => {
     const status = onboardingStatus(db, home, workspace)
     takeProfileMigrationReport(db)
@@ -425,7 +425,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'and/or fields: [{ field, value, quote }] proposals whose quote is copied verbatim from the posting text (after '
       + 'next agent_fill). Fields already set are never replaced; a proposal without its quote in the text is rejected. '
       + 'A posting the user added without a URL is reached by application_id only, and Job Duck fetches nothing for it: '
-      + 'pass the text of its job description PDF. Returns { resolution, posting }.',
+      + 'pass the text of its job description PDF. A posting the user added in the dashboard may have an empty title '
+      + 'and company: they are then listed in resolution.missing, and you fill them as fields proposals with their quote; '
+      + 'a title or company already set is never replaced. Returns { resolution, posting }.',
     inputSchema: z.object({
       url: z.string().optional(),
       application_id: Id.optional(),

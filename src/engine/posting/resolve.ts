@@ -6,7 +6,7 @@ import { atsEndpoint } from './ats'
 import { type AgentProposal, acceptAgentFields, type RejectedProposal } from './evidence'
 import { FetchRefused, JSON_ACCEPT, PAGE_ACCEPT, type SafeFetchDeps, type SafeResponse, safeFetch } from './fetch'
 import {
-  type CoreField, type FieldSource, type FieldSources, fillFields, missingCore, type PostingFields,
+  type CoreField, type FieldSource, type FieldSources, fillFields, missingCore, missingIdentity, type PostingFields,
 } from './fields'
 import { freehireFields } from './freehire'
 import { type PageRead, pageRead } from './html'
@@ -81,6 +81,7 @@ export async function resolvePosting(input: ResolveInput, deps: ResolveDeps = {}
     apply(page.fields, 'page')
     parseText(page.text, !wall)
   }
+  const unread = () => missingCore(fields).length > 0 || missingIdentity(fields).length > 0
   const attempt = async (url: string, accept: string): Promise<SafeResponse | undefined> => {
     if (fetched.length >= MAX_FETCHES) return undefined
     fetched.push(url)
@@ -112,7 +113,7 @@ export async function resolvePosting(input: ResolveInput, deps: ResolveDeps = {}
       parseText(input.text, !wall)
     }
     if (!input.html && !input.text) blocked = true
-  } else if (input.url !== null && missingCore(fields).length > 0) {
+  } else if (input.url !== null && unread()) {
     const endpoint = atsEndpoint(input.url)
     let atsRead = false
     if (endpoint) {
@@ -124,7 +125,7 @@ export async function resolvePosting(input: ResolveInput, deps: ResolveDeps = {}
         parseText(read.text)
       }
     }
-    if (!atsRead && missingCore(fields).length > 0) {
+    if (!atsRead && unread()) {
       const response = await attempt(input.url, PAGE_ACCEPT)
       if (response && isGoneStatus(response.status)) gone = true
       else if (!response || isBlockedStatus(response.status)) blocked = true

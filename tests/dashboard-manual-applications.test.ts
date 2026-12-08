@@ -110,9 +110,27 @@ test('POST /api/applications refuses with 400 a file that is not a PDF and leave
   expect(existsSync(join(box.workspace, 'applications')) ? readdirSync(join(box.workspace, 'applications')) : []).toEqual([])
 })
 
-test('POST /api/applications refuses with 400 a missing company or title', async () => {
-  expect((await create({ company: ' ', url: 'https://jobs.example.com/4' })).res.status).toBe(400)
-  expect((await post('/api/applications', { company: 'Acme', url: 'https://jobs.example.com/4' })).res.status).toBe(400)
+test('POST /api/applications creates an application from only a URL, with no company or title, left empty for the agent', async () => {
+  const { res, body } = await post('/api/applications', { url: 'https://boards.example.com/acme/jobs/4' })
+  expect(res.status).toBe(200)
+  const detail = (await get(`/api/applications/${body.id}`)).body
+  expect(detail.application).toMatchObject({ company: '', title: '', url: 'https://boards.example.com/acme/jobs/4', documents: [] })
+  expect(db.prepare('SELECT company, title, resolved_at FROM postings').get()).toEqual({ company: '', title: '', resolved_at: null })
+})
+
+test('POST /api/applications with only a PDF and no company puts it in applications/application-<id>/', async () => {
+  const { res, body } = await post('/api/applications', { pdf: pdf() })
+  expect(res.status).toBe(200)
+  const folder = `application-${body.id}`
+  expect(readdirSync(join(box.workspace, 'applications'))).toEqual([folder])
+  expect(body.application.documents[0].path).toBe(`applications/${folder}/job-description.pdf`)
+  expect(existsSync(join(box.workspace, 'applications', folder, 'job-description.pdf'))).toBe(true)
+})
+
+test('POST /api/applications with no company or title still refuses a body with neither URL nor PDF', async () => {
+  const { res, body } = await post('/api/applications', { status: 'saved' })
+  expect(res.status).toBe(400)
+  expect(body.error).toContain(URL_OR_PDF_REQUIRED)
   expect(applicationCount()).toBe(0)
 })
 
