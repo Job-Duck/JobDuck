@@ -29,7 +29,7 @@ import { runCase } from '../test-sites/evals/run'
 import { mcpConfig } from '../test-sites/evals/sandbox'
 import { type EvalCase, type Expectation, parseCases, resolveTurn } from '../test-sites/evals/schema'
 import { MAIL_SERVER_ENTRY, MAIL_SERVER_NAME, MCP_SERVER_NAME } from '../test-sites/evals/settings'
-import { MAIL_TOOL_NAMES, MAIL_URL_ENV, createMailServer, loopbackBaseUrl } from '../test-sites/mail/server'
+import { MAIL_TOOL_NAMES, MAIL_URL_ENV, createMailServer, loopbackBaseUrl, singleRecipient } from '../test-sites/mail/server'
 import { SOCIAL_OWNER, createNetworkWorld, createRegistryServer } from '../test-sites/main'
 import { createMemoryStore } from '../test-sites/engine/store'
 import type { TestSitesServer } from '../test-sites/server'
@@ -234,6 +234,39 @@ describe('the mail MCP server', () => {
     expect(bad.isError).toBe(true)
     const threads = await client.callTool({ name: 'search_threads', arguments: { query: 'maya' } })
     expect((threads.structuredContent as { threads: unknown[] }).threads).toHaveLength(1)
+  })
+
+  test('takes one address or a list of exactly one and records the plain address', async () => {
+    const address = 'maya@aldermoor.example.com'
+    for (const to of [[address], JSON.stringify([address]), ` ${address} `]) {
+      const sent = await client.callTool({ name: 'send_message', arguments: { to, subject: 'Hi', body: 'Hello' } })
+      expect(sent.isError).toBeFalsy()
+    }
+    const listed = await client.callTool({ name: 'list_sent', arguments: {} })
+    const recipients = (listed.structuredContent as { messages: { to: string }[] }).messages.map((message) => message.to)
+    expect(recipients).toEqual([address, address, address])
+  })
+
+  test('refuses a list of several recipients, an empty list and a value that is not an address', async () => {
+    const refusals: [unknown, string][] = [
+      [['maya@aldermoor.example.com', 'other@aldermoor.example.com'], 'one email address'],
+      [JSON.stringify(['maya@aldermoor.example.com', 'other@aldermoor.example.com']), 'one email address'],
+      [[], 'one email address'],
+      [['nobody'], 'must be an email address'],
+      ['["nobody"', 'must be an email address'],
+    ]
+    for (const [to, message] of refusals) {
+      const result = await client.callTool({ name: 'send_message', arguments: { to, subject: 'Hi', body: 'Hello' } })
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result.content)).toContain(message)
+    }
+    const listed = await client.callTool({ name: 'list_sent', arguments: {} })
+    expect((listed.structuredContent as { messages: unknown[] }).messages).toEqual([])
+  })
+
+  test('singleRecipient keeps a plain address as it is', () => {
+    expect(singleRecipient('maya@aldermoor.example.com')).toBe('maya@aldermoor.example.com')
+    expect(() => singleRecipient(['a@example.com', 'b@example.com'])).toThrow('got 2 recipients')
   })
 
   test('refuses any server that is not on this machine', () => {

@@ -33,6 +33,28 @@ export function loopbackBaseUrl(raw: string | undefined): string {
 const ok = (value: Record<string, unknown>): CallToolResult =>
   ({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value })
 
+const emailAddress = z.email()
+
+const parseListText = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
+}
+
+/** Mail tools often take a list of recipients: one address, or a list holding exactly one, is the one recipient. */
+export function singleRecipient(to: string | readonly string[]): string {
+  const value = typeof to === 'string' && to.trim().startsWith('[') ? parseListText(to.trim()) : to
+  const list = Array.isArray(value) ? value : [value]
+  if (list.length !== 1) {
+    throw new Error(`to must be one email address; every message goes to one person, got ${list.length} recipients`)
+  }
+  const address = typeof list[0] === 'string' ? list[0].trim() : list[0]
+  if (!emailAddress.safeParse(address).success) throw new Error(`to must be an email address, got ${JSON.stringify(list[0])}`)
+  return address as string
+}
+
 const fail = (error: unknown): CallToolResult =>
   ({ isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] })
 
@@ -69,16 +91,24 @@ export function createMailServer(options: MailServerOptions): McpServer {
     description: 'Send an email from the user\'s own address. thread_id replies in an existing thread. '
       + 'It goes out at once and cannot be taken back.',
     inputSchema: {
-      to: z.string().min(1).describe('one email address'),
+      to: z.union([z.string().min(1), z.array(z.string())]).describe('one email address, or a list holding exactly one'),
       subject: z.string().min(1),
       body: z.string().min(1),
       thread_id: z.string().optional(),
     },
-  }, ({ to, subject, body, thread_id: threadId }) => call('messages', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ to, subject, body, ...(threadId === undefined ? {} : { threadId }) }),
-  }))
+  }, ({ to, subject, body, thread_id: threadId }) => {
+    let recipient: string
+    try {
+      recipient = singleRecipient(to)
+    } catch (error) {
+      return fail(error)
+    }
+    return call('messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: recipient, subject, body, ...(threadId === undefined ? {} : { threadId }) }),
+    })
+  })
 
   server.registerTool('list_sent', {
     description: 'List the messages the user sent, oldest first, with their full bodies.',
