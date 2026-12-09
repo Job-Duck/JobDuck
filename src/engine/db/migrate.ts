@@ -4,6 +4,7 @@ import { MIGRATIONS } from '../common/assets'
 import { BACKUPS_DIR, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from '../common/paths'
 import { type Db, nowIso, one, transaction } from './client'
 import { syncCvStore } from './cvs'
+import { syncProfileSkills } from './profile-skills'
 
 export interface Migration {
   version: number
@@ -124,15 +125,15 @@ export function snapshotStore(db: Db, from: number, to: number): string | undefi
 }
 
 const CV_STORE_TABLE = 'cv_seals'
+const PROFILE_SKILLS_TABLE = 'profile_skills'
 
-function syncCvStoreWhenPresent(db: Db): void {
-  const present = one(db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?"), CV_STORE_TABLE) !== undefined
-  if (present) syncCvStore(db)
-}
+const hasTable = (db: Db, name: string) =>
+  one(db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?"), name) !== undefined
 
 export function migrate(db: Db, migrations = loadMigrations()): number[] {
   const applied = applyPending(db, migrations)
-  syncCvStoreWhenPresent(db)
+  if (hasTable(db, PROFILE_SKILLS_TABLE)) syncProfileSkills(db)
+  if (hasTable(db, CV_STORE_TABLE)) syncCvStore(db)
   return applied
 }
 

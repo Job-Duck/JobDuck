@@ -22,7 +22,7 @@ export const VENDOR_FOLDERS = readdirSync(new URL(`./${ADAPTERS}`, import.meta.u
   .filter((entry) => entry.isDirectory() && !SHARED_ADAPTER_FOLDERS.has(entry.name))
   .map((entry) => `${ADAPTERS}/${entry.name}`);
 
-export const WEB_SCHEMA_IMPORTS = ["src/engine/profile/profile-fields", "src/engine/posting/fields", "src/engine/permissions/modes", "src/engine/cv/resume"];
+export const WEB_SCHEMA_IMPORTS = ["src/engine/profile/profile-fields", "src/engine/posting/fields", "src/engine/permissions/modes", "src/engine/cv/resume", "src/engine/profile/profile-skill-schema"];
 
 /** @type {{ part: string, folder: string, forbidden: string[], allowed?: string[] }[]} */
 export const IMPORT_BOUNDARIES = [

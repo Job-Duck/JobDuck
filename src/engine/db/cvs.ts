@@ -4,6 +4,7 @@ import { type Db, nowIso, one, transaction } from './client'
 import { getPosting } from './postings'
 import { getBlockVersion, latestBlockVersion } from './profile-block-versions'
 import { ensureBlockVersions, readProfile } from './profile-store'
+import { getSkillRevision } from './profile-skills'
 
 export const CV_KINDS = ['original', 'tailored', 'backfilled'] as const
 export type CvKind = (typeof CV_KINDS)[number]
@@ -28,14 +29,15 @@ export interface CvSummary extends Cv {
   part_count: number
 }
 
-/** A part as a caller names it: a block at a version (the latest when omitted), or a fact revision. */
-export type CvPartRef = { block: ProfileBlock; version?: number } | { fact_revision_id: number }
+/** A part as a caller names it: a block at a version (the latest when omitted), a fact revision or a skill revision. */
+export type CvPartRef = { block: ProfileBlock; version?: number } | { fact_revision_id: number } | { skill_revision_id: number }
 
 export interface CvPart {
   position: number
   block: ProfileBlock
   block_version: number | null
   fact_revision_id: number | null
+  skill_revision_id: number | null
 }
 
 export type CvPartView = CvPart & ResolvedPart
@@ -72,6 +74,7 @@ interface FactRevisionRow extends FactText {
 }
 
 const BULLET_BLOCK = 'experience' satisfies ProfileBlock
+const SKILL_BLOCK = 'skills' satisfies ProfileBlock
 
 export function getCv(db: Db, id: number): Cv | undefined {
   return one<Cv>(db.prepare('SELECT * FROM cvs WHERE id = ?'), id)
@@ -83,7 +86,7 @@ export function listCvs(db: Db): CvSummary[] {
 }
 
 export function listCvParts(db: Db, cvId: number): CvPart[] {
-  return db.prepare(`SELECT position, block, block_version, fact_revision_id FROM cv_parts
+  return db.prepare(`SELECT position, block, block_version, fact_revision_id, skill_revision_id FROM cv_parts
       WHERE cv_id = ? ORDER BY position`).all(cvId) as CvPart[]
 }
 
@@ -92,6 +95,12 @@ const getFactRevision = (db: Db, id: number) =>
       FROM profile_fact_revisions WHERE id = ?`), id)
 
 function resolvePart(db: Db, part: CvPart): CvPartView {
+  if (part.skill_revision_id !== null) {
+    const revision = getSkillRevision(db, part.skill_revision_id)
+    if (!revision) throw new Error(`skill revision ${part.skill_revision_id} not found`)
+    const { name, category, level } = revision
+    return { ...part, block: SKILL_BLOCK, skill: { name, category, level } } as CvPartView
+  }
   if (part.fact_revision_id !== null) {
     const revision = getFactRevision(db, part.fact_revision_id)
     if (!revision) throw new Error(`fact revision ${part.fact_revision_id} not found`)
@@ -112,9 +121,17 @@ export function getCvDetail(db: Db, id: number): CvDetail | undefined {
 
 function toStoredPart(db: Db, ref: CvPartRef, index: number): Omit<CvPart, 'position'> {
   const label = `parts[${index}]`
+  if ('skill_revision_id' in ref) {
+    const revision = getSkillRevision(db, ref.skill_revision_id)
+    if (!revision) throw new Error(`${label}: skill revision ${ref.skill_revision_id} not found`)
+    if (revision.status !== 'accepted') {
+      throw new Error(`${label}: skill ${revision.skill_id} (${revision.name}) is ${revision.status}; only accepted skills go on a CV`)
+    }
+    return { block: SKILL_BLOCK, block_version: null, fact_revision_id: null, skill_revision_id: ref.skill_revision_id }
+  }
   if ('fact_revision_id' in ref) {
     if (!getFactRevision(db, ref.fact_revision_id)) throw new Error(`${label}: fact revision ${ref.fact_revision_id} not found`)
-    return { block: BULLET_BLOCK, block_version: null, fact_revision_id: ref.fact_revision_id }
+    return { block: BULLET_BLOCK, block_version: null, fact_revision_id: ref.fact_revision_id, skill_revision_id: null }
   }
   if (!(PROFILE_BLOCKS as readonly string[]).includes(ref.block)) {
     throw new Error(`${label}: block must be one of ${PROFILE_BLOCKS.join(', ')}, got ${JSON.stringify(ref.block)}`)
@@ -125,11 +142,14 @@ function toStoredPart(db: Db, ref: CvPartRef, index: number): Omit<CvPart, 'posi
       ? `${label}: the ${ref.block} block has no saved version yet; fill it in the profile first`
       : `${label}: ${ref.block} version ${ref.version} not found`)
   }
-  return { block: ref.block, block_version: version.version, fact_revision_id: null }
+  return { block: ref.block, block_version: version.version, fact_revision_id: null, skill_revision_id: null }
 }
 
-const partKey = (part: Omit<CvPart, 'position'>) =>
-  part.fact_revision_id === null ? `${part.block}@${part.block_version}` : `fact#${part.fact_revision_id}`
+function partKey(part: Omit<CvPart, 'position'>): string {
+  if (part.skill_revision_id !== null) return `skill#${part.skill_revision_id}`
+  if (part.fact_revision_id !== null) return `fact#${part.fact_revision_id}`
+  return `${part.block}@${part.block_version}`
+}
 
 function findSameCv(db: Db, parts: Omit<CvPart, 'position'>[], fileSha256: string | null): Cv | undefined {
   const wanted = parts.map(partKey).join(',')
@@ -140,14 +160,15 @@ function findSameCv(db: Db, parts: Omit<CvPart, 'position'>[], fileSha256: strin
 }
 
 function writeParts(db: Db, cvId: number, parts: Omit<CvPart, 'position'>[]): void {
-  const insert = db.prepare(`INSERT INTO cv_parts (cv_id, position, block, block_version, fact_revision_id)
-      VALUES (?, ?, ?, ?, ?)`)
-  parts.forEach((part, index) => insert.run(cvId, index + 1, part.block, part.block_version, part.fact_revision_id))
+  const insert = db.prepare(`INSERT INTO cv_parts (cv_id, position, block, block_version, fact_revision_id, skill_revision_id)
+      VALUES (?, ?, ?, ?, ?, ?)`)
+  parts.forEach((part, index) => insert.run(cvId, index + 1, part.block, part.block_version, part.fact_revision_id,
+    part.skill_revision_id))
   db.prepare('INSERT INTO cv_seals (cv_id, sealed_at) VALUES (?, ?)').run(cvId, nowIso())
 }
 
 /**
- * Saves a CV as ordered references to block versions and fact revisions, sealed in the same transaction so its parts
+ * Saves a CV as ordered references to block versions, fact revisions and accepted skill revisions, sealed in the same transaction so its parts
  * never change. The same parts with the same file reuse the CV already saved.
  */
 export function createCv(db: Db, input: CreateCvInput): CreatedCv {

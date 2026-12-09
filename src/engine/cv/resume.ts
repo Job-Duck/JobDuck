@@ -1,6 +1,7 @@
 import type {
   BlockContents, ContactBlock, EducationRecord, ExperienceRole, ProfileBlock,
 } from '../profile/profile-blocks'
+import type { SkillCategory, SkillLevel } from '../profile/profile-skill-schema'
 
 export const RESUME_SCHEMA_VERSION = '1.0'
 
@@ -94,10 +95,22 @@ export interface FactPart {
   fact_revision_id: number
   fact: FactText
 }
+export interface SkillText {
+  name: string
+  category: SkillCategory
+  level: SkillLevel | null
+}
+export interface SkillPart {
+  block: 'skills'
+  skill_revision_id: number
+  skill: SkillText
+}
 /** A CV part with the content it references, in the CV's order. */
-export type ResolvedPart = BlockPart | FactPart
+export type ResolvedPart = BlockPart | FactPart | SkillPart
 
 const isFactPart = (part: ResolvedPart): part is FactPart => 'fact' in part
+const isSkillPart = (part: ResolvedPart): part is SkillPart => 'skill' in part
+const isBlockPart = (part: ResolvedPart): part is BlockPart => !isFactPart(part) && !isSkillPart(part)
 
 const EMPTY_CONTACT: ContactBlock = {
   name: '', middle_name: '', email: '', phone: '', location: '', links: { linkedin: '', github: '', portfolio: '' },
@@ -119,7 +132,7 @@ export function factBullet(fact: FactText): string {
 }
 
 function header(parts: ResolvedPart[]): ResumeHeader {
-  const blocks = parts.filter((part): part is BlockPart => !isFactPart(part))
+  const blocks = parts.filter(isBlockPart)
   const contact = blocks.find((part) => part.block === 'contact')?.content as ContactBlock | undefined ?? EMPTY_CONTACT
   const summary = blocks.find((part) => part.block === 'summary')?.content as BlockContents['summary'] | undefined
   const roles = blocks.find((part) => part.block === 'experience')?.content as BlockContents['experience'] | undefined
@@ -185,13 +198,25 @@ const skillsSection = ({ skills }: BlockContents['skills']): Section => ({
   type: 'skills', category: 'Skills', groups: [{ label: 'Skills', items: skills.join(', ') }],
 })
 
+function pickedSkillsSection(skills: SkillText[]): Section {
+  const byCategory = new Map<string, string[]>()
+  for (const skill of skills) byCategory.set(skill.category, [...byCategory.get(skill.category) ?? [], skill.name])
+  return {
+    type: 'skills',
+    category: 'Skills',
+    groups: [...byCategory].map(([label, names]) => ({ label, items: names.join(', ') })),
+  }
+}
+
 /**
  * Builds the ResumeJSON of a CV from its parts: contact and summary make the header; experience, education and skills
  * become sections in the order their first part appears. Bullets sit under the experience role of the fact's company,
- * and facts with no company under projects. The same parts always build the same ResumeJSON.
+ * and facts with no company under projects. Skill parts, when there are any, make the skills section grouped by
+ * category in part order, in place of the skills block. The same parts always build the same ResumeJSON.
  */
 export function buildResume(parts: ResolvedPart[]): ResumeJSON {
   const facts = parts.filter(isFactPart).map((part) => part.fact)
+  const pickedSkills = parts.filter(isSkillPart).map((part) => part.skill)
   const companyFacts = facts.filter((fact) => fact.company !== null)
   const projectFacts = facts.filter((fact) => fact.company === null)
   const roles = parts.find((part): part is Extract<BlockPart, { block: 'experience' }> =>
@@ -204,6 +229,10 @@ export function buildResume(parts: ResolvedPart[]): ResumeJSON {
     sections.push(section())
   }
   for (const part of parts) {
+    if (isSkillPart(part)) {
+      place('skills', () => pickedSkillsSection(pickedSkills))
+      continue
+    }
     if (isFactPart(part)) {
       if (part.fact.company === null) place('projects', () => projectsSection(projectFacts))
       else place('experience', () => experienceSection(roles, companyFacts))
@@ -211,7 +240,9 @@ export function buildResume(parts: ResolvedPart[]): ResumeJSON {
     }
     if (part.block === 'experience') place('experience', () => experienceSection(roles, companyFacts))
     else if (part.block === 'education') place('education', () => educationSection(part.content))
-    else if (part.block === 'skills') place('skills', () => skillsSection(part.content))
+    else if (part.block === 'skills') {
+      place('skills', () => (pickedSkills.length > 0 ? pickedSkillsSection(pickedSkills) : skillsSection(part.content)))
+    }
   }
   return { schema_version: RESUME_SCHEMA_VERSION, header: header(parts), sections }
 }

@@ -127,8 +127,8 @@ describe('cli/', () => {
 })
 
 describe('web/', () => {
-  test('names exactly the four engine schema files it may import', () => {
-    expect([...WEB_SCHEMA_IMPORTS].sort()).toEqual(['src/engine/cv/resume', 'src/engine/permissions/modes', 'src/engine/posting/fields', 'src/engine/profile/profile-fields'])
+  test('names exactly the five engine schema files it may import', () => {
+    expect([...WEB_SCHEMA_IMPORTS].sort()).toEqual(['src/engine/cv/resume', 'src/engine/permissions/modes', 'src/engine/posting/fields', 'src/engine/profile/profile-fields', 'src/engine/profile/profile-skill-schema'])
   })
   for (const schema of WEB_SCHEMA_IMPORTS) {
     test(`allows ${schema}`, () => expectAllowed('web/src/lib/sample.ts', `../../../${schema}`))

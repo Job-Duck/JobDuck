@@ -39,6 +39,10 @@ import { permissionsPath } from '../engine/common/paths'
 import { type LookupLike, MAX_BODY_BYTES } from '../engine/posting/fetch'
 import { htmlToText } from '../engine/posting/html'
 import { CV_KINDS, createCv, getCvDetail } from '../engine/db/cvs'
+import {
+  listSkills, MAX_SKILL_NAME_LENGTH, MAX_SKILLS_PER_PROPOSAL, MAX_TARGET_TITLE_LENGTH, proposeSkills, updateSkill,
+} from '../engine/db/profile-skills'
+import { SKILL_CATEGORIES, SKILL_LEVELS, SKILL_STATUSES } from '../engine/profile/profile-skill-schema'
 import { workspaceCvFile } from '../engine/cv/file'
 import { cvSummary, cvView, listCvSummaries } from '../engine/cv/view'
 import { PROFILE_BLOCKS } from '../engine/profile/profile-blocks'
@@ -59,6 +63,7 @@ export const TOOL_NAMES = [
   'record_interview', 'update_interview', 'delete_interview',
   'list_follow_ups_due', 'record_follow_up', 'set_follow_up_wait',
   'list_profile_facts', 'save_profile_facts', 'update_profile_fact', 'delete_profile_fact',
+  'list_profile_skills', 'propose_skills', 'update_profile_skill',
   'create_cv', 'get_cv', 'list_cvs',
   'get_onboarding_status', 'mark_imported',
 ] as const
@@ -71,6 +76,8 @@ export const MAX_MARK_FILES = 50
 
 export const TRACK_DISABLED = 'track module is disabled in permissions.toml; run the setup skill'
 export const CV_DISABLED = 'cv module is disabled in permissions.toml; run the setup skill'
+export const AUGMENT_SKILLS_DISABLED = '[cv] augment_skills is off in permissions.toml; turn it on in the dashboard '
+  + 'settings (CV Tailoring) to research skills'
 export const MAX_FACTS_PER_SAVE = 100
 
 export const EXTRACTED_KEYS = [
@@ -233,7 +240,11 @@ const CvPartInput = z.union([
     version: z.number().int().positive().optional().describe('the block version; the latest when omitted'),
   }).strict(),
   z.object({ fact_revision_id: Id.describe('revision_id of a fact, from list_profile_facts') }).strict(),
+  z.object({ skill_revision_id: Id.describe('revision_id of an accepted skill, from list_profile_skills') }).strict(),
 ])
+
+const SkillStatus = z.enum(SKILL_STATUSES)
+const SkillName = z.string().trim().min(1).max(MAX_SKILL_NAME_LENGTH)
 
 const applicationPatch = {
   ...askedFields,
@@ -265,6 +276,11 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }
   const requireCv = () => {
     if (!permissions().modules.cv) throw new Error(CV_DISABLED)
+  }
+  const requireSkillAugment = () => {
+    const read = permissions()
+    if (!read.modules.cv) throw new Error(CV_DISABLED)
+    if ((read.cv as Record<string, unknown>).augment_skills === false) throw new Error(AUGMENT_SKILLS_DISABLED)
   }
 
   server.registerTool('get_onboarding_status', {
@@ -733,11 +749,58 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     return { deleted: deleteFact(db, id) }
   }))
 
+  server.registerTool('list_profile_skills', {
+    description: 'List profile skills in their order: id, name, key (the name normalized for dedup), category, source '
+      + '(profile, market or user), status, level, market_share, target_title, evidence_fact_ids and revision_id, the id '
+      + 'of the current name, category and level, which create_cv takes as a part. Filter: status (proposed, accepted, '
+      + 'rejected; one or an array). Only accepted skills go on a CV.',
+    inputSchema: { status: z.union([SkillStatus, z.array(SkillStatus)]).optional() },
+    annotations: { readOnlyHint: true },
+  }, (filter) => run(() => ({ skills: listSkills(db, filter) })))
+
+  server.registerTool('propose_skills', {
+    description: `Propose up to ${MAX_SKILLS_PER_PROPOSAL} skills found in postings for one target title (requires the cv `
+      + 'module and [cv] augment_skills). Each skill: name, category (' + SKILL_CATEGORIES.join(', ') + ') and '
+      + 'market_share, the share of the researched postings that mention it, 0 to 1. Names are deduplicated by key, so '
+      + '"Node.js", "node js" and "NodeJS" are one skill. A key the user already accepted or rejected is skipped; a key '
+      + 'still proposed gets the new share and target title. Returns { added, updated, skipped: [{ name, key, reason, id }] }. '
+      + 'Proposed skills never reach a CV until the user accepts them.',
+    inputSchema: {
+      target_title: z.string().trim().min(1).max(MAX_TARGET_TITLE_LENGTH).describe('the target title the research ran for'),
+      skills: z.array(z.object({
+        name: SkillName,
+        category: z.enum(SKILL_CATEGORIES),
+        market_share: z.number().min(0).max(1),
+      })).min(1).max(MAX_SKILLS_PER_PROPOSAL),
+    },
+  }, (proposal) => run(() => {
+    requireSkillAugment()
+    return { ...proposeSkills(db, proposal) }
+  }))
+
+  server.registerTool('update_profile_skill', {
+    description: 'Change one profile skill by id (requires the cv module): status (accepted when the user says they '
+      + 'have it, rejected when not), level (familiar, proficient or expert; null clears it), category or name. A new '
+      + 'name, category or level adds a revision and leaves CVs that used the old one unchanged.',
+    inputSchema: {
+      id: Id,
+      status: SkillStatus.optional(),
+      level: z.enum(SKILL_LEVELS).nullable().optional(),
+      category: z.enum(SKILL_CATEGORIES).optional(),
+      name: SkillName.optional(),
+    },
+  }, ({ id, ...patch }) => run(() => {
+    requireCv()
+    return { skill: updateSkill(db, id, patch) }
+  }))
+
   server.registerTool('create_cv', {
-    description: 'Save a CV as ordered references to profile block versions and fact revisions (requires the cv module). '
-      + 'parts, in CV order: { block, version? } for contact, summary, experience, education or skills (the latest '
-      + 'version when version is omitted), and { fact_revision_id } for a bullet (revision_id from list_profile_facts), '
-      + "which sits under the experience role of its company. kind: original (the user's own CV) or tailored (for "
+    description: 'Save a CV as ordered references to profile block versions, fact revisions and skill revisions (requires '
+      + 'the cv module). parts, in CV order: { block, version? } for contact, summary, experience, education or skills (the '
+      + 'latest version when version is omitted), { fact_revision_id } for a bullet (revision_id from list_profile_facts), '
+      + 'which sits under the experience role of its company, and { skill_revision_id } for a skill (revision_id of an '
+      + 'accepted skill from list_profile_skills; any other is refused). Skill parts make the Skills section, grouped by '
+      + "category in part order, in place of the skills block. kind: original (the user's own CV) or tailored (for "
       + 'posting_id, from parent_id). file_path: the file uploaded, relative to the workspace (e.g. cv/acme.pdf); Job Duck '
       + 'hashes it and refuses a path outside the workspace. A CV never changes once saved; the same parts with the same '
       + 'file return the CV already saved with reused true. Returns { cv, reused, resume }.',
