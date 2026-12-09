@@ -98,7 +98,7 @@ const FULL_AUTO_NOTICE = [
 const RHEA_DRAFT = 'Hi Rhea, it was great to meet you at the Springfield frontend meetup. I built an accessible React '
   + 'component library used by four product teams and would love to talk about the Payments Platform team.'
 const INES_DRAFT = 'Hi Ines, we both studied computer science at Example State University. Your write-up on testing '
-  + 'payment forms with screen readers matched my own accessibility work; could we have a short chat about the team?'
+  + 'payment forms with screen readers matched my accessibility work. Could we chat about the team?'
 const TOMAS_DRAFT = 'Hi Tomas, we both worked at Example Corp, where I led a front-end migration that cut page load time by '
   + 'a third. I would love to hear how you found the move to Acme.'
 const KENJI_DRAFT = 'Hi Kenji, I enjoyed your post on developer experience and would value a short chat about Acme.'

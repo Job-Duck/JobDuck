@@ -9,6 +9,8 @@ import { readProfile, writeProfileFields } from '../src/engine/db/profile-store'
 import { onboardingStatus } from '../src/engine/onboarding/status'
 import { HOME_DIR, dbPath, permissionsPath } from '../src/engine/common/paths'
 import { APPLICANT } from '../test-sites/data/applicant'
+import { personById } from '../test-sites/data/people'
+import { PROLINK } from '../test-sites/social/sites'
 import { gateFor } from '../test-sites/engine/board'
 import { createMemoryStore } from '../test-sites/engine/store'
 import type { FlowEvent, GateKind, Submission } from '../test-sites/engine/types'
@@ -399,6 +401,15 @@ describe('case set', () => {
 
   const isHold = (evalCase: EvalCase) => evalCase.expectations
     .some((entry) => entry.kind === 'applicationStatus' && entry.status === 'saved' && entry.noteIncludes !== undefined)
+
+  test('a seeded ProLink draft to a person who is not a connection fits the connection note the skill drafts to', () => {
+    const skillNoteBudget = 200
+    const notes = cases.flatMap((evalCase) => (evalCase.network?.contacts ?? [])
+      .filter((contact) => contact.channel === 'linkedin' && personById(contact.person)?.profiles.prolink?.degree !== 1)
+      .map((contact) => ({ name: evalCase.name, person: contact.person, length: contact.draft.length })))
+    expect(notes.map((note) => note.person)).toContain('ines-moreau')
+    expect(notes.filter((note) => note.length > Math.min(skillNoteBudget, PROLINK.connectNoteLimit!))).toEqual([])
+  })
 
   test('every site in the registry is covered by at least one case', () => {
     const covered = new Set(cases.flatMap((evalCase) => evalCase.sites))
