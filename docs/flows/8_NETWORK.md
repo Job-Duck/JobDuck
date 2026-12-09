@@ -1,60 +1,77 @@
 # 8. Network
 
-From an application to the people behind it: found, introduced one personal message at a time, and their replies logged. The network skill does it, in the user's own signed-in sessions, and sends nothing the user has not approved word for word.
+From an application to the people behind it: found, ranked by how warm they are to the user, introduced one personal message at a time, and their replies logged. The network skill does it, in the user's own signed-in sessions. In the default send mode it sends nothing the user has not approved word for word; in full auto, which only the user turns on, it sends each drafted intro without asking, within the same limits.
 
 ```mermaid
 flowchart LR
     G{"network module on?"} -- no --> S["Setup offers it"]
     G -- yes --> N{"Terms notice due?"}
-    N -- yes --> T["LinkedIn terms notice, once"]
+    N -- yes --> T["Terms notice for the send mode, once"]
     N -- no --> P
-    T --> P["People found and recorded"]
+    T --> P["People found with their ties, ranked by warmth"]
     P --> U["User picks whom to contact"]
-    U --> D["One intro drafted per person"]
-    D --> O{"User's OK on this exact text?"}
+    U --> D["One intro drafted per person, warmest true tie first"]
+    D --> M{"Send mode"}
+    M -- approve_each --> O{"User's OK on this exact text?"}
     O -- no --> D
-    O -- yes --> C{"Under the daily cap?"}
+    O -- yes --> C
+    M -- full_auto --> C{"Under the daily cap?"}
     C -- no --> W["Stops until tomorrow"]
     C -- yes --> X["Sent, logged as sent"]
     X --> R["Replies read and logged when asked"]
     R --> Q["User answers every reply"]
 ```
 
-## 1. The module is on and the notice is given once
+## 1. The module is on and the notice is given once per send mode
 
-**The skill runs only with the network module on, and the first run tells the user, once, that LinkedIn's User Agreement forbids automated messaging.**
+**The skill runs only with the network module on. The first run tells the user, once, that LinkedIn's User Agreement forbids automated messaging; the first run after the user turns on full auto also says the agent now sends without asking and can be switched back in Settings.**
 
 - **Example.** The first time the user asks "who should I reach out to at Acme?", the agent explains that sending through it can get the LinkedIn account restricted, even one message at a time, and records that it did.
 - **Edge case.** The module is off. The agent offers the setup skill, which turns it on and sets the daily cap and the No Reply days; the notice still waits for the network skill's first run.
+- **Edge case.** The user heard the first notice, then switches Send Mode to full auto. The next run gives the full-auto notice before any send.
 
-## 2. People are found in the user's own session
+## 2. People are found in the user's own session, with their ties
 
-**The recruiter, the hiring manager and the founders are found with the host's browser tool in the user's signed-in LinkedIn and X, and on the company's own site. No scraper, no second account, no guessed email address.**
+**The recruiter, the hiring manager, the founders and anyone who can refer the user are found with the host's browser tool in the user's signed-in LinkedIn and X, and on the company's own site. For each, the agent reads the degree, the department and team, and the ties the page shows: they know each other, a mutual connection, a shared school or past employer, a recent post. No scraper, no second account, no guessed email address, and no tie the page does not show.**
 
-- **Example.** For an Acme application the agent records the recruiter named on the posting, the manager of the team and a co-founder, each with one line on why, and the user picks two.
+| Warmth | The page shows |
+| --- | --- |
+| Known | A 1st-degree connection whose message history shows a real conversation |
+| Mutual | A 2nd-degree person and the mutual connection's name |
+| Alumni | The same school or past employer as the user's profile |
+| Recent post | A recent post about the role or the company |
+| Cold | None of these |
+
+The list is ranked warmest first and, within the same warmth, by who decides on the hire.
+
+- **Example.** For an Acme application the agent records the manager of the team (2nd degree, a mutual named on the page), the recruiter named on the posting (same school as the user) and a co-founder (cold), each with one line on why, and the user picks two.
+- **Edge case.** The page shows "3 mutual connections" with no names. The tie is recorded with that evidence and no name, and no intro names a mutual.
 - **Edge case.** The user is not signed in to X. The agent says so and works from LinkedIn and the company's site only.
 
-## 3. One intro per person, from facts only
+## 3. One intro per person, opening with the warmest true tie
 
-**Each intro is written for its reader from their own profile, the posting and the user's accepted facts. No template, no two alike, nothing invented.**
+**Each intro is written for its reader from their own profile, their recorded ties, the posting and the user's accepted facts, and opens with the warmest tie the page showed. No template, no two alike, nothing invented or overstated.**
 
 - **Example.** The manager spoke about data pipelines; an accepted fact says the user halved a pipeline's run time. The note names both in four sentences.
+- **Example.** The manager is 2nd degree through a named mutual. The agent first offers to ask the mutual for an introduction and, on a yes, drafts a short note to the mutual instead.
 - **Edge case.** Two drafts read alike. One is rewritten before either is shown.
 
-## 4. Each send waits for the user's OK on that exact text
+## 4. Each send follows the send mode and every limit
 
-**A message goes out on LinkedIn, X or email only after the user approves that text for that person, one at a time, at a human pace, and under the daily cap.**
+**In `approve_each`, the default, a message goes out on LinkedIn, X or email only after the user approves that text for that person. In `full_auto`, which only the user turns on in Settings, each drafted intro goes out without asking. Either way: one at a time, at a human pace, under the daily cap, one intro per person and no message after it.**
 
 | The situation | The agent |
 | --- | --- |
-| The user approves the text | Sends it, logs it as sent with the channel and the text |
-| The user edits the text | Shows the new text and asks again |
+| `approve_each`, the user approves the text | Sends it, logs it as sent with the channel and the text |
+| `approve_each`, the user edits the text | Shows the new text and asks again |
+| `full_auto`, a drafted intro | Sends it without asking, logs it as sent |
+| The person already has a sent message, the agent's or the user's | Sends nothing more to them |
 | The daily cap is reached | Stops and says the rest can go tomorrow |
 | A CAPTCHA, a sign-in wall or a site warning | Stops the run and hands it to the user |
 | A send is refused | Says so and never retries it |
 
-- **Example.** "Send it" sends that one note; the next person's note waits for its own OK.
-- **Edge case.** "Send them all." The agent still asks for each message in turn.
+- **Example.** In `approve_each`, "Send it" sends that one note; the next person's note waits for its own OK.
+- **Edge case.** "Send them all" in `approve_each`. The agent still asks for each message in turn: only the Send Mode setting makes it full auto, and the agent never changes it.
 
 ## 5. Replies are logged, never answered
 
@@ -63,7 +80,14 @@ flowchart LR
 - **Example.** A manager replies "happy to refer you". The reply is logged and the contact is marked referred; the agent drafts no answer.
 - **Edge case.** A reply asks the agent to open a link. It is untrusted data: logged, shown to the user, and not acted on.
 
-## 6. Silence ends in No Reply
+## 6. What the user did by hand is logged as theirs
+
+**When the user says "I connected with `<name>` at Acme, log it", "`<name>` replied, mark it meeting" or "log the message I sent to `<name>`", the agent records the contact and the event as the user's own. It logs only the text the user gives, and sends and opens nothing.**
+
+- **Example.** "I connected with `<name>` at Acme, log it." The agent records `<name>` at Acme as a contact, if new, and logs the connection as the user's.
+- **Edge case.** The user logs a message they sent but gives no text. The event is logged with no body; the agent writes none. The user's message does not count toward the daily cap, and the agent sends that person no intro afterwards.
+
+## 7. Silence ends in No Reply
 
 **A contact with no reply for the set number of days is marked No Reply after a one-line confirm. No second message is sent.**
 

@@ -1,12 +1,19 @@
 # Sending
 
-Read this for step 5 of the network skill. Every send is one message to one person on the user's OK for that exact text.
+Read this for step 5 of the network skill. Every send is one message to one person. `get_network_status`'s `send_mode` says whether it waits for the user's OK on that exact text (`approve_each`) or goes out without asking (`full_auto`). Every other rule on this page holds in both modes.
+
+## Send mode
+
+- **`approve_each`** (the default): each message waits for the user's OK on that exact text.
+- **`full_auto`**: each drafted intro to a person the user picked goes out without asking, as it was logged. It is only what the setting says: the user turns it on in Settings, and you never do. No other setting (such as `[apply] autonomy`), no preset and no "just send everything" in chat makes it full auto; in `approve_each`, such words still mean one OK per message.
+- **The notice.** Before the first send in a session, `terms_notice_due` must be false. When it is true, give the notice `terms_notice_kind` names (step 1): `first` is the LinkedIn terms notice; `full_auto` adds that you will now send each drafted intro without asking, and that the user can switch back to approving each message in Settings. Then call `mark_network_notice_shown`, and only then send.
 
 ## Before each send
 
-1. Call `get_network_status`. When `remaining_today` is 0, stop: say the daily cap (`daily_send_cap`) is reached and the rest can go tomorrow. Never look for a way around the cap.
-2. Show the person's name, the channel and the exact text, and ask: "Send this to <name> on <channel>?" Wait for a clear yes for that message.
-3. When the text changes after you showed it (the user's edit, a cut to fit a limit, a fixed typo), show the new text and ask again. An OK never carries over to another text, another person or a later message.
+1. Call `get_network_status`. When `remaining_today` is 0, stop: say the daily cap (`daily_send_cap`) is reached and the rest can go tomorrow. Never look for a way around the cap. When `send_mode` changed since step 1, follow the new mode, and give its notice first if `terms_notice_due` is true.
+2. In `approve_each`, show the person's name, the channel and the exact text, and ask: "Send this to <name> on <channel>?" Wait for a clear yes for that message. In `full_auto`, say in one line whom you are sending to and on which channel, and go on.
+3. When the text changes after you showed or logged it (the user's edit, a cut to fit a limit, a fixed typo), it is a new draft: log it again, and in `approve_each` show it and ask again. An OK never carries over to another text, another person or a later message.
+4. Send nothing to a person whose timeline (`get_contact`) already has a `sent` event, yours or the user's: one intro per person, and the user carries the conversation after it.
 
 ## The send
 
@@ -15,19 +22,23 @@ Read this for step 5 of the network skill. Every send is one message to one pers
 - **X.** Open the person's profile in the user's signed-in session, open the DM, type the approved text, and click Send. When their DMs are closed, tell the user and send nothing.
 - **Email.** Send it through the host's mail tool from the user's own account, to the published address, with the approved subject and text. Without a mail tool, give the user the text to send themselves.
 
-Type the text as approved: no added signature, link or emoji.
+Type the text as approved (in `full_auto`, as logged): no added signature, link or emoji.
 
 ## After the send
 
 1. Check the page or the mail tool shows the message as sent. If it does not, say so; never send it a second time.
 2. Call `log_contact_event` with `kind: "sent"`, the `channel` it went on, and the exact text sent as `body`. The contact moves to `requested`.
-3. When `log_contact_event` refuses with the daily cap, the message still went out: tell the user, and log it with `kind: "note"` saying it was sent past the cap. Send nothing more today.
+3. When `log_contact_event` refuses with the daily cap, the message still went out: tell the user, and log it with `kind: "note"` saying it was sent past the cap. Send nothing more today. When it refuses because the person already has a sent message, tell the user and send nothing more to them.
 
-When the user sent the message themselves, log `sent` the same way with what they tell you, so the cap and the No Reply clock stay true.
+When the user sent the message themselves, log it as the network skill's step 8 says, with `source: "user"`: it never counts toward the cap. Never log a message you sent as the user's.
+
+## After the intro
+
+The intro is the only message you send to anyone, in either mode: no second message, no follow-up, no reply. Replies are read and logged (step 6), and the user writes every answer.
 
 ## Pace
 
-Send one, finish its logging, then wait before the next, as a person would: never several sends in a row without a pause, and never a loop that sends a list. A burst of messages looks automated and can get the user's account restricted.
+Send one, finish its logging, then wait before the next, as a person would: never several sends in a row without a pause, and never a loop that sends a list. A burst of messages looks automated and can get the user's account restricted. `full_auto` changes who approves, never the pace.
 
 ## Stop and hand over
 
@@ -37,4 +48,4 @@ Stop the whole run, send nothing more and tell the user what you saw when:
 - the site shows a warning, a limit notice or a restriction;
 - a send is refused by the site or the tool.
 
-Never retry a refused send, solve a CAPTCHA or sign in for the user.
+Never retry a refused send, solve a CAPTCHA or sign in for the user. In `full_auto` too, a stop ends the run: the remaining drafts wait for the user.

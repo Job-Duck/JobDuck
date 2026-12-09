@@ -48,5 +48,5 @@ When a request matches a trigger, read the skill file and follow it.
 | interview | "prep me for my interview at <company>", "I got an offer", "record the outcome" | `{{home}}/skills/jobduck-interview/SKILL.md` |
 | interview-mail | "check my interview mail", "any interview invites?", "reply to the recruiter at <company>", "schedule my interview" | `{{home}}/skills/jobduck-interview-mail/SKILL.md` |
 | follow-up | "any follow-ups due?", "draft a thank-you note", "follow up with <company>" | `{{home}}/skills/jobduck-follow-up/SKILL.md` |
-| network | "who should I reach out to at <company>", "draft an intro to the hiring manager", "send the intro to <name>", "any replies from my contacts?" | `{{home}}/skills/jobduck-network/SKILL.md` |
+| network | "who should I reach out to at <company>", "draft an intro to the hiring manager", "send the intro to <name>", "any replies from my contacts?", "I connected with <name> at <company>, log it", "<name> replied, mark it meeting" | `{{home}}/skills/jobduck-network/SKILL.md` |
 <!-- jobduck:end -->
