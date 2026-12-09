@@ -8,7 +8,7 @@ import {
 } from '../web/src/lib/forms'
 import * as forms from '../web/src/lib/forms'
 import * as wizard from '../web/src/lib/wizard'
-import { SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/engine/permissions/permissions'
+import { ApplyManifest, SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/engine/permissions/permissions'
 import { EEO_MODES, EEO_OPTIONS, MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/engine/profile/profile-fields'
 
 const titleCased = (text: string) =>
@@ -147,6 +147,25 @@ describe('settings apply fields', () => {
     const field = SETTINGS_GROUPS.flatMap((group) => group.fields).find((f) => f.key === 'apply.email_codes')
     expect(field?.type).toBe('select')
     expect(field?.options).toEqual([['ask', 'Stop and ask me'], ['auto_from_mail', 'Read the code from my mail']])
+  })
+})
+
+describe('settings salary fields', () => {
+  const salary = SETTINGS_GROUPS.find((group) => group.title === 'Salary Questions')!
+  const shown = (mode: string) => visibleFields(salary, { modules: { apply: true }, apply: { salary_mode: mode } }).map((f) => f.key)
+  const amounts = ['apply.salary_floor', 'apply.salary_fixed_total', 'apply.salary_fixed_base']
+
+  test('match_scaled is listed first with its label in the options\' case', () => {
+    const field = salary.fields.find((f) => f.key === 'apply.salary_mode')
+    expect(field?.options?.[0]).toEqual(['match_scaled', 'Scale within the posted range by my match score'])
+    expect(field?.options?.map(([value]) => value).sort()).toEqual([...ApplyManifest.shape.salary_mode.unwrap().options].sort())
+  })
+
+  test('match_scaled hides Never Below and the fixed amounts', () => {
+    expect(shown('match_scaled').filter((key) => amounts.includes(key))).toEqual([])
+    expect(shown('leave_blank').filter((key) => amounts.includes(key))).toEqual([])
+    expect(shown('posting_range_upper')).toEqual(expect.arrayContaining(['apply.salary_floor', 'apply.salary_fixed_total']))
+    expect(shown('fixed')).toEqual(expect.arrayContaining(['apply.salary_fixed_total', 'apply.salary_fixed_base']))
   })
 })
 

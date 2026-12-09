@@ -21,7 +21,7 @@ const SAFE_APPLY: Permissions['apply'] = {
   self_id: { gender: 'decline', race: 'decline', veteran_status: 'decline', disability_status: 'decline' },
   ats_accounts: 'never',
   email_codes: 'ask',
-  salary_mode: 'leave_blank',
+  salary_mode: 'match_scaled',
   salary_floor: 0,
   salary_fixed_total: 0,
   salary_fixed_base: 0,
@@ -195,6 +195,17 @@ test('the next write of a file with legacy consents omits them and keeps the map
 test('the template and the schema agree on every self_id answer and default', () => {
   const template = parsePermissions(readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8'))
   expect(template.apply.self_id).toEqual(ApplyManifest.parse({}).self_id)
+})
+
+test('a home with no salary_mode reads match_scaled and keeps a mode set in its file', () => {
+  expect(ApplyManifest.parse({}).salary_mode).toBe('match_scaled')
+  expect(parsePermissions('[apply]\n').apply.salary_mode).toBe('match_scaled')
+  for (const mode of ['leave_blank', 'posting_range_upper', 'fixed', 'match_scaled'] as const) {
+    expect(parsePermissions(`[apply]\nsalary_mode = "${mode}"\n`).apply.salary_mode).toBe(mode)
+  }
+  const template = parsePermissions(readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8'))
+  expect(template.apply.salary_mode).toBe('match_scaled')
+  expect(serializePermissions(template)).toContain('salary_mode = "match_scaled"')
 })
 
 test('email_codes defaults to ask', () => {
