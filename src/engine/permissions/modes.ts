@@ -95,3 +95,16 @@ function merged(settings: Record<string, unknown>, preset: SettingsPreset): Reco
 export function withMode<T extends Record<string, unknown>>(settings: T, mode: SettingsModeId): T {
   return merged(settings, SETTINGS_MODES[mode]) as T
 }
+
+/** The CV sections `[cv] section_order` and each `[[cv.order_rules]]` order list, each exactly once. */
+export const CV_SECTIONS = ['summary', 'experience', 'education', 'skills', 'projects'] as const
+export type CvSection = (typeof CV_SECTIONS)[number]
+export const DEFAULT_CV_SECTION_ORDER: readonly CvSection[] = CV_SECTIONS
+
+/** `agent`: the cv skill picks the order per posting; `rules`: the first matching `[[cv.order_rules]]`, else `section_order`. */
+export const CV_SECTION_ORDER_MODES = ['agent', 'rules'] as const
+export type CvSectionOrderMode = (typeof CV_SECTION_ORDER_MODES)[number]
+export const CV_PAGE_LIMITS = [1, 2, 3] as const
+
+export const isCvSectionOrder = (order: readonly string[]): boolean =>
+  order.length === CV_SECTIONS.length && CV_SECTIONS.every((section) => order.includes(section))

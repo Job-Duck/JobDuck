@@ -47,7 +47,13 @@ disability_status = "decline"       # decline | yes | no
 auto_apply_interview_signals = true # record matched interview, assessment and offer emails without asking to confirm
 
 [cv]
-page_limit = 2
+# Set in the dashboard: Settings, CV Tailoring.
+page_limit = 2                      # the most pages a CV may have: 1 | 2 | 3
+section_order_mode = "agent"        # agent | rules (agent: the cv skill picks the order per posting; rules: the first [[cv.order_rules]] whose title_keywords match the posting title, else section_order)
+section_order = ["summary", "experience", "education", "skills", "projects"]
+# [[cv.order_rules]]
+# title_keywords = ["scientist", "research"]
+# order = ["summary", "education", "experience", "projects", "skills"]
 
 [schedule]
 # jobduck schedule install adds a daily job to your OS scheduler that runs your agent unattended.

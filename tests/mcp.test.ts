@@ -116,6 +116,19 @@ test('get_profile reads the database profile and get_permissions the home file',
   expect((await data('get_permissions', { module: 'track' })).enabled).toBe(true)
 })
 
+test('get_permissions returns every [cv] key, rules included', async () => {
+  expect((await data('get_permissions', { module: 'cv' })).settings).toEqual({
+    page_limit: 2, section_order_mode: 'agent', section_order: ['summary', 'experience', 'education', 'skills', 'projects'], order_rules: [],
+  })
+  const path = join(box.home, 'permissions.toml')
+  const order = ['summary', 'education', 'experience', 'projects', 'skills']
+  writeFileSync(path, readFileSync(path, 'utf8').replace('section_order_mode = "agent"', 'section_order_mode = "rules"')
+    + `\n[[cv.order_rules]]\ntitle_keywords = ["scientist"]\norder = ${JSON.stringify(order)}\n`)
+  const settings = (await data('get_permissions', { module: 'cv' })).settings
+  expect(settings.section_order_mode).toBe('rules')
+  expect(settings.order_rules).toEqual([{ title_keywords: ['scientist'], order }])
+})
+
 test('a settings value this binary does not accept falls back to its default, the tools keep working and the warning goes to stderr once', async () => {
   const path = join(box.home, 'permissions.toml')
   writeFileSync(path, readFileSync(path, 'utf8').replace('track = false', 'track = true').replace('salary_mode = "match_scaled"', 'salary_mode = "future_mode"'))

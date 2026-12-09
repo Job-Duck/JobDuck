@@ -7,7 +7,9 @@ import { hostDirectory } from '../common/host-directory'
 import { permissionsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
 import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
-import { SETTINGS_MODES } from './modes'
+import {
+  CV_PAGE_LIMITS, CV_SECTION_ORDER_MODES, CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, isCvSectionOrder, SETTINGS_MODES,
+} from './modes'
 import { type SettingFallback, lenientParse, setAt, valueAt } from './lenient-read'
 
 export { describeFallback, type SettingFallback } from './lenient-read'
@@ -118,9 +120,31 @@ export const TrackSettings = z.looseObject({
   auto_apply_interview_signals: z.boolean().default(FULL_AUTO.track.auto_apply_interview_signals),
 })
 
+const CvSectionOrder = z.array(z.enum(CV_SECTIONS))
+  .refine(isCvSectionOrder, `must list each of ${CV_SECTIONS.join(', ')} exactly once`)
+
+const CvOrderRule = z.object({
+  title_keywords: z.array(z.string().trim().min(1)).min(1),
+  order: CvSectionOrder,
+}).strict()
+
 export const CvSettings = z.looseObject({
-  page_limit: z.number().int().positive().default(2),
+  page_limit: z.number().int().min(CV_PAGE_LIMITS[0]).max(CV_PAGE_LIMITS.at(-1)!).default(2),
+  section_order_mode: z.enum(CV_SECTION_ORDER_MODES).default('agent'),
+  section_order: CvSectionOrder.default(() => [...DEFAULT_CV_SECTION_ORDER]),
+  order_rules: z.array(CvOrderRule).default(() => []),
 })
+
+export type CvSettings = z.infer<typeof CvSettings>
+
+/** The section order a CV for this posting title follows: the first rule with a keyword in the title, else the default; null when the agent decides. */
+export function sectionOrderFor(cv: CvSettings, postingTitle: string): CvSection[] | null {
+  if (cv.section_order_mode === 'agent') return null
+  const title = postingTitle.toLowerCase()
+  const rule = cv.order_rules.find((candidate) =>
+    candidate.title_keywords.some((keyword) => title.includes(keyword.trim().toLowerCase())))
+  return [...(rule?.order ?? cv.section_order)]
+}
 
 export const SCHEDULE_TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -201,6 +225,9 @@ const COMMENTS: Record<string, string> = {
   'apply.marker': 'paste the JobDuck-Application-Id marker into an editable field',
   'apply.interview_accommodations': 'answer to "Do you need accommodations for interviews?"',
   'apply.knows_employee': 'answer to "Do you know or are you related to anyone who works here?"',
+  'cv.page_limit': 'the most pages a CV may have: 1 | 2 | 3',
+  'cv.section_order_mode': 'agent | rules (agent: the cv skill picks the order per posting; rules: the first [[cv.order_rules]] whose title_keywords match the posting title, else section_order)',
+  'cv.section_order': 'summary, experience, education, skills, projects, each once',
   'track.auto_apply_interview_signals': 'record matched interview, assessment and offer emails without asking to confirm',
   'schedule.enabled': 'set by jobduck schedule install / remove; false pauses scheduled runs',
   'schedule.time': 'HH:MM, local time',
@@ -215,7 +242,7 @@ export function serializePermissions(permissions: Record<string, unknown>): stri
   let table = ''
   const lines: string[] = [...HEADER]
   for (const line of stringify(permissions).trimEnd().split('\n')) {
-    const header = /^\[([^\]]+)\]$/.exec(line)
+    const header = /^\[\[?([^\]]+)\]\]?$/.exec(line)
     if (header) {
       table = header[1]!
       if (lines.at(-1) !== '') lines.push('')

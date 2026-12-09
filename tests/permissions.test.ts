@@ -5,12 +5,16 @@ import { parse } from 'smol-toml'
 import { type Sandbox, sandbox } from './helpers'
 import {
   ApplyManifest, MODULES, Permissions, describeFallback, isModuleEnabled, loadPermissions, parsePermissions, readPermissions,
-  readStoredPermissions, serializePermissions,
+  readStoredPermissions, sectionOrderFor, serializePermissions,
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
-import { currentMode, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode } from '../src/engine/permissions/modes'
+import { CV_SECTIONS, currentMode, DEFAULT_CV_SECTION_ORDER, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode } from '../src/engine/permissions/modes'
 import { Profile } from '../src/engine/profile/profile'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
+
+const DEFAULT_CV: Permissions['cv'] = {
+  page_limit: 2, section_order_mode: 'agent', section_order: ['summary', 'experience', 'education', 'skills', 'projects'], order_rules: [],
+}
 
 const DEFAULT_APPLY: Permissions['apply'] = {
   autonomy: 'auto',
@@ -62,7 +66,7 @@ test('permissions template parses with every module off and the Full Auto defaul
   for (const name of MODULES) expect(permissions.modules[name]).toBe(false)
   expect(permissions.apply).toEqual(DEFAULT_APPLY)
   expect(permissions.track).toEqual({ auto_apply_interview_signals: true })
-  expect(permissions.cv).toEqual({ page_limit: 2 })
+  expect(permissions.cv).toEqual(DEFAULT_CV)
   expect(permissions.schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only' })
 })
 
@@ -512,5 +516,99 @@ describe('a value this binary does not accept', () => {
     writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, salary_mode: 'fixed' } }, stored.revision)
     expect(readFileSync(permissionsPath(), 'utf8')).toMatch(/^salary_mode = "fixed"/m)
     expect(readStoredPermissions().warnings).toEqual([])
+  })
+})
+
+describe('[cv] CV Tailoring', () => {
+  const EDUCATION_FIRST = ['summary', 'education', 'experience', 'projects', 'skills']
+  const SKILLS_FIRST = ['summary', 'skills', 'experience', 'projects', 'education']
+  const rulesFile = [
+    '[cv]', 'section_order_mode = "rules"', 'page_limit = 1',
+    '[[cv.order_rules]]', 'title_keywords = ["Scientist", "research"]', `order = ${JSON.stringify(EDUCATION_FIRST)}`,
+    '[[cv.order_rules]]', 'title_keywords = ["scientist", "engineer"]', `order = ${JSON.stringify(SKILLS_FIRST)}`, '',
+  ].join('\n')
+
+  test('an empty file reads agent mode, the default order, no rules and 2 pages', () => {
+    expect(parsePermissions('').cv).toEqual(DEFAULT_CV)
+    expect(DEFAULT_CV_SECTION_ORDER).toEqual([...CV_SECTIONS])
+  })
+
+  test('the template documents every [cv] key and reads as the defaults', () => {
+    const text = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+    expect(parsePermissions(text).cv).toEqual(DEFAULT_CV)
+    expect(text).toMatch(/^section_order_mode = "agent" +# agent \| rules/m)
+    expect(text).toMatch(/^# \[\[cv\.order_rules\]\]$/m)
+  })
+
+  test('rules mode reads rules and page_limit', () => {
+    const read = readPermissions(rulesFile)
+    expect(read.warnings).toEqual([])
+    expect(read.permissions.cv.order_rules).toEqual([
+      { title_keywords: ['Scientist', 'research'], order: EDUCATION_FIRST },
+      { title_keywords: ['scientist', 'engineer'], order: SKILLS_FIRST },
+    ])
+    expect(read.permissions.cv.page_limit).toBe(1)
+  })
+
+  test('sectionOrderFor returns the first matching rule, case-insensitive, else the default, and null in agent mode', () => {
+    const cv = parsePermissions(rulesFile).cv
+    expect(sectionOrderFor(cv, 'Research Scientist')).toEqual(EDUCATION_FIRST)
+    expect(sectionOrderFor(cv, 'SENIOR SCIENTIST')).toEqual(EDUCATION_FIRST)
+    expect(sectionOrderFor(cv, 'Software Engineer')).toEqual(SKILLS_FIRST)
+    expect(sectionOrderFor(cv, 'Product Manager')).toEqual(DEFAULT_CV.section_order)
+    expect(sectionOrderFor(cv, '')).toEqual(DEFAULT_CV.section_order)
+    expect(sectionOrderFor({ ...cv, section_order_mode: 'agent' }, 'Research Scientist')).toBeNull()
+  })
+
+  test('the returned order is a copy, so changing it leaves the settings alone', () => {
+    const cv = parsePermissions(rulesFile).cv
+    sectionOrderFor(cv, 'Research Scientist')!.reverse()
+    expect(cv.order_rules[0]!.order).toEqual(EDUCATION_FIRST)
+  })
+
+  test.each([
+    ['[cv]\nsection_order_mode = "magic"\n', 'cv.section_order_mode', 'agent'],
+    ['[cv]\nsection_order = ["summary", "experience"]\n', 'cv.section_order', DEFAULT_CV.section_order],
+    ['[cv]\nsection_order = ["summary", "summary", "experience", "education", "skills"]\n', 'cv.section_order', DEFAULT_CV.section_order],
+    ['[cv]\nsection_order = ["summary", "experience", "education", "skills", "hobbies"]\n', 'cv.section_order', DEFAULT_CV.section_order],
+    ['[cv]\npage_limit = 4\n', 'cv.page_limit', 2],
+    ['[[cv.order_rules]]\ntitle_keywords = []\norder = ["summary", "education", "experience", "projects", "skills"]\n', 'cv.order_rules', []],
+    ['[[cv.order_rules]]\ntitle_keywords = ["scientist"]\norder = ["education"]\n', 'cv.order_rules', []],
+  ])('a malformed value falls back to its default with a warning: %p', (text, key, fallback) => {
+    const read = readPermissions(text)
+    expect(read.warnings.map((warning) => warning.key)).toEqual([key])
+    expect(read.warnings[0]!.default).toEqual(fallback)
+    expect(describeFallback(read.warnings[0]!)).toContain(key)
+  })
+
+  test('the writer keeps an unknown mode and a malformed rule it fell back from', () => {
+    ensureHome()
+    const malformed = '[cv]\nsection_order_mode = "magic"\nnext_version_key = "kept"\n\n[[cv.order_rules]]\ntitle_keywords = []\norder = ["skills"]\n'
+    writeFileSync(permissionsPath(), malformed)
+    const stored = readStoredPermissions()
+    writePermissions({ ...stored.permissions, cv: { ...stored.permissions.cv, page_limit: 3 } }, stored.revision)
+    const raw = parse(readFileSync(permissionsPath(), 'utf8')) as { cv: Record<string, unknown> }
+    expect(raw.cv).toMatchObject({
+      page_limit: 3, section_order_mode: 'magic', next_version_key: 'kept', order_rules: [{ title_keywords: [], order: ['skills'] }],
+    })
+  })
+
+  test('rules written from the dashboard round-trip as [[cv.order_rules]] tables', () => {
+    ensureHome()
+    const stored = readStoredPermissions()
+    const cv = { ...stored.permissions.cv, section_order_mode: 'rules', order_rules: [{ title_keywords: ['scientist'], order: EDUCATION_FIRST }] }
+    const written = writePermissions({ ...stored.permissions, cv }, stored.revision)
+    expect(written.warnings).toEqual([])
+    expect(written.permissions.cv).toMatchObject(cv)
+    const text = readFileSync(permissionsPath(), 'utf8')
+    expect(text).toMatch(/\n\n\[\[cv\.order_rules\]\]\n/)
+    expect(text).toMatch(/^section_order_mode = "rules" +# agent \| rules/m)
+  })
+
+  test('the writer refuses a malformed rule sent by the dashboard', () => {
+    ensureHome()
+    const stored = readStoredPermissions()
+    const cv = { ...stored.permissions.cv, order_rules: [{ title_keywords: [], order: EDUCATION_FIRST }] }
+    expect(() => writePermissions({ ...stored.permissions, cv }, stored.revision)).toThrow()
   })
 })
