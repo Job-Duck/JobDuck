@@ -15,6 +15,7 @@ import { type FactInput, listFacts, saveFacts, updateFact } from '../src/engine/
 import { upsertPosting } from '../src/engine/db/postings'
 import { buildResume, type ResolvedPart } from '../src/engine/cv/resume'
 import { createServer, type JobduckServer } from '../src/mcp/server'
+import { AUGMENT_SKILLS_DISABLED, CV_DISABLED } from '../src/mcp/tools'
 
 const PROFILE = {
   name: '<your name>',
@@ -425,5 +426,63 @@ describe('MCP tools', () => {
     await data('update_profile_fact', { id: before.id, action: 'Did it differently.' })
     const listed = (await data('list_profile_facts')).facts as { id: number; revision_id: number }[]
     expect(listed[0]!.revision_id).toBeGreaterThan(before.revision_id)
+  })
+
+  type SkillView = { id: number; name: string; status: string; revision_id: number }
+  const permissionsPath = () => join(box.home, 'permissions.toml')
+  const editPermissions = (from: string, to: string) =>
+    writeFileSync(permissionsPath(), readFileSync(permissionsPath(), 'utf8').replace(from, to))
+
+  test('propose_skills, update_profile_skill and list_profile_skills feed create_cv with accepted skills only', async () => {
+    withDb((db) => writeProfileFields(db, { fields: PROFILE }))
+    const proposed = await data('propose_skills', { target_title: 'Data Engineer', skills: [
+      { name: 'Node.js', category: 'Languages', market_share: 0.5 },
+      { name: 'NodeJS', category: 'Languages', market_share: 0.5 },
+      { name: 'Spark', category: 'Data', market_share: 0.7 },
+    ] })
+    const added = proposed.added as SkillView[]
+    expect(added.map((skill) => skill.name)).toEqual(['Node.js', 'Spark'])
+    expect(proposed.skipped).toEqual([{ name: 'NodeJS', key: 'nodejs', reason: 'duplicate', id: added[0]!.id }])
+    expect(proposed.updated).toEqual([])
+
+    const refused = await call('create_cv', { kind: 'tailored', parts: [{ skill_revision_id: added[1]!.revision_id }] })
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0]!.text).toContain('only accepted skills')
+
+    const accepted = (await data('update_profile_skill', { id: added[1]!.id, status: 'accepted', level: 'expert' })).skill as SkillView
+    expect(accepted).toMatchObject({ status: 'accepted', level: 'expert' })
+    expect(((await data('list_profile_skills', { status: 'proposed' })).skills as SkillView[]).map((skill) => skill.name))
+      .toEqual(['Node.js'])
+    const listed = (await data('list_profile_skills', { status: ['accepted'] })).skills as SkillView[]
+    expect(listed.map((skill) => [skill.name, skill.revision_id])).toEqual([['Spark', accepted.revision_id]])
+    expect(((await data('list_profile_skills')).skills as SkillView[]).length).toBe(2)
+
+    const created = await data('create_cv', { kind: 'tailored', parts: [{ block: 'contact' }, { skill_revision_id: accepted.revision_id }] })
+    expect((created.resume as { sections: unknown[] }).sections).toEqual([
+      { type: 'skills', category: 'Skills', groups: [{ label: 'Data', items: 'Spark' }] },
+    ])
+    expect((await call('update_profile_skill', { id: 999, status: 'accepted' })).isError).toBe(true)
+    expect((await call('propose_skills', { target_title: 'X', skills: [{ name: 'Go', category: 'Spells', market_share: 0.1 }] }))
+      .isError).toBe(true)
+  })
+
+  test('propose_skills needs the cv module and [cv] augment_skills; the other skill tools need the cv module', async () => {
+    const proposal = { target_title: 'Data Engineer', skills: [{ name: 'Go', category: 'Languages', market_share: 0.2 }] }
+    editPermissions('page_limit = 2', 'page_limit = 2\naugment_skills = false')
+    const off = await call('propose_skills', proposal)
+    expect(off.isError).toBe(true)
+    expect(off.content[0]!.text).toBe(AUGMENT_SKILLS_DISABLED)
+    expect((await data('list_profile_skills')).skills).toEqual([])
+
+    editPermissions('augment_skills = false', 'augment_skills = true')
+    const [go] = (await data('propose_skills', proposal)).added as SkillView[]
+
+    editPermissions('cv = true', 'cv = false')
+    for (const [name, args] of [['propose_skills', proposal], ['update_profile_skill', { id: go!.id, status: 'accepted' }]] as const) {
+      const result = await call(name, args)
+      expect(result.isError).toBe(true)
+      expect(result.content[0]!.text).toBe(CV_DISABLED)
+    }
+    expect(((await data('list_profile_skills')).skills as SkillView[]).map((skill) => skill.status)).toEqual(['proposed'])
   })
 })
