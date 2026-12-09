@@ -57,7 +57,7 @@ The `[apply]` manifest in `permissions.toml`.
 6. **Salary fields** `salary_mode` [`match_scaled`]: `match_scaled` (the posted range scaled by the application's match score, `low + (high − low) × match_score / 100`, a single posted number as is, the profile's `pay_floor` when none is posted, never below `pay_floor`; no amounts to set), `fixed` (`salary_fixed_total` / `salary_fixed_base`), `leave_blank` (skip when optional, ask when required).
 7. **Uploads** `uploads` [`["cv", "cover_letter"]`]: any of `cv`, `cover_letter`, `portfolio`, `transcript`; paths other than CVs go in `[apply.answers]` (`portfolio_path`, `transcript_path`).
 8. **Cover letter** `cover_letter` [`only_when_required`]: `only_when_required`, `never`, `always`.
-9. **CV tailoring** `tailor_cv` [`when_bottleneck`]: `never`, `when_bottleneck` (only when the stock CV hides a must-have the user really has), `always`.
+9. **CV tailoring** `tailor_cv` [`when_bottleneck`]: `never`, `when_bottleneck` (only when the stock CV hides a must-have the user really has), `always`. **Tailored CV approval** `approve_tailored_cv` [true]: a CV the agent tailored is submitted only after the user approves it on the dashboard CVs page; `false` submits it without approval.
 10. **Free-text questions** `free_text` [`auto_from_profile`]: `never`, `draft_for_approval`, `auto_from_profile`.
 11. **Companies to skip** `skip_companies`; **applications per run** `max_per_run` [50].
 12. **Marker** `marker` [true]: paste the `JobDuck-Application-Id` line into an optional free-text field so a later email can be matched.
