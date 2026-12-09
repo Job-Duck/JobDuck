@@ -95,12 +95,8 @@ The dashboard writes these from Settings, **CV Tailoring**. The cv skill reads t
 | `[[cv.order_rules]]` | none | Each rule has `title_keywords`, a non-empty list of words, and `order`, a list shaped like `section_order` |
 | `augment_experience` | `true` | The augment skill's Experience part, which breaks each role into facts a CV picks its bullets from |
 | `augment_skills` | `true` | The augment skill's Skills part, which researches the target titles' postings and proposes skills; `propose_skills` refuses while it is `false` |
-| `augment_model` | `""` | The model the dashboard's augment runs (a role's **Augment** and **Augment Skills**) use, one of the agent's own choices (for Claude Code `fable`, `opus`, `sonnet` or `haiku`); blank: the augment skill's `large` tier |
-| `augment_effort` | `""` | The reasoning effort of those runs: `low`, `medium`, `high`, `xhigh` or `max`; blank: the agent's default |
 
-The `augment_experience` and `augment_skills` keys sit under **Profile Augmentation** on the CV Tailoring tab, and apply only while the `cv` module is on. A value that is not a boolean reads as `true`, with a warning. Only skills the user accepts on **Profile**, **Skills** (or in chat) reach a CV.
-
-The dashboard writes `augment_model` and `augment_effort` itself: the **Model** and **Effort** picked when a role's Augment or Augment Skills chat starts become the new defaults, and every message in that chat keeps the chat's pick. The dashboard refuses a value the agent does not offer; an effort this version does not know reads as blank, with a warning.
+The two `augment_` keys sit under **Profile Augmentation** on the CV Tailoring tab, and apply only while the `cv` module is on. A value that is not a boolean reads as `true`, with a warning. Only skills the user accepts on **Profile**, **Skills** (or in chat) reach a CV.
 
 A rule matches when the posting title contains one of its `title_keywords`, ignoring case. The first matching rule wins. The `create_cv` parts follow the chosen order, so a saved CV keeps it.
 
@@ -179,3 +175,17 @@ A home whose file has no `job_sites`, because it was made before this key or nev
 
 - **Example.** The user clears Lever. The file then holds `job_sites = ["boards.greenhouse.io", "jobs.ashbyhq.com"]`, and a later version that adds a board does not add it to this list.
 - **Edge case.** `job_sites = []`. Find searches freehire and the profile's own job sites only.
+
+## 12. `[agent]`
+
+The dashboard writes it from Settings, **General**, **Agent And Scheduled Runs**, under the **Agent** select. The agent is `[schedule] host`: the one agent for scheduled runs and the dashboard's own chats. A dashboard chat runs on it when it can stream a chat, else on the first registered agent that can. `[agent]` holds, per workflow, the model and reasoning effort for that agent. The only workflow today is `augment`, which covers a role's **Augment** and **Augment Skills**; the workflow names live in `AGENT_WORKFLOWS` (`src/engine/permissions/permissions.ts`).
+
+| Key | Default | Values |
+| --- | --- | --- |
+| `[agent.augment] model` | `""` | A model the agent offers (for Claude Code `fable`, `opus`, `sonnet` or `haiku`). Blank: the augment skill's tier |
+| `[agent.augment] effort` | `""` | An effort level the agent offers (for Claude Code `low`, `medium`, `high`, `xhigh` or `max`). Blank: the agent's default |
+
+The choices come from the agent's adapter, through `GET /api/agent`; Settings shows only what the selected agent offers and hides both selects for an agent that offers none. Saving a model or effort the agent does not offer is refused. A chat runs with the saved values when it starts and keeps them for its follow-ups, even when Settings change mid-chat.
+
+- **Example.** `[schedule] host = "claude"` with `model = "fable"` and `effort = "high"`: the next augment chat runs `claude` with `--model fable --effort high`.
+- **Edge case.** A hand-edited `effort = "turbo"`, or a model the agent does not offer, reads as blank, with a warning, and never fails the file.

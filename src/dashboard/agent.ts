@@ -7,15 +7,18 @@ import { skillTools } from '../engine/common/skill-front-matter'
 import { MS_PER_MINUTE, MS_PER_SECOND } from '../engine/common/time'
 import { DraftRole, DraftTarget, FILL_GAPS, MAX_NOTE_LENGTH } from '../engine/db/fact-drafts'
 import { ApiError } from './api'
-import type { AugmentRequest, AugmentStart, AugmentTurn } from './augment-prompt'
+import type { AugmentRequest, AugmentStart, AugmentTurn, RunChoice } from './augment-prompt'
 
-export type { AugmentRequest, AugmentStart, AugmentTurn } from './augment-prompt'
+export type { AugmentRequest, AugmentStart, AugmentTurn, RunChoice } from './augment-prompt'
 
 export const AGENT_PATH = '/api/agent'
 export const AUGMENT_PATH = '/api/agent/augment'
 export const AGENT_SESSIONS_PATH = '/api/agent/sessions'
 export const RESUME_COMMAND_PATH = '/api/agent/resume-command'
 export const AUGMENT_SKILL = 'jobduck-augment'
+/** Response headers naming the model and effort a turn runs with, blank for the host's default; a chat keeps them for its follow-ups. */
+export const RUN_MODEL_HEADER = 'X-JobDuck-Model'
+export const RUN_EFFORT_HEADER = 'X-JobDuck-Effort'
 export const SESSION_PICKER_LIMIT = 20
 export const DASHBOARD_EXPAND_CAP = 10
 export const EXPAND_CAP_MESSAGE = `target expand:N takes N from 1 to ${DASHBOARD_EXPAND_CAP} from the dashboard`
@@ -29,7 +32,7 @@ const EXIT_GRACE_MS = 5000
 const STDERR_KEEP_CHARS = 4000
 const STDERR_TAIL_CHARS = 400
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const BODY_KEYS = new Set(['message', 'sessionId', 'role', 'target', 'note', 'mode'])
+const BODY_KEYS = new Set(['message', 'sessionId', 'role', 'target', 'note', 'mode', 'model', 'effort'])
 export const SKILLS_MODE = 'skills'
 
 export type AgentEvent =
@@ -55,6 +58,8 @@ export interface SessionTurn {
   prompt: string
   sessionId?: string
   modelTier: ChatModelTier
+  model?: string
+  effort?: string
   tools: readonly string[]
   systemPrompt: string
 }
@@ -72,9 +77,16 @@ export interface HostSessionSummary {
   updatedAt: string
 }
 
+export interface ModelOption {
+  value: string
+  label: string
+}
+
 export interface SessionHost {
   id: string
   label: string
+  models?: readonly ModelOption[]
+  efforts?: readonly string[]
   isAvailable(): boolean
   command(turn: SessionTurn): SessionCommand
   readLine(line: string): SessionEvent[] | null
@@ -83,7 +95,8 @@ export interface SessionHost {
 }
 
 export interface AgentOptions {
-  host?: SessionHost
+  /** The chat host, or a lookup the agent calls for each turn and status so a changed [agent] host takes effect without a restart. */
+  host?: SessionHost | (() => SessionHost | undefined)
   timeoutMs?: number
 }
 
@@ -93,11 +106,14 @@ export interface AgentStatus {
   label: string
   canResume: boolean
   canListSessions: boolean
+  models: ModelOption[] | null
+  efforts: string[] | null
 }
 
 export interface Agent {
   readonly busy: boolean
   status(): AgentStatus
+  runChoice(request: AugmentRequest, saved: RunChoice): RunChoice
   run(turn: AugmentTurn, emit: (event: AgentEvent) => void, signal: AbortSignal): Promise<void>
   stop(): void
   resumeCommand(sessionId: unknown): string
@@ -128,6 +144,8 @@ export function augmentTurn(turn: AugmentTurn): SessionTurn {
     prompt: turn.message,
     ...(turn.sessionId === undefined ? {} : { sessionId: turn.sessionId }),
     modelTier: AUGMENT_MODEL_TIER,
+    ...(turn.model ? { model: turn.model } : {}),
+    ...(turn.effort ? { effort: turn.effort } : {}),
     tools: augmentTools(),
     systemPrompt: augmentSystemPrompt(),
   }
@@ -170,10 +188,10 @@ function parseStart(body: Record<string, unknown>): AugmentStart | undefined {
 export function parseAugmentBody(body: unknown): AugmentRequest {
   if (!isRecord(body)) throw new ApiError(HTTP_BAD_REQUEST, 'request body must be a JSON object')
   if (Object.keys(body).some((key) => !BODY_KEYS.has(key))) {
-    throw new ApiError(HTTP_BAD_REQUEST, 'only message, sessionId, role, target, note and mode are accepted')
+    throw new ApiError(HTTP_BAD_REQUEST, 'only message, sessionId, role, target, note, mode, model and effort are accepted')
   }
   const start = parseStart(body)
-  const request: AugmentRequest = start ? { start } : {}
+  const request: AugmentRequest = { ...(start ? { start } : {}), ...choiceField(body, 'model'), ...choiceField(body, 'effort') }
   const { message, sessionId } = body
   if (message !== undefined || !start) {
     if (typeof message !== 'string' || message.trim() === '') throw new ApiError(HTTP_BAD_REQUEST, 'message must be a non-empty string')
@@ -184,19 +202,51 @@ export function parseAugmentBody(body: unknown): AugmentRequest {
   return { ...request, sessionId: checkedSessionId(sessionId) }
 }
 
+function choiceField(body: Record<string, unknown>, key: keyof RunChoice): Partial<RunChoice> {
+  const value = body[key]
+  if (value === undefined) return {}
+  if (typeof value !== 'string') throw new ApiError(HTTP_BAD_REQUEST, `${key} must be a string`)
+  return { [key]: value.trim() }
+}
+
+const offered = (value: string, choices: readonly string[] | undefined) => value === '' || (choices ?? []).includes(value)
+
+/**
+ * The model and effort a turn runs with: the request's own (a follow-up keeps what its chat started with), else the saved
+ * [agent.augment] setting. A requested value the host does not offer is refused; a saved one reads as blank.
+ */
+export function chatRunChoice(request: AugmentRequest, host: SessionHost | undefined, saved: RunChoice): RunChoice {
+  const choices: Record<keyof RunChoice, readonly string[] | undefined> = {
+    model: host?.models?.map((model) => model.value),
+    effort: host?.efforts,
+  }
+  const pick = (key: keyof RunChoice) => {
+    const requested = request[key]
+    if (requested === undefined) return offered(saved[key], choices[key]) ? saved[key] : ''
+    if (offered(requested, choices[key])) return requested
+    const allowed = choices[key]?.length ? `one of ${choices[key]!.join(', ')}` : 'blank'
+    throw new ApiError(HTTP_BAD_REQUEST, `${key} must be ${allowed} for ${host?.label ?? 'this agent'}, got ${JSON.stringify(requested)}`)
+  }
+  return { model: pick('model'), effort: pick('effort') }
+}
+
 function checkedSessionId(sessionId: unknown): string {
   if (typeof sessionId !== 'string' || !UUID.test(sessionId)) throw new ApiError(HTTP_BAD_REQUEST, 'sessionId must be a UUID')
   return sessionId
 }
 
+const choiceList = <T>(choices: readonly T[] | undefined): T[] | null => (choices?.length ? [...choices] : null)
+
 export function agentStatus(host: SessionHost | undefined): AgentStatus {
-  if (!host) return { available: false, host: '', label: '', canResume: false, canListSessions: false }
+  if (!host) return { available: false, host: '', label: '', canResume: false, canListSessions: false, models: null, efforts: null }
   return {
     available: host.isAvailable(),
     host: host.id,
     label: host.label,
     canResume: host.resumeCommand !== undefined,
     canListSessions: host.listSessions !== undefined,
+    models: choiceList(host.models),
+    efforts: choiceList(host.efforts),
   }
 }
 
@@ -236,12 +286,14 @@ export function chatEvents(): (event: SessionEvent) => AgentEvent | null {
 }
 
 export function createAgent(context: { workspace: string; options?: AgentOptions }): Agent {
-  const host = context.options?.host
+  const hostOption = context.options?.host
+  const currentHost = () => (typeof hostOption === 'function' ? hostOption() : hostOption)
   const timeoutMs = context.options?.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS
   let owner: object | null = null
   const running = new Set<() => void>()
 
   const run = (turn: AugmentTurn, emit: (event: AgentEvent) => void, signal: AbortSignal) => new Promise<void>((resolve) => {
+    const host = currentHost()
     if (!host) {
       emit({ type: 'error', message: NO_SESSION_HOST_MESSAGE })
       resolve()
@@ -354,17 +406,20 @@ export function createAgent(context: { workspace: string; options?: AgentOptions
     get busy() {
       return owner !== null
     },
-    status: () => agentStatus(host),
+    status: () => agentStatus(currentHost()),
+    runChoice: (request, saved) => chatRunChoice(request, currentHost(), saved),
     run,
     stop: () => {
       for (const abort of running) abort()
     },
     resumeCommand: (sessionId) => {
       const id = checkedSessionId(sessionId)
+      const host = currentHost()
       if (!host?.resumeCommand) throw new ApiError(HTTP_NOT_FOUND, `${host?.label ?? 'no agent'} has no resume command`)
       return host.resumeCommand(id)
     },
     listSessions: () => {
+      const host = currentHost()
       if (!host?.listSessions) throw new ApiError(HTTP_NOT_FOUND, `${host?.label ?? 'no agent'} cannot list its sessions`)
       return host.listSessions(SESSION_PICKER_LIMIT)
     },

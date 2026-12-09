@@ -5,16 +5,17 @@ import { onPath } from '../../adapters/common/path-lookup'
 import { TOOL_SERVER_NAME, mcpServer } from '../../adapters/common/tool-server'
 import { streamedCommand } from '../../adapters/headless'
 import type { HostAdapter, SessionFiles } from '../../adapters/host-adapter'
-import { allAdapters } from '../../adapters/registry'
+import { allAdapters, chatAdapter } from '../../adapters/registry'
 import type { SessionHost } from '../../dashboard/agent'
 import {
   DASHBOARD_HOST, DASHBOARD_VIEWS, DEFAULT_PORT, MAX_PORT, type Dashboard, type DashboardView, openBrowser, pageUrl, startDashboard,
 } from '../../dashboard/server'
 import { BINARY_NAME_ENV, type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
 import {
-  NoHomeError, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, dashboardStatePath, discoverHome, jobduckHome, resolveWorkspace,
+  NoHomeError, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, dashboardStatePath, discoverHome, jobduckHome, permissionsPath, resolveWorkspace,
 } from '../../engine/common/paths'
 import { MS_PER_SECOND } from '../../engine/common/time'
+import { readStoredPermissions } from '../../engine/permissions/permissions'
 import { DASHBOARD_RUN_SOURCE, RUN_SOURCE_ENV } from '../../engine/db/fact-drafts'
 
 export interface DashboardRecord {
@@ -61,6 +62,8 @@ export interface DashboardCommandOptions {
 export interface SessionHostOptions {
   home: string
   workspace: string
+  /** The [schedule] host, the user's agent; unset or a host that cannot chat falls back to the first that can. */
+  hostId?: string
   adapters?: readonly HostAdapter[]
   command?: string[]
   pathEnv?: string
@@ -71,7 +74,7 @@ export interface SessionHostOptions {
 }
 
 export function chatSessionHost(options: SessionHostOptions): SessionHost | undefined {
-  const adapter = (options.adapters ?? allAdapters()).find((candidate) => candidate.headless.streamed && candidate.headless.toolNames)
+  const adapter = chatAdapter(options.hostId, options.adapters ?? allAdapters())
   const streamed = adapter?.headless.streamed
   const toolNames = adapter?.headless.toolNames
   if (!adapter || !streamed || !toolNames) return undefined
@@ -82,12 +85,16 @@ export function chatSessionHost(options: SessionHostOptions): SessionHost | unde
   return {
     id: adapter.id,
     label: adapter.label,
+    ...(adapter.modelChoices ? { models: adapter.modelChoices } : {}),
+    ...(adapter.efforts ? { efforts: adapter.efforts } : {}),
     isAvailable: () => override !== undefined || onPath(streamed.binary, options.pathEnv),
     command: (turn) => {
       const built = streamedCommand(adapter, {
         prompt: turn.prompt,
         promptOnStdin: true,
         modelTier: turn.modelTier,
+        ...(turn.model === undefined ? {} : { model: turn.model }),
+        ...(turn.effort === undefined ? {} : { effort: turn.effort }),
         neverAsk: true,
         isolateSettings: true,
         toolServers,
@@ -291,7 +298,9 @@ export async function runDashboard(options: DashboardCommandOptions = {}): Promi
     }
   }
 
-  const agent = { host: chatSessionHost({ home, workspace }) }
+  const agent = {
+    host: () => chatSessionHost({ home, workspace, hostId: readStoredPermissions(permissionsPath(home)).permissions.schedule.host }),
+  }
   const start = (listen: number) => startDashboard({ home, workspace, port: listen, open: options.open ?? true, view, out: err, agent })
   let dashboard: Dashboard
   try {

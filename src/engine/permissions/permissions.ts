@@ -129,8 +129,6 @@ const CvOrderRule = z.object({
   order: CvSectionOrder,
 }).strict()
 
-export const AUGMENT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
-
 export const CvSettings = z.looseObject({
   page_limit: z.number().int().min(CV_PAGE_LIMITS[0]).max(CV_PAGE_LIMITS.at(-1)!).default(2),
   section_order_mode: z.enum(CV_SECTION_ORDER_MODES).default('agent'),
@@ -138,8 +136,6 @@ export const CvSettings = z.looseObject({
   order_rules: z.array(CvOrderRule).default(() => []),
   augment_experience: z.boolean().default(true),
   augment_skills: z.boolean().default(true),
-  augment_model: z.string().trim().default(''),
-  augment_effort: z.enum([...AUGMENT_EFFORTS, '']).default(''),
 })
 
 export type CvSettings = z.infer<typeof CvSettings>
@@ -172,6 +168,27 @@ export const ScheduleSettings = z.object({
 
 export type ScheduleSettings = z.infer<typeof ScheduleSettings>
 
+/** The dashboard workflows that run on the agent with their own model and effort; apply and find join later. */
+export const AGENT_WORKFLOWS = ['augment'] as const
+export type AgentWorkflow = (typeof AGENT_WORKFLOWS)[number]
+
+export const AgentWorkflowSettings = z.looseObject({
+  model: z.string().trim().default(''),
+  effort: z.string().trim().default(''),
+})
+
+export type AgentWorkflowSettings = z.infer<typeof AgentWorkflowSettings>
+
+const workflowDefault = () => AgentWorkflowSettings.parse({})
+
+/** `[agent]`: per workflow, the model and effort the dashboard runs it with on the `[schedule] host` agent; blank: that agent's defaults. */
+export const AgentSettings = z.looseObject(
+  Object.fromEntries(AGENT_WORKFLOWS.map((workflow) => [workflow, AgentWorkflowSettings.default(workflowDefault)])) as
+    Record<AgentWorkflow, z.ZodDefault<typeof AgentWorkflowSettings>>,
+)
+
+export type AgentSettings = z.infer<typeof AgentSettings>
+
 export const Permissions = z.object({
   modules: Modules.default(() => Modules.parse({})),
   apply: z.preprocess(migrateLegacyApply, ApplyManifest).default(() => ApplyManifest.parse({})),
@@ -179,6 +196,19 @@ export const Permissions = z.object({
   cv: CvSettings.default(() => CvSettings.parse({})),
   find: FindSettings.default(() => FindSettings.parse({})),
   schedule: ScheduleSettings.default(() => ScheduleSettings.parse({})),
+  agent: AgentSettings.default(() => AgentSettings.parse({})),
+}).superRefine((permissions, context) => {
+  const hostId = permissions.schedule.host ?? ''
+  const offered = hostDirectory().runChoices(hostId)
+  const agent = hostId === '' ? 'the default agent' : hostId
+  for (const workflow of AGENT_WORKFLOWS) {
+    for (const [key, choices] of [['model', offered.models], ['effort', offered.efforts]] as const) {
+      const value = permissions.agent[workflow][key]
+      if (value !== '' && !choices.includes(value)) {
+        context.addIssue({ code: 'custom', path: ['agent', workflow, key], message: `${agent} does not offer ${key} "${value}"` })
+      }
+    }
+  }
 })
 
 export type Permissions = z.infer<typeof Permissions>
@@ -243,8 +273,8 @@ const COMMENTS: Record<string, string> = {
   'cv.page_limit': 'the most pages a CV may have: 1 | 2 | 3',
   'cv.section_order_mode': 'agent | rules (agent: the cv skill picks the order per posting; rules: the first [[cv.order_rules]] whose title_keywords match the posting title, else section_order)',
   'cv.section_order': 'summary, experience, education, skills, projects, each once',
-  'cv.augment_model': 'the model the dashboard augment runs use, as your agent names it (e.g. opus); blank: the augment skill\'s large tier',
-  'cv.augment_effort': `${AUGMENT_EFFORTS.join(' | ')}, or blank for the agent's default`,
+  'agent.augment.model': 'the model for augment runs, one the [schedule] host agent offers; blank: the augment skill\'s tier',
+  'agent.augment.effort': 'the reasoning effort for augment runs, one the [schedule] host agent offers; blank: the agent\'s default',
   'find.job_sites': 'job board hosts the find skill searches beside freehire; remove one to switch it off',
   'track.auto_apply_interview_signals': 'record matched interview, assessment and offer emails without asking to confirm',
   'schedule.enabled': 'set by jobduck schedule install / remove; false pauses scheduled runs',

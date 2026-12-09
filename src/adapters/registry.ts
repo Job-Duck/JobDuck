@@ -38,8 +38,28 @@ export function defaultHostId(ctx: HostContext): HostId {
   })?.id ?? FALLBACK_HOST_ID
 }
 
+const canChat = (adapter: HostAdapter) => adapter.headless.streamed !== null && adapter.headless.toolNames !== null
+
+/** The adapter the dashboard chats run on: the preferred one when it can stream a chat, else the first that can. */
+export function chatAdapter(preferred = '', adapters: readonly HostAdapter[] = allAdapters()): HostAdapter | undefined {
+  return adapters.find((adapter) => adapter.id === preferred && canChat(adapter)) ?? adapters.find(canChat)
+}
+
+const hostSummary = (adapter: HostAdapter) => ({
+  id: adapter.id,
+  label: adapter.label,
+  canChat: canChat(adapter),
+  models: adapter.modelChoices ?? [],
+  efforts: adapter.efforts ?? [],
+})
+
 export const HOST_DIRECTORY: HostDirectory = {
   ids: HOST_IDS,
+  hosts: allAdapters().map(hostSummary),
+  runChoices: (hostId) => {
+    const adapter = hostId === '' ? chatAdapter() : allAdapters().find((candidate) => candidate.id === hostId)
+    return { models: adapter?.modelChoices?.map((model) => model.value) ?? [], efforts: adapter?.efforts ?? [] }
+  },
   defaultHostId: (location) => defaultHostId({ ...location, dryRun: true }),
   headlessArgv: (hostId, prompt) => adapterById(hostId).headless.command({ prompt }).argv,
 }

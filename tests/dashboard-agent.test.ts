@@ -3,13 +3,15 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFil
 import { join, resolve } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
 import {
-  CLAUDE_PARENT_SESSION_VARS, CLAUDE_PROJECTS_DIR, claudeChildEnv, claudeProjectFolder, claudeResumeCommand,
+  CLAUDE_EFFORTS, CLAUDE_MODEL_CHOICES, CLAUDE_PARENT_SESSION_VARS, CLAUDE_PROJECTS_DIR, claudeChildEnv, claudeProjectFolder, claudeResumeCommand,
 } from '../src/adapters/claude-code'
 import { type SessionHostOptions, chatSessionHost } from '../src/cli/commands/dashboard'
 import {
   AUGMENT_SKILL, CHAT_RESULT_TOOLS, DASHBOARD_EXPAND_CAP, EXPAND_CAP_MESSAGE, MAX_MESSAGE_CHARS, NO_SESSION_HOST_MESSAGE, type AgentEvent, type SessionHost, agentStatus,
-  augmentSystemPrompt, augmentTools, augmentTurn, chatEvents, createAgent, parseAugmentBody,
+  RUN_EFFORT_HEADER, RUN_MODEL_HEADER, augmentSystemPrompt, augmentTools, augmentTurn, chatEvents, chatRunChoice, createAgent, parseAugmentBody,
 } from '../src/dashboard/agent'
+import { type Permissions } from '../src/engine/permissions/permissions'
+import { HOST_DIRECTORY } from '../src/adapters/registry'
 import { ApiError } from '../src/dashboard/api'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
 import { SKILL_FILE, SKILLS } from '../src/engine/common/assets'
@@ -245,13 +247,15 @@ test('parseAugmentBody accepts a message and an optional UUID sessionId', () => 
   expect(parseAugmentBody({ message: 'hi', sessionId: OTHER_SESSION_ID })).toEqual({ message: 'hi', sessionId: OTHER_SESSION_ID })
   expect(parseAugmentBody({ message: 'x'.repeat(MAX_MESSAGE_CHARS) }).message).toHaveLength(MAX_MESSAGE_CHARS)
   for (const body of [undefined, null, 'hi', ['hi'], {}, { message: 1 }, { message: '' }, { message: ' \n\t ' }, { message: 'x'.repeat(MAX_MESSAGE_CHARS + 1) },
-    { message: 'hi', sessionId: 'abc' }, { message: 'hi', sessionId: null }, { message: 'hi', sessionId: `${OTHER_SESSION_ID} ` }, { message: 'hi', model: 'haiku' }]) {
+    { message: 'hi', sessionId: 'abc' }, { message: 'hi', sessionId: null }, { message: 'hi', sessionId: `${OTHER_SESSION_ID} ` }, { message: 'hi', model: 7 }, { message: 'hi', effort: null }]) {
     expect(() => parseAugmentBody(body)).toThrow(ApiError)
   }
 })
 
 test('agentStatus is available with a configured command or claude on PATH', () => {
-  expect(agentStatus(sessionHost({ pathEnv: '' }))).toEqual({ available: false, host: 'claude', label: 'Claude Code', canResume: true, canListSessions: true })
+  expect(agentStatus(sessionHost({ pathEnv: '' }))).toEqual({
+    available: false, host: 'claude', label: 'Claude Code', canResume: true, canListSessions: true, models: [...CLAUDE_MODEL_CHOICES], efforts: [...CLAUDE_EFFORTS],
+  })
   expect(agentStatus(sessionHost({ command: fake(), pathEnv: '' })).available).toBe(true)
   const bin = join(box.root, 'bin')
   mkdirSync(bin)
@@ -269,16 +273,17 @@ test('with no adapter providing a streamed run there is no session host', () => 
 })
 
 test('without a session host the chat reports unavailable and a turn emits an error', async () => {
-  expect(agentStatus(undefined)).toEqual({ available: false, host: '', label: '', canResume: false, canListSessions: false })
+  const unavailable = { available: false, host: '', label: '', canResume: false, canListSessions: false, models: null, efforts: null }
+  expect(agentStatus(undefined)).toEqual(unavailable)
   const agent = createAgent({ workspace: box.workspace })
-  expect(agent.status()).toEqual({ available: false, host: '', label: '', canResume: false, canListSessions: false })
+  expect(agent.status()).toEqual(unavailable)
   const events: AgentEvent[] = []
   await agent.run({ message: 'hi' }, (event) => events.push(event), new AbortController().signal)
   expect(events).toEqual([{ type: 'error', message: NO_SESSION_HOST_MESSAGE }])
   expect(agent.busy).toBe(false)
 
   dash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined })
-  expect(await (await fetch(`${dash.url}/api/agent`)).json()).toEqual({ available: false, host: '', label: '', canResume: false, canListSessions: false })
+  expect(await (await fetch(`${dash.url}/api/agent`)).json()).toEqual({ ...unavailable, hosts: HOST_DIRECTORY.hosts, augment: { model: '', effort: '' } })
   const res = await post({ message: 'hi' })
   expect(res.status).toBe(200)
   expect(await collect(res)).toEqual([{ type: 'error', message: NO_SESSION_HOST_MESSAGE }])
@@ -289,7 +294,20 @@ test('GET /api/agent reports the agent', async () => {
   await start({ command: fake() })
   const res = await fetch(`${dash!.url}/api/agent`)
   expect(res.status).toBe(200)
-  expect(await res.json()).toEqual({ available: true, host: 'claude', label: 'Claude Code', canResume: true, canListSessions: true })
+  expect(await res.json()).toEqual({
+    available: true, host: 'claude', label: 'Claude Code', canResume: true, canListSessions: true,
+    models: [{ value: 'fable', label: 'Fable' }, { value: 'opus', label: 'Opus' }, { value: 'sonnet', label: 'Sonnet' }, { value: 'haiku', label: 'Haiku' }],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    hosts: [
+      {
+        id: 'claude', label: 'Claude Code', canChat: true,
+        models: [{ value: 'fable', label: 'Fable' }, { value: 'opus', label: 'Opus' }, { value: 'sonnet', label: 'Sonnet' }, { value: 'haiku', label: 'Haiku' }],
+        efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      },
+      ...HOST_DIRECTORY.hosts.filter((host) => host.id !== 'claude').map((host) => ({ ...host, models: [], efforts: [] })),
+    ],
+    augment: { model: '', effort: '' },
+  })
   expect((await fetch(`${dash!.url}/api/agent/augment`)).status).toBe(405)
 })
 
@@ -339,7 +357,7 @@ test('POST /api/agent/augment rejects anything outside the allowlist without spa
   await start({ command: fake() })
   const bad: unknown[] = [
     { message: 7 }, { message: '' }, { message: '   ' }, { message: 'x'.repeat(MAX_MESSAGE_CHARS + 1) }, { message: 'hi', sessionId: 'not-a-uuid' },
-    { message: 'hi', sessionId: 42 }, { message: 'hi', cwd: '/' }, { message: 'hi', model: 'haiku' }, ['hi'], 'hi', null,
+    { message: 'hi', sessionId: 42 }, { message: 'hi', cwd: '/' }, { message: 'hi', model: 'gpt-5' }, { message: 'hi', effort: 'turbo' }, { message: 'hi', model: 7 }, ['hi'], 'hi', null,
   ]
   for (const body of bad) {
     const res = await post(body)
@@ -631,4 +649,118 @@ test('the session routes answer 404 when the host has no resume command or sessi
   expect(await (await fetch(`${dash.url}/api/agent`)).json()).toMatchObject({ canResume: false, canListSessions: false })
   expect((await fetch(`${dash.url}/api/agent/sessions`)).status).toBe(404)
   expect((await fetch(`${dash.url}/api/agent/resume-command?sessionId=${PICKED_SESSION_ID}`)).status).toBe(404)
+})
+
+const flagValue = (args: string[], flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+
+/** Saves the Settings page's Agent, Model and Effort through the revision-checked permissions route, as the dashboard does. */
+async function saveAgentSettings(host: string, model: string, effort: string): Promise<Response> {
+  const view = await (await fetch(`${dash!.url}/api/permissions`)).json() as { permissions: Permissions; revision: string }
+  const permissions = { ...view.permissions, schedule: { ...view.permissions.schedule, host }, agent: { augment: { model, effort } } }
+  return fetch(`${dash!.url}/api/permissions`, {
+    method: 'PUT',
+    headers: { 'X-JobDuck-Dashboard': '1', 'Content-Type': 'application/json', Origin: dash!.url },
+    body: JSON.stringify({ permissions, revision: view.revision }),
+  })
+}
+
+test('saving Claude Code, Fable and High in Settings writes [agent.augment] and the next augment run gets --model fable --effort high', async () => {
+  seedHome()
+  await start({ command: fake('--fake-mode=cards', `--fake-home=${box.home}`) })
+  expect((await saveAgentSettings('claude', 'fable', 'high')).status).toBe(200)
+  const text = readFileSync(join(box.home, 'permissions.toml'), 'utf8')
+  expect(text).toMatch(/^\[agent\.augment\]\nmodel = "fable".*\neffort = "high"/m)
+  expect(await (await fetch(`${dash!.url}/api/agent`)).json()).toMatchObject({ augment: { model: 'fable', effort: 'high' } })
+
+  const res = await post({ role: ROLE, target: 'fill_gaps' })
+  expect(res.headers.get(RUN_MODEL_HEADER)).toBe('fable')
+  expect(res.headers.get(RUN_EFFORT_HEADER)).toBe('high')
+  expect((await collect(res)).at(-1)!.type).toBe('done')
+  const [first] = records()
+  expect(flagValue(first!.args, '--model')).toBe('fable')
+  expect(flagValue(first!.args, '--effort')).toBe('high')
+  expect(first!.args.filter((arg) => arg === '--model')).toHaveLength(1)
+})
+
+test('a follow-up runs with the model and effort its chat started with, even after Settings change', async () => {
+  seedHome()
+  await start({ command: fake() })
+  await saveAgentSettings('claude', 'fable', 'high')
+  await collect(await post({ mode: 'skills' }))
+  await saveAgentSettings('claude', 'sonnet', 'low')
+  await collect(await post({ message: 'More, please.', sessionId: FAKE_SESSION_ID, model: 'fable', effort: 'high' }))
+  await collect(await post({ mode: 'skills' }))
+  const [first, followUp, fresh] = records()
+  for (const record of [first!, followUp!]) {
+    expect(flagValue(record.args, '--model')).toBe('fable')
+    expect(flagValue(record.args, '--effort')).toBe('high')
+  }
+  expect(flagValue(followUp!.args, '--resume')).toBe(FAKE_SESSION_ID)
+  expect(flagValue(fresh!.args, '--model')).toBe('sonnet')
+  expect(flagValue(fresh!.args, '--effort')).toBe('low')
+})
+
+test('with both settings blank an augment run gets --model opus and no --effort', async () => {
+  seedHome()
+  await start({ command: fake() })
+  const res = await post({ mode: 'skills' })
+  expect(res.headers.get(RUN_MODEL_HEADER)).toBe('')
+  await collect(res)
+  await collect(await post({ message: 'hi', sessionId: FAKE_SESSION_ID, model: '', effort: '' }))
+  expect(records()).toHaveLength(2)
+  for (const record of records()) {
+    expect(flagValue(record.args, '--model')).toBe('opus')
+    expect(record.args).not.toContain('--effort')
+  }
+})
+
+test('a model or effort the agent does not offer is a 400, on save and on a run, and nothing runs', async () => {
+  seedHome()
+  await start({ command: fake() })
+  const saved = await saveAgentSettings('claude', 'gpt-5', '')
+  expect(saved.status).toBe(400)
+  expect(((await saved.json()) as { error: string }).error).toContain('claude does not offer model "gpt-5"')
+  expect((await saveAgentSettings('codex', 'opus', '')).status).toBe(400)
+  const refusals = [
+    [{ mode: 'skills', model: 'gpt-5' }, 'model must be one of fable, opus, sonnet, haiku for Claude Code, got "gpt-5"'],
+    [{ mode: 'skills', effort: 'turbo' }, 'effort must be one of low, medium, high, xhigh, max for Claude Code, got "turbo"'],
+  ] as const
+  for (const [body, error] of refusals) {
+    const res = await post(body)
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { error: string }).error).toBe(error)
+  }
+  await Bun.sleep(100)
+  expect(existsSync(out)).toBe(false)
+  expect(readFileSync(join(box.home, 'permissions.toml'), 'utf8')).not.toContain('gpt-5')
+})
+
+test('the dashboard chat runs on the [schedule] host when it can chat, else on the first adapter that can', () => {
+  expect(chatSessionHost({ home: box.home, workspace: box.workspace, hostId: 'claude' })!.id).toBe('claude')
+  expect(chatSessionHost({ home: box.home, workspace: box.workspace, hostId: 'codex' })!.id).toBe('claude')
+  expect(chatSessionHost({ home: box.home, workspace: box.workspace })!.id).toBe('claude')
+})
+
+test('a dashboard agent given a host lookup resolves the host for each status', () => {
+  let host: SessionHost | undefined
+  const agent = createAgent({ workspace: box.workspace, options: { host: () => host } })
+  expect(agent.status().available).toBe(false)
+  host = sessionHost({ command: fake() })
+  expect(agent.status()).toMatchObject({ available: true, host: 'claude' })
+})
+
+test('a saved model the host does not offer reads as blank, and a host with no choices takes only blanks', () => {
+  const host = sessionHost()
+  expect(chatRunChoice({}, host, { model: 'gpt-5', effort: 'max' })).toEqual({ model: '', effort: 'max' })
+  const bare: SessionHost = { ...host, models: [], efforts: [] }
+  expect(agentStatus(bare)).toMatchObject({ models: null, efforts: null })
+  expect(chatRunChoice({ model: '', effort: '' }, bare, { model: 'opus', effort: 'high' })).toEqual({ model: '', effort: '' })
+  expect(() => chatRunChoice({ model: 'opus' }, bare, { model: '', effort: '' })).toThrow(ApiError)
+})
+
+test('model wins over modelTier in the Claude Code streamed command', () => {
+  const args = sessionHost().command(augmentTurn({ message: 'x', model: 'haiku', effort: 'xhigh' })).argv
+  expect(flagValue(args, '--model')).toBe('haiku')
+  expect(flagValue(args, '--effort')).toBe('xhigh')
+  expect(args.filter((arg) => arg === '--model')).toHaveLength(1)
 })

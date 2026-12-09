@@ -14,8 +14,12 @@ import {
 import { dbPath, ensureHome, jobduckHome, permissionsPath } from '../engine/common/paths'
 import type { Db } from '../engine/db/client'
 import { readProfile } from '../engine/db/profile-store'
+import { hostDirectory } from '../engine/common/host-directory'
 import { readStoredPermissions } from '../engine/permissions/permissions'
-import { AGENT_PATH, AGENT_SESSIONS_PATH, AUGMENT_PATH, RESUME_COMMAND_PATH, type Agent, type AgentEvent, type AgentOptions, createAgent, parseAugmentBody } from './agent'
+import {
+  AGENT_PATH, AGENT_SESSIONS_PATH, AUGMENT_PATH, RESUME_COMMAND_PATH, RUN_EFFORT_HEADER, RUN_MODEL_HEADER, type Agent, type AgentEvent,
+  type AgentOptions, type RunChoice, createAgent, parseAugmentBody,
+} from './agent'
 import { type AugmentContext, augmentPrompt } from './augment-prompt'
 import { ApiError, BODY_LIMITS, InlineFile, errorBody, handleApi } from './api'
 import { type LaunchExec, launchDetached } from './reveal'
@@ -150,13 +154,24 @@ function augmentContext(db: Db, home: string): AugmentContext {
   }
 }
 
-async function streamAugment(req: IncomingMessage, res: ServerResponse, agent: Agent, context: () => AugmentContext): Promise<void> {
+function savedRunChoice(home: string): RunChoice {
+  const { model, effort } = readStoredPermissions(permissionsPath(home)).permissions.agent.augment
+  return { model, effort }
+}
+
+async function streamAugment(
+  req: IncomingMessage, res: ServerResponse, agent: Agent, home: string, context: () => AugmentContext,
+): Promise<void> {
   // Bun 1.3 unhooks client-abort detection when a fully read request auto-destroys, so keep it open until the turn ends.
   (req as unknown as { _readableState: { autoDestroy: boolean } })._readableState.autoDestroy = false
   const request = parseAugmentBody(parseJson(await readBody(req, MAX_BODY_BYTES)))
-  const turn = augmentPrompt(request, context)
+  const choice = agent.runChoice(request, savedRunChoice(home))
+  const turn = { ...augmentPrompt(request, context), ...choice }
   if (agent.busy) return sendJson(res, HTTP_CONFLICT, { error: 'an agent turn is already running' })
-  res.writeHead(HTTP_OK, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' })
+  res.writeHead(HTTP_OK, {
+    ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive',
+    [RUN_MODEL_HEADER]: choice.model, [RUN_EFFORT_HEADER]: choice.effort,
+  })
   res.flushHeaders()
   const controller = new AbortController()
   const abort = () => {
@@ -180,13 +195,17 @@ async function streamAugment(req: IncomingMessage, res: ServerResponse, agent: A
 const AGENT_PATHS = new Set([AGENT_PATH, AUGMENT_PATH, AGENT_SESSIONS_PATH, RESUME_COMMAND_PATH])
 
 function handleAgent(
-  req: IncomingMessage, res: ServerResponse, method: string, url: URL, agent: Agent, context: () => AugmentContext,
+  req: IncomingMessage, res: ServerResponse, method: string, url: URL, agent: Agent, home: string, context: () => AugmentContext,
 ): Promise<void> | void {
-  if (url.pathname === AUGMENT_PATH) return method === 'POST' ? streamAugment(req, res, agent, context) : methodNotAllowed(res)
+  if (url.pathname === AUGMENT_PATH) return method === 'POST' ? streamAugment(req, res, agent, home, context) : methodNotAllowed(res)
   if (method !== 'GET') return methodNotAllowed(res)
   if (url.pathname === AGENT_SESSIONS_PATH) return sendJson(res, HTTP_OK, { sessions: agent.listSessions() })
   if (url.pathname === RESUME_COMMAND_PATH) return sendJson(res, HTTP_OK, { command: agent.resumeCommand(url.searchParams.get('sessionId')) })
-  return sendJson(res, HTTP_OK, agent.status())
+  return sendJson(res, HTTP_OK, {
+    ...agent.status(),
+    hosts: hostDirectory().hosts,
+    augment: agent.runChoice({}, savedRunChoice(home)),
+  })
 }
 
 export function openBrowser(url: string, onError: () => void = () => undefined): void {
@@ -235,7 +254,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
         const requestOrigin = req.headers.origin
         if (requestOrigin !== undefined && !allowedOrigins.has(requestOrigin)) return sendJson(res, HTTP_FORBIDDEN, { error: 'cross-origin request refused' })
       }
-      if (AGENT_PATHS.has(url.pathname)) return await handleAgent(req, res, method, url, agent, () => augmentContext(db, home))
+      if (AGENT_PATHS.has(url.pathname)) return await handleAgent(req, res, method, url, agent, home, () => augmentContext(db, home))
       const limit = BODY_LIMITS[url.pathname] ?? MAX_BODY_BYTES
       const body = MUTATIONS.has(method) ? parseJson(await readBody(req, limit)) : undefined
       const result = handleApi(

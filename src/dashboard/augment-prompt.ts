@@ -2,9 +2,17 @@ import { HTTP_BAD_REQUEST } from '../engine/common/http-status'
 import { FILL_GAPS } from '../engine/db/fact-drafts'
 import { ApiError } from './api'
 
+/** The model and effort a chat runs with; blank means the host's default for each. */
+export interface RunChoice {
+  model: string
+  effort: string
+}
+
 export interface AugmentTurn {
   message: string
   sessionId?: string
+  model?: string
+  effort?: string
 }
 
 export interface AugmentRole {
@@ -22,6 +30,8 @@ export interface AugmentRequest {
   message?: string
   sessionId?: string
   start?: AugmentStart
+  model?: string
+  effort?: string
 }
 
 export interface ExperienceEntry {

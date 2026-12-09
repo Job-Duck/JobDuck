@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { parse } from 'smol-toml'
 import { type Sandbox, sandbox } from './helpers'
 import {
-  ApplyManifest, MODULES, Permissions, describeFallback, isModuleEnabled, loadPermissions, parsePermissions, readPermissions,
+  AGENT_WORKFLOWS, ApplyManifest, MODULES, Permissions, describeFallback, isModuleEnabled, loadPermissions, parsePermissions, readPermissions,
   readStoredPermissions, sectionOrderFor, serializePermissions,
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
@@ -16,7 +16,7 @@ import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 
 const DEFAULT_CV: Permissions['cv'] = {
   page_limit: 2, section_order_mode: 'agent', section_order: ['summary', 'experience', 'education', 'skills', 'projects'], order_rules: [],
-  augment_experience: true, augment_skills: true, augment_model: '', augment_effort: '',
+  augment_experience: true, augment_skills: true,
 }
 
 const DEFAULT_APPLY: Permissions['apply'] = {
@@ -547,24 +547,6 @@ describe('[cv] CV Tailoring', () => {
     ])
   })
 
-  test('augment_model and augment_effort round-trip through the writer and the lenient read', () => {
-    ensureHome()
-    const stored = readStoredPermissions()
-    writePermissions({ ...stored.permissions, cv: { ...stored.permissions.cv, augment_model: 'fable', augment_effort: 'high' } }, stored.revision)
-    const text = readFileSync(permissionsPath(), 'utf8')
-    expect(text).toMatch(/^augment_model = "fable"/m)
-    expect(text).toMatch(/^augment_effort = "high" +# low \| medium \| high \| xhigh \| max/m)
-    const read = readPermissions(text)
-    expect(read.warnings).toEqual([])
-    expect(read.permissions.cv).toMatchObject({ augment_model: 'fable', augment_effort: 'high' })
-  })
-
-  test('an unknown augment_effort reads as blank with a warning, never failing the file', () => {
-    const read = readPermissions('[cv]\naugment_model = "opus"\naugment_effort = "turbo"\npage_limit = 1\n')
-    expect(read.permissions.cv).toMatchObject({ augment_model: 'opus', augment_effort: '', page_limit: 1 })
-    expect(read.warnings).toEqual([{ key: 'cv.augment_effort', value: 'turbo', default: '' }])
-  })
-
   test('the template documents every [cv] key and reads as the defaults', () => {
     const text = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
     expect(parsePermissions(text).cv).toEqual(DEFAULT_CV)
@@ -683,5 +665,47 @@ describe('[find] job sites', () => {
   test('the template ships the three defaults', () => {
     const template = parse(readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')) as { find: unknown }
     expect(template.find).toEqual({ job_sites: DEFAULTS })
+  })
+})
+
+describe('[agent] Agent', () => {
+  const blank = Object.fromEntries(AGENT_WORKFLOWS.map((workflow) => [workflow, { model: '', effort: '' }])) as Permissions['agent']
+
+  test('a blank file and the template read a blank model and effort for every workflow', () => {
+    expect(parsePermissions('').agent).toEqual(blank)
+    expect(parsePermissions(readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')).agent).toEqual(blank)
+  })
+
+  test('a model and effort the agent offers round-trip through the writer and the lenient read', () => {
+    ensureHome()
+    const stored = readStoredPermissions()
+    const input = { ...stored.permissions, schedule: { ...stored.permissions.schedule, host: 'claude' }, agent: { augment: { model: 'fable', effort: 'high' } } }
+    writePermissions(input, stored.revision)
+    const text = readFileSync(permissionsPath(), 'utf8')
+    expect(text).toMatch(/^\[agent\.augment\]$/m)
+    expect(text).toMatch(/^model = "fable" +# the model for augment runs/m)
+    const read = readPermissions(text)
+    expect(read.warnings).toEqual([])
+    expect(read.permissions.agent).toEqual({ augment: { model: 'fable', effort: 'high' } })
+  })
+
+  test('an unknown model or effort reads as blank with a warning, never failing the file', () => {
+    const read = readPermissions('[agent.augment]\nmodel = "gpt-5"\neffort = "turbo"\n[cv]\npage_limit = 1\n')
+    expect(read.permissions.agent).toEqual(blank)
+    expect(read.permissions.cv.page_limit).toBe(1)
+    expect(read.warnings).toEqual([
+      { key: 'agent.augment.model', value: 'gpt-5', default: '' },
+      { key: 'agent.augment.effort', value: 'turbo', default: '' },
+    ])
+  })
+
+  test("a model or effort the [schedule] host agent does not offer is refused on save", () => {
+    ensureHome()
+    const stored = readStoredPermissions()
+    const codex = { ...stored.permissions.schedule, host: 'codex' }
+    expect(() => writePermissions({ ...stored.permissions, schedule: codex, agent: { augment: { model: 'fable', effort: '' } } }, stored.revision))
+      .toThrow('codex does not offer model "fable"')
+    expect(() => writePermissions({ ...stored.permissions, agent: { augment: { model: 'opus', effort: 'turbo' } } }, stored.revision))
+      .toThrow('does not offer effort "turbo"')
   })
 })

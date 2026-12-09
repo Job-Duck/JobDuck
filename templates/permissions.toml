@@ -53,8 +53,6 @@ section_order_mode = "agent"        # agent | rules (agent: the cv skill picks t
 section_order = ["summary", "experience", "education", "skills", "projects"]
 augment_experience = true           # the augment skill breaks each role into facts a CV picks its bullets from
 augment_skills = true               # the augment skill researches the target titles' postings and proposes skills for you to confirm
-augment_model = ""                  # the model the dashboard's augment runs use, as your agent names it (e.g. opus); blank: the augment skill's large tier
-augment_effort = ""                 # low | medium | high | xhigh | max, or blank for your agent's default
 # [[cv.order_rules]]
 # title_keywords = ["scientist", "research"]
 # order = ["summary", "education", "experience", "projects", "skills"]
@@ -68,4 +66,9 @@ job_sites = ["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"] # job 
 enabled = false                     # set by jobduck schedule install / remove; false pauses scheduled runs
 time = "08:00"                      # HH:MM, local time
 mode = "find_only"                  # find_only | apply
-# host = "claude"                   # claude | codex | gemini; unset: the first host registered for the workspace, else claude
+# host = "claude"                   # claude | codex | gemini: your agent, for scheduled runs and dashboard chats; unset: the first host registered for the workspace, else claude (dashboard chats: the first that can run them)
+
+[agent.augment]
+# Set in the dashboard: Settings, General, under Agent.
+model = ""                          # the model for augment runs, one the [schedule] host agent offers; blank: the augment skill's tier
+effort = ""                         # the reasoning effort for augment runs, one the [schedule] host agent offers; blank: the agent's default
