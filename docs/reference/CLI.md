@@ -82,6 +82,8 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 
 Its **CVs** page lists every saved CV (`list_cvs`) and renders the one picked from its parts (`get_cv`). An application's panel shows the CV it was submitted with, the bullets it used, and its submission fields (Applied Via, Approval, Approved At, Confirmation, Confirmation Ref) read-only. **Print / Save PDF** prints only the CV, on Letter paper, through the browser's own print dialog. The dashboard never builds or edits a CV; the agent does, with the cv skill.
 
+Its **Settings** page edits `permissions.toml` in tabs. The **CV Tailoring** tab, shown while the cv module is on, holds Max Pages (1, 2 or 3) and a Section Order toggle between **Let the Agent Decide** and **Use My Rules**. In rules mode it adds a Default Order and Order Rules. Each rule has comma-separated title keywords and its own order, and every order is sorted with up and down buttons. **Save** writes the `[cv]` keys in [SETTINGS.md](SETTINGS.md) section 6.
+
 - **Example.** `jobduck dashboard` prints the address and serves until stopped.
 - **Edge case.** The dashboard listens on this machine only. No option exposes it to the network.
 

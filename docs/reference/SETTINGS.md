@@ -85,9 +85,19 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 
 ## 6. `[cv]`
 
+The dashboard writes these from Settings, **CV Tailoring**. The cv skill reads them with `get_permissions`.
+
 | Key | Default | Values |
 | --- | --- | --- |
-| `page_limit` | `2` | The most pages a generated CV may have |
+| `page_limit` | `2` | The most pages a generated CV may have: `1`, `2` or `3` |
+| `section_order_mode` | `agent` | `agent`: the cv skill picks the section order for each posting and names its reason in the CV's label; `rules`: the first matching `[[cv.order_rules]]`, else `section_order` |
+| `section_order` | `["summary", "experience", "education", "skills", "projects"]` | The default order: each of `summary`, `experience`, `education`, `skills` and `projects` exactly once |
+| `[[cv.order_rules]]` | none | Each rule has `title_keywords`, a non-empty list of words, and `order`, a list shaped like `section_order` |
+
+A rule matches when the posting title contains one of its `title_keywords`, ignoring case. The first matching rule wins. The `create_cv` parts follow the chosen order, so a saved CV keeps it.
+
+- **Example.** With `section_order_mode = "rules"` and a rule of `title_keywords = ["scientist"]` and `order = ["summary", "education", "experience", "projects", "skills"]`, a CV for "Research Scientist" puts education before experience. A CV for "Data Engineer" uses `section_order`.
+- **Edge case.** A rule with no keywords, or an order that misses or repeats a section, makes the whole `order_rules` list read as empty, with a warning. The next save keeps the stored rules unless the user changes them.
 
 ## 7. `[schedule]`
 
