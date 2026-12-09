@@ -317,7 +317,7 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
               />
             )}
             <SubmissionFields app={app} />
-            <CvSection cvId={app.cv_id} />
+            <CvSection cvId={app.cv_id} postingId={app.posting_id} />
             <Separator />
             <div className="space-y-1.5">
               <Label htmlFor="f-note">Note</Label>

@@ -126,6 +126,8 @@ export const TOOL_LABELS: Record<string, string> = {
   search_jobs: 'Searched Postings',
   list_fact_drafts: 'Listed Fact Drafts',
   request_profile_field: 'Asked For A Profile Field',
+  get_cv: 'Read CV',
+  edit_cv: 'Saved Edited CV',
 }
 
 const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
@@ -166,39 +168,43 @@ export function toAgentEvent(value: unknown): AgentEvent | null {
   }
 }
 
-function parseFrame(frame: string): AgentEvent | null {
+function parseFrame<E>(frame: string, convert: (value: unknown) => E | null): E | null {
   const data = frame
     .split(/\r?\n/)
     .filter((line) => line.startsWith(DATA_FIELD))
     .map((line) => line.slice(DATA_FIELD.length).replace(/^ /, ''))
   if (data.length === 0) return null
   try {
-    return toAgentEvent(JSON.parse(data.join('\n')))
+    return convert(JSON.parse(data.join('\n')))
   } catch {
     return null
   }
 }
 
-export function parseSseFrames(buffer: string): { events: AgentEvent[]; rest: string } {
+export function parseSseFrames(buffer: string): { events: AgentEvent[]; rest: string }
+export function parseSseFrames<E>(buffer: string, convert: (value: unknown) => E | null): { events: E[]; rest: string }
+export function parseSseFrames(buffer: string, convert: (value: unknown) => unknown = toAgentEvent): { events: unknown[]; rest: string } {
   const frames = buffer.split(/\r?\n\r?\n/)
   const rest = frames.pop() ?? ''
   const events = frames.flatMap((frame) => {
-    const event = parseFrame(frame)
+    const event = parseFrame(frame, convert)
     return event ? [event] : []
   })
   return { events, rest }
 }
 
-export interface SseParser {
-  push(chunk: Uint8Array | string): AgentEvent[]
-  flush(): AgentEvent[]
+export interface SseParser<E = AgentEvent> {
+  push(chunk: Uint8Array | string): E[]
+  flush(): E[]
 }
 
-export function createSseParser(): SseParser {
+export function createSseParser(): SseParser
+export function createSseParser<E>(convert: (value: unknown) => E | null): SseParser<E>
+export function createSseParser(convert: (value: unknown) => unknown = toAgentEvent): SseParser<unknown> {
   const decoder = new TextDecoder()
   let buffer = ''
   const take = (text: string) => {
-    const { events, rest } = parseSseFrames(buffer + text)
+    const { events, rest } = parseSseFrames(buffer + text, convert)
     buffer = rest
     return events
   }
@@ -223,6 +229,38 @@ export function runChoiceOf(headers: Headers): RunChoice | null {
   return model === null || effort === null ? null : { model, effort }
 }
 
+/** POSTs a run to the dashboard and reads its event stream to the end; a refusal before the stream throws its error. */
+export async function postEventStream<E>(
+  path: string,
+  payload: unknown,
+  convert: (value: unknown) => E | null,
+  onEvent: (event: E) => void,
+  { signal, fetchImpl = defaultFetch, onResponse }: { signal?: AbortSignal; fetchImpl?: FetchLike; onResponse?: (res: Response) => void } = {},
+): Promise<void> {
+  const init: RequestInit = {
+    method: 'POST',
+    headers: { 'X-JobDuck-Dashboard': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }
+  if (signal) init.signal = signal
+  const res = await fetchImpl(path, init)
+  if (!res.ok) {
+    const data: unknown = await res.json().catch(() => ({}))
+    const message = isRecord(data) && typeof data.error === 'string' ? data.error : `${res.status} ${res.statusText}`
+    throw new ApiError(res.status, message)
+  }
+  onResponse?.(res)
+  if (!res.body) throw new Error('Your agent sent no reply.')
+  const parser = createSseParser(convert)
+  const reader = res.body.getReader()
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    for (const event of parser.push(value)) onEvent(event)
+  }
+  for (const event of parser.flush()) onEvent(event)
+}
+
 export async function streamAugment(
   body: AugmentBody,
   onEvent: (event: AgentEvent) => void,
@@ -236,29 +274,14 @@ export async function streamAugment(
     ...body.start,
     ...(body.run ? { model: body.run.model, effort: body.run.effort } : {}),
   }
-  const init: RequestInit = {
-    method: 'POST',
-    headers: { 'X-JobDuck-Dashboard': '1', 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  }
-  if (signal) init.signal = signal
-  const res = await fetchImpl(AUGMENT_PATH, init)
-  if (!res.ok) {
-    const data: unknown = await res.json().catch(() => ({}))
-    const message = isRecord(data) && typeof data.error === 'string' ? data.error : `${res.status} ${res.statusText}`
-    throw new ApiError(res.status, message)
-  }
-  const run = runChoiceOf(res.headers)
-  if (run && onRun) onRun(run)
-  if (!res.body) throw new Error('Your agent sent no reply.')
-  const parser = createSseParser()
-  const reader = res.body.getReader()
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    for (const event of parser.push(value)) onEvent(event)
-  }
-  for (const event of parser.flush()) onEvent(event)
+  await postEventStream(AUGMENT_PATH, payload, toAgentEvent, onEvent, {
+    ...(signal ? { signal } : {}),
+    fetchImpl,
+    onResponse: (res) => {
+      const run = runChoiceOf(res.headers)
+      if (run && onRun) onRun(run)
+    },
+  })
 }
 
 export function chatErrorMessage(error: unknown): string {

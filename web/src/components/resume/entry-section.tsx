@@ -1,10 +1,13 @@
 import { bulletSourceAt, lacksBullets, PROFILE_FACTS_HREF, type Section } from '@/lib/cvs'
 import { cvBlock } from '@/lib/cv-pagination'
+import { cn } from '@/lib/utils'
+import { useBulletHighlight } from './bullet-highlight'
 import { BulletSourceMarker } from './bullet-source-marker'
 
 const present = (text: string | null | undefined): text is string => typeof text === 'string' && text.trim() !== ''
 
 export function EntrySection({ section }: { section: Section }) {
+  const highlighted = useBulletHighlight()
   return (
     <>
       {(section.entries ?? []).map((entry, index) => {
@@ -30,8 +33,14 @@ export function EntrySection({ section }: { section: Section }) {
               <ul className="my-1 list-disc ps-4">
                 {entry.bullets.map((bullet, bulletIndex) => {
                   const source = bulletSourceAt(entry, bulletIndex)
+                  const changed = highlighted.has(bullet)
                   return (
-                    <li key={bulletIndex} {...cvBlock()} className="relative my-0.5 ps-0.5">
+                    <li
+                      key={bulletIndex}
+                      {...cvBlock()}
+                      {...(changed ? { 'data-changed': '' } : {})}
+                      className={cn('relative my-0.5 ps-0.5', changed && 'rounded-sm bg-amber-100 print:bg-transparent')}
+                    >
                       {source && <BulletSourceMarker source={source} />}
                       {bullet}
                     </li>

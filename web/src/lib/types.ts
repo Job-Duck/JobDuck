@@ -39,6 +39,7 @@ export interface ApplicationRow {
   salary_asked: number | null
   salary_asked_currency: string | null
   cv_id: number
+  posting_id: number
   applied_via: string | null
   approval: string | null
   approved_at: string | null

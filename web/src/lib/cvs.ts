@@ -20,6 +20,10 @@ export interface CvSummary {
   sha256?: string
   /** Who edited the CV, when it is an edit of its parent_id; null otherwise. */
   edited_by?: 'user' | 'agent' | null
+  /** The user's Base CV, the one agents tailor from. */
+  is_base?: boolean
+  /** When the user approved the CV; null when not approved. */
+  approved_at?: string | null
 }
 
 interface StoredPartRefs {
@@ -40,11 +44,21 @@ export interface CvFileView {
   unchanged: boolean
 }
 
+export interface CvPosting {
+  id: number
+  title: string
+  company: string
+}
+
 export interface CvDetail {
   cv: CvSummary
   parts: CvPartView[]
   resume: ResumeJSON
   file: CvFileView | null
+  /** The posting a tailored CV was made for; absent for the Current Profile. */
+  posting?: CvPosting | null
+  /** A tailored CV the user must approve before it is submitted, while [apply] approve_tailored_cv is on. */
+  approval_required?: boolean
 }
 
 const KIND_LABELS: Record<CvKind, string> = {

@@ -1,24 +1,30 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import { ExternalLinkIcon, FileTextIcon, PencilIcon } from 'lucide-react'
+import { ExternalLinkIcon, FileTextIcon, SparklesIcon, StarIcon, StarOffIcon } from 'lucide-react'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { CvSheet } from '@/components/resume/cv-sheet'
 import { PaperSelect, usePaper } from '@/components/resume/paper-select'
 import { PrintCvButton } from '@/components/resume/print-cv-button'
-import { ResumeEditor } from '@/components/resume/resume-editor'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCv } from '@/hooks/use-cv'
+import { type SavedCv, useCvAgentRun } from '@/hooks/use-cv-agent-run'
 import { useRefreshOnActive } from '@/hooks/use-refresh-on-active'
-import { errorMessage, fetchJSON, postJSON } from '@/lib/api'
-import { canEditCv, cleanDocument, cvEditsPath, sameDocument } from '@/lib/cv-edit'
-import { CURRENT_CV_ID, type CvSummary, type ResumeJSON, cvKindLabel, cvTitle, fileName, isPdfFile, uploadedCvUrl } from '@/lib/cvs'
+import { deleteJSON, errorMessage, fetchJSON, putJSON } from '@/lib/api'
+import { canEditCv } from '@/lib/cv-edit'
+import { CURRENT_CV_ID, type CvSummary, cvTitle, fileName, isPdfFile, uploadedCvUrl } from '@/lib/cvs'
 import { day } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { CvAgentRunStatus } from './cv-agent-run-status'
+import { KindBadges } from './cv-badges'
+import { CvComparison } from './cv-comparison'
+import { DraftButtons, DraftEditor, EditButton, draftDirty, useConfirmLeave, useCvDraft } from './cv-editing'
+import { TailorJobPicker } from './tailor-job-picker'
+
+export const BASE_CV_PATH = '/api/cvs/base'
 
 type CvId = CvSummary['id']
 
@@ -65,15 +71,6 @@ function CvList({ cvs, selected, onSelect }: { cvs: CvSummary[]; selected: CvId 
   )
 }
 
-function KindBadges({ cv }: { cv: CvSummary }) {
-  return (
-    <span className="flex shrink-0 items-center gap-1">
-      {cv.edited_by && <Badge variant="outline">Edited</Badge>}
-      <Badge variant={cv.kind === 'current' ? 'default' : 'secondary'}>{cvKindLabel(cv.kind)}</Badge>
-    </span>
-  )
-}
-
 function PreviewHeader({ cv, children }: { cv: CvSummary; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -115,30 +112,53 @@ function UploadedPreview({ cv }: { cv: CvSummary }) {
   )
 }
 
-/** Asks before the tab closes or reloads while `dirty`. */
-function useConfirmLeave(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return
-    const onUnload = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener('beforeunload', onUnload)
-    return () => window.removeEventListener('beforeunload', onUnload)
-  }, [dirty])
-}
-
 interface CvPreviewProps {
   id: CvId
   active: boolean
+  running: boolean
   onSaved: (id: number) => void
   onDirtyChange: (dirty: boolean) => void
+  onBaseChange: (marked: CvId | null) => void
+  onPolish: (id: CvId) => void
 }
 
-function CvPreview({ id, active, onSaved, onDirtyChange }: CvPreviewProps) {
-  const [draft, setDraft] = useState<ResumeJSON | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
-  const { cv, error, retry } = useCv(id, { live: id === CURRENT_CV_ID && active && draft === null })
+/** Mark As Base, or Clear Base on the Base CV; marking the Current Profile saves it first, so `onChange` gets the CV marked. */
+function BaseButton({ cv, onChange }: { cv: CvSummary; onChange: (marked: CvId | null) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const toggle = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      if (cv.is_base) {
+        await deleteJSON(BASE_CV_PATH)
+        onChange(null)
+      } else {
+        const { cv: marked } = await putJSON<{ cv: CvSummary }>(BASE_CV_PATH, { id: cv.id })
+        onChange(marked.id)
+      }
+    } catch (failure) {
+      setError(errorMessage(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void toggle()}>
+        {cv.is_base ? <StarOffIcon data-icon="inline-start" /> : <StarIcon data-icon="inline-start" />}
+        {cv.is_base ? 'Clear Base' : 'Mark As Base'}
+      </Button>
+      {error && <span className="text-sm text-destructive" role="alert">{error}</span>}
+    </>
+  )
+}
+
+function CvPreview({ id, active, running, onSaved, onDirtyChange, onBaseChange, onPolish }: CvPreviewProps) {
+  const draft = useCvDraft(id, onSaved)
+  const { cv, error, retry } = useCv(id, { live: id === CURRENT_CV_ID && active && draft.draft === null })
   const [paper, setPaper] = usePaper()
-  const dirty = draft !== null && cv !== null && !sameDocument(draft, cv.resume)
+  const dirty = draftDirty(draft.draft, cv?.resume ?? null)
 
   useConfirmLeave(dirty)
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
@@ -146,80 +166,52 @@ function CvPreview({ id, active, onSaved, onDirtyChange }: CvPreviewProps) {
   if (error) return <LoadError message={error} onRetry={retry} />
   if (!cv) return <Skeleton className="h-[600px] w-full" />
 
-  const cancel = () => {
-    setDraft(null)
-    setSaveError(null)
-  }
-  const save = async () => {
-    if (!draft) return
-    setSaving(true)
-    setSaveError(null)
-    try {
-      const saved = await postJSON<{ id: number }>(cvEditsPath(id), { document: cleanDocument(draft) })
-      setDraft(null)
-      onSaved(saved.id)
-    } catch (failure) {
-      setSaveError(errorMessage(failure))
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
     <div className="min-w-0 space-y-4">
       <PreviewHeader cv={cv.cv}>
-        {draft === null
+        {draft.draft === null
           ? (
             <>
               <PaperSelect paper={paper} onChange={setPaper} />
               <PrintCvButton resume={cv.resume} paper={paper} />
               {canEditCv(cv.cv) && (
-                <Button type="button" variant="outline" size="sm" onClick={() => setDraft(structuredClone(cv.resume))}>
-                  <PencilIcon data-icon="inline-start" />
-                  Edit
-                </Button>
+                <>
+                  <BaseButton cv={cv.cv} onChange={onBaseChange} />
+                  <Button type="button" variant="outline" size="sm" disabled={running} onClick={() => onPolish(id)}>
+                    <SparklesIcon data-icon="inline-start" />
+                    Polish With Agent
+                  </Button>
+                  <EditButton onClick={() => draft.edit(cv.resume)} />
+                </>
               )}
             </>
           )
-          : (
-            <>
-              <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={cancel}>Cancel</Button>
-              <Button type="button" size="sm" disabled={saving || !dirty} onClick={() => void save()}>
-                {saving ? 'Saving…' : 'Save'}
-              </Button>
-            </>
-          )}
+          : <DraftButtons draft={draft} dirty={dirty} />}
       </PreviewHeader>
-      {draft !== null && (
-        <p className="text-sm text-muted-foreground" role="status">
-          {saveError
-            ? <span className="text-destructive">{saveError}</span>
-            : 'Editing: click any text on the sheet to change it, and drag the handles or use the arrows to reorder. Save keeps '
-              + 'this CV as it was and adds the edited copy.'}
-        </p>
-      )}
       {cv.file && (
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <FileTextIcon className="size-4 shrink-0" aria-hidden="true" />
           <span className="truncate" title={cv.file.path}>{fileName(cv.file.path)}</span>
         </p>
       )}
-      {draft === null
+      {draft.draft === null
         ? (
           <div className="rounded-lg bg-muted p-4 sm:p-6">
             <CvSheet resume={cv.resume} paper={paper} fit />
           </div>
         )
-        : (
-          <div className="overflow-x-auto rounded-lg bg-muted px-4 py-4 sm:px-10 sm:py-6">
-            <CvSheet resume={draft} paper={paper}>
-              <ResumeEditor value={draft} onChange={setDraft} />
-            </CvSheet>
-          </div>
-        )}
+        : <DraftEditor draft={draft} resume={draft.draft} paper={paper} />}
     </div>
   )
 }
+
+/** The CV a comparison shows beside its parent: the one a run just saved, or any tailored CV with the CV it came from. */
+function comparedParent(cv: CvSummary, justSaved: SavedCv | null): number | null {
+  if (justSaved?.cvId === cv.id) return justSaved.parentId
+  return cv.kind === 'tailored' && typeof cv.parent_id === 'number' ? cv.parent_id : null
+}
+
+const NO_BASE_HINT = 'No Base CV is marked: your agent tailors from your Current Profile until you mark one.'
 
 export function CvsView({ active }: { active: boolean }) {
   const [cvs, setCvs] = useState<CvSummary[] | null>(null)
@@ -227,6 +219,8 @@ export function CvsView({ active }: { active: boolean }) {
   const [selected, setSelected] = useState<CvId | null>(null)
   const [dirty, setDirty] = useState(false)
   const [leavingFor, setLeavingFor] = useState<CvId | null>(null)
+  const [justSaved, setJustSaved] = useState<SavedCv | null>(null)
+  const run = useCvAgentRun()
 
   const refresh = useCallback(async () => {
     try {
@@ -241,9 +235,22 @@ export function CvsView({ active }: { active: boolean }) {
 
   useRefreshOnActive(refresh, active)
 
-  const onSaved = useCallback((id: number) => {
+  const show = useCallback((id: CvId) => {
     void refresh().then(() => setSelected(id))
   }, [refresh])
+  const onSaved = useCallback((id: number) => {
+    setDirty(false)
+    show(id)
+  }, [show])
+  const onBaseChange = useCallback((marked: CvId | null) => {
+    void refresh().then(() => { if (marked !== null) setSelected(marked) })
+  }, [refresh])
+  const runAgent = async (body: Parameters<typeof run.start>[0]) => {
+    const saved = await run.start(body)
+    if (!saved) return
+    setJustSaved(saved)
+    show(saved.cvId)
+  }
   const select = (id: CvId) => {
     if (id === selected) return
     if (dirty) setLeavingFor(id)
@@ -254,12 +261,44 @@ export function CvsView({ active }: { active: boolean }) {
   if (!cvs) return <LoadSkeleton />
   if (cvs.length === 0) return <EmptyState />
   const chosen = cvs.find((cv) => cv.id === selected) ?? null
+  const running = run.state.status === 'running'
+  const parentId = chosen ? comparedParent(chosen, justSaved) : null
+  const hasBase = cvs.some((cv) => cv.is_base)
   return (
-    <div className="grid gap-6 @3xl/content:grid-cols-[16rem_1fr]">
-      <CvList cvs={cvs} selected={selected} onSelect={select} />
-      {chosen && (chosen.kind === 'uploaded'
-        ? <UploadedPreview cv={chosen} />
-        : <CvPreview key={chosen.id} id={chosen.id} active={active} onSaved={onSaved} onDirtyChange={setDirty} />)}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">{hasBase ? null : NO_BASE_HINT}</p>
+        <TailorJobPicker disabled={running} onTailor={(postingId) => void runAgent({ mode: 'tailor', posting_id: postingId })} />
+      </div>
+      <CvAgentRunStatus state={run.state} onCancel={run.cancel} onDismiss={run.reset} />
+      <div className="grid gap-6 @3xl/content:grid-cols-[16rem_1fr]">
+        <CvList cvs={cvs} selected={selected} onSelect={select} />
+        {chosen && (chosen.kind === 'uploaded'
+          ? <UploadedPreview cv={chosen} />
+          : typeof chosen.id === 'number' && parentId !== null
+            ? (
+              <CvComparison
+                key={chosen.id}
+                cvId={chosen.id}
+                parentId={parentId}
+                onDiscard={() => setSelected(parentId)}
+                onSaved={onSaved}
+                onApproved={() => void refresh()}
+              />
+            )
+            : (
+              <CvPreview
+                key={chosen.id}
+                id={chosen.id}
+                active={active}
+                running={running}
+                onSaved={onSaved}
+                onDirtyChange={setDirty}
+                onBaseChange={onBaseChange}
+                onPolish={(id) => void runAgent({ mode: 'polish', cv_id: id })}
+              />
+            ))}
+      </div>
       <AlertDialog open={leavingFor !== null} onOpenChange={(open) => { if (!open) setLeavingFor(null) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
