@@ -346,6 +346,21 @@ test('cv records the CV it saved with create_cv, from the exact block and fact r
   }
 })
 
+test('cv reads the [cv] settings, picks the section order by mode, and passes create_cv parts in that order', () => {
+  const text = read('cv')
+  const inputs = text.slice(text.indexOf('## Inputs'), text.indexOf('## Steps'))
+  for (const key of ['`page_limit`', '`section_order_mode`', '`section_order`', '`order_rules`', '`title_keywords`']) expect(inputs).toContain(key)
+  const target = text.slice(text.indexOf('3. **Target.**'), text.indexOf('4. **Draft**'))
+  expect(target).toContain('`section_order_mode = "rules"`: use the `order` of the first rule in `order_rules`')
+  expect(target).toContain('when none matches, use `section_order`')
+  expect(target).toContain('`section_order_mode = "agent"`: pick the order for this posting and name the reason')
+  expect(text.slice(text.indexOf('4. **Draft**'), text.indexOf('5. **Fit'))).toContain('the five sections in the chosen order')
+  expect(text.slice(text.indexOf('5. **Fit'), text.indexOf('6. **Verify'))).toContain('Never exceed `page_limit` pages')
+  const record = text.slice(text.indexOf('8. **Record the CV.**'), text.indexOf('## Examples'))
+  expect(record).toContain('then each section in the order step 3 chose')
+  expect(record).toContain('`Acme Research Scientist (Education first: research role)`')
+})
+
 test('setup saves an imported resume as an original CV with its file', () => {
   const text = read('setup')
   const intake = text.slice(text.indexOf('### Step 2: Profile intake'), text.indexOf('### Missing fields'))
