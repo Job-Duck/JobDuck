@@ -149,9 +149,12 @@ Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) sect
 | `profile_skill_revisions` | One row per revision of a skill: its name, category and level, unique on skill and revision | A change of name, category or level adds the next revision; a change of status adds none. Rows are never updated or deleted |
 | `cv_parts` | The CV's parts, by position: each holds exactly one of a block version, a fact revision (under `experience`) or a skill revision (under `skills`) | Written once, with the CV; never updated or deleted |
 | `cv_seals` | Marks a CV whose parts are written; no part may be added to a sealed CV | Written once |
+| `cv_approvals` | The user's approval of a CV exactly as saved, from the dashboard only: `cv_id` (one approval per CV), the `posting_id` it was tailored for and `approved_at`. An edit after approval is a new CV with no approval | Written once; never updated or deleted |
 | `applications` | `cv_id`, never null, the CV submitted; and how it was submitted: `applied_via`, `approval`, `approved_at`, `confirmation_url`, `confirmation_ref` | `cv_id` can point at another CV, never at none |
 
 The block each profile field belongs to is one constant, `PROFILE_BLOCK_FIELDS` in `src/engine/profile/profile-blocks.ts`. `buildResume` in `src/engine/cv/resume.ts` turns a CV's parts into the `ResumeJSON` the dashboard renders, and reads nothing from the store. A CV with skill parts gets its Skills section from them, grouped by category in part order; a CV with none keeps the skills block version it names. Only an accepted skill can become a part. The skill categories, statuses, levels and the key rule (`skillKey`, with its aliases in `SKILL_KEY_ALIASES`) are one file, `src/engine/profile/profile-skill-schema.ts`, shared with the dashboard.
+
+The Base CV, the one CV agents tailor from, is the user's data: the setting `cv.base_id` in `settings`, set and cleared with `PUT` and `DELETE /api/cvs/base`. Marking the Current Profile seals it first and stores the sealed CV's id; an uploaded resume has no parts and cannot be the base.
 
 - **Example 1.** The user tailors a CV for Acme. It is saved as contact version 1, education version 2 and fact revisions 3, 5 and 9. A month later the user rewords fact 5: the fact gets revision 2, and the Acme CV still shows the old wording.
 - **Example 2.** The agent records an application without naming a CV. It is bound to the newest original CV, or, when there is none, to a new original CV made of the latest version of each block.
