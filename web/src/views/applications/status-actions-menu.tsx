@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { type StatusAction, statusActions } from '@/lib/board'
+import { applicationName } from '@/lib/display-name'
 import type { ApplicationRow } from '@/lib/types'
 
 interface StatusActionsMenuProps {
@@ -43,7 +44,7 @@ export function StatusActionsMenu({ row, busy, onAction, className }: StatusActi
       <DropdownMenu>
         <DropdownMenuTrigger
           render={<Button variant="outline" size="xs" className="text-muted-foreground" />}
-          aria-label={`Status actions for ${row.company}`}
+          aria-label={`Status actions for ${applicationName(row).company}`}
         >
           Status actions
           <ChevronDownIcon data-icon="inline-end" />

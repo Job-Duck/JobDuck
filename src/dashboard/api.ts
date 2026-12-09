@@ -1,6 +1,12 @@
-import { chmodSync, existsSync, writeFileSync } from 'node:fs'
-import { basename, extname, join } from 'node:path'
+import { chmodSync, existsSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, extname, join, resolve } from 'node:path'
 import { z } from 'zod'
+import {
+  DocumentPathError, DocumentRejectedError, JOB_DESCRIPTION_FILE, JOB_DESCRIPTION_MAX_BYTES, applicationDocuments, applicationFolder,
+  attachJobDescription, resolveDocumentPath,
+} from '../engine/applications/documents'
+import { DuplicateApplicationError, MANUAL_STATUSES, createManualApplication } from '../engine/applications/manual'
+import { listApplicationDocuments } from '../engine/db/application-documents'
 import { BYTES_PER_MIB } from '../engine/common/bytes'
 import { RevisionConflict } from '../engine/common/files'
 import { readStoredPermissions, writePermissions } from '../engine/permissions/permissions'
@@ -10,7 +16,7 @@ import {
   PendingReasonSchema, type PayField, TERMINAL_STATUSES, deleteEvent, getApplication,
   POSTING_STATUS_FILTERS, getApplicationWithPosting, getEvent, listApplicationsWithPostings, listEvents,
   POSTINGS_PAGE_MAX_LIMIT, listPostingsPage, setStatus, softDeleteApplication,
-  updateApplicationFields, updateEvent,
+  type ApplicationWithPosting, updateApplicationFields, updateEvent,
 } from '../engine/db/applications'
 import { type Db, transaction } from '../engine/db/client'
 import {
@@ -33,17 +39,27 @@ import { IMPORT_EXTENSIONS } from '../engine/onboarding/ledger'
 import { onboardingStatus, workspaceOf } from '../engine/onboarding/status'
 import { PRIVATE_FILE_MODE, permissionsPath } from '../engine/common/paths'
 import { readSchedule } from '../engine/schedule/settings'
+import { type LaunchExec, revealCommand } from './reveal'
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly details: Record<string, unknown> = {}) {
     super(message)
   }
+}
+
+export const errorBody = (error: ApiError) => ({ error: error.message, ...error.details })
+
+/** A route's answer that is a file on disk, served as is rather than as JSON. */
+export class InlineFile {
+  constructor(readonly path: string, readonly type: string, readonly name: string) {}
 }
 
 export interface ApiContext {
   db: Db
   home: string
   workspace?: string
+  launch?: LaunchExec
+  platform?: NodeJS.Platform
 }
 
 export interface ApiRequest {
@@ -180,12 +196,34 @@ export const INBOX_MAX_NAME_BYTES = 255
 const INBOX_JSON_OVERHEAD_BYTES = 4096
 const BASE64_BYTES_PER_GROUP = 3
 const BASE64_CHARS_PER_GROUP = 4
-export const INBOX_MAX_BODY_BYTES =
-  Math.ceil(INBOX_MAX_FILE_BYTES / BASE64_BYTES_PER_GROUP) * BASE64_CHARS_PER_GROUP + INBOX_JSON_OVERHEAD_BYTES
+const base64Length = (bytes: number) => Math.ceil(bytes / BASE64_BYTES_PER_GROUP) * BASE64_CHARS_PER_GROUP
+export const INBOX_MAX_BODY_BYTES = base64Length(INBOX_MAX_FILE_BYTES) + INBOX_JSON_OVERHEAD_BYTES
 
-const inboxSchema = z.object({
-  name: z.string().max(INBOX_MAX_NAME_BYTES),
-  data: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/, 'must be base64').min(1, 'file is empty'),
+const base64 = z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/, 'must be base64').min(1, 'file is empty')
+
+const inboxSchema = z.object({ name: z.string().max(INBOX_MAX_NAME_BYTES), data: base64 }).strict()
+
+export const APPLICATIONS_PATH = '/api/applications'
+const FORM_FIELDS_MAX_BYTES = BYTES_PER_MIB
+export const APPLICATION_MAX_BODY_BYTES = base64Length(JOB_DESCRIPTION_MAX_BYTES) + FORM_FIELDS_MAX_BYTES
+export const URL_OR_PDF_REQUIRED = 'add the job URL or a job description PDF; one of them is needed'
+export const PDF_REQUIRED = 'the job description must be a .pdf file'
+const URL_MAX_LENGTH = 2048
+
+/** Request bodies larger than the default limit, by path. */
+export const BODY_LIMITS: Record<string, number> = {
+  [INBOX_PATH]: INBOX_MAX_BODY_BYTES,
+  [APPLICATIONS_PATH]: APPLICATION_MAX_BODY_BYTES,
+}
+
+const createApplicationSchema = z.object({
+  company: z.string().max(OVERRIDE_MAX_LENGTH).nullable().optional(),
+  title: z.string().max(OVERRIDE_MAX_LENGTH).nullable().optional(),
+  url: z.string().max(URL_MAX_LENGTH).nullable().optional(),
+  pdf: z.object({ name: z.string().max(INBOX_MAX_NAME_BYTES), base64 }).strict().nullable().optional(),
+  status: z.enum(MANUAL_STATUSES).default('applied'),
+  applied_at: z.string().max(TIMESTAMP_MAX_LENGTH).nullable().optional(),
+  note: z.string().max(NOTE_MAX_LENGTH).nullable().optional(),
 }).strict()
 
 function inboxName(raw: string): string {
@@ -421,6 +459,75 @@ function saving<T>(fn: () => T): T {
   }
 }
 
+const workspaceFor = (ctx: ApiContext) => ctx.workspace ?? workspaceOf(ctx.home)
+
+const withDocuments = (ctx: ApiContext, row: ApplicationWithPosting) =>
+  ({ ...row, documents: applicationDocuments(ctx.db, workspaceFor(ctx), row.id) })
+
+function attachUndoable(workspace: string, db: Db, application: ApplicationWithPosting, bytes: Uint8Array, name: string) {
+  const folder = resolve(workspace, ...applicationFolder(application.company, application.id).split('/'))
+  const folderExisted = existsSync(folder)
+  try {
+    return attachJobDescription(db, workspace, application.id, bytes, name)
+  } catch (error) {
+    if (!folderExisted) rmSync(folder, { recursive: true, force: true })
+    if (error instanceof DocumentRejectedError) throw new ApiError(HTTP_BAD_REQUEST, error.message)
+    throw error
+  }
+}
+
+const creating = <T>(fn: () => T): T => saving(() => {
+  try {
+    return fn()
+  } catch (error) {
+    if (error instanceof DuplicateApplicationError) {
+      throw new ApiError(HTTP_CONFLICT, error.message, { existing_application_id: error.applicationId })
+    }
+    throw error
+  }
+})
+
+/** Saves an application the user typed in, then its job description; a failed attach undoes both. */
+function createApplicationFromDashboard(ctx: ApiContext, body: unknown) {
+  const input = parse(createApplicationSchema, body ?? {})
+  const url = input.url?.trim() || undefined
+  if (url === undefined && !input.pdf) throw new ApiError(HTTP_BAD_REQUEST, URL_OR_PDF_REQUIRED)
+  if (input.pdf && extname(input.pdf.name).toLowerCase() !== '.pdf') throw new ApiError(HTTP_BAD_REQUEST, PDF_REQUIRED)
+  const pdf = input.pdf ? { bytes: Buffer.from(input.pdf.base64, 'base64'), name: input.pdf.name } : undefined
+  const workspace = workspaceFor(ctx)
+  return transaction(ctx.db, () => {
+    const application = creating(() => createManualApplication(ctx.db, {
+      company: input.company ?? undefined, title: input.title ?? undefined, url, status: input.status,
+      appliedAt: input.applied_at ?? undefined, note: input.note ?? undefined,
+    }))
+    if (pdf) attachUndoable(workspace, ctx.db, application, pdf.bytes, pdf.name)
+    return { id: application.id, application: withDocuments(ctx, application) }
+  })
+}
+
+/** The job description's absolute path, only when it is a file inside the workspace's applications/ folder. */
+function jobDescriptionFile(ctx: ApiContext, id: number): string {
+  requireApplication(ctx.db, id)
+  const stored = listApplicationDocuments(ctx.db, id).find((document) => document.kind === 'job_description')
+  if (!stored) throw new ApiError(HTTP_NOT_FOUND, `application ${id} has no job description`)
+  let path: string
+  try {
+    path = resolveDocumentPath(workspaceFor(ctx), stored.path)
+  } catch (error) {
+    if (error instanceof DocumentPathError) throw new ApiError(HTTP_NOT_FOUND, error.message)
+    throw error
+  }
+  if (!existsSync(path) || !statSync(path).isFile()) throw new ApiError(HTTP_NOT_FOUND, `the job description file is missing; expected ${path}`)
+  return path
+}
+
+function revealJobDescription(ctx: ApiContext, id: number) {
+  const path = jobDescriptionFile(ctx, id)
+  if (!ctx.launch) throw new Error('this dashboard has no way to open the file manager')
+  ctx.launch(revealCommand(path, ctx.platform ?? process.platform))
+  return { ok: true, path }
+}
+
 type Handler = (ctx: ApiContext, req: ApiRequest, id: number) => unknown
 
 const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
@@ -460,24 +567,37 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   { method: 'GET', pattern: /^\/api\/schedule$/, handler: ({ db, home, workspace }) => scheduleView(db, home, workspace) },
   {
     method: 'GET', pattern: /^\/api\/applications$/,
-    handler: ({ db }, req) => listApplicationsWithPostings(db, { limit: LIST_DEFAULT_LIMIT, ...parse(listQuerySchema, queryObject(req.query)) }),
+    handler: (ctx, req) => listApplicationsWithPostings(ctx.db, { limit: LIST_DEFAULT_LIMIT, ...parse(listQuerySchema, queryObject(req.query)) })
+      .map((row) => withDocuments(ctx, row)),
   },
+  { method: 'POST', pattern: /^\/api\/applications$/, handler: (ctx, req) => createApplicationFromDashboard(ctx, req.body) },
   {
     method: 'GET', pattern: /^\/api\/postings$/,
     handler: ({ db }, req) => listPostingsPage(db, parse(postingsQuerySchema, queryObject(req.query))),
   },
   {
     method: 'GET', pattern: /^\/api\/applications\/(\d+)$/,
-    handler: ({ db }, _req, id) => ({
-      application: requireApplication(db, id), events: listEvents(db, id), stages: listStages(db, id),
+    handler: (ctx, _req, id) => ({
+      application: withDocuments(ctx, requireApplication(ctx.db, id)), events: listEvents(ctx.db, id), stages: listStages(ctx.db, id),
     }),
+  },
+  {
+    method: 'GET', pattern: /^\/api\/applications\/(\d+)\/documents\/job_description$/,
+    handler: (ctx, _req, id) => new InlineFile(jobDescriptionFile(ctx, id), 'application/pdf', JOB_DESCRIPTION_FILE),
+  },
+  {
+    method: 'POST', pattern: /^\/api\/applications\/(\d+)\/documents\/job_description\/reveal$/,
+    handler: (ctx, _req, id) => revealJobDescription(ctx, id),
   },
   { method: 'POST', pattern: /^\/api\/applications\/(\d+)\/stages$/, handler: ({ db }, req, id) => postStage(db, id, req.body) },
   { method: 'PATCH', pattern: /^\/api\/stages\/(\d+)$/, handler: ({ db }, req, id) => patchStage(db, id, req.body) },
   { method: 'DELETE', pattern: /^\/api\/stages\/(\d+)$/, handler: ({ db }, req, id) => removeStage(db, id, req.body) },
   { method: 'PATCH', pattern: /^\/api\/events\/(\d+)$/, handler: ({ db }, req, id) => patchEvent(db, id, req.body) },
   { method: 'DELETE', pattern: /^\/api\/events\/(\d+)$/, handler: ({ db }, req, id) => removeEvent(db, id, req.body) },
-  { method: 'PATCH', pattern: /^\/api\/applications\/(\d+)$/, handler: ({ db }, req, id) => patchApplication(db, id, req.body) },
+  {
+    method: 'PATCH', pattern: /^\/api\/applications\/(\d+)$/,
+    handler: (ctx, req, id) => withDocuments(ctx, patchApplication(ctx.db, id, req.body)),
+  },
   {
     method: 'DELETE', pattern: /^\/api\/applications\/(\d+)$/,
     handler: ({ db }, req, id) => deleteApplication(db, id, req.body),
@@ -534,7 +654,7 @@ export function handleApi(ctx: ApiContext, req: ApiRequest): ApiResponse {
   try {
     return { status: HTTP_OK, body: route.handler(ctx, req, id) }
   } catch (error) {
-    if (error instanceof ApiError) return { status: error.status, body: { error: error.message } }
+    if (error instanceof ApiError) return { status: error.status, body: errorBody(error) }
     throw error
   }
 }

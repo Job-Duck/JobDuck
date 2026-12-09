@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { SearchIcon } from 'lucide-react'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { Pager } from '@/components/pager'
+import { AgentWillReadBadge } from '@/components/agent-will-read-badge'
 import { StatusBadge } from '@/components/status-badge'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -9,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useRefreshOnActive } from '@/hooks/use-refresh-on-active'
 import { useVisiblePoll } from '@/hooks/use-visible-poll'
 import { errorMessage, fetchJSON } from '@/lib/api'
+import { postingName } from '@/lib/display-name'
 import { safeUrl } from '@/lib/format'
 import {
   ALL_JOBS, JOBS_PAGE_SIZE, NOT_APPLIED_LABEL, appliedText, jobFilterOptions, postedText, postingsPath,
@@ -33,11 +35,19 @@ function EmptyState({ filtered }: { filtered: boolean }) {
 }
 
 function JobTitle({ row }: { row: PostingRow }) {
-  if (!safeUrl(row.url)) return <span className="font-medium">{row.title}</span>
+  const { title, unread } = postingName(row)
+  const text = safeUrl(row.url)
+    ? (
+      <a href={row.url} target="_blank" rel="noopener noreferrer" className="truncate font-medium hover:text-primary hover:underline">
+        {title}
+      </a>
+    )
+    : <span className="truncate font-medium">{title}</span>
   return (
-    <a href={row.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:text-primary hover:underline">
-      {row.title}
-    </a>
+    <span className="flex items-center gap-1.5">
+      {text}
+      {unread && <AgentWillReadBadge />}
+    </span>
   )
 }
 
@@ -59,7 +69,7 @@ function JobsTable({ rows }: { rows: PostingRow[] }) {
           {rows.map((row) => (
             <TableRow key={row.id}>
               <TableCell className="max-w-80 truncate"><JobTitle row={row} /></TableCell>
-              <TableCell>{row.company}</TableCell>
+              <TableCell>{postingName(row).company}</TableCell>
               <TableCell className="text-muted-foreground">{row.location ?? '—'}</TableCell>
               <TableCell className="text-muted-foreground">{postedText(row)}</TableCell>
               <TableCell>

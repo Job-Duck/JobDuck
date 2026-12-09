@@ -4,15 +4,15 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { SKILLS, TEMPLATES } from '../src/engine/common/assets'
+import { SKILL_FILE, SKILLS, TEMPLATES } from '../src/engine/common/assets'
 import type { Db } from '../src/engine/db/client'
 import { readProfile, writeProfileFields } from '../src/engine/db/profile-store'
 import { handleApi } from '../src/dashboard/api'
 import { createServer } from '../src/mcp/server'
 import { importsPath, markImported, readLedger, scanImports, sha256Of } from '../src/engine/onboarding/ledger'
 import { DASHBOARD_HINT, onboardingStatus, profileEmpty, serverInstructions, workspaceOf } from '../src/engine/onboarding/status'
-import { binaryIdentity } from '../src/engine/common/binary'
-import { COPIES_DIR, ensureHome } from '../src/engine/common/paths'
+import { BINARY_NAME_ENV } from '../src/engine/common/binary'
+import { ensureHome } from '../src/engine/common/paths'
 
 let box: Sandbox
 let inbox: string
@@ -162,6 +162,7 @@ describe('onboarding status and server instructions', () => {
       workspace: box.workspace,
       missing_fields: [],
       profile_migration: null,
+      postings_to_read: [],
     })
   })
 
@@ -296,8 +297,20 @@ describe('agent guidance', () => {
     }
   })
 
-  test('setup.md imports pending files, marks them imported and no longer waits for the user', () => {
-    const setup = SKILLS.setup!
+  test('the AGENTS.md session-start rule reads each of postings_to_read and passes it to resolve_posting', () => {
+    const agents = TEMPLATES['AGENTS.md']!
+    const rule = agents.split('\n').find((line) => line.includes('get_onboarding_status'))!
+    for (const word of ['postings_to_read', '`job_description_path`', '`url`', '`resolve_posting`', '`application_id`']) {
+      expect(rule).toContain(word)
+    }
+    expect(agents).toContain('| `applications/` |')
+    const track = agents.split('\n').find((line) => line.startsWith('| track |'))!
+    expect(track).toContain('"I applied to <url>"')
+    expect(track).toContain('"log an application"')
+  })
+
+  test('the setup skill imports pending files, marks them imported and no longer waits for the user', () => {
+    const setup = SKILLS['jobduck-setup']![SKILL_FILE]!
     expect(setup).toContain('get_onboarding_status')
     expect(setup).toContain('Call `mark_imported`')
     expect(setup).toContain('"Import my resume" / "import my LinkedIn": run Step 2 only.')
@@ -305,22 +318,18 @@ describe('agent guidance', () => {
   })
 })
 
-describe('a store copy build keeps its own import ledger', () => {
-  const local = binaryIdentity('/bin/jobduck-local', {})
-  const stable = binaryIdentity('/bin/jobduck', {})
-
-  test('mark_imported from a copy build writes beside the copy and leaves imports.json unchanged', () => {
+describe('every build shares one import ledger', () => {
+  test.each(['jobduck-local', 'jobduck-feat-x'])('mark_imported from %s writes imports.json in the home, seen by jobduck', (name) => {
     put('inbox/resume.pdf', 'resume')
-    put('inbox/linkedin.pdf', 'linkedin')
-    markImported(box.home, box.workspace, ['inbox/linkedin.pdf'], new Date(), stable)
-    const realLedger = readFileSync(importsPath(box.home, stable), 'utf8')
-
-    markImported(box.home, box.workspace, ['inbox/resume.pdf'], new Date(), local)
-
-    expect(importsPath(box.home, local)).toBe(join(box.home, COPIES_DIR, 'local.imports.json'))
-    expect(readFileSync(importsPath(box.home, stable), 'utf8')).toBe(realLedger)
-    expect(paths(scanImports(box.home, box.workspace, stable).pending)).toEqual(['inbox/resume.pdf'])
-    expect(paths(scanImports(box.home, box.workspace, local).pending)).toEqual(['inbox/linkedin.pdf'])
-    expect(readLedger(box.home, local).map((entry) => entry.name)).toEqual(['resume.pdf'])
+    process.env[BINARY_NAME_ENV] = name
+    try {
+      markImported(box.home, box.workspace, ['inbox/resume.pdf'])
+    } finally {
+      delete process.env[BINARY_NAME_ENV]
+    }
+    expect(importsPath(box.home)).toBe(join(box.home, 'imports.json'))
+    expect(readLedger(box.home).map((entry) => entry.name)).toEqual(['resume.pdf'])
+    expect(scanImports(box.home, box.workspace).pending).toEqual([])
+    expect(existsSync(join(box.home, 'copies'))).toBe(false)
   })
 })

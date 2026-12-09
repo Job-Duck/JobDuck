@@ -1,0 +1,20 @@
+[
+  { "query": "show my applications, just the ones that are still open", "should_trigger": true },
+  { "query": "what's my pipeline? anything I've been waiting on for more than two weeks?", "should_trigger": true },
+  { "query": "mark Acme as rejected, they told me on the phone yesterday", "should_trigger": true },
+  { "query": "I heard back from Acme, they want to schedule a phone screen next week", "should_trigger": true },
+  { "query": "I applied to https://example.com/jobs/8812 this morning through their career site, can you track it?", "should_trigger": true },
+  { "query": "log an application: Acme, Platform Engineer, applied on 2026-11-30 via a referral", "should_trigger": true },
+  { "query": "import my applications from applications.csv, it's an export from the spreadsheet I kept before Job Duck", "should_trigger": true },
+  { "query": "I withdrew from the Acme process, please update it", "should_trigger": true },
+  { "query": "open the dashboard so I can fix the company name on one of my applications", "should_trigger": true },
+  { "query": "apply to this posting for me https://example.com/jobs/8812", "should_trigger": false },
+  { "query": "find me more roles like the Acme platform job, remote in the US", "should_trigger": false },
+  { "query": "sort my job mail, file the confirmations and rejections", "should_trigger": false },
+  { "query": "check my interview mail, did Acme send a scheduling link?", "should_trigger": false },
+  { "query": "prep me for my interview at Acme tomorrow and do a mock behavioral round", "should_trigger": false },
+  { "query": "draft a thank-you note to the Acme hiring manager after today's onsite", "should_trigger": false },
+  { "query": "tailor my CV for the Acme Platform Engineer posting before I apply", "should_trigger": false },
+  { "query": "import my resume from inbox/resume.pdf", "should_trigger": false },
+  { "query": "work through my shortlist and submit the ones that fit", "should_trigger": false }
+]

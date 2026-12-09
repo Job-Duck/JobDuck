@@ -8,8 +8,10 @@ Every tool checks its module's switch first and refuses, with the reason, when t
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `get_onboarding_status` | Says what setup has done, what is left, and which files wait in `inbox/` | Nothing |
+| `get_onboarding_status` | Says what setup has done, what is left, which files wait in `inbox/`, and which applications added in the dashboard have a posting no agent has read yet (`postings_to_read`: application id, company and title (empty until read), URL or null, job-description absolute path or null) | Nothing |
 | `mark_imported` | Records that a file in `inbox/` has been imported | A file that is not in `inbox/` |
+
+- **Example.** The user adds Acme's role in the dashboard with only a PDF, and no company or title. `postings_to_read` lists it with the PDF's path, and the server's start-up instructions name it, until the agent reads the PDF and passes its text, with the company and title as quoted fields, to `resolve_posting`.
 
 ## 2. Profile
 
@@ -33,22 +35,23 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `resolve_posting` | Finds a posting by URL, or by company and title, and returns it with any application on it | Nothing |
+| `resolve_posting` | Fills a saved posting's empty fields from the page text or quoted fields the agent read, found by URL or by application id; a posting with no URL is found by application id only and is never fetched. An empty company or title, as a posting added in the dashboard has, is listed in `missing` and filled from a quoted field; one already set is never replaced | A call with neither or both of URL and application id; a proposal for a field already set |
 | `search_jobs` | Searches an extra source that is switched on, and returns postings | A source that is off |
 
 ## 5. Applications
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `find_application` | Finds the application for a posting, a company or a marker | Nothing |
+| `find_application` | Finds the application for a posting, a company or a marker, with its documents | Nothing |
 | `record_application` | Records a posting and an application on it, as saved or applied | A second live application on one posting; applied without a quoted confirmation; a posting with no URL |
 | `list_applications` | Lists applications, filtered by status, with the ones waiting on the user marked | Nothing |
-| `get_application` | Returns one application with its events | An unknown id |
+| `get_application` | Returns one application with its events and its documents, each with its absolute path and whether the file exists | An unknown id |
 | `update_application` | Edits an application's fields: the note, the CV used, the score, the flags | A change of status: that is `update_status` |
 | `update_status` | Changes the status, with the evidence; adds a note on an open application | A change the [statuses](STATUSES.md) do not allow; a change with no evidence |
 
 - **Example.** `record_application` on a URL the store already has returns the existing application and says so; nothing is duplicated.
 - **Edge case.** A held application: `update_status` keeps it saved and stores the note starting `Not submitted:`.
+- **Edge case.** An application the user added in the dashboard without a URL has a `url` of null in every tool's answer; lists name it by company and title.
 
 ## 6. Interviews and follow-ups
 

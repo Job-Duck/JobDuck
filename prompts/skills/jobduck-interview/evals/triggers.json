@@ -1,0 +1,20 @@
+[
+  { "query": "prep me for my interview at Acme on Thursday, it's the hiring manager round", "should_trigger": true },
+  { "query": "can you run a mock interview for the Example Corp data engineer final?", "should_trigger": true },
+  { "query": "I have a technical screen on Friday for the backend role I applied to, what will they ask me?", "should_trigger": true },
+  { "query": "I attached the job description PDF to my Acme application, build me a prep pack from it", "should_trigger": true },
+  { "query": "I got an offer from Acme! 150k base plus a 10k sign-on, record it", "should_trigger": true },
+  { "query": "record how the interview went: passed the onsite at Example Corp, next is the team match", "should_trigger": true },
+  { "query": "they told me I didn't get past the system design round at Acme, log that", "should_trigger": true },
+  { "query": "which of my stories should I use for 'tell me about a time you disagreed with your manager' at Acme?", "should_trigger": true },
+  { "query": "what questions should I ask the interviewers at the end of my Example Corp final?", "should_trigger": true },
+  { "query": "check my mail for interview invites from this week", "should_trigger": false },
+  { "query": "reply to the Acme recruiter with my availability for next Tuesday", "should_trigger": false },
+  { "query": "draft a thank-you note to the people I met at Acme yesterday", "should_trigger": false },
+  { "query": "it's been a week since my onsite at Example Corp and no word, should I follow up?", "should_trigger": false },
+  { "query": "sort my job mail and file the rejections", "should_trigger": false },
+  { "query": "mark Acme as rejected, they sent the no-thanks email after I applied", "should_trigger": false },
+  { "query": "tailor my CV for the Acme data engineer posting before I apply", "should_trigger": false },
+  { "query": "show my pipeline, how many applications are in interviewing?", "should_trigger": false },
+  { "query": "break my Acme experience into facts so I have more to talk about", "should_trigger": false }
+]

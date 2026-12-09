@@ -3,9 +3,8 @@ import { basename } from 'node:path'
 import { allAdapters } from '../../adapters/registry'
 import { userHomeOf } from '../../adapters/common/workspace'
 import type { HostContext } from '../../adapters/host-adapter'
-import { type BinaryIdentity, binaryIdentity, opensStoreCopy } from '../../engine/common/binary'
-import { discoverHome, resolveWorkspace, storePath } from '../../engine/common/paths'
-import { storeCopyFiles } from '../../engine/common/store-copy'
+import { type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
+import { discoverHome, resolveWorkspace } from '../../engine/common/paths'
 
 export interface UninstallOptions {
   workspace?: string
@@ -36,34 +35,28 @@ function removeBinary(execPath: string, platform: NodeJS.Platform, out: (line: s
   out(`removed ${execPath}`)
 }
 
-function removeStoreCopy(home: string, identity: BinaryIdentity, out: (line: string) => void): void {
-  const copy = storePath(home, identity)
-  const present = storeCopyFiles(copy).filter((path) => existsSync(path))
-  for (const path of present) rmSync(path, { force: true })
-  out(present.length > 0 ? `removed the store copy ${copy}` : `no store copy at ${copy}`)
-}
+const uninstallsItself = (identity: BinaryIdentity) => identity.kind === 'local' || identity.kind === 'branch'
 
-/** Removes a branch or local build: its tool-server entries, its store copy and the binary itself; the real store is never touched. */
+/** Removes a branch or local build: its tool-server entries and the binary itself; no store file is ever touched. */
 export function runUninstall(options: UninstallOptions = {}): number {
   const out = options.out ?? ((line: string) => console.log(line))
   const err = options.err ?? ((line: string) => console.error(line))
   try {
     const identity = options.binary ?? binaryIdentity()
-    if (!opensStoreCopy(identity)) {
-      err(`${identity.name} uninstall refused: ${identity.name} opens your real store, shared by jobduck, jobduck-rc and jobduck-dev; only a branch or local build (jobduck-<branch>, jobduck-local) uninstalls itself. Delete the ${identity.name} binary by hand if you mean to.`)
+    if (!uninstallsItself(identity)) {
+      err(`${identity.name} uninstall refused: ${identity.name} is a release channel; only a branch or local build (jobduck-<branch>, jobduck-local) uninstalls itself. Delete the ${identity.name} binary by hand if you mean to.`)
       return 1
     }
     const userHome = userHomeOf({ userHome: options.userHome })
     const workspace = resolveWorkspace(options.workspace ?? process.cwd(), userHome)
     const home = discoverHome(workspace, userHome)
     if (home === undefined) {
-      out(`no Job Duck home from ${workspace}: no tool-server entry or store copy to remove`)
+      out(`no Job Duck home from ${workspace}: no tool-server entry to remove`)
     } else {
       const ctx: HostContext = { workspace, home, userHome: options.userHome, pathEnv: options.pathEnv, dryRun: false, binary: identity }
       for (const adapter of allAdapters()) {
         for (const change of adapter.install.unregister(ctx)) out(`removed the ${identity.name} tool server from ${change.path}`)
       }
-      removeStoreCopy(home, identity, out)
     }
     const execPath = options.execPath ?? process.execPath
     if (runsAs(execPath, identity)) removeBinary(execPath, options.platform ?? process.platform, out)

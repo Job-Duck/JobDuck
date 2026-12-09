@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { SKILLS } from '../engine/common/assets'
+import { SKILL_FILE, SKILLS } from '../engine/common/assets'
 import { HTTP_BAD_REQUEST } from '../engine/common/http-status'
 import { MS_PER_MINUTE, MS_PER_SECOND } from '../engine/common/time'
 import { ApiError } from './api'
@@ -90,7 +90,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const stripFrontMatter = (text: string) => text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '').trimStart()
 
 export function augmentSystemPrompt(): string {
-  return `${PREAMBLE}\n\n${stripFrontMatter(SKILLS.augment!)}`
+  return `${PREAMBLE}\n\n${stripFrontMatter(SKILLS['jobduck-augment']![SKILL_FILE]!)}`
 }
 
 export function augmentTurn(turn: AugmentTurn): SessionTurn {

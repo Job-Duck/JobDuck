@@ -1,5 +1,13 @@
 import type { MissingField } from '../../../src/engine/profile/profile-fields'
 
+export interface ApplicationDocument {
+  kind: 'job_description'
+  path: string
+  absolute_path: string | null
+  exists: boolean
+  original_name: string | null
+}
+
 export interface ApplicationRow {
   id: number
   status: string
@@ -7,7 +15,7 @@ export interface ApplicationRow {
   title: string
   company: string
   location: string | null
-  url: string
+  url: string | null
   work_mode: string | null
   note: string | null
   applied_at: string | null
@@ -38,6 +46,8 @@ export interface ApplicationRow {
   posting_pay_period: string | null
   posting_currency: string | null
   posting_pay_stated: number | null
+  posting_resolved_at: string | null
+  documents: ApplicationDocument[]
 }
 
 export interface ApplicationEvent {
@@ -142,12 +152,14 @@ export interface PostingRow {
   company: string
   location: string | null
   work_mode: string | null
-  url: string
+  url: string | null
   posted_at: string | null
   created_at: string
   application_id: number | null
   application_status: string | null
   applied_at: string | null
+  resolved_at: string | null
+  job_description_name: string | null
 }
 
 export interface Statuses {

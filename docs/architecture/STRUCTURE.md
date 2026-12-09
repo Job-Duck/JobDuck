@@ -24,7 +24,7 @@ flowchart TD
 JobDuck/
 ├── docs/          the design: these pages
 ├── prompts/       the words an agent reads
-│   ├── skills/    one skill per job: setup, find, apply, track, ...
+│   ├── skills/    one skill folder per job: jobduck-setup, jobduck-find, ...
 │   └── rules/     rules shared by every skill, and the workspace's agent file
 ├── src/           the program
 │   ├── adapters/  everything that knows a host
@@ -39,7 +39,7 @@ JobDuck/
 └── templates/     files `jobduck init` writes: app configuration only
 ```
 
-- **Example 1.** A new skill is one file in `prompts/skills/`. Each adapter installs it in its host's format.
+- **Example 1.** A new skill is one folder in `prompts/skills/`, `jobduck-<name>/SKILL.md` in the Agent Skills layout. Each adapter installs it in its host's format.
 - **Example 2.** A new command is one file in `src/cli/commands/`. Its logic lives in the engine, so the dashboard and the tool server can use it too.
 - **Edge case.** `web/` has its own package file because it is built by a bundler. It still ships inside the one `jobduck` binary.
 

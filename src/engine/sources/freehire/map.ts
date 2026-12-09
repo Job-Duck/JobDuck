@@ -28,7 +28,7 @@ export function postingUrl(job: FreehireJob): string {
   return applyUrl ? stripQueryParam(applyUrl, APPLY_URL_SOURCE_PARAM) : ''
 }
 
-export function toPostingInput(job: FreehireJob): PostingInput {
+export function toPostingInput(job: FreehireJob): PostingInput & { url: string } {
   const fields = freehireFields(job)
   const payStated = fields.pay_min !== undefined || fields.pay_max !== undefined
   return {

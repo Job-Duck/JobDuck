@@ -96,6 +96,8 @@ export interface CreateApplicationInput {
   note?: string
   extracted?: unknown
   closedBy?: string
+  /** One creation event straight to the status, instead of a saved event followed by the move. */
+  singleEvent?: boolean
 }
 
 export interface SetStatusOptions {
@@ -167,8 +169,12 @@ export function createApplication(db: Db, input: CreateApplicationInput): Applic
         RETURNING *`),
       input.postingId, note, toJson(input.extracted), now, now)
     if (!saved) throw new Error('createApplication returned no row')
-    insertEvent(db, saved.id, null, 'saved', source, status === 'saved' ? note : null, undefined, now)
-    if (status === 'saved') return saved
+    if (status === 'saved') {
+      insertEvent(db, saved.id, null, 'saved', source, note, undefined, now)
+      return saved
+    }
+    const single = input.singleEvent === true
+    if (!single) insertEvent(db, saved.id, null, 'saved', source, null, undefined, now)
     const row = one<Application>(db.prepare(`UPDATE applications
         SET status = ?, pending_reason = ?, applied_at = ?, closed_at = ?, closed_by = ?
         WHERE id = ?
@@ -176,7 +182,8 @@ export function createApplication(db: Db, input: CreateApplicationInput): Applic
       status, pendingReason, isUnsubmitted(status) ? null : (input.appliedAt ?? now),
       terminal ? now : null, terminal ? (input.closedBy ?? source) : null, saved.id)
     if (!row) throw new Error(`application ${saved.id} not found`)
-    insertEvent(db, row.id, 'saved', status, source, note, undefined, now)
+    const occurredAt = single && !isUnsubmitted(status) ? input.appliedAt : undefined
+    insertEvent(db, row.id, single ? null : 'saved', status, source, note, undefined, now, occurredAt)
     return row
   })
 }
@@ -392,7 +399,7 @@ export interface ApplicationWithPosting extends Application {
   title: string
   company: string
   location: string | null
-  url: string
+  url: string | null
   work_mode: string | null
   posting_title: string
   posting_company: string
@@ -405,6 +412,7 @@ export interface ApplicationWithPosting extends Application {
   posting_pay_period: string | null
   posting_currency: string | null
   posting_pay_stated: number | null
+  posting_resolved_at: string | null
 }
 
 export type ApplicationSummary = Pick<ApplicationWithPosting,
@@ -430,7 +438,7 @@ const JOINED_SELECT = `SELECT a.*,
     p.title AS posting_title, p.company AS posting_company, p.location AS posting_location,
     p.country AS posting_country, p.state AS posting_state, p.city AS posting_city,
     p.pay_min AS posting_pay_min, p.pay_max AS posting_pay_max, p.pay_period AS posting_pay_period,
-    p.currency AS posting_currency, p.pay_stated AS posting_pay_stated
+    p.currency AS posting_currency, p.pay_stated AS posting_pay_stated, p.resolved_at AS posting_resolved_at
   FROM applications a JOIN postings p ON p.id = a.posting_id`
 
 export const APPLICATIONS_LIST_DEFAULT_LIMIT = 50
@@ -476,12 +484,14 @@ export interface PostingWithApplication {
   company: string
   location: string | null
   work_mode: string | null
-  url: string
+  url: string | null
   posted_at: string | null
   created_at: string
   application_id: number | null
   application_status: ApplicationStatus | null
   applied_at: string | null
+  resolved_at: string | null
+  job_description_name: string | null
 }
 
 export interface ListPostingsWithApplicationsFilter {
@@ -493,6 +503,7 @@ export interface ListPostingsWithApplicationsFilter {
 const POSTINGS_LIST_DEFAULT_LIMIT = 500
 
 const POSTINGS_FROM = 'FROM postings p LEFT JOIN applications a ON a.posting_id = p.id AND a.deleted_at IS NULL'
+const JOB_DESCRIPTION_JOIN = "LEFT JOIN application_documents d ON d.application_id = a.id AND d.kind = 'job_description'"
 
 function postingsWhere(status: PostingStatusFilter | undefined): { clause: string; params: unknown[] } {
   if (status === undefined) return { clause: '', params: [] }
@@ -503,8 +514,9 @@ function postingsWhere(status: PostingStatusFilter | undefined): { clause: strin
 export function listPostingsWithApplications(db: Db, filter: ListPostingsWithApplicationsFilter = {}): PostingWithApplication[] {
   const { clause, params } = postingsWhere(filter.status)
   return db.prepare(`SELECT p.id, p.title, p.company, p.location, p.work_mode, p.url, p.posted_at, p.created_at,
-      a.id AS application_id, a.status AS application_status, a.applied_at AS applied_at
-    ${POSTINGS_FROM} ${clause}
+      a.id AS application_id, a.status AS application_status, a.applied_at AS applied_at, p.resolved_at,
+      COALESCE(d.original_name, d.path) AS job_description_name
+    ${POSTINGS_FROM} ${JOB_DESCRIPTION_JOIN} ${clause}
     ORDER BY COALESCE(p.posted_at, p.created_at) DESC, p.id DESC LIMIT ? OFFSET ?`)
     .all(...params, filter.limit ?? POSTINGS_LIST_DEFAULT_LIMIT, filter.offset ?? 0) as PostingWithApplication[]
 }

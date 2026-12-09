@@ -31,7 +31,7 @@ export const UNATTENDED_NOTE = 'Nobody is watching this run: never wait for inpu
 export const OPEN_APPLICATION_STATUSES = ['saved', 'pending'] as const satisfies readonly ApplicationStatus[]
 export const NO_OPEN_APPLICATIONS = 'no saved or pending applications; not starting an apply session'
 export const OPEN_APPLICATIONS_UNREADABLE = 'could not read the open applications, so no apply session is shown'
-/** How the apply skill's note on a posting it held (saved, not submitted) starts; see skills/apply.md, step 2. */
+/** How the apply skill's note on a posting it held (saved, not submitted) starts; see skills/jobduck-apply/SKILL.md, step 2. */
 export const HELD_NOTE_MARKER = 'Not submitted:'
 
 /**
@@ -46,16 +46,16 @@ export function schedulePrompt(mode: 'find_only', lastStartedAt: string | null, 
     + 'each shortlisted posting that is not already tracked. Do not apply. End with the find skill\'s output.'
 }
 
-export type ApplyPromptRow = Pick<ApplicationWithPosting, 'id' | 'url'>
+export type ApplyPromptRow = Pick<ApplicationWithPosting, 'id' | 'url' | 'company' | 'title'>
 
 /**
  * The prompt of a scheduled run's apply session, started fresh after the find session: it names the open applications
  * to work on, and only those, so the session needs none of find's context.
  */
 export function applyPrompt(rows: readonly ApplyPromptRow[]): string {
-  const list = rows.map((row) => `#${row.id} ${row.url}`).join('; ')
+  const list = rows.map((row) => `#${row.id} ${row.url ?? `${row.company}, ${row.title} (no URL)`}`).join('; ')
   return `${PROMPT_PREFIX}, mode: apply. ${UNATTENDED_NOTE} Run the apply skill as a scheduled unattended run, following its `
-    + `Unattended rules, on these tracked applications only (application id, then URL): ${list}. `
+    + `Unattended rules, on these tracked applications only (application id, then URL, or company and title when it has none): ${list}. `
     + 'Do not run the find skill and do not apply to anything else. End with the apply skill\'s report.'
 }
 
@@ -70,7 +70,7 @@ export function openApplications(db: Db, home: string): ApplyPromptRow[] {
     excludeNoted: { status: 'saved', noteContains: HELD_NOTE_MARKER },
     limit,
   })
-    .map(({ id, url }) => ({ id, url }))
+    .map(({ id, url, company, title }) => ({ id, url, company, title }))
 }
 
 const localDate = (date: Date) =>

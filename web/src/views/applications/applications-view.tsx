@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import {
-  AlertCircleIcon, ClipboardListIcon, EyeIcon, EyeOffIcon, KanbanIcon, ListIcon, Rows2Icon, Rows4Icon, SearchIcon, XCircleIcon,
+  AlertCircleIcon, ClipboardListIcon, EyeIcon, EyeOffIcon, KanbanIcon, ListIcon, PlusIcon, Rows2Icon, Rows4Icon, SearchIcon, XCircleIcon,
 } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
 import { OnboardingBanner } from '@/components/onboarding-banner'
@@ -17,11 +17,14 @@ import { MOVE_REFUSED, type StageMove, type StatusAction, stageColumns } from '@
 import { type Density, readDensity, saveDensity } from '@/lib/board-density'
 import { bulkSummary } from '@/lib/bulk'
 import { SEARCH_DEBOUNCE_MS } from '@/lib/constants'
+import { applicationName } from '@/lib/display-name'
 import { FOLLOW_UPS_PATH } from '@/lib/follow-ups'
 import { statusLabel } from '@/lib/format'
+import { ADDED_MESSAGE } from '@/lib/manual-application'
 import { BULK_TARGETS, type DialogScope, type StatusEntry, statusRequest } from '@/lib/status-entries'
 import { SCHEDULE_PATH } from '@/lib/schedule'
 import type { ApplicationRow, FollowUps, Outcome, ScheduleStatus, StageTypes, Summary } from '@/lib/types'
+import { AddApplicationDialog } from '@/views/applications/add-application-dialog'
 import { ApplicationBoard } from '@/views/applications/application-board'
 import { ApplicationList } from '@/views/applications/application-list'
 import { ApplicationSheet } from '@/views/applications/application-sheet'
@@ -123,6 +126,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
   const [bulkBusy, setBulkBusy] = useState(false)
   const [types, setTypes] = useState<StageTypes | null>(null)
   const [dialog, setDialog] = useState<{ request: StatusDialogRequest; rows: ApplicationRow[] } | null>(null)
+  const [adding, setAdding] = useState(false)
 
   useEffect(() => {
     fetchJSON<StageTypes>('/api/stage-types').then(setTypes).catch((error: unknown) => flash(errorMessage(error), true))
@@ -187,7 +191,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
   }
 
   const runAction = (row: ApplicationRow, action: StatusAction) =>
-    setDialog({ request: { target: action.target, title: action.label, subject: row.company }, rows: [row] })
+    setDialog({ request: { target: action.target, title: action.label, subject: applicationName(row).company }, rows: [row] })
 
   const moveCard = (row: ApplicationRow, move: StageMove) => {
     if (!move.allowed) {
@@ -195,7 +199,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
       return
     }
     const column = stageColumns(terminal).find((candidate) => candidate.key === move.to)?.label ?? statusLabel(move.target)
-    setDialog({ request: { target: move.target, title: `Move To ${column}`, subject: row.company }, rows: [row] })
+    setDialog({ request: { target: move.target, title: `Move To ${column}`, subject: applicationName(row).company }, rows: [row] })
   }
 
   const submitOne = async (row: ApplicationRow, title: string, scope: DialogScope, entry: StatusEntry) => {
@@ -208,9 +212,20 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
     } finally {
       setBusyId(null)
     }
-    flash(`${title}: ${row.company}`)
+    flash(`${title}: ${applicationName(row).company}`)
     setDialog(null)
     await refresh()
+  }
+
+  const added = async () => {
+    setAdding(false)
+    flash(ADDED_MESSAGE)
+    await refresh()
+  }
+
+  const openExisting = (id: number) => {
+    setAdding(false)
+    setSelected(id)
   }
 
   const resetFilters = () => {
@@ -274,7 +289,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
     if (rows.length === 0) {
       return (
         <EmptyState>
-          {filter || q ? 'No applications match the current filters.' : 'No applications yet. Ask your agent to save or apply to a posting.'}
+          {filter || q ? 'No applications match the current filters.' : 'No applications yet. Click Add Application, or ask your agent to save or apply to a posting.'}
         </EmptyState>
       )
     }
@@ -394,6 +409,10 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
             List
           </ToggleGroupItem>
         </ToggleGroup>
+        <Button type="button" size="sm" onClick={() => setAdding(true)}>
+          <PlusIcon data-icon="inline-start" aria-hidden />
+          Add Application
+        </Button>
       </div>
 
       {failed && (
@@ -446,6 +465,8 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
       />
 
       <StatusDialog request={dialog?.request ?? null} types={types} onClose={() => setDialog(null)} onSubmit={submitStatus} />
+
+      <AddApplicationDialog open={adding} onClose={() => setAdding(false)} onAdded={added} onOpenExisting={openExisting} />
 
       <ApplicationSheet id={selected} terminal={terminal} onClose={close} onChanged={refresh} />
     </div>

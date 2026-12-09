@@ -11,10 +11,11 @@ export function StepIntro({ title, children, className }: { title: ReactNode; ch
   )
 }
 
-export function StepActions({ onSkip, onContinue, label = 'Continue' }: {
+export function StepActions({ onSkip, onContinue, label = 'Continue', disabled = false }: {
   onSkip?: () => void
   onContinue: () => Promise<void> | void
   label?: string
+  disabled?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   return (
@@ -28,7 +29,7 @@ export function StepActions({ onSkip, onContinue, label = 'Continue' }: {
         type="button"
         size="lg"
         className="flex-1"
-        disabled={busy}
+        disabled={busy || disabled}
         onClick={async () => {
           setBusy(true)
           try {

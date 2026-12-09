@@ -13,25 +13,25 @@ flowchart LR
 
 ## 1. One binary per channel, side by side
 
-**Each channel installs under its own name, so a build under test never replaces the stable one. Stable, rc and dev open the user's real store; a branch or local build opens a copy of it.**
+**Each channel installs under its own name, so a build under test never replaces the stable one. Every binary, a branch or local build included, opens the user's one store, `<home>/jobduck.db`, and keeps the files beside it in `<home>`.**
 
 | Binary | Channel | Built from | Installed by | Store it opens |
 | --- | --- | --- | --- | --- |
 | `jobduck` | stable | A `vX.Y.Z` tag on `main` | The installer ([1_INSTALL.md](../flows/1_INSTALL.md)), or `upgrade --channel stable` | The real one |
 | `jobduck-rc` | rc | A `vX.Y.Z-rc.N` tag on `dev` | `upgrade --channel rc` | The real one |
 | `jobduck-dev` | dev | `dev`, through the rolling `dev-latest` | `upgrade --channel dev` | The real one |
-| `jobduck-<branch>` | One feature branch | The `branch-<branch>` prerelease, built when asked for (section 4) | `upgrade --branch <name>` | A copy |
-| `jobduck-local` | This checkout | The branch checked out on this machine | `bun run install:local` | A copy |
+| `jobduck-<branch>` | One feature branch | The `branch-<branch>` prerelease, built when asked for (section 4) | `upgrade --branch <name>` | The real one |
+| `jobduck-local` | This checkout | The branch checked out on this machine | `bun run install:local` | The real one |
 
 Each install goes in the same folder as the binary that ran it, and never replaces that binary.
 
-Each binary updates itself on its own channel, and its `init` registers the tool server under its own name, so a host starts the build the workspace was set up with. The real store can be shared because every migration only adds: [DATA.md](../architecture/DATA.md) section 8. A branch's migrations may collide with another branch's or never ship, so they run only on a copy.
+Each binary updates itself on its own channel, and its `init` registers the tool server under its own name, so a host starts the build the workspace was set up with. The store can be shared because every migration only adds, the store is snapshotted before the first pending migration runs, and an older build still opens a store a newer one migrated: [DATA.md](../architecture/DATA.md) section 8. A branch's migration may still change before it merges, so never test a migration still under review with a branch or local build against a workspace that holds real data: use a throwaway workspace (`bun run dev` keeps one in `.dev/`).
 
 - **Example 1.** The user runs `jobduck` for their search and `jobduck-dev` beside it to try what is new. Both show the same applications, rejections and offers.
-- **Example 2.** `jobduck-feat-dark-mode` opens the workspace for the first time. It copies the store to `<home>/copies/feat-dark-mode.db` and works only on that copy, so the real records are never written by it. Each install or upgrade of the branch build takes the copy again, so it tests against current records.
+- **Example 2.** The user adds an application from the `jobduck-local` dashboard. It is written to `<home>/jobduck.db`, so `jobduck` shows it next.
 - **Edge case 1.** A branch is named `feat/dark-mode`. Its binary is `jobduck-feat-dark-mode`: each `/` becomes `-`. A branch named `dev`, `rc` or `local` is refused, since those names are taken, and so is a second branch that maps to an installed name, such as `feat-dark-mode`.
 - **Edge case 2.** A release file kept its download name, such as `jobduck-darwin-arm64`. It is the stable `jobduck`, never a branch build, and a branch named after a platform is refused.
-- **Edge case 3.** The branch merges. `jobduck-feat-dark-mode uninstall` removes the binary, its tool-server entry and its copy; the real store is untouched.
+- **Edge case 3.** The branch merges. `jobduck-feat-dark-mode uninstall` removes the binary and its tool-server entry; it never removes a store file.
 
 ## 2. Version numbers
 
@@ -63,9 +63,9 @@ Each binary updates itself on its own channel, and its `init` registers the tool
 
 **`jobduck upgrade` checks the download against `SHA256SUMS`, replaces the binary and restarts a running dashboard. The first command after it refreshes `<home>/skills/`, and the store is snapshotted and migrated when it is next opened, as [DATA.md](../architecture/DATA.md) section 8 says.**
 
-Planned (issue: Side-by-side binaries per channel): upgrade itself has the adapter reinstall the skills, the host's skill pointers and the tool server.
+Planned (issue: Side-by-side binaries per channel): upgrade itself has the adapter reinstall the skills, the host's skill folders and the tool server.
 
-- **Example.** A new version changes the apply skill. Today the first command after the upgrade rewrites `<home>/skills/apply.md`; planned, the upgrade does it and the host's pointer with it.
+- **Example.** A new version changes the apply skill. Today the first command after the upgrade rewrites `<home>/skills/jobduck-apply/SKILL.md`; planned, the upgrade does it and the host's skill folder with it.
 - **Edge case.** Planned, as above: the user edited an installed skill by hand. The upgrade shows the difference and asks before replacing it.
 
 ## 6. Release notes are written for users

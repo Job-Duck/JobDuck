@@ -255,6 +255,13 @@ describe('groupTimeline', () => {
     expect(timelineLabel(event(1))).toBe('saved → applied')
     expect(timelineLabel(event(9, { from_status: null, to_status: 'saved' }))).toBe('Created as saved')
   })
+
+  test('a creation event straight to applied shows alone as Created as applied, which cannot be undone', () => {
+    const created = event(1, { from_status: null, to_status: 'applied', occurred_at: '2026-11-30' })
+    expect(groupTimeline([created])).toEqual([created])
+    expect(timelineLabel(created)).toBe('Created as applied')
+    expect(undoableEntryId([created])).toBeNull()
+  })
 })
 
 describe('requests the dialog builds are accepted by the API', () => {

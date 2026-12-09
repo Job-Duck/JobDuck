@@ -8,6 +8,7 @@ import {
   useReactTable,
 } from '@tanstack/react-table'
 import { RotateCcwIcon } from 'lucide-react'
+import { AgentWillReadBadge } from '@/components/agent-will-read-badge'
 import { Pager } from '@/components/pager'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
@@ -17,9 +18,11 @@ import { useColumnOrder } from '@/hooks/use-column-order'
 import { appliedAtSortValue } from '@/lib/applied-sort'
 import { pageSelection, togglePageSelection } from '@/lib/bulk'
 import { columnDefIds, moveColumn, sameOrder } from '@/lib/column-order'
+import { applicationName } from '@/lib/display-name'
 import { day } from '@/lib/format'
 import type { ApplicationRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { JobDescriptionMark } from '@/views/applications/job-description-mark'
 import { ColumnDndContext, DragAlongCell, SortableHeaderCell } from '@/views/applications/sortable-header-cell'
 
 declare module '@tanstack/react-table' {
@@ -28,6 +31,16 @@ declare module '@tanstack/react-table' {
     className?: string
     label?: string
   }
+}
+
+function TitleLine({ row }: { row: ApplicationRow }) {
+  const name = applicationName(row)
+  return (
+    <span className="flex items-center gap-1.5">
+      <span className="truncate text-sm text-muted-foreground">{name.title}</span>
+      {name.unread && <AgentWillReadBadge />}
+    </span>
+  )
 }
 
 const PINNED_COLUMNS = { start: ['select'] }
@@ -78,7 +91,7 @@ export function ApplicationList({
                 else next.delete(row.original.id)
                 onSelectionChange(next)
               }}
-              aria-label={`Select ${row.original.company}`}
+              aria-label={`Select ${applicationName(row.original).company}`}
             />
           </div>
         ),
@@ -87,21 +100,24 @@ export function ApplicationList({
       },
       {
         id: 'company',
-        accessorKey: 'company',
+        accessorFn: (row) => applicationName(row).company,
         header: 'Company',
         cell: ({ row }) => (
-          <span className="block max-w-40 truncate text-sm font-medium">{row.original.company}</span>
+          <span className="flex max-w-40 items-center gap-1.5">
+            <span className="truncate text-sm font-medium">{applicationName(row.original).company}</span>
+            <JobDescriptionMark row={row.original} />
+          </span>
         ),
         enableSorting: true,
         meta: { label: 'Company' },
       },
       {
         id: 'title',
-        accessorKey: 'title',
+        accessorFn: (row) => applicationName(row).title,
         header: 'Title',
         cell: ({ row }) => (
           <div className="max-w-56">
-            <span className="block truncate text-sm text-muted-foreground">{row.original.title}</span>
+            <TitleLine row={row.original} />
             {row.original.pending_reason && (
               <span className="block truncate text-xs text-amber-700 dark:text-amber-400" title={row.original.pending_reason}>
                 {row.original.pending_reason}

@@ -48,8 +48,8 @@ describe('listPostingsWithApplications', () => {
     expect(applied.applied_at).toBe('2026-01-05T00:00:00.000Z')
     expect(applied).toMatchObject({ title: 'Software Engineer', company: 'Acme', location: 'Remote', url: 'https://jobs.example.com/1' })
     expect(Object.keys(applied).sort()).toEqual([
-      'application_id', 'application_status', 'applied_at', 'company', 'created_at', 'id', 'location', 'posted_at',
-      'title', 'url', 'work_mode',
+      'application_id', 'application_status', 'applied_at', 'company', 'created_at', 'id', 'job_description_name', 'location',
+      'posted_at', 'resolved_at', 'title', 'url', 'work_mode',
     ])
 
     const saved = byId.get(ids.saved)!

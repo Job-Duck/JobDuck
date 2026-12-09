@@ -1,3 +1,4 @@
+import { bareName } from './display-name'
 import { stageTypeLabel } from './stages'
 import type { FollowUpEventKind, FollowUpItem, FollowUpKind } from './types'
 
@@ -26,9 +27,10 @@ export function dueText(item: Pick<FollowUpItem, 'due_at'>, now: Date = new Date
 
 export function followUpPrompt(item: FollowUpItem): string {
   const note = followUpKindLabel(item.kind).toLowerCase()
-  return `Run the Job Duck follow-up skill for my ${note} to ${item.company} for the ${item.title} role ` +
+  const { company, title } = bareName(item.company, item.title)
+  return `Run the Job Duck follow-up skill for my ${note} to ${company} for the ${title} role ` +
     `(${stageTypeLabel(item.stage_type)} round, round_id ${item.round_id}). ` +
-    `First check my mail for a reply from ${item.company}, then draft the ${note} for me to review. ` +
+    `First check my mail for a reply from ${company}, then draft the ${note} for me to review. ` +
     'Do not send it; I send it from my own mail client.'
 }
 

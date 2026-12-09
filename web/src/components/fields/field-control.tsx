@@ -10,7 +10,7 @@ import { LocationPicker } from '@/components/fields/location-picker'
 import { NumberInput } from '@/components/fields/number-input'
 import { isFilled, RowList, type ListRow } from '@/components/fields/row-list'
 import { SegmentedToggle } from '@/components/fields/segmented-toggle'
-import { fieldId, fromYesNo, NOT_ANSWERED, YES_NO, yesNoOf, type Field } from '@/lib/forms'
+import { choicesWith, fieldId, fromYesNo, NOT_ANSWERED, YES_NO, yesNoOf, type Field } from '@/lib/forms'
 import { cn } from '@/lib/utils'
 
 interface FieldControlProps {
@@ -37,7 +37,7 @@ function YesNoChoice({ id, field, value, onChange }: { id: string; field: Field;
 function Control({ id, field, value, onChange }: FieldControlProps & { id: string }) {
   switch (field.type) {
     case 'select': {
-      const options = field.options ?? []
+      const options = choicesWith(field.options ?? [], value)
       return (
         <Select
           items={options.map(([v, label]) => ({ value: v, label }))}

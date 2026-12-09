@@ -1,0 +1,20 @@
+[
+  { "query": "write my CV from my profile, two pages max", "should_trigger": true },
+  { "query": "update my resume now that I've accepted a bunch of new experience facts", "should_trigger": true },
+  { "query": "tailor my CV for the Acme Senior Data Engineer role I saved yesterday", "should_trigger": true },
+  { "query": "here's a job description I pasted below, can you fit my resume to it?", "should_trigger": true },
+  { "query": "shorten my CV to one page, keep the most relevant stuff for platform roles", "should_trigger": true },
+  { "query": "make me a resume aimed at analytics engineer jobs", "should_trigger": true },
+  { "query": "my resume undersells the orchestration migration I did at Acme, rewrite it so that shows", "should_trigger": true },
+  { "query": "generate a general-purpose CV I can send to recruiters", "should_trigger": true },
+  { "query": "how should I pitch myself on paper for this backend posting? https://example.com/jobs/301", "should_trigger": true },
+  { "query": "import my resume from inbox/resume.pdf into my profile", "should_trigger": false },
+  { "query": "break my Acme experience into facts I can review", "should_trigger": false },
+  { "query": "augment my profile with the story behind the data platform project", "should_trigger": false },
+  { "query": "apply to https://example.com/jobs/301 and write a cover letter for it", "should_trigger": false },
+  { "query": "find data engineer jobs that match my resume", "should_trigger": false },
+  { "query": "prep me for my interview at Acme, they'll grill me on my resume", "should_trigger": false },
+  { "query": "draft a thank-you note to the Acme recruiter", "should_trigger": false },
+  { "query": "show my applications where I used a tailored CV", "should_trigger": false },
+  { "query": "change my CV page limit setting to 1", "should_trigger": false }
+]

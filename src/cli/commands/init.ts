@@ -1,5 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import type { DashboardView } from '../../dashboard/server'
 import { openDb } from '../../engine/db/client'
@@ -9,7 +9,7 @@ import { isWorkspaceLocal, userHomeOf } from '../../adapters/common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../../adapters/host-adapter'
 import { adapterById, detectedAdapters } from '../../adapters/registry'
 import {
-  DB_FILE, HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, PRIVATE_FILE_MODE, dbPath, discoverHome, ensureHome, findHome, installSkills,
+  HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, PRIVATE_FILE_MODE, dbPath, discoverHome, ensureHome, findHome, installSkills,
   installedSkillsPath, resolveWorkspace, skillNames, skillsUpToDate, storePath,
 } from '../../engine/common/paths'
 import { launchDashboard } from './dashboard'
@@ -70,28 +70,29 @@ function verbOf(change: FileChange): Verb {
 }
 
 export function planLines(changes: FileChange[], ctx: HostContext, tense: 'present' | 'past' = 'present'): string[] {
-  const pointer = new RegExp(`^(.*)[\\\\/]jobduck-(?:${skillNames().join('|')})[\\\\/]SKILL\\.md$`)
-  const entries: Array<{ verb: Verb; label: string; count: number }> = []
+  const skillFile = new RegExp(`^(.*)[\\\\/](${skillNames().join('|')})[\\\\/].+$`)
+  const entries: Array<{ verb: Verb; label: string; skills: Set<string> }> = []
   const groups = new Map<string, number>()
   for (const change of changes) {
-    const dir = pointer.exec(change.path)?.[1]
-    if (dir === undefined) {
-      entries.push({ verb: verbOf(change), label: shortPath(change.path, ctx), count: 1 })
+    const match = skillFile.exec(change.path)
+    if (!match) {
+      entries.push({ verb: verbOf(change), label: shortPath(change.path, ctx), skills: new Set() })
       continue
     }
+    const [, dir, skill] = match as unknown as [string, string, string]
     const index = groups.get(dir)
     if (index === undefined) {
       groups.set(dir, entries.length)
-      entries.push({ verb: verbOf(change), label: `${shortPath(dir, ctx)}/jobduck-*/SKILL.md`, count: 1 })
+      entries.push({ verb: verbOf(change), label: `${shortPath(dir, ctx)}/jobduck-*/`, skills: new Set([skill]) })
     } else {
       const entry = entries[index]!
-      entry.count++
+      entry.skills.add(skill)
       if (entry.verb !== verbOf(change)) entry.verb = 'update'
     }
   }
-  return entries.map(({ verb, label, count }) => {
+  return entries.map(({ verb, label, skills }) => {
     const word = tense === 'past' ? PAST[verb] : verb
-    return count > 1 ? `${word} ${label} (${count} skill pointers)` : `${word} ${label}`
+    return skills.size > 1 ? `${word} ${label} (${skills.size} skill folders)` : `${word} ${label}`
   })
 }
 
@@ -109,10 +110,7 @@ function homePlan(home: string, local: boolean, show: (path: string) => string):
     steps.push(`install ${skillNames().length} skills (version ${PACKAGE_VERSION}) to ${show(installedSkillsPath(home))}`)
   }
   const db = storePath(home)
-  const real = join(home, DB_FILE)
-  if (!existsSync(db) && db !== real && existsSync(real)) {
-    steps.push(`copy ${show(real)} to ${show(db)}; this build never writes the real store`)
-  } else if (!existsSync(db)) {
+  if (!existsSync(db)) {
     steps.push(`create ${show(db)} and apply migrations ${pendingMigrations(null).map((m) => m.version).join(', ')}`)
   } else {
     const conn = openDb(db, { readonly: true })
@@ -219,7 +217,8 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
     chmodSync(gitignore, PRIVATE_FILE_MODE)
     created.push(gitignore)
   }
-  const skills = installSkills(home)
+  const skillsDir = installedSkillsPath(home)
+  const skillCount = new Set(installSkills(home).map((path) => relative(skillsDir, path).split(sep)[0])).size
   const db = openDb(dbPath(home))
   let applied: number[]
   try {
@@ -231,7 +230,7 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
   const written = dedupe(hosts.flatMap((host) => host.install.register({ ...ctx, dryRun: false })))
   for (const folder of folders) mkdirSync(join(ctx.workspace, folder), { recursive: true })
   for (const path of created) out(`created ${show(path)}`)
-  out(`installed ${skills.length} skills to ${show(installedSkillsPath(home))}`)
+  out(`installed ${skillCount} skills to ${show(skillsDir)}`)
   if (applied.length > 0) out(`applied migrations ${applied.join(', ')}`)
   for (const line of planLines(written, ctx, 'past')) out(line)
   if (folders.length > 0) out(`created ${folders.map((folder) => `${folder}/`).join(', ')}`)

@@ -1,15 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import pkg from '../../../package.json'
-import { SKILLS, TEMPLATES } from './assets'
-import { binaryIdentity, opensStoreCopy } from './binary'
-import { copyStoreOnce, storeCopySidecar } from './store-copy'
+import { SKILL_EVALS_DIR, SKILLS, TEMPLATES } from './assets'
 
 export const HOME_DIR = '.jobduck'
 export const DB_FILE = 'jobduck.db'
 export const BACKUPS_DIR = 'backups'
-export const COPIES_DIR = 'copies'
 export const PERMISSIONS_FILE = 'permissions.toml'
 export const SKILLS_DIR = 'skills'
 export const SKILLS_VERSION_FILE = '.version'
@@ -64,37 +61,36 @@ export function resolveWorkspace(start: string, userHome = homedir()): string {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) ? holder : folder
 }
 
-export function storePath(home = jobduckHome(), identity = binaryIdentity()): string {
-  return opensStoreCopy(identity) ? join(home, COPIES_DIR, `${identity.suffix}.db`) : join(home, DB_FILE)
-}
+export const storePath = (home = jobduckHome()): string => join(home, DB_FILE)
 
-export function dbPath(home = jobduckHome(), identity = binaryIdentity()): string {
-  const path = storePath(home, identity)
-  if (opensStoreCopy(identity)) copyStoreOnce(join(home, DB_FILE), path)
-  return path
-}
+export const dbPath = (home = jobduckHome()): string => storePath(home)
 
-export function storeStatePath(file: string, home = jobduckHome(), identity = binaryIdentity()): string {
-  return opensStoreCopy(identity) ? storeCopySidecar(storePath(home, identity), file) : join(home, file)
-}
+export const storeStatePath = (file: string, home = jobduckHome()): string => join(home, file)
 
 export const permissionsPath = (home = jobduckHome()) => join(home, PERMISSIONS_FILE)
 export const installedSkillsPath = (home = jobduckHome()) => join(home, SKILLS_DIR)
-export const dashboardStatePath = (home = jobduckHome(), identity = binaryIdentity()) =>
-  storeStatePath(DASHBOARD_STATE_FILE, home, identity)
+export const dashboardStatePath = (home = jobduckHome()) => storeStatePath(DASHBOARD_STATE_FILE, home)
 
 export function skillNames(): string[] {
   return Object.keys(SKILLS).sort()
 }
 
+export function installableSkillFiles(name: string): Array<[path: string, text: string]> {
+  return Object.entries(SKILLS[name] ?? {})
+    .filter(([path]) => !path.startsWith(`${SKILL_EVALS_DIR}/`))
+    .sort(([a], [b]) => a.localeCompare(b))
+}
+
+const legacySkillFile = (target: string, name: string) => join(target, `${name.replace(/^jobduck-/, '')}.md`)
+
 export function skillsUpToDate(home = jobduckHome()): boolean {
   const target = installedSkillsPath(home)
   const versionFile = join(target, SKILLS_VERSION_FILE)
   if (!existsSync(versionFile) || readFileSync(versionFile, 'utf8').trim() !== PACKAGE_VERSION) return false
-  return skillNames().every((name) => {
-    const installed = join(target, `${name}.md`)
-    return existsSync(installed) && readFileSync(installed, 'utf8') === SKILLS[name]
-  })
+  return skillNames().every((name) => !existsSync(legacySkillFile(target, name)) && installableSkillFiles(name).every(([path, text]) => {
+    const installed = join(target, name, path)
+    return existsSync(installed) && readFileSync(installed, 'utf8') === text
+  }))
 }
 
 export function installSkills(home = jobduckHome()): string[] {
@@ -102,10 +98,14 @@ export function installSkills(home = jobduckHome()): string[] {
   mkdirSync(target, { recursive: true, mode: PRIVATE_DIR_MODE })
   const written: string[] = []
   for (const name of skillNames()) {
-    const path = join(target, `${name}.md`)
-    writeFileSync(path, SKILLS[name]!, { mode: PRIVATE_FILE_MODE })
-    chmodSync(path, PRIVATE_FILE_MODE)
-    written.push(path)
+    for (const [file, text] of installableSkillFiles(name)) {
+      const path = join(target, name, file)
+      mkdirSync(dirname(path), { recursive: true, mode: PRIVATE_DIR_MODE })
+      writeFileSync(path, text, { mode: PRIVATE_FILE_MODE })
+      chmodSync(path, PRIVATE_FILE_MODE)
+      written.push(path)
+    }
+    rmSync(legacySkillFile(target, name), { force: true })
   }
   const versionFile = join(target, SKILLS_VERSION_FILE)
   writeFileSync(versionFile, `${PACKAGE_VERSION}\n`, { mode: PRIVATE_FILE_MODE })
