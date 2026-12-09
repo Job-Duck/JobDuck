@@ -6,7 +6,7 @@ Read this for step 5 of the network skill. Every send is one message to one pers
 
 - **`approve_each`** (the default): each message waits for the user's OK on that exact text.
 - **`full_auto`**: each drafted intro to a person the user picked goes out without asking, as it was logged, when every tie it claims is on the contact (`get_contact`) or on the person's page as you read it now. A draft claiming a tie that is on neither is held for the user, not sent. It is only what the setting says: the user turns it on in Settings, and you never do. No other setting (such as `[apply] autonomy`), no preset and no "just send everything" in chat makes it full auto; in `approve_each`, such words still mean one OK per message.
-- **The notice.** Before the first send in a session, `terms_notice_due` must be false. When it is true, give the notice `terms_notice_kind` names (step 1): `first` is the LinkedIn terms notice; `full_auto` adds that you will now send each drafted intro without asking, and that the user can switch back to approving each message in Settings. Then call `mark_network_notice_shown`, and only then send.
+- **The notice.** Before the first send in a session, `terms_notice_due` must be false. When it is true, copy `terms_notice_text` at the top of this turn's final answer, word for word (step 1), call `mark_network_notice_shown` only in a turn whose final answer carries it, and send only after that.
 
 ## Before each send
 

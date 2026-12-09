@@ -484,6 +484,17 @@ export const NETWORK_FULL_AUTO_NOTICE_KEY = 'network_full_auto_notice_shown_at'
 export const NETWORK_NOTICE_KINDS = ['first', 'full_auto'] as const
 export type NetworkNoticeKind = (typeof NETWORK_NOTICE_KINDS)[number]
 
+const LINKEDIN_TERMS_NOTICE = 'LinkedIn\'s User Agreement forbids automated tools that send messages, so sending '
+  + 'through Job Duck can get your LinkedIn account restricted, even one message at a time. You may send any message '
+  + 'yourself instead.'
+
+/** The exact text the agent gives the user for each notice, word for word. */
+export const NETWORK_NOTICE_TEXT: Record<NetworkNoticeKind, string> = {
+  first: LINKEDIN_TERMS_NOTICE,
+  full_auto: `${LINKEDIN_TERMS_NOTICE} Full auto is on: Job Duck now sends each drafted intro without asking, within the `
+    + 'daily cap; switch back to approving each message in Settings (jobduck dashboard --view settings).',
+}
+
 const NOTICE_KEYS: Record<NetworkNoticeKind, string> = {
   first: NETWORK_NOTICE_KEY,
   full_auto: NETWORK_FULL_AUTO_NOTICE_KEY,

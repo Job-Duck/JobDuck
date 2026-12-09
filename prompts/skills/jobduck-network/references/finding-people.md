@@ -26,6 +26,8 @@ Read pages only. Never connect, follow, like, endorse or message while finding p
 
 Stop at the few people who matter most: usually three to five. A long list invites messages to people with no reason to answer.
 
+When the user asks for the people on a team ("the engineers on the team"), record everyone the site's people search or the company page shows on that team, cold ones included. Ranking puts the cold ones last; it never drops them.
+
 ## Warmth signals
 
 For each person, read what the user's signed-in session shows, and nothing more. Call `get_profile` once first for the user's education and experience.

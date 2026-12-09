@@ -598,10 +598,8 @@ test('network cites every networking tool by its registered name', () => {
 
 test('network gives the LinkedIn terms notice once, first, through terms_notice_due and mark_network_notice_shown', () => {
   const gate = read('network').split('\n').find((line) => line.startsWith('1. **Gate.**'))!
-  expect(gate).toContain('When `terms_notice_due` is true, before anything else tell the user once')
-  expect(gate).toContain("LinkedIn's User Agreement forbids automated tools that send messages")
-  expect(gate).toContain('restricted, even one message at a time')
-  expect(gate).toContain('Then call `mark_network_notice_shown`')
+  expect(gate).toContain("When `terms_notice_due` is true, copy `terms_notice_text` at the top of this turn's final answer, word for word")
+  expect(gate).toContain('call `mark_network_notice_shown` only in a turn whose final answer carries it')
   expect(gate).toContain('Never repeat the notice once `terms_notice_due` is false')
   const setup = reference('setup', 'modules.md')
   const section = setup.slice(setup.indexOf('## Module: network'))
@@ -623,6 +621,9 @@ test('network finds people only in the user\'s signed-in session and drafts one 
   const finding = reference('network', 'finding-people.md')
   expect(finding).toContain('Never a headless scraper, a separate or new account')
   expect(finding).toContain('an email address only when that page publishes it')
+  expect(finding).toContain('When the user asks for the people on a team')
+  expect(finding).toContain('record everyone the site\'s people search or the company page shows on that team, cold ones included')
+  expect(finding).toContain('Ranking puts the cold ones last; it never drops them')
   const never = text.slice(text.indexOf('## Never'))
   expect(never).toContain('Use a headless scraper, a separate account')
   expect(never).toContain('guess an email address')

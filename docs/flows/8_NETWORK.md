@@ -26,7 +26,7 @@ flowchart LR
 
 **The skill runs only with the network module on. The first run tells the user, once, that LinkedIn's User Agreement forbids automated messaging; the first run after the user turns on full auto also says the agent now sends without asking and can be switched back in Settings.**
 
-- **Example.** The first time the user asks "who should I reach out to at Acme?", the agent explains that sending through it can get the LinkedIn account restricted, even one message at a time, and records that it did.
+- **Example.** The first time the user asks "who should I reach out to at Acme?", the agent's answer opens with the notice word for word as `get_network_status` gives it in `terms_notice_text`: sending through Job Duck can get the LinkedIn account restricted, even one message at a time. Only then does it record that the notice was given.
 - **Edge case.** The module is off. The agent offers the setup skill, which turns it on and sets the daily cap and the No Reply days; the notice still waits for the network skill's first run.
 - **Edge case.** The user heard the first notice, then switches Send Mode to full auto. The next run gives the full-auto notice before any send.
 
@@ -46,6 +46,7 @@ The list is ranked warmest first and, within the same warmth, by who decides on 
 
 - **Example.** For an Acme application the agent records the manager of the team (2nd degree, a mutual named on the page), the recruiter named on the posting (same school as the user) and a co-founder (cold), each with one line on why, and the user picks two.
 - **Edge case.** The page shows "3 mutual connections" with no names. The tie is recorded with that evidence and no name, and no intro names a mutual.
+- **Edge case.** The user asks for the engineers on the team. The agent records everyone the people search or the company page shows on that team, cold ones included; the ranking puts the cold ones last and drops no one.
 - **Edge case.** The user is not signed in to X. The agent says so and works from LinkedIn and the company's site only.
 
 ## 3. One intro per person, opening with the warmest true tie

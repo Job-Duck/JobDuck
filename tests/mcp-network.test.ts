@@ -6,6 +6,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Sandbox, sandbox } from './helpers'
 import { dbPath } from '../src/engine/common/paths'
 import { createApplication } from '../src/engine/db/applications'
+import { NETWORK_NOTICE_TEXT } from '../src/engine/db/contacts'
 import { openDb } from '../src/engine/db/client'
 import { upsertPosting } from '../src/engine/db/postings'
 import { createServer, type JobduckServer } from '../src/mcp/server'
@@ -329,6 +330,40 @@ test('in full auto from the start, one mark_network_notice_shown records both no
   setSendMode('approve_each')
   expect(await data<NoticeStatus>('get_network_status'))
     .toMatchObject({ send_mode: 'approve_each', terms_notice_due: false, terms_notice_kind: null })
+})
+
+interface NoticeText { terms_notice_kind: string | null; terms_notice_text: string | null }
+
+test('get_network_status gives the exact notice text for the kind due, and null once it was shown', async () => {
+  enableNetwork()
+  const first = await data<NoticeText>('get_network_status')
+  expect(first).toEqual(expect.objectContaining({ terms_notice_kind: 'first', terms_notice_text: NETWORK_NOTICE_TEXT.first }))
+  expect(first.terms_notice_text).toContain('LinkedIn\'s User Agreement forbids automated tools that send messages')
+  expect(first.terms_notice_text).toContain('restricted')
+  expect(first.terms_notice_text).not.toContain('without asking')
+
+  await data('mark_network_notice_shown')
+  expect((await data<NoticeText>('get_network_status')).terms_notice_text).toBeNull()
+
+  setSendMode('full_auto')
+  const fullAuto = await data<NoticeText>('get_network_status')
+  expect(fullAuto).toEqual(expect.objectContaining({ terms_notice_kind: 'full_auto', terms_notice_text: NETWORK_NOTICE_TEXT.full_auto }))
+  expect(fullAuto.terms_notice_text!.startsWith(NETWORK_NOTICE_TEXT.first)).toBe(true)
+  expect(fullAuto.terms_notice_text).toContain('now sends each drafted intro without asking, within the daily cap')
+  expect(fullAuto.terms_notice_text).toContain('switch back')
+  expect(fullAuto.terms_notice_text).toContain('Settings')
+
+  await data('mark_network_notice_shown')
+  expect((await data<NoticeText>('get_network_status')).terms_notice_text).toBeNull()
+})
+
+test('the notice tools say the final answer must carry terms_notice_text before it is marked shown', async () => {
+  const { tools } = await client.listTools()
+  const byName = new Map(tools.map((tool) => [tool.name, tool]))
+  expect(byName.get('get_network_status')!.description)
+    .toContain('Put terms_notice_text at the top of this turn\'s final answer, word for word')
+  expect(byName.get('mark_network_notice_shown')!.description)
+    .toContain('only after the answer the user sees contains terms_notice_text')
 })
 
 for (const mode of ['approve_each', 'full_auto'] as const) {

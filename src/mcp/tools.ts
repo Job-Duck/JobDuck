@@ -21,7 +21,8 @@ import {
 } from '../engine/db/follow-ups'
 import {
   CONTACT_CHANNELS, CONTACT_DEGREES, CONTACT_ORDERS, CONTACT_ROLES, CONTACT_STATUSES, getContact, LOGGABLE_EVENT_KINDS,
-  listContacts, logContactEvent, markNetworkNoticeShown, MAX_CONTACT_LIST_LIMIT, MAX_TIE_EVIDENCE, MAX_TIE_VIA, MAX_TIES,
+  listContacts, logContactEvent, markNetworkNoticeShown, MAX_CONTACT_LIST_LIMIT,
+  NETWORK_NOTICE_TEXT, MAX_TIE_EVIDENCE, MAX_TIE_VIA, MAX_TIES,
   networkNoticeDue, noReplyDue, recordContact, sentToday, setContactStatus, TIE_KINDS, updateContact,
 } from '../engine/db/contacts'
 import { takeProfileMigrationReport } from '../engine/db/profile-migration'
@@ -812,10 +813,10 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'no_reply with set_contact_status. send_mode approve_each: you send a message only after the user\'s OK on '
       + 'that exact message; full_auto: you send each drafted intro without the per-message OK, still within every '
       + 'limit. '
-      + 'terms_notice_due: true until you have told the user that LinkedIn\'s User Agreement forbids automated '
-      + 'messaging and they may send any message themselves; terms_notice_kind says which notice to give: first, or '
-      + 'full_auto, which also says you will now send without asking and they can switch back in Settings. Then call '
-      + 'mark_network_notice_shown.',
+      + 'terms_notice_due: true until the user was given the notice that LinkedIn\'s User Agreement forbids automated '
+      + 'messaging; terms_notice_kind says which notice is owed (first, or full_auto, which also says you now send '
+      + 'without asking and how to switch back), and terms_notice_text is its exact text (null when none is due). Put '
+      + 'terms_notice_text at the top of this turn\'s final answer, word for word, then call mark_network_notice_shown.',
     annotations: { readOnlyHint: true },
   }, () => run(() => {
     const settings = networkSettings()
@@ -830,12 +831,14 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       send_mode: settings.send_mode,
       terms_notice_due: notice !== null,
       terms_notice_kind: notice,
+      terms_notice_text: notice === null ? null : NETWORK_NOTICE_TEXT[notice],
     }
   }))
 
   server.registerTool('mark_network_notice_shown', {
     description: 'Record that you gave the user the notice get_network_status named in terms_notice_kind (requires '
-      + 'the network module). In send_mode approve_each it records the first notice; in full_auto it records both, '
+      + 'the network module). Call it only after the answer the user sees contains terms_notice_text word for word, '
+      + 'in a turn whose final answer carries it; never to skip the notice. In send_mode approve_each it records the first notice; in full_auto it records both, '
       + 'since the full-auto notice also says LinkedIn\'s User Agreement forbids automated messaging. Afterwards '
       + 'get_network_status reports terms_notice_due false until the mode changes to one not yet announced. Calling '
       + 'it again keeps the first time.',
