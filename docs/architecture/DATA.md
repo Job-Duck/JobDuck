@@ -25,7 +25,7 @@ flowchart LR
 
 | Kind | Examples | Lives in | Written by |
 | --- | --- | --- | --- |
-| **Records** | The profile, preferences, postings, applications, events, runs | The store | The engine only, through the tool server, the dashboard or the CLI |
+| **Records** | The profile, preferences, postings, applications, contacts, events, runs | The store | The engine only, through the tool server, the dashboard or the CLI |
 | **Gates** | Which modules are on, how far the agent may go alone | `permissions.toml` | The user, by hand or by answering setup |
 | **Documents** | CVs, cover letters, job descriptions, files waiting for import | The workspace's folders | The user, the dashboard for a job description it saves, and the cv skill for generated CVs |
 
@@ -128,3 +128,43 @@ Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) sect
 - **Edge case 2.** A migration widens a CHECK constraint, such as a new status. SQLite can do that only by rebuilding the table, so the migration copies every row into the new table unchanged. An older build that meets a status or kind it does not know shows it as it is and does not change it.
 - **Edge case 3.** A migration fails. It runs in a transaction, so the store is left as it was; the error names the snapshot, and nothing else runs until `jobduck doctor` passes.
 - **Edge case 4.** The user asks for a profile question to be removed everywhere, such as whether a visa can be transferred. A migration deletes that field's stored answers, which are rows, not a column; an older build that still has the field reads it as unanswered.
+
+## 9. A contact is a person, and every message to and from them is an event
+
+**The people the agent finds for the search, such as recruiters, hiring managers and founders, are records in the store, like applications. Each keeps its own timeline, and its status moves only by an event.**
+
+`contacts` holds one row per person (migration 019):
+
+| Column | Holds |
+| --- | --- |
+| `name`, `company` | Required |
+| `role` | `recruiter`, `hiring_manager`, `founder`, `employee` or `other` |
+| `title` | The person's job title |
+| `application_id` | The application the person is for, or empty; deleting the application empties it and keeps the contact |
+| `profile_url`, `email` | How the person is reached. Each is unique: the same profile URL, or the same email in any letter case, is one contact |
+| `channel` | `linkedin`, `x` or `email`: the channel the introduction goes or went on |
+| `status` | `found`, `drafted`, `requested`, `connected`, `replied`, `referred`, `meeting`, `no_reply` or `declined` |
+| `relevance` | Short free text: why this person |
+
+`contact_events` holds the timeline, one row per event, deleted with its contact:
+
+| Column | Holds |
+| --- | --- |
+| `kind` | `found`, `drafted`, `sent`, `connected`, `reply`, `status_change` or `note` |
+| `channel` | The channel the event happened on, or empty |
+| `body` | The message text, the reply text or the note |
+| `from_status`, `to_status` | Set when the event moved the status |
+| `occurred_at` | When it happened; the daily send cap counts `sent` events by the local calendar day of this time |
+
+| Event | Moves the status to |
+| --- | --- |
+| `drafted` | `drafted`, only from `found` |
+| `sent` | `requested`, from `found` or `drafted` |
+| `connected` | `connected`, from `found`, `drafted`, `requested` or `no_reply` |
+| `reply` | `replied`, unless the contact is already `replied`, `referred`, `meeting` or `declined` |
+| `status_change` | Any status: the user corrects one by hand |
+
+- **Example 1.** The agent records a recruiter at Acme. The contact starts as found, with a found event; the user sends the drafted request, and the sent event moves it to requested, keeping from and to.
+- **Example 2.** The agent records the same LinkedIn profile again from another posting. The existing contact comes back, and nothing is recorded twice.
+- **Edge case 1.** The daily send cap is reached. A further sent event on the same local day is refused, and the contact keeps its status.
+- **Edge case 2.** A contact in requested has no reply event after the last sent one for `[network] no_reply_days`. It is listed as due to be marked no reply; the status changes only when the user or the agent sets it.

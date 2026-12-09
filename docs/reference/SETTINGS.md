@@ -1,6 +1,6 @@
 # Settings
 
-Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, the schedule and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
+Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, the schedule, networking and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
 
 Planned (issue: Make the first-time setup comprehensive): the keys that describe the user, such as pay figures, standing answers, self-identification answers and companies to skip, move from this file into the [profile](PROFILE_FIELDS.md). This page lists the file as it will be.
 
@@ -15,6 +15,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 | `track` | `false` | Tracking applications, mail and follow-ups |
 | `apply` | `false` | Submitting applications |
 | `interview` | `false` | Interview preparation and records |
+| `network` | `false` | Tracking the people found for the search and every message to and from them |
 
 - **Example.** With `find = true` and `apply = false`, an agent can build a shortlist, and every apply tool refuses.
 - **Edge case.** `apply = true` with `track = false`. Apply still records what it submits; only the track skill and its tools are off.
@@ -98,7 +99,19 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 - **Example.** `mode = "apply"` with `autonomy = "confirm_each"` runs find only: an unattended run cannot ask.
 - **Edge case.** `enabled = false` while the system's job is installed. Each run is recorded as skipped.
 
-## 8. `[feedback]`
+## 8. `[network]`
+
+**How fast the user reaches out to people, and how long a request waits for a reply.** Each bound and default is a named constant in `src/engine/permissions/permissions.ts`.
+
+| Key | Default | Values |
+| --- | --- | --- |
+| `daily_send_cap` | `10` | A whole number from 1 to 50: the most connection requests and first messages logged as sent on one local calendar day |
+| `no_reply_days` | `14` | A whole number from 1 to 90: days after the last request with no reply before the contact is due to be marked no reply |
+
+- **Example.** `daily_send_cap = 10` and ten messages already logged as sent today. The eleventh is refused until tomorrow, local time.
+- **Edge case.** A contact replies on day 15, after it was listed as due. The reply moves it to replied, so it is no longer listed.
+
+## 9. `[feedback]`
 
 Planned (issue: Feedback command: auto-submit workflow violations to our issue board when the user opts in). What a report holds is in [7_FEEDBACK.md](../flows/7_FEEDBACK.md).
 
@@ -109,7 +122,7 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 - **Example.** `auto_submit = false`: reports are saved on this machine and nothing is sent.
 - **Edge case.** `auto_submit = true` and `gh` is signed out. Reports are kept until the user signs in or sends them by the link.
 
-## 9. `[workspace]`
+## 10. `[workspace]`
 
 | Key | Default | Values |
 | --- | --- | --- |

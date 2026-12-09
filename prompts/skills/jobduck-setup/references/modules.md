@@ -2,7 +2,7 @@
 
 Read this for Step 3 of the setup skill, or for `setup --module <name>`. Each section lists one module's settings with its defaults in brackets. The dashboard Settings tab (`jobduck dashboard --view settings`) shows all of them with explanations, so point the user there first.
 
-When the user cannot use a browser, ask each chosen module's questions in a single message with the defaults shown, confirm the answers back, then write them: profile keys with `update_profile`, and `[apply]`, `[cv]` and `[track]` in `permissions.toml` with your file tools, keeping it valid TOML. Run the sections in order cv, find, track, apply, interview, and only for the modules the user chose: a question for a module they did not pick is noise they have to wade through.
+When the user cannot use a browser, ask each chosen module's questions in a single message with the defaults shown, confirm the answers back, then write them: profile keys with `update_profile`, and `[apply]`, `[cv]`, `[track]` and `[network]` in `permissions.toml` with your file tools, keeping it valid TOML. Run the sections in order cv, find, track, apply, interview, network, and only for the modules the user chose: a question for a module they did not pick is noise they have to wade through.
 
 ## Module: cv
 
@@ -55,3 +55,10 @@ State plainly, without asking: CAPTCHAs and SMS verification codes always stop f
 1. Explain what the interview skill does: prep packs from the posting and the profile, a mock interview on request, and outcomes recorded with `update_status` (needs `track`).
 2. Ask for two or three stories per area the user expects (leading without authority, a failure, a conflict, a hard technical problem): situation, task, action, result, a number if there is one. Add each as a bullet, marked as a story, to its role's `bullets` in the `experience` field with `update_profile` (the list is replaced whole: send every role).
 3. Ask which interview formats they find hardest; add them to `writing_style` as coaching notes.
+
+## Module: network
+
+The `[network]` table in `permissions.toml`. Job Duck tracks the people found for the search (recruiters, hiring managers, founders) and every message to and from them; the user sends each message themselves.
+
+1. **Daily send cap** `daily_send_cap` [10], a whole number from 1 to 50: the most connection requests and first messages logged as sent on one local calendar day. A send past it is refused until the next day.
+2. **No reply after** `no_reply_days` [14], a whole number from 1 to 90: days after a request with no reply before the contact is due to be marked no reply.

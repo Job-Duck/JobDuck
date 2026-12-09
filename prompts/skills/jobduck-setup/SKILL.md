@@ -70,7 +70,7 @@ Call `get_profile` again and ask every entry of `missing_fields` in one message,
 
 ### Step 3: Module settings
 
-Read [references/modules.md](references/modules.md) and run its section for each chosen module, in order cv, find, track, apply, interview. Point the user to the dashboard Settings tab (`jobduck dashboard --view settings`) first; the reference says how to ask in chat when they cannot use it.
+Read [references/modules.md](references/modules.md) and run its section for each chosen module, in order cv, find, track, apply, interview, network. Point the user to the dashboard Settings tab (`jobduck dashboard --view settings`) first; the reference says how to ask in chat when they cannot use it.
 
 ### Step 4: Verify
 

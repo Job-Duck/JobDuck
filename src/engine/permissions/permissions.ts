@@ -8,7 +8,7 @@ import { permissionsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
 import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
 
-export const MODULES = ['cv', 'find', 'track', 'apply', 'interview'] as const
+export const MODULES = ['cv', 'find', 'track', 'apply', 'interview', 'network'] as const
 export type ModuleName = (typeof MODULES)[number]
 
 const Modules = z.object(
@@ -100,6 +100,23 @@ export const CvSettings = z.looseObject({
   page_limit: z.number().int().positive().default(2),
 })
 
+export const MIN_DAILY_SEND_CAP = 1
+export const MAX_DAILY_SEND_CAP = 50
+export const DEFAULT_DAILY_SEND_CAP = 10
+export const MIN_NO_REPLY_DAYS = 1
+export const MAX_NO_REPLY_DAYS = 90
+export const DEFAULT_NO_REPLY_DAYS = 14
+
+const wholeNumber = (min: number, max: number, fallback: number) =>
+  z.number().int(`must be a whole number from ${min} to ${max}`).min(min).max(max).default(fallback)
+
+export const NetworkSettings = z.object({
+  daily_send_cap: wholeNumber(MIN_DAILY_SEND_CAP, MAX_DAILY_SEND_CAP, DEFAULT_DAILY_SEND_CAP),
+  no_reply_days: wholeNumber(MIN_NO_REPLY_DAYS, MAX_NO_REPLY_DAYS, DEFAULT_NO_REPLY_DAYS),
+}).strict()
+
+export type NetworkSettings = z.infer<typeof NetworkSettings>
+
 export const SCHEDULE_TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 /** `[schedule]`: `jobduck schedule install` / `remove` set `enabled`; an unset `host` means the first registered one. */
@@ -118,6 +135,7 @@ export const Permissions = z.object({
   track: TrackSettings.default(() => TrackSettings.parse({})),
   cv: CvSettings.default(() => CvSettings.parse({})),
   schedule: ScheduleSettings.default(() => ScheduleSettings.parse({})),
+  network: NetworkSettings.default(() => NetworkSettings.parse({})),
 })
 
 export type Permissions = z.infer<typeof Permissions>
@@ -160,6 +178,8 @@ const COMMENTS: Record<string, string> = {
   'schedule.enabled': 'set by jobduck schedule install / remove; false pauses scheduled runs',
   'schedule.time': 'HH:MM, local time',
   'schedule.mode': 'find_only | apply',
+  'network.daily_send_cap': `most connection requests and first messages sent in one day, ${MIN_DAILY_SEND_CAP} to ${MAX_DAILY_SEND_CAP}`,
+  'network.no_reply_days': `days after a request with no reply before the contact is marked no reply, ${MIN_NO_REPLY_DAYS} to ${MAX_NO_REPLY_DAYS}`,
 }
 
 function commentFor(path: string): string | undefined {

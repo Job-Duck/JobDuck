@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { ZodError } from 'zod'
 import { type Sandbox, sandbox } from './helpers'
 import {
-  ApplyManifest, MODULES, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, readStoredPermissions, serializePermissions,
+  ApplyManifest, DEFAULT_DAILY_SEND_CAP, DEFAULT_NO_REPLY_DAYS, MAX_DAILY_SEND_CAP, MAX_NO_REPLY_DAYS, MIN_DAILY_SEND_CAP,
+  MIN_NO_REPLY_DAYS, MODULES, NetworkSettings, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, readStoredPermissions, serializePermissions,
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
 import { Profile } from '../src/engine/profile/profile'
@@ -61,6 +62,7 @@ test('permissions template parses with every module off and safe defaults', () =
   expect(permissions.track).toEqual({ auto_apply_interview_signals: false })
   expect(permissions.cv).toEqual({ page_limit: 2 })
   expect(permissions.schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only' })
+  expect(permissions.network).toEqual({ daily_send_cap: DEFAULT_DAILY_SEND_CAP, no_reply_days: DEFAULT_NO_REPLY_DAYS })
 })
 
 test('an empty permissions file gets the same safe defaults', () => {
@@ -313,4 +315,39 @@ test('the profile schema reads cv_files records, links and company stages', () =
   expect(profile.links.github).toBe('https://github.com/example')
   expect(profile.cv_files.map((file) => file.path)).toEqual(['/cv/scientist.pdf', '/cv/general.pdf'])
   expect(() => Profile.parse({ relocation: 'maybe' })).toThrow()
+})
+
+test('network is a module, off by default in the template and in an empty file', () => {
+  expect(MODULES).toContain('network')
+  const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  expect(template).toMatch(/^\[modules\][^[]*^network = false$/m)
+  expect(parsePermissions(template).modules.network).toBe(false)
+  expect(parsePermissions('').modules.network).toBe(false)
+  expect(parsePermissions('[modules]\nnetwork = true\n').modules.network).toBe(true)
+})
+
+test('[network] defaults daily_send_cap to 10 and no_reply_days to 14, in the schema and the template', () => {
+  expect([DEFAULT_DAILY_SEND_CAP, MIN_DAILY_SEND_CAP, MAX_DAILY_SEND_CAP]).toEqual([10, 1, 50])
+  expect([DEFAULT_NO_REPLY_DAYS, MIN_NO_REPLY_DAYS, MAX_NO_REPLY_DAYS]).toEqual([14, 1, 90])
+  expect(parsePermissions('').network).toEqual({ daily_send_cap: 10, no_reply_days: 14 })
+  const text = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  expect(text).toMatch(/^\[network\]\ndaily_send_cap = 10 +# .+, 1 to 50\nno_reply_days = 14 +# .+, 1 to 90$/m)
+  expect(parsePermissions(text).network).toEqual(NetworkSettings.parse({}))
+})
+
+test('[network] accepts the bounds and rejects values outside them or unknown keys', () => {
+  expect(parsePermissions('[network]\ndaily_send_cap = 1\nno_reply_days = 90\n').network).toEqual({ daily_send_cap: 1, no_reply_days: 90 })
+  expect(parsePermissions('[network]\ndaily_send_cap = 50\nno_reply_days = 1\n').network).toEqual({ daily_send_cap: 50, no_reply_days: 1 })
+  for (const bad of [
+    'daily_send_cap = 0', 'daily_send_cap = 51', 'daily_send_cap = 2.5', 'daily_send_cap = "10"',
+    'no_reply_days = 0', 'no_reply_days = 91', 'no_reply_days = 1.5', 'pace = "slow"',
+  ]) expect(() => parsePermissions(`[network]\n${bad}\n`)).toThrow(ZodError)
+})
+
+test('[network] round-trips through serializePermissions with its comments', () => {
+  const permissions = parsePermissions('[network]\ndaily_send_cap = 5\nno_reply_days = 21\n')
+  const text = serializePermissions(permissions)
+  expect(text).toMatch(/^daily_send_cap = 5 {2}# most connection requests .+, 1 to 50$/m)
+  expect(text).toMatch(/^no_reply_days = 21 {2}# days after a request .+, 1 to 90$/m)
+  expect(parsePermissions(text).network).toEqual({ daily_send_cap: 5, no_reply_days: 21 })
 })

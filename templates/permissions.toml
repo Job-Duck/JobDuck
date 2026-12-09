@@ -7,6 +7,7 @@ find = false
 track = false
 apply = false
 interview = false
+network = false
 
 [apply]
 autonomy = "confirm_each"           # confirm_each | confirm_batch | auto_after_approvals
@@ -54,3 +55,7 @@ enabled = false                     # set by jobduck schedule install / remove; 
 time = "08:00"                      # HH:MM, local time
 mode = "find_only"                  # find_only | apply
 # host = "claude"                   # claude | codex | gemini; unset: the first host registered for the workspace, else claude
+
+[network]
+daily_send_cap = 10                 # most connection requests and first messages sent in one day, 1 to 50
+no_reply_days = 14                  # days after a request with no reply before the contact is marked no reply, 1 to 90
