@@ -27,7 +27,10 @@ import { CvSection } from '@/views/applications/cv-section'
 import { JobDescriptionSection } from '@/views/applications/job-description-section'
 import { PAY_FIELDS, type PayKey, PaySection } from '@/views/applications/pay-section'
 import { StageCard } from '@/views/applications/stage-card'
+import { CheckSubmissionActions } from '@/views/applications/check-submission-actions'
 import { StatusActionsMenu } from '@/views/applications/status-actions-menu'
+import { CHECK_SUBMISSION_HELP, CONFIRM_SUBMITTED } from '@/lib/board'
+import { CHECK_SUBMISSION, NOT_SUBMITTED_REASON, pendingReasonText } from '../../../../src/engine/applications/pending-reasons'
 import { StatusDialog, type StatusDialogRequest, sendStatus } from '@/views/applications/status-dialog'
 import { SubmissionFields } from '@/views/applications/submission-fields'
 import { TimelineEntry } from '@/views/applications/timeline-entry'
@@ -256,11 +259,22 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
                     <HourglassIcon className="size-4" />
                     Waiting on you
                   </p>
-                  <Button type="button" variant="ghost" size="xs" onClick={() => setReason(app.pending_reason ?? '')}>
+                  <Button type="button" variant="ghost" size="xs" onClick={() => setReason(app.pending_reason === CHECK_SUBMISSION ? '' : (app.pending_reason ?? ''))}>
                     Edit
                   </Button>
                 </div>
-                <p className="whitespace-pre-wrap">{app.pending_reason}</p>
+                <p className="whitespace-pre-wrap">{pendingReasonText(app.pending_reason)}</p>
+                {app.pending_reason === CHECK_SUBMISSION && (
+                  <>
+                    <p className="text-muted-foreground">{CHECK_SUBMISSION_HELP}</p>
+                    <CheckSubmissionActions
+                      className="pt-1"
+                      busy={false}
+                      onMarkApplied={() => setStatusDialog({ target: CONFIRM_SUBMITTED.target, title: CONFIRM_SUBMITTED.label, subject: applicationName(app).company })}
+                      onNotSubmitted={() => void patch({ status: 'pending', pending_reason: NOT_SUBMITTED_REASON }, 'Marked Not Submitted.')}
+                    />
+                  </>
+                )}
               </div>
             )}
             <section className="space-y-1.5" aria-labelledby="f-status">

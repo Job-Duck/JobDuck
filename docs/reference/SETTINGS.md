@@ -1,6 +1,6 @@
 # Settings
 
-Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, the schedule and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
+Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, the job sites find searches, the schedule and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
 
 Planned (issue: Make the first-time setup comprehensive): the keys that describe the user, such as pay figures, standing answers, self-identification answers and companies to skip, move from this file into the [profile](PROFILE_FIELDS.md). This page lists the file as it will be.
 
@@ -158,7 +158,20 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 | `apply.eeo` | `from_profile` | `decline` | `decline` |
 | `track.auto_apply_interview_signals` | `true` | `true` | `false` |
 
-No mode touches `skip_companies`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
+No mode touches `skip_companies`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]`, `[find]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
 
 - **Example.** A Balanced home sets `max_per_run = 30`. The dashboard shows Custom until a mode is picked again.
 - **Edge case.** `uploads = ["cover_letter", "cv"]` still matches Full Auto: the order of uploads does not count.
+
+## 11. `[find]`
+
+The dashboard writes it from Settings, **Find**, shown while the find module is on. The find skill reads it with `get_permissions`.
+
+| Key | Default | Values |
+| --- | --- | --- |
+| `job_sites` | `["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]` | The job board hosts the find skill searches in the browser beside freehire: the Greenhouse, Lever and Ashby boards. **Find** has a checkbox for each; clearing one removes it from the list |
+
+A home whose file has no `job_sites`, because it was made before this key or never saved it, reads the three defaults. A list the user saved is kept as it is, an empty one included, and a host the dashboard has no checkbox for stays in it. A list that is not all non-empty text reads as the defaults, with a warning, and the next save keeps the stored value unless the user changes it.
+
+- **Example.** The user clears Lever. The file then holds `job_sites = ["boards.greenhouse.io", "jobs.ashbyhq.com"]`, and a later version that adds a board does not add it to this list.
+- **Edge case.** `job_sites = []`. Find searches freehire and the profile's own job sites only.

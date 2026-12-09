@@ -134,10 +134,19 @@ test('summary and statuses describe the board', async () => {
   const { body: summary } = await get('/api/summary')
   expect(summary.counts).toMatchObject({ saved: 1, pending: 1, applied: 1, interviewing: 1, offered: 0 })
   expect(summary.needs_match).toBe(0)
+  expect(summary.applied_today).toBe(2)
   const { body: statuses } = await get('/api/statuses')
   expect(statuses.statuses.slice(0, 3)).toEqual(['saved', 'pending', 'applied'])
   expect(statuses.statuses).toContain('deny_by_employer')
   expect(statuses.terminal).toEqual(['accepted', 'deny_by_employer', 'deny_by_candidate', 'no_response'])
+})
+
+test('summary counts applied today by applied_at, so one applied yesterday and edited today is not counted', async () => {
+  const yesterday = new Date()
+  yesterday.setDate(yesterday.getDate() - 1)
+  db.prepare('UPDATE applications SET applied_at = ?, updated_at = ? WHERE id = ?')
+    .run(yesterday.toISOString(), new Date().toISOString(), ids.acme)
+  expect((await get('/api/summary')).body.applied_today).toBe(1)
 })
 
 test('GET /api/follow-ups lists due thank-yous and follow-ups with the wait, read-only without the header', async () => {

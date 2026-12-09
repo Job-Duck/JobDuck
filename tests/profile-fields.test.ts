@@ -4,7 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import { ApplyManifest, Permissions, writePermissions } from '../src/engine/permissions/permissions'
 import { Profile, ProfileUpdate } from '../src/engine/profile/profile'
-import { PROFILE_FIELDS, SKILL_MODULES, START_DATES, missingFields, type FieldSpec } from '../src/engine/profile/profile-fields'
+import { PROFILE_FIELDS, SKILL_MODULES, START_DATES, VISA_TYPES, missingFields, type FieldSpec } from '../src/engine/profile/profile-fields'
 import { handleApi } from '../src/dashboard/api'
 import type { Db } from '../src/engine/db/client'
 import { createServer } from '../src/mcp/server'
@@ -191,6 +191,27 @@ describe('missingFields', () => {
       expect(keysOf(missingFields(empty(), modulesOn(module)))).toContain('citizenship')
       expect(keysOf(missingFields({ ...empty(), citizenship: ['US'] }, modulesOn(module)))).not.toContain('citizenship')
     }
+  })
+
+  test('visa_type is one of ten types and required only while sponsorship is needed; visa_note is optional text', () => {
+    const visa = FIELDS.find((field) => field.key === 'visa_type')!
+    expect(visa).toMatchObject({ label: 'Visa Type', type: 'select', required: true, group: 'Work Eligibility' })
+    expect(visa.options?.map((option) => option.value)).toEqual([...VISA_TYPES])
+    expect(VISA_TYPES).toEqual([
+      'none_needed', 'h1b', 'h1b_transfer', 'f1_opt', 'f1_stem_opt', 'o1', 'tn', 'l1', 'green_card_pending', 'other',
+    ])
+    expect(FIELDS.find((field) => field.key === 'visa_note')).toMatchObject({ type: 'text', required: false, group: 'Work Eligibility' })
+    for (const module of ['find', 'apply']) {
+      const on = modulesOn(module)
+      expect(keysOf(missingFields(empty(), on))).not.toContain('visa_type')
+      expect(keysOf(missingFields({ ...empty(), sponsorship_required: false }, on))).not.toContain('visa_type')
+      expect(keysOf(missingFields({ ...empty(), sponsorship_required: true }, on))).toContain('visa_type')
+      expect(keysOf(missingFields({ ...empty(), sponsorship_required: true, visa_type: 'f1_opt' as const }, on))).not.toContain('visa_type')
+    }
+    expect(keysOf(missingFields({ ...empty(), sponsorship_required: true }, modulesOn('cv')))).not.toContain('visa_type')
+    expect(keysOf(missingFields({ ...empty(), sponsorship_required: true }, modulesOn(...SKILL_MODULES)))).not.toContain('visa_note')
+    expect(ProfileUpdate.parse({ visa_type: 'h1b', visa_note: 'Cap-exempt only' })).toEqual({ visa_type: 'h1b', visa_note: 'Cap-exempt only' })
+    expect(() => ProfileUpdate.parse({ visa_type: 'h1-b' })).toThrow()
   })
 
   test('work_authorization asks for the right to work in each searched country', () => {

@@ -9,7 +9,7 @@ import {
 import { readStoredPermissions } from '../permissions/permissions'
 import { hostDirectory } from '../common/host-directory'
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, dbPath, permissionsPath } from '../common/paths'
-import { MS_PER_DAY, MS_PER_MINUTE } from '../common/time'
+import { localDate, MS_PER_DAY, MS_PER_MINUTE } from '../common/time'
 import { readSchedule } from './settings'
 import type { HostRunner } from './system'
 
@@ -72,9 +72,6 @@ export function openApplications(db: Db, home: string): ApplyPromptRow[] {
   })
     .map(({ id, url, company, title }) => ({ id, url, company, title }))
 }
-
-const localDate = (date: Date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
 export const logPathFor = (home: string, date: Date) => join(home, 'logs', `schedule-${localDate(date)}.log`)
 

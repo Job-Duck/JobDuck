@@ -28,6 +28,8 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 | `work_authorization` | Text: the right to work in each searched country, e.g. `US: H-1B, needs sponsorship; Canada: citizen` | Yes | find, apply |
 | `sponsorship_required` | Yes or no | Yes | find, apply |
 | `sponsorship_required_future` | Yes or no | Yes | find, apply |
+| `visa_type` | `none_needed`, `h1b`, `h1b_transfer`, `f1_opt`, `f1_stem_opt`, `o1`, `tn`, `l1`, `green_card_pending`, `other`; shown as None Needed, H-1B, H-1B Transfer, F-1 OPT, F-1 STEM OPT, O-1, TN, L-1, Green Card Pending, Other. Asked in the Common Questions step | When `sponsorship_required` is yes | find, apply |
+| `visa_note` | Text: what a form may ask about the visa that the type does not say, such as an end date. Asked in the Common Questions step | No | apply |
 | `us_person` | Yes or no | Yes | find, apply |
 | `relocation` | `yes`, `no`, `ask` | Yes | find, apply |
 | `relocation_locations` | List: where the user would relocate; empty means anywhere. Asked when `relocation` is `yes` | When `relocation` is `yes` | find, apply |
@@ -42,6 +44,7 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 - **Relocation is a stored answer.** A form that asks about relocating gets not applicable when the posting is remote or in the home metro of `location`. Otherwise `relocation = yes` answers yes for the places in `relocation_locations`, or anywhere when the list is empty, and no elsewhere; `no` answers no; `ask` stops to ask the user each time.
 - **Sponsorship without a US target.** The Common Questions step asks `sponsorship_required` and `sponsorship_required_future` when the US Application Form step is skipped, so they are never left for the Profile page.
 - **Asked in the setup wizard.** The Common Questions step asks `citizenship`, `work_authorization`, `us_person` and `relocation`, and `relocation_locations` when `relocation` is `yes`, so the Done screen no longer lists them as Still Needed. Any still blank after a resume import is in `missing_fields`, and the setup and apply skills ask them in one message.
+- **Visa type is required only with sponsorship.** `visa_type` has `required` and a `requiredWhen` condition on `sponsorship_required` in `src/engine/profile/profile-fields.ts`, the same mechanism as `currency` on `pay_floor`: it is in `missing_fields` only while `sponsorship_required` is yes and the find or apply module is on. Unlike `currency`, it stays shown in the wizard and on the Profile page whatever the answer, so a student on OPT who needs sponsorship only later can still record it.
 - **Citizenship answers citizenship questions.** A form's citizenship, nationality or "are you a citizen of X?" question is answered from `citizenship`. A "US person" question is yes when `citizenship` includes `US`, and otherwise reads `us_person`. The find skill skips a posting that requires a citizenship the list does not hold.
 - **Edge case.** A form asks "Can you work in Canada?" and `work_authorization` does not name Canada. The application stops and asks; the agent never guesses.
 

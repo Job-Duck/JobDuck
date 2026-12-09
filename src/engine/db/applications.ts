@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { type Db, nowIso, one, transaction } from './client'
 import { defaultCvId, getCv } from './cvs'
-import { checkEventDate, eventDateMessage, isEventDate } from './dates'
+import { checkEventDate, eventDateMessage, ISO_DATE_LENGTH, isEventDate } from './dates'
+import { localDate, MS_PER_DAY } from '../common/time'
 import type { FollowUpKind } from './follow-ups'
 
 export const APPLICATION_STATUSES = [
@@ -335,6 +336,21 @@ export function listApplications(db: Db, filter: ListApplicationsFilter = {}): A
   }
   return db.prepare(`SELECT * FROM applications WHERE ${where.join(' AND ')} ORDER BY updated_at DESC, id DESC`)
     .all(...params) as Application[]
+}
+
+/** The local calendar date an `applied_at` falls on: a bare date is that date, a timestamp is read in this computer's time zone. */
+export const appliedLocalDate = (appliedAt: string): string =>
+  appliedAt.length === ISO_DATE_LENGTH ? appliedAt : localDate(new Date(appliedAt))
+
+/** A UTC date at least a day before any timestamp whose local date is `now`'s, so the query only narrows the rows. */
+const appliedFloor = (now: Date) => new Date(now.getTime() - 2 * MS_PER_DAY).toISOString().slice(0, ISO_DATE_LENGTH)
+
+/** Live applications submitted on `now`'s local date, by `applied_at`: a later edit never moves one into today. */
+export function countAppliedToday(db: Db, now: Date = new Date()): number {
+  const today = localDate(now)
+  const rows = db.prepare('SELECT applied_at FROM applications WHERE deleted_at IS NULL AND applied_at >= ?')
+    .all(appliedFloor(now)) as { applied_at: string }[]
+  return rows.filter((row) => appliedLocalDate(row.applied_at) === today).length
 }
 
 export const PAY_FIELDS = [

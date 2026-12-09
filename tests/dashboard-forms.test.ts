@@ -300,10 +300,11 @@ describe('settings groups', () => {
 
   test('the groups land in the agreed tabs', () => {
     const titlesIn = (tab: string) => SETTINGS_GROUPS.filter((group) => group.tab === tab).map((group) => group.title)
-    expect(SETTINGS_TABS.map(([, label]) => label)).toEqual(['General', 'Applying', 'Application Form', 'CV Tailoring', 'Email'])
+    expect(SETTINGS_TABS.map(([, label]) => label)).toEqual(['General', 'Applying', 'Application Form', 'Find', 'CV Tailoring', 'Email'])
     expect(titlesIn('general')).toEqual(['Modules', 'Scheduled Runs'])
     expect(titlesIn('applying')).toEqual(['Applying', 'Salary Questions', 'Consents It May Give'])
     expect(titlesIn('form')).toEqual(['US Application Form', 'Standard Answers', 'Saved Answers'])
+    expect(titlesIn('find')).toEqual(['Job Sites'])
     expect(titlesIn('cv')).toEqual(['CV Tailoring', 'Profile Augmentation'])
     expect(titlesIn('email')).toEqual(['Email Tracking'])
   })
@@ -320,12 +321,25 @@ describe('settings groups', () => {
     expect(Object.keys(Permissions.parse({}).cv)).toEqual(expect.arrayContaining(keys))
   })
 
+  test('Job Sites offers a checkbox per default job board, shown only while the find module is on', () => {
+    const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Job Sites')!
+    const [field] = group.fields
+    expect([field!.key, field!.type]).toEqual(['find.job_sites', 'checks'])
+    expect(field!.options?.map(([host]) => host)).toEqual(['boards.greenhouse.io', 'jobs.lever.co', 'jobs.ashbyhq.com'])
+    expect(field!.options?.map(([, label]) => label)).toEqual([
+      'Greenhouse (boards.greenhouse.io)', 'Lever (jobs.lever.co)', 'Ashby (jobs.ashbyhq.com)',
+    ])
+    expect(group.when!({ modules: { find: false } })).toBe(false)
+    expect(group.when!({ modules: { find: true } })).toBe(true)
+    expect(field!.options?.map(([host]) => host)).toEqual(Permissions.parse({}).find.job_sites)
+  })
+
   test('a tab with no visible group is hidden and its selection falls back to General', () => {
     const off = { modules: { find: false, apply: false, track: false, cv: false } }
     expect(visibleSettingsTabs(off).map(([id]) => id)).toEqual(['general'])
     expect(settingsTab('applying', off)).toBe('general')
     const on = { modules: { find: true, apply: true, track: true, cv: true } }
-    expect(visibleSettingsTabs(on)).toHaveLength(5)
+    expect(visibleSettingsTabs(on)).toHaveLength(6)
     expect(settingsTab('form', on)).toBe('form')
     expect(settingsTab(null, on)).toBe('general')
   })

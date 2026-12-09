@@ -14,7 +14,7 @@ import { readStoredPermissions, writePermissions } from '../engine/permissions/p
 import { missingFields } from '../engine/profile/profile-fields'
 import {
   APPLICATION_STATUSES, type ApplicationFields, PAY_FIELDS, PENDING_REASON_ONLY_PENDING, PENDING_REASON_REQUIRED,
-  PendingReasonSchema, type PayField, TERMINAL_STATUSES, deleteEvent, getApplication,
+  PendingReasonSchema, type PayField, TERMINAL_STATUSES, countAppliedToday, deleteEvent, getApplication,
   POSTING_STATUS_FILTERS, getApplicationWithPosting, getEvent, listApplicationsWithPostings, listEvents,
   POSTINGS_PAGE_MAX_LIMIT, listPostingsPage, setStatus, softDeleteApplication,
   type ApplicationWithPosting, updateApplicationFields, updateEvent,
@@ -292,7 +292,7 @@ function summary(db: Db) {
   const counts = Object.fromEntries(APPLICATION_STATUSES.map((status) => [status, 0])) as Record<string, number>
   for (const row of rows) counts[row.status] = Number(row.n)
   const needs = db.prepare("SELECT COUNT(*) AS n FROM outcomes WHERE status = 'needs_match'").get() as { n: number }
-  return { counts, needs_match: Number(needs.n) }
+  return { counts, needs_match: Number(needs.n), applied_today: countAppliedToday(db) }
 }
 
 function parseCandidates(value: string | null): unknown[] {

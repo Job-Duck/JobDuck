@@ -3,6 +3,7 @@ import {
   type FieldGroup, type FieldOption, type FieldSpec, type FieldStores, type FieldType,
 } from '../../../src/engine/profile/profile-fields'
 import { SENIORITIES } from '../../../src/engine/posting/fields'
+import { DEFAULT_JOB_SITES } from '../../../src/engine/permissions/modes'
 import { setPath } from './paths'
 
 export type Draft = Record<string, unknown>
@@ -69,6 +70,8 @@ const HALF_YEAR = 0.5
 const SALARY_STEP = 1000
 const WIDE = { wide: true } as const
 const LONG_TEXT = { type: 'textarea', wide: true } as const
+/** Shown whatever its requiredWhen condition, which then only decides whether it is required. */
+const ALWAYS_SHOWN = { when: undefined } as const
 
 const PRESENTATION: Readonly<Record<string, Partial<Field>>> = {
   name: { autocomplete: 'name' },
@@ -79,6 +82,8 @@ const PRESENTATION: Readonly<Record<string, Partial<Field>>> = {
   postal_code: { autocomplete: 'postal-code' },
   languages: WIDE,
   relocation_locations: WIDE,
+  visa_type: ALWAYS_SHOWN,
+  visa_note: WIDE,
   years_experience: { step: HALF_YEAR },
   target_titles: WIDE,
   seniority: { type: 'seniority' },
@@ -178,10 +183,12 @@ const flag = (path: string) => (draft: Draft) => {
   return Boolean(node)
 }
 const applyOn = flag('modules.apply')
+const findOn = flag('modules.find')
 const applyValue = (draft: Draft, key: string) => (draft.apply as Draft | undefined)?.[key]
 const cvRulesMode = (draft: Draft) => (draft.cv as Draft | undefined)?.section_order_mode === 'rules'
 const selfIdOn = (draft: Draft) => applyValue(draft, 'eeo') === 'from_profile'
 const salaryFixed = (draft: Draft) => applyValue(draft, 'salary_mode') === 'fixed'
+const JOB_SITE_CHOICES: Choice[] = DEFAULT_JOB_SITES.map(({ host, label }) => [host, `${label} (${host})`] as const)
 const selfIdOptions = (questionId: string): Choice[] => (questionFor('US', questionId)?.choices ?? [])
   .map(({ value, label }) => [value, label] as const)
 
@@ -269,6 +276,15 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     }],
   },
   {
+    title: 'Job Sites',
+    tab: 'find',
+    help: 'Job boards your agent searches in your browser beside freehire. Clear one to stop searching it. Save to keep your changes.',
+    when: findOn,
+    fields: [
+      { key: 'find.job_sites', label: 'Job Boards', type: 'checks', wide: true, options: JOB_SITE_CHOICES },
+    ],
+  },
+  {
     title: 'Email Tracking',
     tab: 'email',
     when: flag('modules.track'),
@@ -280,7 +296,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     title: 'Scheduled Runs',
     tab: 'general',
     help: 'A daily run of your agent with nobody watching. Run jobduck schedule install in a terminal once to add the job to your computer; jobduck schedule remove takes it away.',
-    when: flag('modules.find'),
+    when: findOn,
     fields: [
       { key: 'schedule.enabled', label: 'Run On A Timer', type: 'switch', help: 'Off pauses scheduled runs; the job on your computer stays until you remove it.' },
       { key: 'schedule.time', label: 'Time Of Day', placeholder: '08:00', help: "24-hour HH:MM in your computer's time. Run jobduck schedule install again after changing it." },
@@ -323,6 +339,7 @@ export const SETTINGS_TABS = [
   ['general', 'General'],
   ['applying', 'Applying'],
   ['form', 'Application Form'],
+  ['find', 'Find'],
   ['cv', 'CV Tailoring'],
   ['email', 'Email'],
 ] as const

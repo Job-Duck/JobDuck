@@ -12,7 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useFlash } from '@/hooks/use-flash'
 import { useRefreshOnActive } from '@/hooks/use-refresh-on-active'
 import { useVisiblePoll } from '@/hooks/use-visible-poll'
-import { APPLICATIONS_FETCH_LIMIT, applicationsPath, deleteJSON, errorMessage, fetchJSON, isConflict } from '@/lib/api'
+import { APPLICATIONS_FETCH_LIMIT, applicationsPath, deleteJSON, errorMessage, fetchJSON, isConflict, patchJSON } from '@/lib/api'
 import { MOVE_REFUSED, type StageMove, type StatusAction, stageColumns } from '@/lib/board'
 import { type Density, readDensity, saveDensity } from '@/lib/board-density'
 import { bulkSummary } from '@/lib/bulk'
@@ -34,6 +34,7 @@ import { SignalItem } from '@/views/applications/signal-item'
 import { ScheduleCard } from '@/views/applications/schedule-card'
 import { SelectionToolbar } from '@/views/applications/selection-toolbar'
 import { StatusDialog, type StatusDialogRequest, sendStatus } from '@/views/applications/status-dialog'
+import { NOT_SUBMITTED_REASON } from '../../../../src/engine/applications/pending-reasons'
 
 interface ApplicationsViewProps {
   active: boolean
@@ -193,6 +194,19 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
   const runAction = (row: ApplicationRow, action: StatusAction) =>
     setDialog({ request: { target: action.target, title: action.label, subject: applicationName(row).company }, rows: [row] })
 
+  const markNotSubmitted = async (row: ApplicationRow) => {
+    setBusyId(row.id)
+    try {
+      await patchJSON(`/api/applications/${row.id}`, { status: 'pending', pending_reason: NOT_SUBMITTED_REASON, expected_updated_at: row.updated_at })
+      flash(`Not Submitted: ${applicationName(row).company}`)
+    } catch (error) {
+      flash(errorMessage(error), true)
+    } finally {
+      setBusyId(null)
+    }
+    await refresh()
+  }
+
   const moveCard = (row: ApplicationRow, move: StageMove) => {
     if (!move.allowed) {
       flash(MOVE_REFUSED, true)
@@ -302,6 +316,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
           busyId={busyId}
           onOpen={setSelected}
           onAction={runAction}
+          onNotSubmitted={(row) => void markNotSubmitted(row)}
           onMove={moveCard}
         />
       )
@@ -322,7 +337,14 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
 
   return (
     <div className="flex flex-col gap-6 animate-in fade-in duration-500">
-      <p className="text-sm text-muted-foreground">Everything your agent saved, applied to or is waiting on you for, newest first.</p>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-sm text-muted-foreground">Everything your agent saved, applied to or is waiting on you for, newest first.</p>
+        {summary && (
+          <p className="text-sm text-muted-foreground" title="Applications whose applied date is today, in this computer's time zone">
+            Applied Today: <span className="font-medium text-foreground tabular-nums">{summary.applied_today}</span>
+          </p>
+        )}
+      </div>
       <OnboardingBanner page="applications" active={active} />
       <FollowUpsCard data={followUps} onOpen={setSelected} />
       <ScheduleCard status={schedule} />

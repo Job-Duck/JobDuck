@@ -8,7 +8,9 @@ import {
   readStoredPermissions, sectionOrderFor, serializePermissions,
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
-import { CV_SECTIONS, type CvSection, currentMode, DEFAULT_CV_SECTION_ORDER, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode } from '../src/engine/permissions/modes'
+import {
+  CV_SECTIONS, type CvSection, currentMode, DEFAULT_CV_SECTION_ORDER, DEFAULT_JOB_SITE_HOSTS, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode,
+} from '../src/engine/permissions/modes'
 import { Profile } from '../src/engine/profile/profile'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 
@@ -622,5 +624,46 @@ describe('[cv] CV Tailoring', () => {
     const stored = readStoredPermissions()
     const cv = { ...stored.permissions.cv, order_rules: [{ title_keywords: [], order: EDUCATION_FIRST }] }
     expect(() => writePermissions({ ...stored.permissions, cv }, stored.revision)).toThrow()
+  })
+})
+
+describe('[find] job sites', () => {
+  const DEFAULTS = ['boards.greenhouse.io', 'jobs.lever.co', 'jobs.ashbyhq.com']
+
+  test('a file that never set the list reads the three default job boards', () => {
+    expect(DEFAULT_JOB_SITE_HOSTS).toEqual(DEFAULTS)
+    expect(readPermissions('').permissions.find.job_sites).toEqual(DEFAULTS)
+    expect(readPermissions('[find]\n').permissions.find.job_sites).toEqual(DEFAULTS)
+  })
+
+  test('a saved list is kept as it is, an empty one and an unknown host included', () => {
+    expect(readPermissions('[find]\njob_sites = ["jobs.lever.co"]\n').permissions.find.job_sites).toEqual(['jobs.lever.co'])
+    expect(readPermissions('[find]\njob_sites = []\n').permissions.find.job_sites).toEqual([])
+    expect(readPermissions('[find]\njob_sites = ["jobs.example.com", "jobs.lever.co"]\n').permissions.find.job_sites)
+      .toEqual(['jobs.example.com', 'jobs.lever.co'])
+  })
+
+  test('a list that is not all text reads as the defaults with a warning, and a save keeps the stored value', () => {
+    ensureHome()
+    writeFileSync(permissionsPath(), '[find]\njob_sites = "greenhouse"\n')
+    const stored = readStoredPermissions()
+    expect(stored.permissions.find.job_sites).toEqual(DEFAULTS)
+    expect(stored.warnings.map((warning) => warning.key)).toEqual(['find.job_sites'])
+    writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 9 } }, stored.revision)
+    expect(readFileSync(permissionsPath(), 'utf8')).toMatch(/^job_sites = "greenhouse"/m)
+  })
+
+  test('turning one board off saves the rest, and a later read never adds it back', () => {
+    ensureHome()
+    const stored = readStoredPermissions()
+    const kept = DEFAULTS.filter((host) => host !== 'jobs.lever.co')
+    writePermissions({ ...stored.permissions, find: { job_sites: kept } }, stored.revision)
+    expect(parse(readFileSync(permissionsPath(), 'utf8')).find).toEqual({ job_sites: kept })
+    expect(loadPermissions().find.job_sites).toEqual(kept)
+  })
+
+  test('the template ships the three defaults', () => {
+    const template = parse(readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')) as { find: unknown }
+    expect(template.find).toEqual({ job_sites: DEFAULTS })
   })
 })

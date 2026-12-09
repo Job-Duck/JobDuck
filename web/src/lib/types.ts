@@ -153,6 +153,7 @@ export interface ScheduleStatus {
 export interface Summary {
   counts: Record<string, number>
   needs_match: number
+  applied_today: number
 }
 
 export interface PostingRow {

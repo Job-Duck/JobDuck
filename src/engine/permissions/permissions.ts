@@ -8,7 +8,8 @@ import { permissionsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
 import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
 import {
-  CV_PAGE_LIMITS, CV_SECTION_ORDER_MODES, CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, isCvSectionOrder, SETTINGS_MODES,
+  CV_PAGE_LIMITS, CV_SECTION_ORDER_MODES, CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, DEFAULT_JOB_SITE_HOSTS, isCvSectionOrder,
+  SETTINGS_MODES,
 } from './modes'
 import { type SettingFallback, lenientParse, setAt, valueAt } from './lenient-read'
 
@@ -148,6 +149,13 @@ export function sectionOrderFor(cv: CvSettings, postingTitle: string): CvSection
   return [...(rule?.order ?? cv.section_order)]
 }
 
+/** `[find]`: `job_sites` are the job board hosts the find skill searches beside freehire; a list the user saved is kept as it is. */
+export const FindSettings = z.looseObject({
+  job_sites: z.array(z.string().trim().min(1)).default(() => [...DEFAULT_JOB_SITE_HOSTS]),
+})
+
+export type FindSettings = z.infer<typeof FindSettings>
+
 export const SCHEDULE_TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 /** `[schedule]`: `jobduck schedule install` / `remove` set `enabled`; an unset `host` means the first registered one. */
@@ -165,6 +173,7 @@ export const Permissions = z.object({
   apply: z.preprocess(migrateLegacyApply, ApplyManifest).default(() => ApplyManifest.parse({})),
   track: TrackSettings.default(() => TrackSettings.parse({})),
   cv: CvSettings.default(() => CvSettings.parse({})),
+  find: FindSettings.default(() => FindSettings.parse({})),
   schedule: ScheduleSettings.default(() => ScheduleSettings.parse({})),
 })
 
@@ -230,6 +239,7 @@ const COMMENTS: Record<string, string> = {
   'cv.page_limit': 'the most pages a CV may have: 1 | 2 | 3',
   'cv.section_order_mode': 'agent | rules (agent: the cv skill picks the order per posting; rules: the first [[cv.order_rules]] whose title_keywords match the posting title, else section_order)',
   'cv.section_order': 'summary, experience, education, skills, projects, each once',
+  'find.job_sites': 'job board hosts the find skill searches beside freehire; remove one to switch it off',
   'track.auto_apply_interview_signals': 'record matched interview, assessment and offer emails without asking to confirm',
   'schedule.enabled': 'set by jobduck schedule install / remove; false pauses scheduled runs',
   'schedule.time': 'HH:MM, local time',

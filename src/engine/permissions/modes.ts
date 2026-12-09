@@ -96,6 +96,14 @@ export function withMode<T extends Record<string, unknown>>(settings: T, mode: S
   return merged(settings, SETTINGS_MODES[mode]) as T
 }
 
+/** The ATS job boards `[find] job_sites` lists until the user saves a list of their own; each can be switched off. */
+export const DEFAULT_JOB_SITES = [
+  { host: 'boards.greenhouse.io', label: 'Greenhouse' },
+  { host: 'jobs.lever.co', label: 'Lever' },
+  { host: 'jobs.ashbyhq.com', label: 'Ashby' },
+] as const
+export const DEFAULT_JOB_SITE_HOSTS: readonly string[] = DEFAULT_JOB_SITES.map((site) => site.host)
+
 /** The CV sections `[cv] section_order` and each `[[cv.order_rules]]` order list, each exactly once. */
 export const CV_SECTIONS = ['summary', 'experience', 'education', 'skills', 'projects'] as const
 export type CvSection = (typeof CV_SECTIONS)[number]

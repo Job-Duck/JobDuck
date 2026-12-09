@@ -11,6 +11,7 @@ import { type FetchLike, FREEHIRE_JOB_URL, FREEHIRE_SEARCH_URL } from '../src/en
 import { createServer, type JobduckServer } from '../src/mcp/server'
 import { CV_DISABLED, ISO_DATE_MESSAGE, MAX_FACTS_PER_SAVE, TEXT_CAP, TOOL_NAMES, TRACK_DISABLED } from '../src/mcp/tools'
 import { dbPath } from '../src/engine/common/paths'
+import { CHECK_SUBMISSION } from '../src/engine/applications/pending-reasons'
 
 const fixture = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'freehire-search.json'), 'utf8')) as {
   pages: { headers: Record<string, string>; body: unknown }[]
@@ -409,7 +410,8 @@ test('list_applications joins postings and filters', async () => {
   })
   inspect((db) => db.prepare("UPDATE applications SET company_override = 'Acme Corp' WHERE id = ?").run(a.id))
 
-  const { applications } = await data('list_applications')
+  const { applications, applied_today: appliedToday } = await data('list_applications')
+  expect(appliedToday).toBe(1)
   expect(applications.map((row: Json) => row.id).sort()).toEqual([a.id, b.id].sort())
   const acme = applications.find((row: Json) => row.id === a.id)
   expect(acme).toEqual({
@@ -428,6 +430,23 @@ test('list_applications joins postings and filters', async () => {
     expect(bad.isError).toBe(true)
     expect(bad.content[0]?.text).toContain(ISO_DATE_MESSAGE)
   }
+})
+
+test('list_applications counts applied today by applied_at, never by the edit time, and takes check_submission', async () => {
+  enableTrack()
+  const { application: a } = await data('record_application', application)
+  const yesterday = new Date()
+  yesterday.setDate(yesterday.getDate() - 1)
+  inspect((db) => db.prepare('UPDATE applications SET applied_at = ?, updated_at = ? WHERE id = ?')
+    .run(yesterday.toISOString(), new Date().toISOString(), a.id))
+  const { application: b } = await data('record_application', {
+    url: 'https://jobs.ashbyhq.com/initech/3003', title: 'ML Engineer', company: 'Initech', status: 'pending',
+    pending_reason: CHECK_SUBMISSION,
+  })
+  expect(b.pending_reason).toBe(CHECK_SUBMISSION)
+  const listed = await data('list_applications', { since: new Date().toISOString().slice(0, 10) })
+  expect(listed.applications.map((row: Json) => row.id)).toContain(a.id)
+  expect(listed.applied_today).toBe(0)
 })
 
 test('interview and application writers are gated on track', async () => {

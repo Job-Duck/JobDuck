@@ -513,7 +513,8 @@ describe('Common Questions', () => {
     }
     expect(commonAnswersOf(fields, { modules: {}, apply: { agreements: 'ask' } })).toEqual({
       ...fields, sponsorship_required_future: undefined, agreements: 'ask',
-      citizenship: [], work_authorization: '', us_person: undefined, relocation: undefined, relocation_locations: [],
+      citizenship: [], work_authorization: '', visa_type: undefined, visa_note: '', us_person: undefined, relocation: undefined,
+      relocation_locations: [],
     })
     expect(commonAnswersOf({}, NO_PERMISSIONS)).toMatchObject({
       start_date: undefined, non_compete: undefined, location: '', postal_code: '', languages: [], agreements: 'accept',
@@ -537,9 +538,9 @@ describe('Common Questions', () => {
       .toEqual(['work_authorization'])
   })
 
-  test('the step asks Citizenship, Work Authorization, US Person and Open To Relocating, then Where You Would Relocate on yes', () => {
+  test('the step asks Citizenship, Work Authorization, Visa Type, Visa Note, US Person and Open To Relocating, then Where You Would Relocate on yes', () => {
     expect(ELIGIBILITY_KEYS.map((key) => profileField(key).label)).toEqual([
-      'Citizenship', 'Work Authorization', 'US Person', 'Open To Relocating', 'Where You Would Relocate',
+      'Citizenship', 'Work Authorization', 'Visa Type', 'Visa Note', 'US Person', 'Open To Relocating', 'Where You Would Relocate',
     ])
     const where = profileField('relocation_locations')
     expect(where.when?.({ relocation: 'yes' })).toBe(true)
@@ -575,6 +576,26 @@ describe('Common Questions', () => {
     const base = commonAnswers({ start_date: 'immediately', non_compete: false, ...ELIGIBLE })
     expect(commonMissing(base, true)).toEqual(['sponsorship_required', 'sponsorship_required_future'])
     expect(commonMissing({ ...base, sponsorship_required: false, sponsorship_required_future: true }, true)).toEqual([])
+  })
+
+  test('Visa Type is shown always but required only while sponsorship is needed now', () => {
+    const visa = profileField('visa_type')
+    expect(visa.when).toBeUndefined()
+    expect(visa.options?.map(([, label]) => label)).toEqual([
+      'None Needed', 'H-1B', 'H-1B Transfer', 'F-1 OPT', 'F-1 STEM OPT', 'O-1', 'TN', 'L-1', 'Green Card Pending', 'Other',
+    ])
+    const base = commonAnswers({ start_date: 'immediately', non_compete: false, ...ELIGIBLE })
+    expect(commonMissing({ ...base, sponsorship_required: true }, false)).toEqual(['visa_type'])
+    expect(commonMissing({ ...base, sponsorship_required: true, visa_type: 'f1_opt' }, false)).toEqual([])
+    expect(commonMissing({ ...base, sponsorship_required: false }, false)).toEqual([])
+    expect(commonMissing({ ...base, sponsorship_required: true, sponsorship_required_future: true }, true)).toEqual(['visa_type'])
+  })
+
+  test('the visa answers are saved with the step', () => {
+    const answers = commonAnswers({ start_date: 'immediately', non_compete: false, ...ELIGIBLE, visa_type: 'h1b', visa_note: ' Cap-exempt only ' })
+    const changes = commonChanges(answers, {}, false)
+    expect(changes).toMatchObject({ visa_type: 'h1b', visa_note: 'Cap-exempt only' })
+    expect(() => ProfileUpdate.parse(changes)).not.toThrow()
   })
 
   test('only changed answers are saved, trimmed, and sponsorship only when the step asked it', () => {

@@ -85,6 +85,23 @@ const MATCH_STRICTNESS_OPTIONS = optionsOf(MATCH_STRICTNESS, {
 
 const RELOCATION_OPTIONS = optionsOf(RELOCATION_CHOICES, { yes: 'Yes', no: 'No', ask: 'Ask me each time' })
 
+export const VISA_TYPES = [
+  'none_needed', 'h1b', 'h1b_transfer', 'f1_opt', 'f1_stem_opt', 'o1', 'tn', 'l1', 'green_card_pending', 'other',
+] as const
+
+const VISA_TYPE_OPTIONS = optionsOf(VISA_TYPES, {
+  none_needed: 'None Needed',
+  h1b: 'H-1B',
+  h1b_transfer: 'H-1B Transfer',
+  f1_opt: 'F-1 OPT',
+  f1_stem_opt: 'F-1 STEM OPT',
+  o1: 'O-1',
+  tn: 'TN',
+  l1: 'L-1',
+  green_card_pending: 'Green Card Pending',
+  other: 'Other',
+})
+
 const START_DATE_OPTIONS = optionsOf(START_DATES, {
   immediately: 'Immediately', '2_weeks': '2 Weeks', '1_month': '1 Month', '2_plus_months': '2+ Months',
 })
@@ -173,6 +190,16 @@ export const PROFILE_FIELDS = [
     key: 'sponsorship_required_future', store: 'profile', label: 'Will Need Visa Sponsorship Later', type: 'boolean',
     required: true, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     help: 'Whether you will need sponsorship in the future, e.g. when a student or temporary visa ends.',
+  },
+  {
+    key: 'visa_type', store: 'profile', label: 'Visa Type', type: 'select', options: VISA_TYPE_OPTIONS, required: true,
+    requiredWhen: { key: 'sponsorship_required', equals: true }, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
+    help: 'The visa you hold or will work on. Required when you need sponsorship now.',
+  },
+  {
+    key: 'visa_note', store: 'profile', label: 'Visa Note', type: 'text', required: false, default: '',
+    skills: ['apply'], group: FIELD_GROUP.eligibility, placeholder: 'e.g. OPT ends 2027-06; cap-exempt employers only',
+    help: 'Anything a form may ask about your visa that the type does not say, such as an end date.',
   },
   {
     key: 'us_person', store: 'profile', label: 'US Person', type: 'boolean', required: true,

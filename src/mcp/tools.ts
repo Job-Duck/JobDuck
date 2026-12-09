@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { describeFallback, MODULES, readStoredPermissions } from '../engine/permissions/permissions'
 import { missingFields } from '../engine/profile/profile-fields'
 import {
-  APPLICATION_STATUSES, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
+  APPLICATION_STATUSES, countAppliedToday, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
   APPLICATIONS_LIST_DEFAULT_LIMIT, APPLICATIONS_LIST_MAX_LIMIT, getLiveApplicationForPosting, getPostingDescription,
   listApplicationsWithPostings, MATCH_SCORE_MAX, PAY_FIELDS, PENDING_REASON_MAX,
   PENDING_REASON_REQUIRED, PendingReasonSchema, setStatus, type SubmissionFields, summarizeApplication,
@@ -35,6 +35,7 @@ import { toPostingInput } from '../engine/sources/freehire/map'
 import { markImported } from '../engine/onboarding/ledger'
 import { onboardingStatus } from '../engine/onboarding/status'
 import { applicationDocuments } from '../engine/applications/documents'
+import { CHECK_SUBMISSION } from '../engine/applications/pending-reasons'
 import { permissionsPath } from '../engine/common/paths'
 import { type LookupLike, MAX_BODY_BYTES } from '../engine/posting/fetch'
 import { htmlToText } from '../engine/posting/html'
@@ -164,7 +165,8 @@ const Status = z.enum(APPLICATION_STATUSES)
     + 'closed: accepted, deny_by_employer, deny_by_candidate, no_response')
 const PendingReason = PendingReasonSchema
   .describe(`required with status pending, 1 to ${PENDING_REASON_MAX} characters: one sentence naming what the user `
-    + 'must do, e.g. "Solve the CAPTCHA on the Acme form, then tell me to continue."')
+    + 'must do, e.g. "Solve the CAPTCHA on the Acme form, then tell me to continue.", or the code '
+    + `${CHECK_SUBMISSION} when a submit may have gone through without a confirmation, so it is never submitted again blind`)
 const needsPendingReason = (args: { status?: string; pending_reason?: string }) =>
   args.status !== 'pending' || args.pending_reason !== undefined
 const pendingRefinement = { message: PENDING_REASON_REQUIRED, path: ['pending_reason'] }
@@ -564,7 +566,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     description: 'List live applications with their posting title, company, location, URL, pending_reason, match_score '
       + '(0-100), poor_fit_reason, salary_asked with salary_asked_currency (null when not recorded) and cv_id (the CV submitted), most '
       + 'recently updated first. '
-      + 'status pending lists the ones waiting on the user.',
+      + 'status pending lists the ones waiting on the user. applied_today counts the live applications whose applied_at falls '
+      + 'on today\'s local date, whatever the filters; use it, never since, for how many were submitted today.',
     inputSchema: {
       status: z.union([Status, z.array(Status)]).optional(),
       since: z.string().regex(ISO_DATE, ISO_DATE_MESSAGE).optional()
@@ -574,6 +577,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     annotations: { readOnlyHint: true },
   }, ({ status, since, limit }) => run(() => ({
     applications: listApplicationsWithPostings(db, { status, since, limit }).map(summarizeApplication),
+    applied_today: countAppliedToday(db),
   })))
 
   server.registerTool('get_application', {
