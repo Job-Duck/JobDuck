@@ -1,10 +1,11 @@
+import { checkAgentEdit } from '../cv/agent-edit'
 import { type CvDocument, parseCvDocument } from '../cv/document'
 import { buildResume, type FactText, type ResolvedPart, type ResumeJSON } from '../cv/resume'
 import { PROFILE_BLOCKS, type ProfileBlock } from '../profile/profile-blocks'
 import { type Db, nowIso, one, transaction } from './client'
 import { getPosting } from './postings'
 import { getBlockVersion, latestBlockVersion } from './profile-block-versions'
-import { ensureBlockVersions, readProfile } from './profile-store'
+import { ensureBlockVersions, putSetting, readProfile } from './profile-store'
 import { getSkillRevision } from './profile-skills'
 
 export const CV_KINDS = ['original', 'tailored', 'backfilled'] as const
@@ -29,6 +30,10 @@ export interface Cv {
   created_at: string
   /** Who wrote the CV's edited document; null when the CV is exactly what its parts build. */
   edited_by: CvAuthor | null
+  /** When the user approved the CV in the dashboard; null when not approved. */
+  approved_at: string | null
+  /** Whether the user marked the CV as the Base CV that agents tailor from. */
+  is_base: boolean
 }
 
 export interface CvSummary extends Cv {
@@ -77,7 +82,18 @@ export interface CvDetail {
 export interface CvEditInput {
   document: unknown
   author: CvAuthor
+  label?: string | null
+  /** Makes the edit a tailored CV for this posting. */
+  postingId?: number | null
 }
+
+export interface CvApproval {
+  cv_id: number
+  posting_id: number | null
+  approved_at: string
+}
+
+export const BASE_CV_KEY = 'cv.base_id'
 
 interface FactRevisionRow extends FactText {
   id: number
@@ -88,15 +104,21 @@ interface FactRevisionRow extends FactText {
 const BULLET_BLOCK = 'experience' satisfies ProfileBlock
 const SKILL_BLOCK = 'skills' satisfies ProfileBlock
 
-const CV_COLUMNS = 'c.*, (SELECT d.author FROM cv_documents d WHERE d.cv_id = c.id) AS edited_by'
+const CV_COLUMNS = `c.*, (SELECT d.author FROM cv_documents d WHERE d.cv_id = c.id) AS edited_by,
+    (SELECT a.approved_at FROM cv_approvals a WHERE a.cv_id = c.id) AS approved_at,
+    EXISTS (SELECT 1 FROM settings s WHERE s.key = '${BASE_CV_KEY}' AND s.value = CAST(c.id AS TEXT)) AS is_base`
+
+type CvRow<T extends Cv> = Omit<T, 'is_base'> & { is_base: number }
+const fromRow = <T extends Cv>(row: CvRow<T>): T => ({ ...row, is_base: row.is_base === 1 }) as T
 
 export function getCv(db: Db, id: number): Cv | undefined {
-  return one<Cv>(db.prepare(`SELECT ${CV_COLUMNS} FROM cvs c WHERE c.id = ?`), id)
+  const row = one<CvRow<Cv>>(db.prepare(`SELECT ${CV_COLUMNS} FROM cvs c WHERE c.id = ?`), id)
+  return row && fromRow(row)
 }
 
 export function listCvs(db: Db): CvSummary[] {
-  return db.prepare(`SELECT ${CV_COLUMNS}, (SELECT COUNT(*) FROM cv_parts p WHERE p.cv_id = c.id) AS part_count
-      FROM cvs c WHERE c.id <> ? ORDER BY c.id DESC`).all(UNRECORDED_CV_ID) as CvSummary[]
+  return (db.prepare(`SELECT ${CV_COLUMNS}, (SELECT COUNT(*) FROM cv_parts p WHERE p.cv_id = c.id) AS part_count
+      FROM cvs c WHERE c.id <> ? ORDER BY c.id DESC`).all(UNRECORDED_CV_ID) as CvRow<CvSummary>[]).map(fromRow)
 }
 
 function getCvDocument(db: Db, cvId: number): CvDocument | undefined {
@@ -174,10 +196,10 @@ function partKey(part: Omit<CvPart, 'position'>): string {
 
 function findSameCv(db: Db, parts: Omit<CvPart, 'position'>[], fileSha256: string | null): Cv | undefined {
   const wanted = parts.map(partKey).join(',')
-  const candidates = db.prepare(`SELECT c.*, NULL AS edited_by FROM cvs c JOIN cv_seals s ON s.cv_id = c.id
+  const candidates = (db.prepare(`SELECT ${CV_COLUMNS} FROM cvs c JOIN cv_seals seal ON seal.cv_id = c.id
       WHERE c.id <> ? AND c.file_sha256 IS ? AND (SELECT COUNT(*) FROM cv_parts p WHERE p.cv_id = c.id) = ?
         AND NOT EXISTS (SELECT 1 FROM cv_documents d WHERE d.cv_id = c.id)
-      ORDER BY c.id`).all(UNRECORDED_CV_ID, fileSha256, parts.length) as Cv[]
+      ORDER BY c.id`).all(UNRECORDED_CV_ID, fileSha256, parts.length) as CvRow<Cv>[]).map(fromRow)
   return candidates.find((cv) => listCvParts(db, cv.id).map(partKey).join(',') === wanted)
 }
 
@@ -210,12 +232,12 @@ export function createCv(db: Db, input: CreateCvInput): CreatedCv {
 }
 
 function insertCv(db: Db, input: Omit<CreateCvInput, 'parts'>): Cv {
-  const row = one<Omit<Cv, 'edited_by'>>(db.prepare(`INSERT INTO cvs (kind, posting_id, parent_id, label, file_path, file_sha256, created_at)
+  const row = one<Omit<Cv, 'edited_by' | 'approved_at' | 'is_base'>>(db.prepare(`INSERT INTO cvs (kind, posting_id, parent_id, label, file_path, file_sha256, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
       RETURNING *`), input.kind, input.postingId ?? null, input.parentId ?? null, input.label ?? null,
   input.file?.path ?? null, input.file?.sha256 ?? null, nowIso())
   if (!row) throw new Error('saving the CV returned no row')
-  return { ...row, edited_by: null }
+  return { ...row, edited_by: null, approved_at: null, is_base: false }
 }
 
 const factKey = (factId: number, revision: number) => `${factId}#${revision}`
@@ -261,7 +283,8 @@ export class CvNotFound extends Error {
 /**
  * Saves an edit of a CV as a new sealed CV: its parent is the CV edited (the live Current profile is sealed first through
  * createCv), its parts are the parent's parts the document still uses, and its append-only document holds the edited
- * text. The parent and every application bound to it stay as they were.
+ * text. With a posting the new CV is tailored for it. An agent's edit may only rework what the parent already claims
+ * (see checkAgentEdit). The parent, its approval and every application bound to it stay as they were.
  */
 export function saveCvEdit(db: Db, parentId: number | 'current', input: CvEditInput): Cv {
   if (!(CV_AUTHORS as readonly string[]).includes(input.author)) {
@@ -271,11 +294,14 @@ export function saveCvEdit(db: Db, parentId: number | 'current', input: CvEditIn
   return transaction(db, () => {
     const parent = getCvDetail(db, parentId === 'current' ? defaultCvId(db) : parentId)
     if (!parent) throw new CvNotFound(parentId)
+    if (input.author === 'agent') checkAgentEdit(parent.resume, document)
+    if (input.postingId != null && !getPosting(db, input.postingId)) throw new Error(`posting ${input.postingId} not found`)
+    const tailored = input.postingId != null || parent.cv.kind !== 'original'
     const cv = insertCv(db, {
-      kind: parent.cv.kind === 'original' ? 'original' : 'tailored',
-      postingId: parent.cv.posting_id,
+      kind: tailored ? 'tailored' : 'original',
+      postingId: input.postingId ?? parent.cv.posting_id,
       parentId: parent.cv.id,
-      label: parent.cv.label,
+      label: input.label ?? parent.cv.label,
     })
     writeParts(db, cv.id, partsUsedBy(parent.parts, document))
     db.prepare('INSERT INTO cv_documents (cv_id, document, author, created_at) VALUES (?, ?, ?, ?)')
@@ -284,6 +310,43 @@ export function saveCvEdit(db: Db, parentId: number | 'current', input: CvEditIn
   })
 }
 
+export class CvNotBaseable extends Error {
+  constructor(readonly id: number) {
+    super(`CV ${id} has no parts to tailor from; mark a saved CV or the Current Profile as the Base CV`)
+    this.name = 'CvNotBaseable'
+  }
+}
+
+/** Marks the CV agents tailor from; the live Current profile is sealed first and its sealed CV is marked. */
+export function setBaseCv(db: Db, id: number | 'current'): Cv {
+  return transaction(db, () => {
+    const cvId = id === 'current' ? defaultCvId(db) : id
+    if (!getCv(db, cvId)) throw new CvNotFound(id)
+    if (listCvParts(db, cvId).length === 0) throw new CvNotBaseable(cvId)
+    putSetting(db, BASE_CV_KEY, String(cvId))
+    return getCv(db, cvId)!
+  })
+}
+
+export function clearBaseCv(db: Db): void {
+  db.prepare('DELETE FROM settings WHERE key = ?').run(BASE_CV_KEY)
+}
+
+export function getBaseCvId(db: Db): number | null {
+  const row = one<{ id: number }>(db.prepare(`SELECT c.id FROM settings s JOIN cvs c ON CAST(c.id AS TEXT) = s.value
+      WHERE s.key = ?`), BASE_CV_KEY)
+  return row?.id ?? null
+}
+
+/** Records the user's approval of a CV exactly as saved, with the posting it was tailored for; approving twice keeps the first. */
+export function approveCv(db: Db, id: number): CvApproval {
+  return transaction(db, () => {
+    const cv = getCv(db, id)
+    if (!cv) throw new CvNotFound(id)
+    db.prepare('INSERT OR IGNORE INTO cv_approvals (cv_id, posting_id, approved_at) VALUES (?, ?, ?)').run(id, cv.posting_id, nowIso())
+    return one<CvApproval>(db.prepare('SELECT cv_id, posting_id, approved_at FROM cv_approvals WHERE cv_id = ?'), id)!
+  })
+}
 
 const sameCompany = (a: string | null, b: string) => a !== null && a.trim().toLowerCase() === b.trim().toLowerCase()
 

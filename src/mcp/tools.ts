@@ -42,13 +42,13 @@ import { CHECK_SUBMISSION } from '../engine/applications/pending-reasons'
 import { permissionsPath } from '../engine/common/paths'
 import { type LookupLike, MAX_BODY_BYTES } from '../engine/posting/fetch'
 import { htmlToText } from '../engine/posting/html'
-import { CV_KINDS, createCv, getCvDetail } from '../engine/db/cvs'
+import { CV_KINDS, createCv, getCvDetail, saveCvEdit } from '../engine/db/cvs'
 import {
   listSkills, MAX_SKILL_NAME_LENGTH, MAX_SKILLS_PER_PROPOSAL, MAX_TARGET_TITLE_LENGTH, proposeSkills, updateSkill,
 } from '../engine/db/profile-skills'
 import { SKILL_CATEGORIES, SKILL_LEVELS, SKILL_STATUSES } from '../engine/profile/profile-skill-schema'
 import { workspaceCvFile } from '../engine/cv/file'
-import { cvSummary, cvView, listCvSummaries } from '../engine/cv/view'
+import { approvalRequired, baseCvView, cvSummary, cvView, listCvSummaries } from '../engine/cv/view'
 import { PROFILE_BLOCKS } from '../engine/profile/profile-blocks'
 import { resolutionView, resolveForPosting, withFullDescription } from './resolution'
 
@@ -70,7 +70,7 @@ export const TOOL_NAMES = [
   'list_profile_facts', 'save_profile_facts', 'update_profile_fact', 'delete_profile_fact',
   'save_fact_drafts', 'list_fact_drafts', 'request_profile_field',
   'list_profile_skills', 'propose_skills', 'update_profile_skill',
-  'create_cv', 'get_cv', 'list_cvs',
+  'create_cv', 'edit_cv', 'get_cv', 'get_base_cv', 'list_cvs',
   'get_onboarding_status', 'mark_imported',
 ] as const
 
@@ -904,6 +904,38 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     return { cv: cvSummary(cv), reused, resume: getCvDetail(db, cv.id)?.resume ?? null }
   }))
 
+  server.registerTool('edit_cv', {
+    description: 'Save your edit of a saved CV as a new CV (requires the cv module); the CV edited never changes. id: the CV '
+      + 'edited, normally the Base CV from get_base_cv. document: the whole edited CV as a ResumeJSON, starting from the '
+      + 'resume get_cv or get_base_cv returns. You may reorder, drop or reword bullets that keep their fact or profile '
+      + 'bullet_sources entry (set edited true on a reworded one) and reword header.summary; nothing else. A bullet with '
+      + 'source kind user or no source, a fact or profile bullet the CV edited does not have, or any other changed header '
+      + 'field, entry or section item is refused: never add a claim. posting_id makes the new CV tailored for that posting, '
+      + 'with parent_id id. The new CV is unapproved: when get_cv reports approval_required, the user approves it in the '
+      + 'dashboard before it is submitted; no tool approves a CV. Returns { cv, resume }.',
+    inputSchema: {
+      id: Id,
+      document: z.record(z.string(), z.unknown()).describe('the edited CV: { schema_version, header, sections }'),
+      label: z.string().trim().min(1).max(MAX_CV_LABEL_LENGTH).optional().describe('a name for the new CV; the edited CV\'s when omitted'),
+      posting_id: Id.optional(),
+    },
+  }, (args) => run(() => {
+    requireCv()
+    const cv = saveCvEdit(db, args.id, { document: args.document, author: 'agent', label: args.label, postingId: args.posting_id })
+    return { cv: cvSummary(cv), resume: getCvDetail(db, cv.id)?.resume ?? null }
+  }))
+
+  server.registerTool('get_base_cv', {
+    description: 'Read the Base CV the user marked in the dashboard, the way get_cv returns a CV, or { cv: null } when none '
+      + 'is marked. Tailor only from this CV: pass its id and your edited resume to edit_cv. Without a Base CV, tailor as '
+      + 'the cv skill says.',
+    annotations: { readOnlyHint: true },
+  }, () => run(() => {
+    const view = baseCvView(db, workspace)
+    if (!view) return { cv: null }
+    return { ...view, approval_required: approvalRequired(view.cv, permissions().apply.approve_tailored_cv) }
+  }))
+
   server.registerTool('get_cv', {
     description: 'Read one CV exactly as saved: cv, parts (each with its block version content or fact revision text, '
       + 'in order), resume (the CV\'s text as a ResumeJSON: { schema_version, header, sections }), and file '
@@ -911,19 +943,23 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'the CV was edited and resume is its edited text exactly as saved, the one to use: each bullet\'s bullet_sources '
       + 'entry keeps its fact or profile source, with edited true when its text was changed, or kind user for a bullet the '
       + 'user added; otherwise resume is built from the parts. Later edits to the profile or its facts never change a '
-      + 'saved CV; use it to see the CV an application was submitted with.',
+      + 'saved CV; use it to see the CV an application was submitted with. cv.is_base: the user\'s Base CV. '
+      + 'cv.approved_at: when the user approved it in the dashboard, null when not. approval_required: true for a tailored '
+      + 'CV not yet approved while [apply] approve_tailored_cv is on; never submit it then, ask the user to approve it on '
+      + 'the dashboard CVs page.',
     inputSchema: { id: Id },
     annotations: { readOnlyHint: true },
   }, ({ id }) => run(() => {
     const view = cvView(db, workspace, id)
     if (!view) throw new Error(`CV ${id} not found`)
-    return view
+    return { ...view, approval_required: approvalRequired(view.cv, permissions().apply.approve_tailored_cv) }
   }))
 
   server.registerTool('list_cvs', {
     description: 'List saved CVs, newest first: id, kind (original, tailored or backfilled), label, posting_id, '
       + 'parent_id, file_path, created_at, edited_by (user or agent when the CV is an edit of its parent_id, whose text '
-      + 'get_cv returns as resume; null otherwise) and part_count.',
+      + 'get_cv returns as resume; null otherwise), is_base (the user\'s Base CV), approved_at (when the user approved it, '
+      + 'null when not) and part_count.',
     annotations: { readOnlyHint: true },
   }, () => run(() => ({ cvs: listCvSummaries(db) })))
 }

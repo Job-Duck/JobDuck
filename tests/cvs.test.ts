@@ -8,7 +8,10 @@ import { type Db, nowIso, one, openDb } from '../src/engine/db/client'
 import { dbPath } from '../src/engine/common/paths'
 import { loadMigrations, migrate } from '../src/engine/db/migrate'
 import { createApplication, getApplication } from '../src/engine/db/applications'
-import { CURRENT_PROFILE_LABEL, CvNotFound, createCv, defaultCvId, getCvDetail, listCvParts, listCvs, saveCvEdit } from '../src/engine/db/cvs'
+import {
+  approveCv, clearBaseCv, CURRENT_PROFILE_LABEL, CvNotFound, createCv, defaultCvId, getBaseCvId, getCv, getCvDetail, listCvParts,
+  listCvs, saveCvEdit, setBaseCv,
+} from '../src/engine/db/cvs'
 import { CvDocumentError } from '../src/engine/cv/document'
 import { listBlockVersions } from '../src/engine/db/profile-block-versions'
 import { putSetting, writeProfileFields } from '../src/engine/db/profile-store'
@@ -330,8 +333,8 @@ describe('an edited CV', () => {
     const { cv: tailored } = createCv(db, { kind: 'tailored', postingId, label: 'Acme', parts })
     const document = structuredClone(getCvDetail(db, tailored.id)!.resume)
     document.sections[0]!.groups![0]!.items = 'SQL, Python, Go'
-    const edited = saveCvEdit(db, tailored.id, { document, author: 'agent' })
-    expect(edited).toMatchObject({ kind: 'tailored', posting_id: postingId, parent_id: tailored.id, label: 'Acme', edited_by: 'agent' })
+    const edited = saveCvEdit(db, tailored.id, { document, author: 'user' })
+    expect(edited).toMatchObject({ kind: 'tailored', posting_id: postingId, parent_id: tailored.id, label: 'Acme', edited_by: 'user' })
     expect(listCvParts(db, edited.id).map((part) => part.block)).toEqual(['contact', 'skills'])
     const again = createCv(db, { kind: 'tailored', postingId, label: 'Acme', parts })
     expect(again).toMatchObject({ reused: true, cv: { id: tailored.id } })
@@ -360,6 +363,116 @@ describe('an edited CV', () => {
       }] }]
     })).toThrow(/bullet_sources/)
     expect(listCvs(db).map((cv) => cv.id)).toEqual([edited.id, parent.id])
+  })
+})
+
+describe('an agent edit', () => {
+  let db: Db
+  let base: number
+  beforeEach(() => {
+    db = migratedDb(box.home)
+    writeProfileFields(db, { fields: PROFILE })
+    saveFacts(db, [fact(2), fact(4), fact(6)], { status: 'accepted' })
+    base = setBaseCv(db, 'current').id
+  })
+  afterEach(() => db.close())
+
+  const baseResume = () => structuredClone(getCvDetail(db, base)!.resume)
+  const acmeOf = (resume: ResumeJSON) => experienceOf(resume).entries![0]!
+  const agentSaves = (document: ResumeJSON, postingId?: number) => saveCvEdit(db, base, { document, author: 'agent', postingId })
+
+  test('reorders, drops and rewords sourced bullets and the summary, tailored for a posting with the base as parent', () => {
+    const { id: postingId } = upsertPosting(db, { source: 'manual', url: 'https://example.com/jobs/9', title: 'T', company: 'Acme' })
+    const document = baseResume()
+    const acme = acmeOf(document)
+    const [first, , third] = acme.bullet_sources!
+    acme.bullets = ['Did thing 6, reworded for Acme.', acme.bullets[0]!]
+    acme.bullet_sources = [{ ...third!, edited: true } as NonNullable<typeof third>, first!]
+    document.header.summary = 'Engineer who ships data pipelines for retail.'
+    const cv = agentSaves(document, postingId)
+    expect(cv).toMatchObject({ kind: 'tailored', posting_id: postingId, parent_id: base, edited_by: 'agent', approved_at: null })
+    expect(getCvDetail(db, cv.id)!.resume).toEqual(document)
+  })
+
+  test('refuses a bullet with source user or no source, an extra use of a fact or profile bullet, and any other change', () => {
+    const refused = (change: (document: ResumeJSON) => void) => {
+      const document = baseResume()
+      change(document)
+      return () => agentSaves(document)
+    }
+    expect(refused((doc) => {
+      acmeOf(doc).bullets.push('Led a team of 40.')
+      acmeOf(doc).bullet_sources!.push({ kind: 'user' })
+    })).toThrow(/without a fact or profile source/)
+    expect(refused((doc) => {
+      acmeOf(doc).bullets.push('Led a team of 40.')
+      delete acmeOf(doc).bullet_sources
+    })).toThrow(/without a fact or profile source/)
+    expect(refused((doc) => {
+      acmeOf(doc).bullets.push('Did thing 2 twice.')
+      acmeOf(doc).bullet_sources!.push(acmeOf(doc).bullet_sources![0]!)
+    })).toThrow(/adds a claim/)
+    expect(refused((doc) => {
+      acmeOf(doc).bullets.push('Did a thing the profile never said.')
+      acmeOf(doc).bullet_sources!.push({ kind: 'profile' })
+    })).toThrow(/adds a claim/)
+    expect(refused((doc) => {
+      acmeOf(doc).bullet_sources![0] = { kind: 'fact', fact_id: 999, revision: 1, project: 'Invented' }
+    })).toThrow(/adds a claim/)
+    expect(refused((doc) => { doc.header.title = 'Principal Engineer' })).toThrow(/summary but not/)
+    expect(refused((doc) => { acmeOf(doc).title = 'Head of Data' })).toThrow(/add or change an entry/)
+    expect(refused((doc) => {
+      doc.sections.find((section) => section.type === 'skills')!.groups![0]!.items = 'SQL, Python, Rust'
+    })).toThrow(/never add or change/)
+    expect(listCvs(db).map((cv) => cv.id)).toEqual([base])
+  })
+
+  test('the user may still add a bullet of their own, and an agent may keep it unchanged but not reword it', () => {
+    const withUserBullet = baseResume()
+    acmeOf(withUserBullet).bullets.push('A bullet I added.')
+    acmeOf(withUserBullet).bullet_sources!.push({ kind: 'user' })
+    const userEdit = saveCvEdit(db, base, { document: withUserBullet, author: 'user' })
+    const kept = structuredClone(withUserBullet)
+    expect(saveCvEdit(db, userEdit.id, { document: kept, author: 'agent' })).toMatchObject({ parent_id: userEdit.id })
+    acmeOf(kept).bullets[acmeOf(kept).bullets.length - 1] = 'A bullet I added, inflated.'
+    expect(() => saveCvEdit(db, userEdit.id, { document: kept, author: 'agent' })).toThrow(/without a fact or profile source/)
+  })
+})
+
+describe('the Base CV and approvals', () => {
+  let db: Db
+  beforeEach(() => {
+    db = migratedDb(box.home)
+    writeProfileFields(db, { fields: PROFILE })
+  })
+  afterEach(() => db.close())
+
+  test('marking the Current profile seals it and marks the sealed CV; another CV replaces it; clearing leaves none', () => {
+    expect(getBaseCvId(db)).toBeNull()
+    const sealed = setBaseCv(db, 'current')
+    expect(sealed.id).toBe(defaultCvId(db))
+    expect(sealed).toMatchObject({ is_base: true, label: CURRENT_PROFILE_LABEL })
+    const { cv: other } = createCv(db, { kind: 'original', label: 'Short', parts: [{ block: 'contact' }] })
+    setBaseCv(db, other.id)
+    expect(listCvs(db).map((cv) => [cv.id, cv.is_base])).toEqual([[other.id, true], [sealed.id, false]])
+    clearBaseCv(db)
+    expect(getBaseCvId(db)).toBeNull()
+    expect(listCvs(db).some((cv) => cv.is_base)).toBe(false)
+    expect(() => setBaseCv(db, 999)).toThrow(CvNotFound)
+  })
+
+  test('an approval is recorded once with the posting, never changes, and an edit after it is a new unapproved CV', () => {
+    const { id: postingId } = upsertPosting(db, { source: 'manual', url: 'https://example.com/jobs/8', title: 'T', company: 'Acme' })
+    const { cv } = createCv(db, { kind: 'tailored', postingId, parts: [{ block: 'contact' }, { block: 'experience' }] })
+    expect(getCv(db, cv.id)!.approved_at).toBeNull()
+    const approval = approveCv(db, cv.id)
+    expect(approval).toEqual({ cv_id: cv.id, posting_id: postingId, approved_at: expect.any(String) })
+    expect(approveCv(db, cv.id)).toEqual(approval)
+    expect(getCv(db, cv.id)!.approved_at).toBe(approval.approved_at)
+    expect(() => db.prepare('DELETE FROM cv_approvals').run()).toThrow(/never changes/)
+    const edited = saveCvEdit(db, cv.id, { document: getCvDetail(db, cv.id)!.resume, author: 'user' })
+    expect(getCv(db, edited.id)).toMatchObject({ kind: 'tailored', approved_at: null })
+    expect(() => approveCv(db, 999)).toThrow(CvNotFound)
   })
 })
 

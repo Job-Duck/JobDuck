@@ -10,7 +10,7 @@ import { listApplicationDocuments } from '../engine/db/application-documents'
 import { BYTES_PER_MIB } from '../engine/common/bytes'
 import { CURRENT_CV_ID, UPLOADED_CV_PREFIX, currentCvView, cvList, cvSummary, cvView, listUploadedResumes } from '../engine/cv/view'
 import { CvDocumentError } from '../engine/cv/document'
-import { CvNotFound, saveCvEdit } from '../engine/db/cvs'
+import { approveCv, clearBaseCv, CvNotBaseable, CvNotFound, saveCvEdit, setBaseCv } from '../engine/db/cvs'
 import { RevisionConflict } from '../engine/common/files'
 import { readStoredPermissions, writePermissions } from '../engine/permissions/permissions'
 import { missingFields } from '../engine/profile/profile-fields'
@@ -620,6 +620,33 @@ function saveCvEditFromDashboard(ctx: ApiContext, req: ApiRequest) {
   }
 }
 
+const cvBaseSchema = z.object({ id: z.union([z.number().int().positive(), z.string().min(1)]) }).strict()
+
+/** Marks the CV agents tailor from: a saved CV, or the Current Profile sealed first; an uploaded resume has no parts. */
+function setBaseCvFromDashboard(ctx: ApiContext, req: ApiRequest) {
+  const { id } = parse(cvBaseSchema, req.body ?? {})
+  if (typeof id === 'string' && id.startsWith(UPLOADED_CV_PREFIX)) {
+    throw new ApiError(HTTP_BAD_REQUEST, 'an uploaded CV has no parts to tailor from; mark a saved CV or the Current Profile as the Base CV')
+  }
+  if (typeof id === 'string' && id !== CURRENT_CV_ID) throw new ApiError(HTTP_NOT_FOUND, `CV ${id} not found`)
+  try {
+    return { cv: cvSummary(setBaseCv(ctx.db, id === CURRENT_CV_ID ? CURRENT_CV_ID : id)) }
+  } catch (error) {
+    if (error instanceof CvNotFound) throw new ApiError(HTTP_NOT_FOUND, error.message)
+    if (error instanceof CvNotBaseable) throw new ApiError(HTTP_BAD_REQUEST, error.message)
+    throw error
+  }
+}
+
+function approveCvFromDashboard(ctx: ApiContext, id: number) {
+  try {
+    return { approval: approveCv(ctx.db, id) }
+  } catch (error) {
+    if (error instanceof CvNotFound) throw new ApiError(HTTP_NOT_FOUND, error.message)
+    throw error
+  }
+}
+
 type Handler = (ctx: ApiContext, req: ApiRequest, id: number) => unknown
 
 const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
@@ -699,6 +726,9 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   { method: 'GET', pattern: UPLOADED_CV_PATH, handler: (ctx, req) => uploadedCvFile(ctx, req) },
   { method: 'GET', pattern: /^\/api\/cvs\/(\d+)$/, handler: (ctx, _req, id) => requireCvView(ctx, id) },
   { method: 'POST', pattern: CV_EDITS_PATH, handler: (ctx, req) => saveCvEditFromDashboard(ctx, req) },
+  { method: 'PUT', pattern: /^\/api\/cvs\/base$/, handler: (ctx, req) => setBaseCvFromDashboard(ctx, req) },
+  { method: 'DELETE', pattern: /^\/api\/cvs\/base$/, handler: ({ db }) => { clearBaseCv(db); return { cv: null } } },
+  { method: 'POST', pattern: /^\/api\/cvs\/(\d+)\/approve$/, handler: (ctx, _req, id) => approveCvFromDashboard(ctx, id) },
   {
     method: 'GET', pattern: /^\/api\/profile-facts$/,
     handler: ({ db }, req) => ({ facts: listFacts(db, parse(factsQuerySchema, queryObject(req.query))) }),
