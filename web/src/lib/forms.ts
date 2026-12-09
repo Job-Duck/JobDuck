@@ -72,6 +72,7 @@ const LONG_TEXT = { type: 'textarea', wide: true } as const
 
 const PRESENTATION: Readonly<Record<string, Partial<Field>>> = {
   name: { autocomplete: 'name' },
+  middle_name: { autocomplete: 'additional-name' },
   email: { autocomplete: 'email' },
   phone: { autocomplete: 'tel' },
   preferred_name: { autocomplete: 'nickname' },

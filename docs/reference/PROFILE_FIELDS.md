@@ -9,6 +9,7 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 | Field | Type | Required | Used by |
 | --- | --- | --- | --- |
 | `name` | Text | For apply | cv, apply |
+| `middle_name` | Text; blank means none, so the apply skill leaves a middle-name field empty, or writes "N/A" when the form requires it | No | apply |
 | `preferred_name` | Text; asked in the setup wizard's Common Questions step | No | apply |
 | `pronouns` | Text; asked in the Common Questions step | No | apply |
 | `email` | Email | For apply | cv, apply |
@@ -91,7 +92,7 @@ The user's standing answers to questions forms often ask.
 | `career_dna` | Text: what the user wants from their next role | No | find |
 | `experience` | Records: `company`, `title`, `start`, `end`, `location`, `highlights` | For cv | cv, apply, interview |
 | `projects` | Records: `name`, `role`, `url`, `highlights` | No | cv, apply, interview |
-| `education` | Records: `school`, `degree`, `field`, `start`, `end` | No | cv, apply |
+| `education` | Records: `degree`, `institution`, `start`, `end`, `gpa` (optional text, e.g. `3.8/4.0`; the apply skill answers a GPA question from the matching entry and stops only when the form requires one and it is blank) | No | cv, apply |
 | `skills` | List | No | cv, find, apply |
 | `writing_style` | Text: how drafts should sound | No | cv, apply |
 | `fixed_facts` | List: statements no draft may change | No | cv, apply |

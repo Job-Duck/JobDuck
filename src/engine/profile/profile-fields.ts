@@ -115,6 +115,10 @@ export const PROFILE_FIELDS = [
     skills: ['cv', 'apply'], group: FIELD_GROUP.contact, placeholder: 'As it should appear on applications',
   },
   {
+    key: 'middle_name', store: 'profile', label: 'Middle Name', type: 'text', required: false, default: '',
+    skills: ['apply'], group: FIELD_GROUP.contact, placeholder: 'Leave blank if you have none',
+  },
+  {
     key: 'preferred_name', store: 'profile', label: 'Preferred Name', type: 'text', required: false, default: '',
     skills: ['apply'], group: FIELD_GROUP.contact, placeholder: 'Only if it differs from your full name',
   },
@@ -327,6 +331,7 @@ export const PROFILE_FIELDS = [
       textColumn('institution', 'Institution', 'School or university'),
       textColumn('start', 'Start', 'e.g. 2015'),
       textColumn('end', 'End', 'e.g. 2019'),
+      textColumn('gpa', 'GPA', 'e.g. 3.8/4.0'),
     ],
     skills: ['cv', 'apply'], group: FIELD_GROUP.background,
   },

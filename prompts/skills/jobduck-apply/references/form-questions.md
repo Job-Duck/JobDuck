@@ -7,6 +7,11 @@ Read this in step 5 before filling the first form of a run, and whenever a quest
 - Contact, links, location, experience, education: from `get_profile`; zip or postal code → `postal_code`; preferred name → `preferred_name`; pronouns → `pronouns`; languages → `languages`.
 - Recurring questions: from `[apply.answers]`.
 
+## Middle name and GPA
+
+- Middle name → `middle_name`, never a stop. Blank means the user has none: leave the form field empty when it allows that, else write "N/A".
+- GPA → the `gpa` of the `education` entry the question is about (the degree or school it names, else the most recent entry), as written (e.g. "3.8/4.0"). When that entry has no `gpa`: leave an optional field blank; a form that requires a GPA is a stop to ask the user (Stops), then save the answer to that entry's `gpa` with `update_profile` (the `education` list is replaced whole: send every entry).
+
 ## Eligibility
 
 - Eligibility questions from their profile fields: citizenship → `citizenship` (Citizenship below); work authorization → `work_authorization`; sponsorship now → `sponsorship_required`; sponsorship later → `sponsorship_required_future`; US person or export control → Citizenship below; start date → `start_date`; notice period → `notice_period`; non-compete or non-solicitation agreement → `non_compete`. An unanswered field is a question nothing covers (below): never answer it as "no".

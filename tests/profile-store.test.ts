@@ -99,7 +99,7 @@ describe('storage', () => {
       { title: 'Data Engineer', company: 'Example Corp', location: '', start: '', end: '', bullets: ['Cut ingest time by half.'] },
     ])
     expect(profile.projects).toEqual([{ name: 'Tiny Queue', description: '', stack: ['Go'], bullets: ['Handles 10k jobs a second.'] }])
-    expect(profile.education).toEqual([{ degree: 'BSc Computer Science', institution: 'Example University', start: '', end: '' }])
+    expect(profile.education).toEqual([{ degree: 'BSc Computer Science', institution: 'Example University', start: '', end: '', gpa: '' }])
     expect(Object.keys(answeredProfile(db)).sort()).toEqual([...SECTION_KEYS].sort())
     for (const key of SECTION_KEYS) expect(FIELD_TYPES).toContain(PROFILE_SPECS.find((field) => field.key === key)!.type)
   })

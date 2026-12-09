@@ -523,6 +523,17 @@ test('apply answers interview accommodations and knowing an employee from [apply
   expect(section).toContain('"Do you know or are you related to anyone who works here?" (a friend, a relative or a referral contact at the company) → `knows_employee`')
 })
 
+test('apply answers middle name and GPA from the profile, stopping only for a required GPA the matching entry lacks', () => {
+  const fill = reference('apply', 'form-questions.md')
+  const section = fill.slice(fill.indexOf('## Middle name and GPA'), fill.indexOf('## Eligibility'))
+  expect(section).toContain('Middle name → `middle_name`, never a stop')
+  expect(section).toContain('leave the form field empty when it allows that, else write "N/A"')
+  expect(section).toContain('GPA → the `gpa` of the `education` entry the question is about')
+  expect(section).toContain('leave an optional field blank; a form that requires a GPA is a stop to ask the user (Stops)')
+  expect(read('apply')).toContain('`middle_name`')
+  expect(read('apply')).toContain('`education` (each entry with its `gpa`)')
+})
+
 test('apply answers "Can you work in <country>?" from work_authorization and stops only when the country is not named', () => {
   const fill = reference('apply', 'form-questions.md')
   const country = fill.slice(fill.indexOf('## Can you work in a country'), fill.indexOf('## Self-identification'))

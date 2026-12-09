@@ -153,6 +153,14 @@ describe('settings apply fields', () => {
   })
 })
 
+describe('profile middle name and GPA', () => {
+  test('the Profile tab edits middle_name beside the name and a GPA column on each education entry', () => {
+    expect(profileField('middle_name')).toMatchObject({ label: 'Middle Name', autocomplete: 'additional-name' })
+    expect(profileField('education')?.columns?.map((column) => column.name)).toContain('gpa')
+    expect(profileField('education')?.columns?.find((column) => column.name === 'gpa')).toMatchObject({ label: 'GPA', placeholder: 'e.g. 3.8/4.0' })
+  })
+})
+
 describe('settings standard answers', () => {
   const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Standard Answers')!
 

@@ -85,6 +85,27 @@ describe('the field schema', () => {
     expect(() => ProfileUpdate.parse({ languages: 'English' })).toThrow()
   })
 
+  test('middle_name is an optional apply text field in the contact group, blank by default and never missing', () => {
+    expect(FIELDS.find((field) => field.key === 'middle_name')).toMatchObject({
+      store: 'profile', type: 'text', required: false, default: '', skills: ['apply'], group: 'Contact', label: 'Middle Name',
+    })
+    const keys = FIELDS.map((field) => field.key)
+    expect(keys.indexOf('middle_name')).toBe(keys.indexOf('name') + 1)
+    expect(Profile.parse({}).middle_name).toBe('')
+    expect(ProfileUpdate.parse({ middle_name: 'Quinn' })).toEqual({ middle_name: 'Quinn' })
+    expect(keysOf(missingFields(Profile.parse({}), modulesOn(...SKILL_MODULES)))).not.toContain('middle_name')
+  })
+
+  test('each education entry has an optional gpa text column that reads blank when unset', () => {
+    const education = FIELDS.find((field) => field.key === 'education')!
+    expect(education.columns?.find((column) => column.key === 'gpa')).toEqual({
+      key: 'gpa', label: 'GPA', type: 'text', required: false, placeholder: 'e.g. 3.8/4.0',
+    })
+    const parsed = Profile.parse({ education: [{ degree: 'BSc', gpa: '3.8/4.0' }, { degree: 'MSc' }] })
+    expect(parsed.education.map((entry) => entry.gpa)).toEqual(['3.8/4.0', ''])
+    expect(() => ProfileUpdate.parse({ education: [{ degree: 'BSc', gpa: 3.8 }] })).toThrow()
+  })
+
   test('every field has a Title Case label, known skills, and options or columns where its type needs them', () => {
     for (const field of FIELDS) {
       expect(titleCased(field.label)).toBe(true)
