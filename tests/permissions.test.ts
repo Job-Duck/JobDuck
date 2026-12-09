@@ -8,7 +8,7 @@ import {
   readStoredPermissions, sectionOrderFor, serializePermissions,
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
-import { CV_SECTIONS, currentMode, DEFAULT_CV_SECTION_ORDER, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode } from '../src/engine/permissions/modes'
+import { CV_SECTIONS, type CvSection, currentMode, DEFAULT_CV_SECTION_ORDER, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode } from '../src/engine/permissions/modes'
 import { Profile } from '../src/engine/profile/profile'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 
@@ -520,8 +520,8 @@ describe('a value this binary does not accept', () => {
 })
 
 describe('[cv] CV Tailoring', () => {
-  const EDUCATION_FIRST = ['summary', 'education', 'experience', 'projects', 'skills']
-  const SKILLS_FIRST = ['summary', 'skills', 'experience', 'projects', 'education']
+  const EDUCATION_FIRST: CvSection[] = ['summary', 'education', 'experience', 'projects', 'skills']
+  const SKILLS_FIRST: CvSection[] = ['summary', 'skills', 'experience', 'projects', 'education']
   const rulesFile = [
     '[cv]', 'section_order_mode = "rules"', 'page_limit = 1',
     '[[cv.order_rules]]', 'title_keywords = ["Scientist", "research"]', `order = ${JSON.stringify(EDUCATION_FIRST)}`,
