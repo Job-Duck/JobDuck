@@ -350,3 +350,42 @@ for (const mode of ['approve_each', 'full_auto'] as const) {
     expect(await data('get_network_status')).toMatchObject({ send_mode: mode, sent_today: 2, remaining_today: 0 })
   })
 }
+
+test('record_contact, set_contact_status and log_contact_event accept source user, and get_contact returns each source', async () => {
+  enableNetwork()
+  const contact = await person({ source: 'user' })
+  await data('set_contact_status', { id: contact.id, status: 'connected', note: 'They accepted my request', source: 'user' })
+  await data('log_contact_event', { id: contact.id, kind: 'note', body: 'Coffee next week' })
+  const { contact: read } = await data<{ contact: { events: (EventView & { source: string })[] } }>('get_contact', { id: contact.id })
+  expect(read.events.map((event) => [event.kind, event.source]))
+    .toEqual([['found', 'user'], ['status_change', 'user'], ['note', 'agent']])
+  for (const source of ['dashboard', 'sync', 'robot']) {
+    expect((await call('log_contact_event', { id: contact.id, kind: 'note', source })).isError).toBe(true)
+  }
+})
+
+test('with the cap reached, a user sent is still logged, counts toward nothing, and blocks a later agent intro', async () => {
+  enableNetwork()
+  editPermissions('daily_send_cap = 10', 'daily_send_cap = 1')
+  const first = await person()
+  await data('log_contact_event', { id: first.id, kind: 'sent', body: 'Hi' })
+  const mine = await person()
+  const logged = await data('log_contact_event', { id: mine.id, kind: 'sent', body: 'I wrote to them', source: 'user' })
+  expect(logged.event).toMatchObject({ kind: 'sent', source: 'user' })
+  expect(await data('get_network_status')).toMatchObject({ sent_today: 1, remaining_today: 0 })
+  editPermissions('daily_send_cap = 1', 'daily_send_cap = 10')
+  expect(await refusal('log_contact_event', { id: mine.id, kind: 'sent', body: 'Hi' })).toContain('one intro per person')
+  expect((await data('log_contact_event', { id: first.id, kind: 'sent', body: 'Following up', source: 'user' })).event.source)
+    .toBe('user')
+})
+
+test('the contact tools say a user sent is the user\'s own message and faking it is forbidden', async () => {
+  const { tools } = await client.listTools()
+  const byName = new Map(tools.map((tool) => [tool.name, tool]))
+  for (const name of ['record_contact', 'set_contact_status', 'log_contact_event']) {
+    expect(JSON.stringify(byName.get(name)!.inputSchema)).toContain('forbidden')
+  }
+  expect(byName.get('log_contact_event')!.description).toContain('never counts toward the')
+  expect(byName.get('get_contact')!.description).toContain('source')
+  expect(byName.get('get_network_status')!.description).toContain('messages you sent')
+})

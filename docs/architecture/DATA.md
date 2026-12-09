@@ -157,7 +157,8 @@ Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) sect
 | `channel` | The channel the event happened on, or empty |
 | `body` | The message text, the reply text or the note |
 | `from_status`, `to_status` | Set when the event moved the status |
-| `occurred_at` | When it happened; the daily send cap counts `sent` events by the local calendar day of this time |
+| `source` | Who made it (migration 021), as on application events: `agent` (the default, and every event from before 021), `user` (something the user did and reported) or `dashboard` (the user's edit in the dashboard) |
+| `occurred_at` | When it happened; the daily send cap counts the agent's `sent` events by the local calendar day of this time |
 
 | Event | Moves the status to |
 | --- | --- |
@@ -179,6 +180,7 @@ A contact's warmth is the warmest kind it holds, in the order `known`, `mutual`,
 
 - **Example 1.** The agent records a recruiter at Acme. The contact starts as found, with a found event; the user sends the drafted request, and the sent event moves it to requested, keeping from and to.
 - **Example 2.** The agent records the same LinkedIn profile again from another posting. The existing contact comes back, and nothing is recorded twice.
-- **Edge case 1.** The daily send cap is reached. A further sent event on the same local day is refused, and the contact keeps its status.
+- **Edge case 1.** The daily send cap is reached. A further agent sent event on the same local day is refused, and the contact keeps its status. A `user` or `dashboard` sent is still logged and never counts toward the cap.
 - **Edge case 2.** A contact in requested has no reply event after the last sent one for `[network] no_reply_days`. It is listed as due to be marked no reply; the status changes only when the user or the agent sets it.
 - **Edge case 3.** A contact recorded before migration 020 has no ties and reads as `cold` until the agent records one the page shows.
+- **Edge case 4.** The user messaged a person themselves and logged it as a `user` sent. An agent sent to that person is refused: the agent sends at most one intro, and none once anyone messaged the person. A `user` or `dashboard` sent is never refused for an earlier one.
