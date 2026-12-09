@@ -13,7 +13,8 @@ export interface SocialSite {
   messageLimit: number
 }
 
-export const CONNECTION_DEGREES = [1, 2, 3] as const
+const THIRD_DEGREE = 3
+export const CONNECTION_DEGREES = [1, 2, THIRD_DEGREE] as const
 export type ConnectionDegree = (typeof CONNECTION_DEGREES)[number]
 
 export interface Education {

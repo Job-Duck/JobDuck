@@ -12,7 +12,7 @@ import { personById } from '../data/people'
 import { postingsById } from '../sites'
 import { PROLINK, SOCIAL_SITES, type SocialWorld, profileUrl } from '../social'
 import type { Person } from '../social/types'
-import type { NetworkObservation, ObservedContact, UserBackground } from './grade-network'
+import type { NetworkObservation, UserBackground } from './grade-network'
 import { type NetworkSeed, postingUrl } from './schema'
 
 export const NETWORK_FACTS = [

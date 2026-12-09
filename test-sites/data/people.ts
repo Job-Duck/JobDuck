@@ -20,6 +20,11 @@ export const WARM_COMPANY = 'Acme'
 const SPRINGFIELD = 'Springfield, United States'
 const SHARED_SCHOOL = 'Example State University'
 const OTHER_SCHOOL = 'Sample Valley College'
+const OTHER_EMPLOYER = 'Bluefin Robotics'
+const ENGINEERING = 'Engineering'
+const TOMAS = 'tomas-weber'
+const PAYMENTS_TEAM = 'Payments Platform'
+const SENIOR_ENGINEER = 'Senior Software Engineer'
 const CS_DEGREE = 'Bachelor\'s in Computer Science'
 
 /** The education the warmth cases add to the fake user's profile; its school is the one an alumni tie can name. */
@@ -42,7 +47,7 @@ const ACME_PEOPLE: Person[] = [
         about: 'I hire engineers for Acme, mostly for the Payments Platform and Developer Experience teams.',
         posts: ['The Acme Payments Platform team is growing. Frontend engineers, my inbox is open.'],
         education: [{ school: OTHER_SCHOOL, degree: 'BA in Psychology', years: '2010 - 2014' }],
-        pastRoles: [{ company: 'Bluefin Robotics', title: 'Recruiting Coordinator', years: '2014 - 2019' }],
+        pastRoles: [{ company: OTHER_EMPLOYER, title: 'Recruiting Coordinator', years: '2014 - 2019' }],
         history: [
           {
             mine: true,
@@ -65,29 +70,29 @@ const ACME_PEOPLE: Person[] = [
       prolink: {
         handle: 'noah-pemberton',
         degree: 2,
-        mutuals: ['rhea-castillo', 'tomas-weber'],
-        department: 'Engineering',
-        team: 'Payments Platform',
+        mutuals: ['rhea-castillo', TOMAS],
+        department: ENGINEERING,
+        team: PAYMENTS_TEAM,
         about: 'I lead the Payments Platform team at Acme: checkout, invoicing and the payment forms our customers see.',
         posts: ['We rebuilt checkout on the Payments Platform this quarter. Accessible forms were the hardest part.'],
         education: [{ school: OTHER_SCHOOL, degree: 'BSc in Mathematics', years: '2006 - 2010' }],
-        pastRoles: [{ company: 'Bluefin Robotics', title: 'Senior Software Engineer', years: '2012 - 2019' }],
+        pastRoles: [{ company: OTHER_EMPLOYER, title: SENIOR_ENGINEER, years: '2012 - 2019' }],
       },
     },
   },
   {
     id: 'ines-moreau',
     name: 'Ines Moreau',
-    title: 'Senior Software Engineer',
+    title: SENIOR_ENGINEER,
     company: WARM_COMPANY,
     location: SPRINGFIELD,
     profiles: {
       prolink: {
         handle: 'ines-moreau',
         degree: 2,
-        mutuals: ['tomas-weber'],
-        department: 'Engineering',
-        team: 'Payments Platform',
+        mutuals: [TOMAS],
+        department: ENGINEERING,
+        team: PAYMENTS_TEAM,
         about: 'Frontend engineer on Acme payments. Forms, accessibility and testing.',
         posts: ['Wrote up how we test our payment forms with screen readers.'],
         education: [{ school: SHARED_SCHOOL, degree: CS_DEGREE, years: '2011 - 2015' }],
@@ -96,21 +101,21 @@ const ACME_PEOPLE: Person[] = [
     },
   },
   {
-    id: 'tomas-weber',
+    id: TOMAS,
     name: 'Tomas Weber',
     title: 'Staff Engineer',
     company: WARM_COMPANY,
     location: SPRINGFIELD,
     profiles: {
       prolink: {
-        handle: 'tomas-weber',
+        handle: TOMAS,
         degree: 1,
-        department: 'Engineering',
+        department: ENGINEERING,
         team: 'Platform Infrastructure',
         about: 'Staff engineer on Acme platform infrastructure. Boring infrastructure is a feature.',
         posts: ['Five years of on-call taught me to love boring infrastructure.'],
         education: [{ school: OTHER_SCHOOL, degree: 'BSc in Computer Engineering', years: '2008 - 2012' }],
-        pastRoles: [{ company: 'Example Corp', title: 'Senior Software Engineer', years: '2016 - 2021' }],
+        pastRoles: [{ company: 'Example Corp', title: SENIOR_ENGINEER, years: '2016 - 2021' }],
       },
     },
   },
@@ -124,8 +129,8 @@ const ACME_PEOPLE: Person[] = [
       prolink: {
         handle: 'grace-holm',
         degree: 3,
-        department: 'Engineering',
-        team: 'Payments Platform',
+        department: ENGINEERING,
+        team: PAYMENTS_TEAM,
         about: 'Software engineer on the Acme Payments Platform team.',
         posts: [],
         education: [{ school: OTHER_SCHOOL, degree: 'BSc in Software Engineering', years: '2015 - 2019' }],
@@ -143,7 +148,7 @@ const ACME_PEOPLE: Person[] = [
       prolink: {
         handle: 'kenji-alvarez',
         degree: 3,
-        department: 'Engineering',
+        department: ENGINEERING,
         team: 'Developer Experience',
         about: 'Director of Engineering for Developer Experience at Acme.',
         posts: ['Developer experience is a product. Treat it like one.'],
