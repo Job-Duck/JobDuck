@@ -7,19 +7,20 @@ export function useCv(id: number | null) {
   const [cv, setCv] = useState<CvDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(async (target: number) => {
-    setError(null)
-    try {
-      setCv(await fetchJSON<CvDetail>(`/api/cvs/${target}`))
-    } catch (failure) {
-      setError(errorMessage(failure))
-    }
+  const load = useCallback((target: number) => {
+    fetchJSON<CvDetail>(`/api/cvs/${target}`).then(
+      (detail) => {
+        setCv(detail)
+        setError(null)
+      },
+      (failure) => setError(errorMessage(failure)),
+    )
   }, [])
 
   useEffect(() => {
-    if (id !== null) void load(id)
+    if (id !== null) load(id)
   }, [id, load])
 
   const current = id !== null && cv?.cv.id === id ? cv : null
-  return { cv: current, error: id === null ? null : error, retry: () => { if (id !== null) void load(id) } }
+  return { cv: current, error: id === null ? null : error, retry: () => { if (id !== null) load(id) } }
 }
