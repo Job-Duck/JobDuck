@@ -57,6 +57,10 @@ For each person, `record_contact` with:
 - `relevance`: one sentence on why this person matters, such as "Recruiter named on the Acme posting";
 - `degree`, `department`, `team` and `ties` as the warmth signals above found them.
 
+### Recording the mutual
+
+When the user asks a mutual for an intro (step 4), record the mutual as their own contact: open the mutual's own profile in the user's session, set `profile_url` to it, and read their degree and ties from that page as above. For a 1st-degree mutual with a message history of a real conversation, that is a `known` tie with the history as evidence. Being someone's mutual is the reason they matter, so it goes in `relevance` ("Mutual connection who can introduce the user to <name>"), never as a `mutual` tie on them: a `mutual` tie belongs only on the 2nd-degree person whose page names them.
+
 When `record_contact` returns `created: false`, the person is already recorded: keep that contact, do not record them again. When you read new ties for them, `update_contact` with the full `ties` list (it replaces the old one).
 
 ## Showing the list

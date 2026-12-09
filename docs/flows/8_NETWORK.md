@@ -53,7 +53,9 @@ The list is ranked warmest first and, within the same warmth, by who decides on 
 **Each intro is written for its reader from their own profile, their recorded ties, the posting and the user's accepted facts, and opens with the warmest tie the page showed. No template, no two alike, nothing invented or overstated.**
 
 - **Example.** The manager spoke about data pipelines; an accepted fact says the user halved a pipeline's run time. The note names both in four sentences.
-- **Example.** The manager is 2nd degree through a named mutual. The agent first offers to ask the mutual for an introduction and, on a yes, drafts a short note to the mutual instead.
+- **Example.** The manager is 2nd degree through a named mutual the user knows (a 1st-degree connection with a real message history). Even when the user asked for a draft to the manager, the agent first asks whether to go through the mutual, and drafts nothing to the manager until the user answers. On a yes it drafts a short note to the mutual instead.
+- **Edge case.** The mutual is a 1st-degree connection with no message history. The user does not know them, so the agent offers no intro through them and drafts to the person directly, opening with the mutual tie.
+- **Edge case.** The mutual is recorded as a contact. Their own profile and its ties go on that contact; being the mutual is why they matter, never a mutual tie on them.
 - **Edge case.** Two drafts read alike. One is rewritten before either is shown.
 
 ## 4. Each send follows the send mode and every limit
@@ -69,6 +71,8 @@ The list is ranked warmest first and, within the same warmth, by who decides on 
 | The daily cap is reached | Stops and says the rest can go tomorrow |
 | A CAPTCHA, a sign-in wall or a site warning | Stops the run and hands it to the user |
 | A send is refused | Says so and never retries it |
+| The page after Send can't confirm it (a security check, an error page) | Treats it as possibly sent, logs a note saying so, never retries or offers to, and sends nothing more to that person |
+| `full_auto`, a draft claiming a tie that is neither on the contact nor on the person's page | Holds it for the user |
 
 - **Example.** In `approve_each`, "Send it" sends that one note; the next person's note waits for its own OK.
 - **Edge case.** "Send them all" in `approve_each`. The agent still asks for each message in turn: only the Send Mode setting makes it full auto, and the agent never changes it.

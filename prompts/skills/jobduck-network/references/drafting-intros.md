@@ -30,10 +30,12 @@ Say only what the tie's evidence shows. A mutual connection is someone you both 
 
 ## Asking the mutual first
 
-For a 2nd-degree person with a `mutual` tie whose `via` names the mutual, before drafting to the person, offer the user: "You and <name> share a mutual connection, <mutual>. Ask <mutual> to introduce you first?"
+Offer this route only through a mutual the user knows: someone who is a contact with a `known` tie (`list_contacts`, `get_contact`), or whose own page shows them 1st degree with a message history of a real conversation. A mutual with no `known` tie and no such history is a stranger to the user too: offer no intro through them, and draft to the person directly, opening with the mutual tie.
 
-- On a yes, find the mutual's own contact with `list_contacts`, or record them with `record_contact` (`role: "other"`, the same `company` only when the page shows it there, `degree: 1`, `relevance` "Mutual connection who can introduce the user to <name>"), and only the ties their page shows.
-- Draft a short note to the mutual under the same rules as any intro: two to four sentences naming the person, the role and why the user would like an introduction, with one plain ask they can say no to. No forwardable blurb they did not ask for.
+For a 2nd-degree person with a `mutual` tie whose `via` names a known mutual, ask the user before drafting to the person, even when the user asked for that draft: "You and <name> share a mutual connection, <mutual>, whom you know. Ask <mutual> to introduce you first, or write to <name> directly?" Log no `drafted` to the person until the user answers: a direct draft left over could later be sent alongside the mutual's note.
+
+- On a yes, find the mutual's own contact with `list_contacts`, or record them as [finding-people.md](finding-people.md) says under "Recording the mutual": their own profile, `profile_url`, and only the ties their own page shows.
+- Draft a short note to the mutual under the same rules as any intro: two to four sentences naming the person, the role and why the user would like an introduction, with one plain ask they can say no to. No forwardable blurb they did not ask for. Draft nothing to the person.
 - It is sent like any other intro (step 5): it counts toward the cap, and it is the one message to the mutual.
 - On a no, draft to the person directly, opening with the mutual tie.
 
@@ -60,10 +62,10 @@ Log each draft with `log_contact_event`: `kind: "drafted"`, the `channel`, and t
 
 ## Examples
 
-To the hiring manager at Acme, a 2nd-degree contact with a mutual tie, LinkedIn connection note:
+To the hiring manager at Acme, a 2nd-degree contact with a mutual tie, after the user chose to write directly, LinkedIn connection note:
 
 > Hi <name>, we're both connected to <mutual>. I applied for the Data Engineer role on your team; I cut a nightly pipeline's run time in half at my last job. Open to a short chat? <your name>
 
-To the mutual, a LinkedIn message:
+To the mutual, a known 1st-degree contact, after the user said yes, a LinkedIn message:
 
 > Hi <mutual>, I applied for the Data Engineer role at Acme, on <name>'s team. Would you be open to introducing us? No worries if not. <your name>

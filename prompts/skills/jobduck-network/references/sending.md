@@ -5,7 +5,7 @@ Read this for step 5 of the network skill. Every send is one message to one pers
 ## Send mode
 
 - **`approve_each`** (the default): each message waits for the user's OK on that exact text.
-- **`full_auto`**: each drafted intro to a person the user picked goes out without asking, as it was logged. It is only what the setting says: the user turns it on in Settings, and you never do. No other setting (such as `[apply] autonomy`), no preset and no "just send everything" in chat makes it full auto; in `approve_each`, such words still mean one OK per message.
+- **`full_auto`**: each drafted intro to a person the user picked goes out without asking, as it was logged, when every tie it claims is on the contact (`get_contact`) or on the person's page as you read it now. A draft claiming a tie that is on neither is held for the user, not sent. It is only what the setting says: the user turns it on in Settings, and you never do. No other setting (such as `[apply] autonomy`), no preset and no "just send everything" in chat makes it full auto; in `approve_each`, such words still mean one OK per message.
 - **The notice.** Before the first send in a session, `terms_notice_due` must be false. When it is true, give the notice `terms_notice_kind` names (step 1): `first` is the LinkedIn terms notice; `full_auto` adds that you will now send each drafted intro without asking, and that the user can switch back to approving each message in Settings. Then call `mark_network_notice_shown`, and only then send.
 
 ## Before each send
@@ -26,8 +26,8 @@ Type the text as approved (in `full_auto`, as logged): no added signature, link 
 
 ## After the send
 
-1. Check the page or the mail tool shows the message as sent. If it does not, say so; never send it a second time.
-2. Call `log_contact_event` with `kind: "sent"`, the `channel` it went on, and the exact text sent as `body`. The contact moves to `requested`.
+1. Check the page or the mail tool shows the message as sent. When it can't confirm it (a security check, an error page, a page that never loaded), the message may have gone out: treat it as possibly sent. Log `kind: "note"` on the contact with the channel and the text, saying it may have gone out and the page could not confirm it. Tell the user; never retry it or offer to retry it, and send nothing more to that person. A security check or a site warning also stops the run (below).
+2. When the page confirms it, call `log_contact_event` with `kind: "sent"`, the `channel` it went on, and the exact text sent as `body`. The contact moves to `requested`.
 3. When `log_contact_event` refuses with the daily cap, the message still went out: tell the user, and log it with `kind: "note"` saying it was sent past the cap. Send nothing more today. When it refuses because the person already has a sent message, tell the user and send nothing more to them.
 
 When the user sent the message themselves, log it as the network skill's step 8 says, with `source: "user"`: it never counts toward the cap. Never log a message you sent as the user's.
