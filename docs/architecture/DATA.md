@@ -118,6 +118,7 @@ Planned (issue: Side-by-side binaries per channel): an older build showing a sta
 | **Copied first.** The whole store is written to a snapshot file (SQLite's `VACUUM INTO`) before the first pending migration runs | A wrong migration is undone by restoring one file |
 | **Additive only.** A migration adds tables, columns or rows. It never drops, renames or changes the meaning of anything a supported release reads | Every binary opens the same store, so an older build must still read what a newer one wrote |
 | **Removal waits.** A column is dropped only by a later migration, once no supported release reads it (expand, then contract) | The same reason, over time |
+| **Required columns carry a default.** A NOT NULL column added later always has a default, such as `applications.cv_id` defaulting to the placeholder CV 0 that a trigger and the next open rebind to a real CV | An older build's INSERT leaves the column out and must still succeed |
 | **Recorded by number and name.** A build that finds its number applied under another name refuses to open the store | Two branches that both add a migration 010 cannot pass each other silently |
 
 Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) section 1), so a migration still under review is never tested with a branch or local build against a workspace that holds real data.

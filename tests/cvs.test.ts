@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
-import { type Db, nowIso, openDb } from '../src/engine/db/client'
+import { type Db, nowIso, one, openDb } from '../src/engine/db/client'
 import { dbPath } from '../src/engine/common/paths'
 import { loadMigrations, migrate } from '../src/engine/db/migrate'
 import { createApplication, getApplication } from '../src/engine/db/applications'
@@ -66,7 +66,7 @@ describe('migration 014', () => {
 
   test('binds existing applications to the backfilled CV, which has parts after the first open', () => {
     const db = version13Store()
-    expect(migrate(db)).toEqual([14])
+    expect(migrate(db)).toEqual([14, 15])
     const application = getApplication(db, 1)!
     expect(application).toMatchObject({ cv_id: 1, applied_via: null, approval: null, approved_at: null, confirmation_url: null,
       confirmation_ref: null })
@@ -197,6 +197,58 @@ describe('the store enforces the CV rules', () => {
     expect(defaultCvId(db)).toBe(newer.id)
     createCv(db, { kind: 'tailored', parentId: newer.id, parts: [{ block: 'skills' }] })
     expect(defaultCvId(db)).toBe(newer.id)
+  })
+})
+
+describe('an older binary that leaves out cv_id', () => {
+  let db: Db
+  beforeEach(() => {
+    db = migratedDb(box.home)
+  })
+  afterEach(() => db.close())
+
+  let postingCount = 0
+  const olderInsert = () => {
+    const now = nowIso()
+    postingCount += 1
+    const { id } = upsertPosting(db, { source: 'manual', url: `https://example.com/jobs/old-${postingCount}`, title: 'T', company: 'Acme' })
+    return one<{ id: number; cv_id: number }>(db.prepare(`INSERT INTO applications
+        (posting_id, status, note, extracted, match_score, salary_asked, salary_asked_currency, created_at, updated_at)
+        VALUES (?, 'saved', NULL, NULL, NULL, NULL, NULL, ?, ?)
+        RETURNING id`), id, now, now)!.id
+  }
+  const cvOf = (applicationId: number) => getApplication(db, applicationId)!.cv_id
+
+  test('succeeds and stays on the placeholder CV 0 when no CV exists, then gets a real CV at the next open', () => {
+    writeProfileFields(db, { fields: PROFILE })
+    const id = olderInsert()
+    expect(cvOf(id)).toBe(0)
+    db.close()
+    db = openDb(dbPath(box.home))
+    migrate(db)
+    const bound = cvOf(id)
+    expect(bound).toBeGreaterThan(0)
+    expect(getCvDetail(db, bound)!.cv).toMatchObject({ kind: 'original', label: CURRENT_PROFILE_LABEL })
+    expect(one<{ n: number }>(db.prepare('SELECT COUNT(*) AS n FROM applications WHERE cv_id = 0'))!.n).toBe(0)
+  })
+
+  test('binds at once to the newest original CV, else to the newest CV of any kind', () => {
+    writeProfileFields(db, { fields: PROFILE })
+    const tailored = createCv(db, { kind: 'tailored', parts: [{ block: 'skills' }] }).cv
+    expect(cvOf(olderInsert())).toBe(tailored.id)
+    const original = createCv(db, { kind: 'original', parts: [{ block: 'contact' }] }).cv
+    createCv(db, { kind: 'tailored', parts: [{ block: 'summary' }] })
+    expect(cvOf(olderInsert())).toBe(original.id)
+  })
+
+  test('CV 0 is sealed, has no parts, is hidden from listCvs and never reused or returned by defaultCvId', () => {
+    expect(getCvDetail(db, 0)!.cv).toMatchObject({ id: 0, kind: 'backfilled', label: 'Not Recorded' })
+    expect(listCvParts(db, 0)).toEqual([])
+    expect(() => db.prepare(`INSERT INTO cv_parts (cv_id, position, block, block_version) VALUES (0, 1, 'contact', 1)`).run())
+      .toThrow(/never changes/)
+    expect(listCvs(db)).toEqual([])
+    expect(createCv(db, { kind: 'original', parts: [] }).cv.id).toBeGreaterThan(0)
+    expect(defaultCvId(db)).toBeGreaterThan(0)
   })
 })
 

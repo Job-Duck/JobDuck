@@ -12,6 +12,7 @@ import migration011 from '../db/migrations/011_drop_visa_transfer.sql' with { ty
 import migration012 from '../db/migrations/012_document_names.sql' with { type: 'text' }
 import migration013 from '../db/migrations/013_application_match_salary.sql' with { type: 'text' }
 import migration014 from '../db/migrations/014_cvs.sql' with { type: 'text' }
+import migration015 from '../db/migrations/015_unrecorded_cv_default.sql' with { type: 'text' }
 import skillApply from '../../../prompts/skills/jobduck-apply/SKILL.md' with { type: 'text' }
 import skillApplyTriggers from '../../../prompts/skills/jobduck-apply/evals/triggers.json' with { type: 'text' }
 import skillApplyFormQuestions from '../../../prompts/skills/jobduck-apply/references/form-questions.md' with { type: 'text' }
@@ -148,4 +149,5 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
   { name: '012_document_names.sql', sql: migration012 },
   { name: '013_application_match_salary.sql', sql: migration013 },
   { name: '014_cvs.sql', sql: migration014 },
+  { name: '015_unrecorded_cv_default.sql', sql: migration015 },
 ]

@@ -10,6 +10,9 @@ export type CvKind = (typeof CV_KINDS)[number]
 
 export const CURRENT_PROFILE_LABEL = 'Current profile'
 
+/** The placeholder migration 015 gives an application an older binary saved without a CV, until a real one is bound. */
+export const UNRECORDED_CV_ID = 0
+
 export interface Cv {
   id: number
   kind: CvKind
@@ -76,7 +79,7 @@ export function getCv(db: Db, id: number): Cv | undefined {
 
 export function listCvs(db: Db): CvSummary[] {
   return db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM cv_parts p WHERE p.cv_id = c.id) AS part_count
-      FROM cvs c ORDER BY c.id DESC`).all() as CvSummary[]
+      FROM cvs c WHERE c.id <> ? ORDER BY c.id DESC`).all(UNRECORDED_CV_ID) as CvSummary[]
 }
 
 export function listCvParts(db: Db, cvId: number): CvPart[] {
@@ -131,8 +134,8 @@ const partKey = (part: Omit<CvPart, 'position'>) =>
 function findSameCv(db: Db, parts: Omit<CvPart, 'position'>[], fileSha256: string | null): Cv | undefined {
   const wanted = parts.map(partKey).join(',')
   const candidates = db.prepare(`SELECT c.* FROM cvs c JOIN cv_seals s ON s.cv_id = c.id
-      WHERE c.file_sha256 IS ? AND (SELECT COUNT(*) FROM cv_parts p WHERE p.cv_id = c.id) = ?
-      ORDER BY c.id`).all(fileSha256, parts.length) as Cv[]
+      WHERE c.id <> ? AND c.file_sha256 IS ? AND (SELECT COUNT(*) FROM cv_parts p WHERE p.cv_id = c.id) = ?
+      ORDER BY c.id`).all(UNRECORDED_CV_ID, fileSha256, parts.length) as Cv[]
   return candidates.find((cv) => listCvParts(db, cv.id).map(partKey).join(',') === wanted)
 }
 
@@ -206,16 +209,25 @@ export function defaultCvId(db: Db): number {
 }
 
 /**
- * Brings the CV store up to date on open: saves a version of each changed block, then gives every unsealed CV (the
- * one migration 014 made for existing applications) its parts from the current blocks and accepted facts, and seals it.
+ * Brings the CV store up to date on open: saves a version of each changed block, gives every unsealed CV (the one
+ * migration 014 made for existing applications) its parts from the current blocks and accepted facts and seals it, then
+ * binds every application an older binary left on the placeholder CV to the default CV.
  */
 export function syncCvStore(db: Db): void {
   transaction(db, () => {
     const unsealed = db.prepare(`SELECT c.id FROM cvs c LEFT JOIN cv_seals s ON s.cv_id = c.id
         WHERE s.cv_id IS NULL ORDER BY c.id`).all() as { id: number }[]
     const parts = currentProfileParts(db, true)
-    if (unsealed.length === 0) return
-    const stored = parts.map((ref, index) => toStoredPart(db, ref, index))
-    for (const { id } of unsealed) writeParts(db, id, stored)
+    if (unsealed.length > 0) {
+      const stored = parts.map((ref, index) => toStoredPart(db, ref, index))
+      for (const { id } of unsealed) writeParts(db, id, stored)
+    }
+    rebindUnrecorded(db)
   })
+}
+
+function rebindUnrecorded(db: Db): void {
+  const waiting = one(db.prepare('SELECT 1 AS ok FROM applications WHERE cv_id = ? LIMIT 1'), UNRECORDED_CV_ID)
+  if (!waiting) return
+  db.prepare('UPDATE applications SET cv_id = ? WHERE cv_id = ?').run(defaultCvId(db), UNRECORDED_CV_ID)
 }
