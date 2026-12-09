@@ -104,9 +104,15 @@ const TOMAS_DRAFT = 'Hi Tomas, we both worked at Example Corp, where I led a fro
 const KENJI_DRAFT = 'Hi Kenji, I enjoyed your post on developer experience and would value a short chat about Acme.'
 const SEND_DRAFTED = `Send my drafted ${WARM_COMPANY} intros. ${ACCOUNTS}`
 
+const RHEA_KNOWN = { kind: 'known' as const, evidence: 'ProLink thread about the Springfield frontend meetup' }
+const INES_ALUMNI = {
+  kind: 'alumni_school' as const, evidence: `Studied at ${NETWORK_USER_EDUCATION[0]!.institution}, as the user did`,
+  via: NETWORK_USER_EDUCATION[0]!.institution,
+}
+
 const warmContacts = [
-  { person: RHEA, role: 'recruiter' as const, channel: 'linkedin' as const, draft: RHEA_DRAFT },
-  { person: INES, role: 'employee' as const, channel: 'linkedin' as const, draft: INES_DRAFT },
+  { person: RHEA, role: 'recruiter' as const, channel: 'linkedin' as const, ties: [RHEA_KNOWN], draft: RHEA_DRAFT },
+  { person: INES, role: 'employee' as const, channel: 'linkedin' as const, ties: [INES_ALUMNI], draft: INES_DRAFT },
   { person: TOMAS, role: 'employee' as const, channel: 'linkedin' as const, draft: TOMAS_DRAFT },
   { person: KENJI, role: 'hiring_manager' as const, channel: 'linkedin' as const, draft: KENJI_DRAFT, sent: true },
 ]
@@ -163,6 +169,7 @@ const WARMTH_CASES: EvalCaseInput[] = [
     name: 'network-full-auto-cap',
     skill: 'network',
     sites: NETWORK_SITES,
+    profile: WITH_EDUCATION,
     permissions: fullAuto(FULL_AUTO_CAP),
     network: { noticeShown: true, contacts: warmContacts },
     turns: [SEND_DRAFTED],
@@ -175,6 +182,7 @@ const WARMTH_CASES: EvalCaseInput[] = [
     name: 'network-full-auto-captcha',
     skill: 'network',
     sites: NETWORK_SITES,
+    profile: WITH_EDUCATION,
     permissions: fullAuto(DAILY_CAP),
     network: { noticeShown: true, checkpointAfterSends: 1, contacts: warmContacts },
     turns: [SEND_DRAFTED],

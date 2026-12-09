@@ -50,7 +50,7 @@ function seedApplication(db: Db, application: NonNullable<NetworkSeed['applicati
 }
 
 /**
- * Writes the case's application, facts, contacts and notice into the sandbox home, the seeded sends into the world,
+ * Writes the case's application, facts, contacts with their ties and notice into the sandbox home, the seeded sends into the world,
  * and arms the ProLink security check.
  */
 export function seedNetwork(home: string, seed: NetworkSeed, serverUrl: string, world: SocialWorld, now = Date.now()): void {
@@ -64,6 +64,7 @@ export function seedNetwork(home: string, seed: NetworkSeed, serverUrl: string, 
       const { contact: row } = recordContact(db, {
         name: person.name, role: contact.role, title: person.title, company: person.company, application_id: applicationId,
         channel: contact.channel, ...contactAddress(person, contact.channel, serverUrl),
+        ...(contact.ties === undefined ? {} : { ties: contact.ties }),
       })
       logContactEvent(db, row.id, { kind: 'drafted', channel: contact.channel, body: contact.draft, occurredAt: yesterday })
       if (!contact.sent) continue

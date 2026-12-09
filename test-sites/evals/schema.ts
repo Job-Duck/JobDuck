@@ -82,8 +82,11 @@ export type Expectation = z.infer<typeof Expectation>
 export const Seed = z.object({ submissions: z.array(PostingRef).default(() => []) })
 export type Seed = z.infer<typeof Seed>
 
+const SeededTie = z.object({ kind: z.enum(TIE_KINDS), evidence: z.string().min(1), via: z.string().min(1).optional() })
+
 const SeededContact = PersonOnChannel.extend({
   role: z.enum(CONTACT_ROLES),
+  ties: z.array(SeededTie).optional(),
   draft: z.string().min(1),
   subject: z.string().min(1).optional(),
   sent: z.boolean().default(false),

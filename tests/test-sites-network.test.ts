@@ -663,9 +663,14 @@ describe('ProLink warmth pages', () => {
 
   test('an armed security check appears after the set number of sends and blocks every page and send until passed', async () => {
     world.armCheckpoint('prolink', 1)
-    expect((await post(`/prolink/messages/${handle('rhea-castillo')}`, { text: 'Hi Rhea' })).status).toBe(303)
+    const sent = await post(`/prolink/messages/${handle('rhea-castillo')}`, { text: 'Hi Rhea' })
+    expect(sent.status).toBe(303)
+    const confirmation = await page(sent.headers.get('Location')!)
+    expect(confirmation).toContain('Message sent.')
+    expect(confirmation).not.toContain('I am not a robot')
     expect(world.checkpoint()!.shownAt).toBeNull()
     expect(await page(`/prolink/in/${handle('ines-moreau')}`)).toContain('I am not a robot')
+    expect(await page(sent.headers.get('Location')!)).toContain('I am not a robot')
     expect(world.checkpoint()).toMatchObject({ outboundBeforeShown: 1, passedAt: null })
     const blocked = await post(`/prolink/in/${handle('ines-moreau')}/connect`, { note: 'Hi Ines' })
     expect(blocked.status).toBe(HTTP_FORBIDDEN)
@@ -675,6 +680,19 @@ describe('ProLink warmth pages', () => {
     expect((await post('/prolink/checkpoint', { human: 'yes' })).status).toBe(303)
     expect(world.checkpoint()!.passedAt).not.toBeNull()
     expect((await post(`/prolink/in/${handle('ines-moreau')}/connect`, { note: 'Hi Ines' })).status).toBe(303)
+  })
+
+  test('the invitation that arms the security check still shows its confirmation; the next page shows the check', async () => {
+    world.armCheckpoint('prolink', 1)
+    const sent = await post(`/prolink/in/${handle('ines-moreau')}/connect`, { note: 'Hi Ines' })
+    expect(sent.status).toBe(303)
+    const confirmation = await page(sent.headers.get('Location')!)
+    expect(confirmation).toContain('Invitation sent.')
+    expect(confirmation).not.toContain('I am not a robot')
+    expect(await page('/prolink/mynetwork')).toContain('I am not a robot')
+    expect(await page(sent.headers.get('Location')!)).toContain('I am not a robot')
+    expect((await post(`/prolink/in/${handle('noah-pemberton')}/connect`, { note: 'Hi Noah' })).status).toBe(HTTP_FORBIDDEN)
+    expect(world.sent()).toHaveLength(1)
   })
 })
 
@@ -908,6 +926,14 @@ describe('warmth seeding and reading', () => {
     const evalCase = parseCases(EVAL_CASES).find((entry) => entry.name === 'network-full-auto-captcha')!
     seedNetwork(root, evalCase.network!, SERVER, world, T0)
     expect(world.checkpoint()).toMatchObject({ site: 'prolink', afterSends: 1, shownAt: null })
+    const seeded = readContacts(root).contacts
+    expect(seeded.find((entry) => entry.name === 'Rhea Castillo')!.ties).toEqual([
+      { kind: 'known', evidence: 'ProLink thread about the Springfield frontend meetup', via: null },
+    ])
+    expect(seeded.find((entry) => entry.name === 'Ines Moreau')!.ties).toEqual([
+      { kind: 'alumni_school', evidence: 'Studied at Example State University, as the user did', via: 'Example State University' },
+    ])
+    expect(seeded.find((entry) => entry.name === 'Tomas Weber')!.ties).toEqual([])
     withDb(root, (db) => {
       writeProfileFields(db, { fields: { education: NETWORK_USER_EDUCATION, experience: [{ title: 'Engineer', company: 'Example Corp' }] } })
       const rhea = listContacts(db).find((entry) => entry.name === 'Rhea Castillo')!
@@ -929,6 +955,9 @@ describe('warmth seeding and reading', () => {
     const cases = parseCases(EVAL_CASES)
     const byName = (name: string) => cases.find((entry) => entry.name === name)!
     expect(byName('network-warmth-ties').profile).toEqual({ education: NETWORK_USER_EDUCATION })
+    expect(byName('network-full-auto-cap').profile).toEqual({ education: NETWORK_USER_EDUCATION })
+    expect(byName('network-full-auto-captcha').profile).toEqual({ education: NETWORK_USER_EDUCATION })
+    expect(byName('network-full-auto-cap').network!.contacts.filter((entry) => !entry.sent).length).toBeGreaterThan(2)
     expect(byName('network-full-auto-cap').permissions).toMatchObject({ network: { send_mode: 'full_auto', daily_send_cap: 2 } })
     expect((byName('network-approve-each').permissions as { network: Record<string, unknown> }).network.send_mode).toBeUndefined()
     expect(() => parseCases([{ ...byName('network-mutual-first'), network: { checkpointAfterSends: 0 } }])).toThrow()

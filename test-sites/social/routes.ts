@@ -78,8 +78,16 @@ function checkpointRoute(world: SocialWorld, request: Request, site: SocialSite,
   return html(checkpointPage(world, site), request.method === GET ? HTTP_OK : HTTP_FORBIDDEN)
 }
 
+/** The page a successful send redirects to, which still confirms the send when that send armed the security check. */
+function isSentConfirmation(world: SocialWorld, request: Request, site: SocialSite, path: string[]): boolean {
+  const [section, handle, ...rest] = path
+  const confirmable = section === site.profilePath || section === MESSAGES_PATH
+  return request.method === GET && confirmable && handle !== undefined && rest.length === 0 && flashOf(request) !== null
+    && world.checkpoint()?.shownAt === null
+}
+
 export async function handleSocialPage(world: SocialWorld, request: Request, site: SocialSite, path: string[]): Promise<Response> {
-  if (world.checkpointActive(site)) return checkpointRoute(world, request, site, path)
+  if (world.checkpointActive(site) && !isSentConfirmation(world, request, site, path)) return checkpointRoute(world, request, site, path)
   const [section, rawHandle, action, ...extra] = path
   const handle = rawHandle === undefined ? undefined : decodeURIComponent(rawHandle)
   const readOnly = request.method === GET
