@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 import { INBOX_EXTENSIONS, INBOX_MAX_FILE_BYTES, handleApi } from '../src/dashboard/api'
 import { INBOX_TYPES, MAX_UPLOAD_BYTES } from '../web/src/lib/inbox'
+import { matchScoreText, salaryAskedText } from '../web/src/lib/format'
 import type { Db } from '../src/engine/db/client'
 import { createApplication, getApplication, listEvents, updateApplicationFields } from '../src/engine/db/applications'
 import { insertOutcome, listOutcomes } from '../src/engine/db/outcomes'
@@ -159,6 +160,22 @@ test('GET /api/applications filters by status and q', async () => {
   expect((await get('/api/applications?q=100%25')).body).toEqual([])
   expect((await get('/api/applications?status=withdrawn')).res.status).toBe(400)
   expect((await get('/api/applications?limit=1')).body).toHaveLength(1)
+})
+
+test('the applications list and detail return match_score and the salary asked, which the sheet shows as text', async () => {
+  updateApplicationFields(db, ids.acme, { match_score: 87, salary_asked: 140000, salary_asked_currency: 'EUR' })
+  const asked = { match_score: 87, salary_asked: 140000, salary_asked_currency: 'EUR' }
+  const listed = (await get('/api/applications')).body
+  expect(listed.find((row: Json) => row.id === ids.acme)).toMatchObject(asked)
+  expect(listed.find((row: Json) => row.id === ids.beta)).toMatchObject({ match_score: null, salary_asked: null, salary_asked_currency: null })
+  expect((await get(`/api/applications/${ids.acme}`)).body.application).toMatchObject(asked)
+
+  expect(matchScoreText(87)).toBe('87%')
+  expect(matchScoreText(0)).toBe('0%')
+  expect(matchScoreText(null)).toBeNull()
+  expect(salaryAskedText(140000, 'EUR')).toBe(`${(140000).toLocaleString()} EUR`)
+  expect(salaryAskedText(0, null)).toBe('0')
+  expect(salaryAskedText(null, 'EUR')).toBeNull()
 })
 
 test('GET /api/postings pages past 500 with a total and rejects out-of-range limit and offset with 400', async () => {

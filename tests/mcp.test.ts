@@ -383,6 +383,7 @@ test('list_applications joins postings and filters', async () => {
   expect(acme).toEqual({
     id: a.id, status: 'applied', pending_reason: null, title: 'Staff Engineer', company: 'Acme Corp', location: null,
     url: application.url, applied_at: a.applied_at, closed_at: null, updated_at: a.updated_at, note: null,
+    match_score: null, salary_asked: null, salary_asked_currency: null,
   })
   const pending = await data('list_applications', { status: 'pending' })
   expect(pending.applications.map((row: Json) => row.id)).toEqual([b.id])
@@ -550,6 +551,52 @@ test('interview tools reject mismatched stages, bad values and non-stage events'
   const missing = await call('get_application', { id: 9999 })
   expect(missing.isError).toBe(true)
   expect(missing.content[0]?.text).toBe('application 9999 not found')
+})
+
+test('match_score and the salary asked are stored by record_application, set by update_application and returned by every read', async () => {
+  enableTrack()
+  const asked = { match_score: 82, salary_asked: 150000, salary_asked_currency: 'USD' }
+  const { application: created } = await data('record_application', { ...application, ...asked })
+  expect(created).toMatchObject(asked)
+  inspect((db) => {
+    expect(db.prepare('SELECT match_score, salary_asked, salary_asked_currency FROM applications WHERE id = ?').get(created.id))
+      .toEqual(asked)
+  })
+  const listed = (await data('list_applications')).applications.find((row: Json) => row.id === created.id)
+  expect(listed).toMatchObject(asked)
+  expect((await data('find_application', { url: application.url })).application).toMatchObject(asked)
+  expect((await data('find_application', { company: 'Acme' })).application).toMatchObject(asked)
+  expect((await data('get_application', { id: created.id })).application).toMatchObject(asked)
+
+  const { application: updated } = await data('update_application', { id: created.id, match_score: 0, salary_asked: null })
+  expect(updated).toMatchObject({ match_score: 0, salary_asked: null, salary_asked_currency: 'USD' })
+  const { application: full } = await data('update_application', { id: created.id, match_score: 100 })
+  expect(full.match_score).toBe(100)
+  expect((await data('list_applications')).applications[0]).toMatchObject({ match_score: 100, salary_asked: null })
+})
+
+test('an application without a match_score or salary asked returns them as null', async () => {
+  enableTrack()
+  const { application: created } = await data('record_application', application)
+  expect(created).toMatchObject({ match_score: null, salary_asked: null, salary_asked_currency: null })
+  expect((await data('list_applications')).applications[0]).toMatchObject({ match_score: null, salary_asked: null, salary_asked_currency: null })
+})
+
+test('a match_score outside 0 to 100, a negative salary asked or a bad currency is refused and nothing changes', async () => {
+  enableTrack()
+  for (const bad of [{ match_score: 101 }, { match_score: -1 }, { match_score: 50.5 }, { salary_asked: -1 }]) {
+    const refused = await call('record_application', { ...application, ...bad })
+    expect(refused.isError).toBe(true)
+  }
+  expect((await data('list_applications')).applications).toEqual([])
+  const { application: created } = await data('record_application', { ...application, match_score: 40 })
+  for (const bad of [{ match_score: 101 }, { match_score: -1 }, { salary_asked: -1 }]) {
+    expect((await call('update_application', { id: created.id, ...bad })).isError).toBe(true)
+  }
+  const badCurrency = await call('update_application', { id: created.id, salary_asked_currency: 'usd' })
+  expect(badCurrency.isError).toBe(true)
+  expect(badCurrency.content[0]?.text).toContain('salary_asked_currency: must be a 3-letter uppercase currency code')
+  expect((await data('get_application', { id: created.id })).application).toMatchObject({ match_score: 40, salary_asked_currency: null })
 })
 
 test('get_application returns the posting description, list_applications does not', async () => {
