@@ -715,6 +715,60 @@ test('profile fact writers are refused while cv is off', async () => {
   inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM profile_facts').get()).toEqual({ n: 0 }))
 })
 
+const draft = { project: 'Pipeline Migration', category: 'action', action: 'Migrated 14 nightly jobs.', basis: 'stated' }
+const draftRole = { company: 'Acme', title: 'Data Engineer' }
+
+test('save_fact_drafts and list_fact_drafts are refused while cv is off and write nothing', async () => {
+  for (const [name, args] of [['save_fact_drafts', { role: draftRole, drafts: [draft] }], ['list_fact_drafts', {}]] as const) {
+    const refused = await call(name, args)
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0]?.text).toBe(CV_DISABLED)
+  }
+  inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM fact_draft_sets').get()).toEqual({ n: 0 }))
+})
+
+test('save_fact_drafts opens a set as agent, appends or replaces into it by set_id, and list_fact_drafts shows it', async () => {
+  enableCv()
+  const opened = await data('save_fact_drafts', { role: draftRole, target: 'expand:3', note: 'reliability', drafts: [draft] })
+  expect(opened.set_id).toBe(opened.set.id)
+  expect(opened.set).toMatchObject({ company: 'Acme', title: 'Data Engineer', target: 'expand:3', note: 'reliability', status: 'open', source: 'agent' })
+  const appended = await data('save_fact_drafts', {
+    set_id: opened.set_id, role: { company: 'acme', title: 'data engineer' },
+    drafts: [{ ...draft, action: 'Second.', category: 'methodology', basis: 'inferred', confidence: 'high', rationale: 'Needed a baseline.' }],
+  })
+  expect(appended.set.drafts.map((item: Json) => [item.action, item.sort_order])).toEqual([['Migrated 14 nightly jobs.', 0], ['Second.', 1]])
+  const replaced = await data('save_fact_drafts', { set_id: opened.set_id, role: draftRole, mode: 'replace', drafts: [{ ...draft, action: 'Only.' }] })
+  expect(replaced.set.drafts.map((item: Json) => item.action)).toEqual(['Only.'])
+  const listed = await data('list_fact_drafts', { status: 'open' })
+  expect(listed.sets.map((set: Json) => set.id)).toEqual([opened.set_id])
+  expect((await data('list_fact_drafts', { status: 'saved' })).sets).toEqual([])
+})
+
+test('save_fact_drafts refuses another role, an unknown set, a bad target or an invalid draft, and opens no set', async () => {
+  enableCv()
+  const { set_id: setId } = await data('save_fact_drafts', { role: draftRole, drafts: [draft] })
+  const wrongRole = await call('save_fact_drafts', { set_id: setId, role: { company: 'Beta', title: 'Data Engineer' }, drafts: [draft] })
+  expect(wrongRole.isError).toBe(true)
+  expect(wrongRole.content[0]?.text).toContain('is for Data Engineer at Acme')
+  expect((await call('save_fact_drafts', { set_id: 999, role: draftRole, drafts: [draft] })).content[0]?.text).toContain('draft set 999 not found')
+  expect((await call('save_fact_drafts', { role: draftRole, target: 'expand:0', drafts: [draft] })).isError).toBe(true)
+  const invalid = await call('save_fact_drafts', { role: draftRole, drafts: [draft, { ...draft, basis: 'inferred' }] })
+  expect(invalid.isError).toBe(true)
+  expect(invalid.content[0]?.text).toContain('drafts[1]')
+  inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM fact_draft_sets').get()).toEqual({ n: 1 }))
+})
+
+test('request_profile_field returns a profile field\'s label and the reason, and refuses an unknown key', async () => {
+  expect(await data('request_profile_field', { key: 'work_authorization', reason: 'The role asks for it.' }))
+    .toEqual({ key: 'work_authorization', label: 'Work Authorization', reason: 'The role asks for it.' })
+  const unknown = await call('request_profile_field', { key: 'favorite_color', reason: 'x' })
+  expect(unknown.isError).toBe(true)
+  expect(unknown.content[0]?.text).toContain('favorite_color is not a profile field')
+  expect((await call('request_profile_field', { key: 'work_authorization', reason: ' ' })).isError).toBe(true)
+  const { tools } = await client.listTools()
+  expect(tools.find((tool) => tool.name === 'request_profile_field')?.annotations?.readOnlyHint).toBe(true)
+})
+
 test('save_profile_facts, list_profile_facts, update_profile_fact and delete_profile_fact round-trip', async () => {
   enableCv()
   const saved = await data('save_profile_facts', { facts: [fact, inferredFact] })

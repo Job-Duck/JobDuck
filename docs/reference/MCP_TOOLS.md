@@ -19,6 +19,7 @@ Every tool checks its module's switch first and refuses, with the reason, when t
 | --- | --- | --- |
 | `get_profile` | Returns the profile, or the fields one skill needs, with the required fields still unset | Nothing |
 | `update_profile` | Writes validated fields | An unknown field; a value of the wrong type; a call from a skill other than setup that the user did not ask for |
+| `request_profile_field` | Asks the user to fill in one profile field: returns `{ key, label, reason }` so the dashboard can show that field, and writes nothing. Input: `{ key, reason }` | A key that is not a profile field; an empty reason |
 
 - **Example.** `get_profile` for the apply skill returns the eligibility fields and "unset: notice_period".
 - **Edge case.** An agent tries to store a guess. The tool cannot tell, so the rule is in the skills: write only what the user said or confirmed.
@@ -82,6 +83,8 @@ The submission fields say how an application was sent; each is optional, and nul
 | `save_profile_facts` | Saves proposed facts, each with its source in the profile | A fact with no source |
 | `update_profile_fact` | Edits a fact, or accepts or archives it on the user's word | An unknown fact |
 | `delete_profile_fact` | Removes a fact | An unknown fact |
+| `save_fact_drafts` | Saves draft facts for one role, for the user to review on Review Drafts (cv module). Opens a draft set when `set_id` is missing, with `source` `agent`, and returns `{ set_id, set }`. Input: `{ set_id?, role: { company, title, experience_index? }, target?, note?, mode?, drafts }`; `target` is `fill_gaps` (the default) or `expand:N`, N drafts in all; `mode` `append` (the default) adds after the set's drafts, `replace` swaps them all; each draft is a fact's content (`project`, `category`, `action`, `outcome`, `metrics`, `skills`, `tools`, `basis`, `confidence`, `rationale`) and optional `selected`, true unless set. `target` and `note` are kept from the set when `set_id` is given | A set that is unknown, closed, or for another role (company and title, ignoring case); a bad target; a set over 100 drafts; every draft when one is invalid |
+| `list_fact_drafts` | Lists draft sets newest first, each with its drafts in order (cv module). Input: optional `status` (`open`, `saved` or `discarded`) | Nothing |
 | `list_profile_skills` | Lists profile skills in their order, each with `id`, `name`, `key`, `category`, `source`, `status`, `level`, `market_share`, `target_title`, `evidence_fact_ids` and `revision_id`, the id of its current name, category and level. Input: optional `status` (`proposed`, `accepted` or `rejected`, one or an array) | Nothing |
 | `propose_skills` | Saves skills found in postings as proposed (cv module and `[cv] augment_skills`, on unless set to false) and returns `{ added, updated, skipped }`, each skipped one `{ name, key, reason, id }` with `reason` `accepted`, `rejected` or `duplicate`. Input: `{ target_title, skills: [{ name, category, market_share }] }`, `category` one of `Languages`, `ML & AI`, `Data`, `Cloud & Infra`, `Tools`, `Domain` or `Other`, `market_share` from 0 to 1. Names are deduplicated by key, so `Node.js`, `node js` and `NodeJS` are one skill; a key still proposed gets the new share and target title | An unknown category, a share outside 0 to 1, a name with no letter or digit; every skill when one is invalid |
 | `update_profile_skill` | Changes one skill (cv module). Input: `id` and any of `status`, `level` (`familiar`, `proficient`, `expert`, or null to clear), `category`, `name`. A new name, category or level adds a revision | An unknown skill; a name whose key another skill has |
@@ -91,6 +94,7 @@ The submission fields say how an application was sent; each is optional, and nul
 
 - **Example 1.** The cv skill draws only from accepted facts and the profile's history.
 - **Example 2.** A CV made of contact version 1, education version 2 and the fact revisions 3, 5 and 9, in that order, builds the same `ResumeJSON` every time `get_cv` reads it.
+- **Example 3.** The augment skill saves five drafts for Acme's Data Engineer role with `save_fact_drafts`. The user unticks one, rewords another and moves it first on Review Drafts, then saves: the four ticked drafts become accepted facts in that order, after the role's facts, and the set is closed.
 - **Edge case 1.** A fact is edited after a CV used it. The edit adds a revision; the CV keeps the old one, so `get_cv` still shows the old wording, and the next CV uses the new one.
 - **Edge case 2.** The user rejects a skill, or renames it, after a CV used it. The CV keeps the revision it was saved with, so its Skills section does not change; a rejected skill can go on no new CV.
 

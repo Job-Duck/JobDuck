@@ -51,6 +51,12 @@ flowchart LR
 - **Example 2.** `jobduck profile export` writes the whole profile as one JSON file for backup or editing by hand; `jobduck profile import` validates it and loads it back.
 - **Edge case 1.** A field with no safe default is unset until the user answers. A report of unset required fields is part of every profile read, so a skill can tell the user what is missing.
 - **Edge case 2.** An older workspace has a `profile.md`. It is imported once, kept beside the store as a backup copy, and never read again.
+- **Edge case 3.** New facts an agent writes for one role are drafts first, never facts. They wait in a draft set until the user reviews them, in the two tables below.
+
+| Table | Holds | Changes |
+| --- | --- | --- |
+| `fact_draft_sets` | One row per augment run for one role: `company`, `title`, `experience_index`, `target` (`fill_gaps` or `expand:N`), `note`, `status` (`open`, `saved` or `discarded`), `source` (`dashboard` or `agent`), `created_at` and `closed_at` | Open until the user saves or discards it; a closed set refuses every edit |
+| `fact_drafts` | The set's drafts in `sort_order`, each a fact's content and `selected`, deleted with their set | Edited, reordered, ticked or deleted while the set is open. Saving turns the ticked drafts into accepted facts in draft order, after the role's facts, and closes the set as `saved`, in one transaction |
 
 ## 3. A posting is its URL when it has one, and an application is the user's relation to it
 
