@@ -26,6 +26,8 @@ Open with the warmest true tie the contact holds, in the `list_contacts` warmth 
 | `recent_post` | Names their post and the one point in it that ties to the role |
 | None (cold) | Names something from their profile tied to the role |
 
+When a contact holds several ties, the opening sentence names the warmest in that order (known, then mutual, then alumni, then recent post). With a mutual and an alumni tie, it names the mutual ("We're both connected to <mutual>"); the alumni tie may follow in a later sentence. This holds in a short connection note too. Whether the user knows the mutual decides only whether to offer an intro through them (below), never whether to name the mutual in the opening: a mutual the user does not know still opens a direct draft.
+
 Say only what the tie's evidence shows. A mutual connection is someone you both know on LinkedIn, not a friend who recommended the user; a shared school is not a shared class; a post the person wrote is not one the user commented on. Never invent a tie, overstate one, or imply the mutual asked the user to write.
 
 ## Asking the mutual first

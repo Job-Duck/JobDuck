@@ -634,6 +634,40 @@ test('network finds people only in the user\'s signed-in session and drafts one 
   expect(never).toContain('Send the same text to two people, or one template to many')
 })
 
+test('network records only a profile_url it opened, never one built from a name or a URL pattern', () => {
+  const text = read('network')
+  const find = text.split('\n').find((line) => line.startsWith('3. **Find the people**'))!
+  expect(find).toContain("`profile_url` is only an address you opened in the host's browser tool, copied from the address bar or a link you followed")
+  expect(find).toContain('never build it from a name or a URL pattern, and leave `profile_url` out when you have not opened that profile')
+  const draft = text.split('\n').find((line) => line.startsWith('4. **Draft one intro per picked person**'))!
+  expect(draft).toContain("recording the mutual from their own profile, opened in the host's browser tool")
+  expect(draft).toContain('`profile_url` copied from that page (never built from their name)')
+  const never = text.slice(text.indexOf('## Never'))
+  expect(never).toContain("Build a `profile_url` from a name or a URL pattern: record only an address you opened in the host's browser tool, and leave `profile_url` out when you have not opened the profile")
+  const finding = reference('network', 'finding-people.md')
+  expect(finding).toContain('never built from a name or a URL pattern; leave it out when you have not opened the profile')
+})
+
+test('network opens each intro with the warmest tie, a mutual before an alumni tie, whether or not the user knows the mutual', () => {
+  const text = read('network')
+  const draft = text.split('\n').find((line) => line.startsWith('4. **Draft one intro per picked person**'))!
+  for (const phrase of [
+    'the opening sentence names the warmest in warmth order (known, then mutual, then alumni, then recent post)',
+    'with a mutual and an alumni tie it names the mutual',
+    'This holds in a short connection note too',
+    'Whether the user knows the mutual decides only whether to offer an intro through them, never whether to name the mutual in the opening',
+  ]) expect(draft).toContain(phrase)
+  const never = text.slice(text.indexOf('## Never'))
+  expect(never).toContain('Open a draft with an alumni or recent-post tie when the contact also holds a mutual or known tie, in a message or a connection note, whether or not the user knows the mutual')
+  const drafting = reference('network', 'drafting-intros.md')
+  for (const phrase of [
+    'the opening sentence names the warmest in that order (known, then mutual, then alumni, then recent post)',
+    'With a mutual and an alumni tie, it names the mutual',
+    'This holds in a short connection note too',
+    'never whether to name the mutual in the opening: a mutual the user does not know still opens a direct draft',
+  ]) expect(drafting).toContain(phrase)
+})
+
 test('network sends one message at a time only on the OK for that exact text, logs sent with the channel and stops at the cap', () => {
   const text = read('network')
   expect(text).toContain("**Always ask first**, each time, never batched or remembered from an earlier OK: sending any message")

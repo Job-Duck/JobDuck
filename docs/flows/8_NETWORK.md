@@ -47,6 +47,7 @@ The list is ranked warmest first and, within the same warmth, by who decides on 
 - **Example.** For an Acme application the agent records the manager of the team (2nd degree, a mutual named on the page), the recruiter named on the posting (same school as the user) and a co-founder (cold), each with one line on why, and the user picks two.
 - **Edge case.** The page shows "3 mutual connections" with no names. The tie is recorded with that evidence and no name, and no intro names a mutual.
 - **Edge case.** The user asks for the engineers on the team. The agent records everyone the people search or the company page shows on that team, cold ones included; the ranking puts the cold ones last and drops no one.
+- **Edge case.** A mutual is named on a page but their own profile was never opened. The agent leaves their profile address out rather than build one from their name: a profile address is only ever one the agent opened.
 - **Edge case.** The user is not signed in to X. The agent says so and works from LinkedIn and the company's site only.
 
 ## 3. One intro per person, opening with the warmest true tie
@@ -58,6 +59,7 @@ The list is ranked warmest first and, within the same warmth, by who decides on 
 - **Edge case.** A direct draft to the manager was already logged when the user picks the mutual route. The agent logs a note on the manager saying the direct draft is superseded and not to be sent, and no send mode sends to a contact whose latest note says so.
 - **Edge case.** The mutual is a 1st-degree connection with no message history. The user does not know them, so the agent offers no intro through them and drafts to the person directly, opening with the mutual tie.
 - **Edge case.** The mutual is recorded as a contact. Their own profile and its ties go on that contact; being the mutual is why they matter, never a mutual tie on them.
+- **Edge case.** The person holds a mutual tie and a shared school, and the user does not know the mutual. The intro, a connection note included, still opens with the mutual ("We're both connected to Tomas Weber"); the school may follow. Knowing the mutual decides only whether to offer an intro through them.
 - **Edge case.** Two drafts read alike. One is rewritten before either is shown.
 
 ## 4. Each send follows the send mode and every limit

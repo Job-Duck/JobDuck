@@ -54,14 +54,14 @@ For each person, `record_contact` with:
 
 - `name`, `company`, `role` and `title` as their profile shows them;
 - `application_id` when the search was for an application;
-- `profile_url` for LinkedIn or X, `email` only when published;
+- `profile_url` for LinkedIn or X, only as an address you opened in the host's browser tool (copied from the address bar or a link you followed), never built from a name or a URL pattern; leave it out when you have not opened the profile. `email` only when published;
 - `channel`: `linkedin` by default, `x` when that is where they are reachable, `email` only with a published address;
 - `relevance`: one sentence on why this person matters, such as "Recruiter named on the Acme posting";
 - `degree`, `department`, `team` and `ties` as the warmth signals above found them.
 
 ### Recording the mutual
 
-When step 4's mutual check finds a known mutual, or the user asks a mutual for an intro, record the mutual as their own contact: open the mutual's own profile in the user's session, set `profile_url` to it, and read their degree and ties from that page as above. For a 1st-degree mutual with a message history of a real conversation, that is a `known` tie with the history as evidence. Being someone's mutual is the reason they matter, so it goes in `relevance` ("Mutual connection who can introduce the user to <name>"), never as a `mutual` tie on them: a `mutual` tie belongs only on the 2nd-degree person whose page names them.
+When step 4's mutual check finds a known mutual, or the user asks a mutual for an intro, record the mutual as their own contact: open the mutual's own profile in the user's session, set `profile_url` to the address you opened (never one built from their name), and read their degree and ties from that page as above. For a 1st-degree mutual with a message history of a real conversation, that is a `known` tie with the history as evidence. Being someone's mutual is the reason they matter, so it goes in `relevance` ("Mutual connection who can introduce the user to <name>"), never as a `mutual` tie on them: a `mutual` tie belongs only on the 2nd-degree person whose page names them.
 
 When `record_contact` returns `created: false`, the person is already recorded: keep that contact, do not record them again. When you read new ties for them, `update_contact` with the full `ties` list (it replaces the old one).
 
