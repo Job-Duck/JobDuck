@@ -1,15 +1,15 @@
-import {
-  type Entry, type FactPart, type ResolvedPart, type ResumeHeader, type ResumeJSON, type Section, type SkillPart, type SkillText, factBullet,
-} from '../../../src/engine/cv/resume'
+import type { BulletSource, Entry, ResolvedPart, ResumeHeader, ResumeJSON, Section } from '../../../src/engine/cv/resume'
+import type { StorageLike } from './board-density'
 import { hashFor } from './routing'
-import { SKILL_LEVEL_LABELS } from './skills'
 
 export type { BulletSource, ResumeJSON, Section } from '../../../src/engine/cv/resume'
 
 export type CvKind = 'original' | 'tailored' | 'backfilled' | 'current' | 'uploaded'
 
+export const CURRENT_CV_ID = 'current'
+
 export interface CvSummary {
-  id: number
+  id: number | string
   kind: CvKind
   label: string | null
   posting_id: number | null
@@ -17,6 +17,7 @@ export interface CvSummary {
   file_path: string | null
   created_at: string
   part_count?: number
+  sha256?: string
 }
 
 interface StoredPartRefs {
@@ -44,18 +45,8 @@ export interface CvDetail {
   file: CvFileView | null
 }
 
-export interface BulletUsed {
-  revisionId: number
-  source: string
-  text: string
-}
-
-export interface SkillUsed extends SkillText {
-  revisionId: number
-}
-
 const KIND_LABELS: Record<CvKind, string> = {
-  original: 'Original', tailored: 'Tailored', backfilled: 'Backfilled', current: 'Current', uploaded: 'Uploaded',
+  original: 'Original', tailored: 'Tailored', backfilled: 'Backfilled', current: 'Live', uploaded: 'Uploaded',
 }
 
 const SECTION_TITLES: Record<string, string> = {
@@ -79,7 +70,8 @@ const SECTION_TITLES: Record<string, string> = {
 
 export const cvKindLabel = (kind: CvKind) => KIND_LABELS[kind] ?? kind
 
-export const cvTitle = (cv: Pick<CvSummary, 'id' | 'label'>) => cv.label?.trim() || `CV ${cv.id}`
+export const cvTitle = (cv: Pick<CvSummary, 'id' | 'label'>) =>
+  cv.id === CURRENT_CV_ID ? 'Current Profile' : cv.label?.trim() || `CV ${cv.id}`
 
 export const sectionTitle = (type: string) =>
   SECTION_TITLES[type] ?? type.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
@@ -94,28 +86,81 @@ export function contactLine({ contact }: ResumeHeader): string {
 
 export const PROFILE_FACTS_HREF = hashFor({ view: 'profile', section: 'facts' })
 
-/** An experience entry no accepted fact gave a bullet: the screen says so, the printed CV shows its title and dates only. */
+/** An experience entry with no bullet at all, from a fact or the profile: the screen says so, the printed CV shows its title and dates only. */
 export const lacksBullets = (section: Pick<Section, 'type'>, entry: Pick<Entry, 'bullets'>) =>
   section.type === 'experience' && entry.bullets.length === 0
 
+/** The source of an entry's bullet, aligned by index; null when the CV recorded none for it. */
+export const bulletSourceAt = (entry: Pick<Entry, 'bullet_sources'>, index: number): BulletSource | null =>
+  entry.bullet_sources?.[index] ?? null
+
 export const printTitle = (resume: ResumeJSON) => (resume.header.name.trim() ? `${resume.header.name.trim()} - Resume` : 'Resume')
 
-const isFactPart = (part: CvPartView): part is CvPartView & FactPart => 'fact' in part
-const isSkillPart = (part: CvPartView): part is CvPartView & SkillPart => 'skill' in part
+/** Where an uploaded resume's original file is served, inline and same origin. */
+export const uploadedCvUrl = (sha256: string) => `/api/cvs/uploaded/${sha256}`
 
-/** The fact revisions a CV used, in CV order, each with the bullet it became. */
-export function bulletsUsed(parts: CvPartView[]): BulletUsed[] {
-  return parts.filter(isFactPart).map((part) => ({
-    revisionId: part.fact_revision_id,
-    source: [part.fact.company ?? 'No company', part.fact.project].filter(Boolean).join(' · '),
-    text: factBullet(part.fact),
-  }))
+export const isPdfFile = (path: string | null) => path !== null && /\.pdf$/i.test(path)
+
+export type Paper = 'letter' | 'a4'
+
+const CSS_PX_PER_INCH = 96
+const MM_PER_INCH = 25.4
+const inches = (length: number) => length * CSS_PX_PER_INCH
+const millimetres = (length: number) => (length / MM_PER_INCH) * CSS_PX_PER_INCH
+
+const LETTER_INCHES = { width: 8.5, height: 11 } as const
+const A4_MM = { width: 210, height: 297 } as const
+const MARGIN_INCHES = { y: 0.5, x: 0.6 } as const
+
+export const PAPERS: Readonly<Record<Paper, { label: string; widthPx: number; heightPx: number }>> = {
+  letter: { label: 'Letter', widthPx: inches(LETTER_INCHES.width), heightPx: inches(LETTER_INCHES.height) },
+  a4: { label: 'A4', widthPx: millimetres(A4_MM.width), heightPx: millimetres(A4_MM.height) },
 }
 
-/** The skill revisions a CV used, in CV order. */
-export function skillsUsed(parts: CvPartView[]): SkillUsed[] {
-  return parts.filter(isSkillPart).map((part) => ({ revisionId: part.skill_revision_id, ...part.skill }))
+export const PAPER_KEY = 'cv-paper'
+const DEFAULT_PAPER: Paper = 'letter'
+export const isPaper = (value: unknown): value is Paper => value === 'letter' || value === 'a4'
+
+const browserStorage = (storage?: StorageLike): StorageLike | undefined =>
+  storage ?? (globalThis as { localStorage?: StorageLike }).localStorage
+
+export function readPaper(storage?: StorageLike): Paper {
+  try {
+    const stored = browserStorage(storage)?.getItem(PAPER_KEY)
+    return isPaper(stored) ? stored : DEFAULT_PAPER
+  } catch {
+    return DEFAULT_PAPER
+  }
 }
 
-export const skillUsedSource = (skill: Pick<SkillUsed, 'category' | 'level'>) =>
-  [skill.category, skill.level ? SKILL_LEVEL_LABELS[skill.level] : null].filter(Boolean).join(' · ')
+export function savePaper(paper: Paper, storage?: StorageLike): void {
+  try {
+    browserStorage(storage)?.setItem(PAPER_KEY, paper)
+  } catch {
+    return
+  }
+}
+
+/** The sheet's inner margins, which print as the page margins: 0.5in top and bottom, 0.6in left and right. */
+export const PAGE_MARGIN_PX = { y: inches(MARGIN_INCHES.y), x: inches(MARGIN_INCHES.x) } as const
+
+/** Sub-pixel rounding must not add a page to content that fills its pages exactly. */
+const PAGE_ROUNDING_PX = 1
+
+const contentHeightPerPage = (paper: Paper) => PAPERS[paper].heightPx - 2 * PAGE_MARGIN_PX.y
+
+/** How many pages content of this height (CSS px, margins excluded) fills when every page keeps its margins; at least one. */
+export const pageCount = (contentHeightPx: number, paper: Paper) =>
+  Math.max(1, Math.ceil((contentHeightPx - PAGE_ROUNDING_PX) / contentHeightPerPage(paper)))
+
+/** Where each page ends on the unbroken screen sheet (CSS px from its top), one offset per page after the first. */
+export const pageBreakOffsets = (pages: number, paper: Paper) =>
+  Array.from({ length: Math.max(0, pages - 1) }, (_, index) => PAGE_MARGIN_PX.y + (index + 1) * contentHeightPerPage(paper))
+
+const DEFAULT_PAGE_LIMIT = 2
+
+/** `[cv] page_limit` from GET /api/permissions, the default when it is unset or not a positive whole number. */
+export function pageLimitOf(permissions: unknown): number {
+  const limit = (permissions as { cv?: { page_limit?: unknown } } | null)?.cv?.page_limit
+  return typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? limit : DEFAULT_PAGE_LIMIT
+}

@@ -106,6 +106,7 @@ function sendInlineFile(res: ServerResponse, file: InlineFile): void {
   }
   res.writeHead(HTTP_OK, {
     ...SECURITY_HEADERS,
+    'X-Frame-Options': 'SAMEORIGIN',
     'Content-Type': file.type,
     'Content-Disposition': `inline; filename="${file.name}"`,
     'Content-Length': body.byteLength,

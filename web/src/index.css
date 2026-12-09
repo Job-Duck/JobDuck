@@ -8,24 +8,62 @@
 @source not "./components/ui/radio-group.tsx";
 
 .cv-print-root {
-  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@page {
+  size: letter;
+  margin: 0;
+}
+
+@page cv-letter {
+  size: letter;
+  margin: 0;
+}
+
+@page cv-a4 {
+  size: A4;
+  margin: 0;
+}
+
+.cv-print-root[data-paper="letter"] {
+  page: cv-letter;
+}
+
+.cv-print-root[data-paper="a4"] {
+  page: cv-a4;
 }
 
 @media print {
-  @page {
-    size: letter;
-    margin: 0.5in 0.6in;
-  }
-
   body:has(> .cv-print-root) > :not(.cv-print-root) {
     display: none !important;
   }
 
+  html:has(> body > .cv-print-root),
   body:has(> .cv-print-root) {
+    margin: 0;
+    padding: 0;
     background: #fff;
   }
 
   .cv-print-root {
-    display: block;
+    position: static;
+    visibility: visible;
+  }
+
+  .cv-print-root .cv-sheet {
+    min-height: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .cv-print-root .cv-sheet-content {
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
 }

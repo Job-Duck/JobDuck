@@ -21,8 +21,8 @@ import { writeProfileFields } from '../src/engine/db/profile-store'
 import { cvView } from '../src/engine/cv/view'
 import { importsPath, markImported, sha256File } from '../src/engine/onboarding/ledger'
 import {
-  type CvPartView, PROFILE_FACTS_HREF, bulletsUsed, contactLine, cvTitle, fileName, lacksBullets, printTitle, sectionTitle, skillsUsed,
-  skillUsedSource,
+  PAPERS, PAPER_KEY, PROFILE_FACTS_HREF, bulletSourceAt, contactLine, cvKindLabel, cvTitle, fileName, isPdfFile, lacksBullets, pageBreakOffsets,
+  pageCount, pageLimitOf, printTitle, readPaper, savePaper, sectionTitle, uploadedCvUrl,
 } from '../web/src/lib/cvs'
 import { submissionRows } from '../web/src/lib/submission'
 import { VIEWS, routeFromHash } from '../web/src/lib/routing'
@@ -293,6 +293,9 @@ test('uploaded resumes still in inbox/ are listed as uploaded and served inline 
     expect(pdf.status).toBe(200)
     expect(pdf.headers.get('content-type')).toBe('application/pdf')
     expect(pdf.headers.get('content-disposition')).toBe('inline; filename="resume.pdf"')
+    expect(pdf.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+    expect(pdf.headers.get('content-security-policy')).toBe("default-src 'self'")
+    expect((await fetch(`${workspaceDash.url}/api/cvs`)).headers.get('x-frame-options')).toBe('DENY')
     expect(await pdf.text()).toBe('%PDF-1.4 placeholder')
     const md = await fetch(`${workspaceDash.url}/api/cvs/uploaded/${sha('notes.md')}`)
     expect(md.headers.get('content-type')).toContain('text/markdown')
@@ -325,46 +328,94 @@ test('an unreadable import ledger leaves the CV list without uploaded entries an
   expect(logged.join('')).toContain('uploaded CVs unavailable')
 })
 
-test('the CV renderer helpers name sections, the contact line and the bullets used in CV order', () => {
+test('the CV renderer helpers name sections, the contact line, the Current Profile and uploaded CVs', () => {
   expect(sectionTitle('experience')).toBe('Professional Experience')
   expect(sectionTitle('open_source')).toBe('Open Source')
   expect(contactLine({ name: 'N', title: '', summary: '', contact: { email: 'you@example.com', phone: null, city: 'Springfield', website: '' } }))
     .toBe('you@example.com | Springfield')
   expect(cvTitle({ id: 7, label: null })).toBe('CV 7')
   expect(cvTitle({ id: 7, label: 'Acme AI Engineer' })).toBe('Acme AI Engineer')
+  expect(cvTitle({ id: 'current', label: 'Current profile' })).toBe('Current Profile')
+  expect(cvKindLabel('current')).toBe('Live')
+  expect(cvKindLabel('uploaded')).toBe('Uploaded')
   expect(fileName('cv/original/resume.pdf')).toBe('resume.pdf')
+  expect(uploadedCvUrl('a'.repeat(64))).toBe(`/api/cvs/uploaded/${'a'.repeat(64)}`)
+  expect([isPdfFile('inbox/resume.PDF'), isPdfFile('inbox/notes.md'), isPdfFile(null)]).toEqual([true, false, false])
   expect(printTitle({ schema_version: '1.0', header: { name: '<your name>', title: '', summary: '', contact: { email: '' } }, sections: [] }))
     .toBe('<your name> - Resume')
-  const fact = (company: string | null, project: string, action: string) =>
-    ({ fact_id: 1, revision: 1, company, role: null, project, action, outcome: null, metrics: null })
-  const refs = { block_version: null, fact_revision_id: null, skill_revision_id: null }
-  const parts: CvPartView[] = [
-    { ...refs, position: 1, block: 'summary', block_version: 1, version: 1, content: { summary: 'Builds data platforms.' } },
-    { ...refs, position: 2, block: 'experience', fact_revision_id: 9, fact: fact('Acme', 'Pipelines', 'Built pipelines') },
-    { ...refs, position: 3, block: 'experience', fact_revision_id: 3, fact: fact(null, 'Side', 'Wrote a tool') },
-    { ...refs, position: 4, block: 'skills', skill_revision_id: 5, skill: { name: 'PyTorch', category: 'ML & AI', level: 'expert' } },
-    { ...refs, position: 5, block: 'skills', skill_revision_id: 2, skill: { name: 'SQL', category: 'Other', level: null } },
-  ]
-  expect(bulletsUsed(parts)).toEqual([
-    { revisionId: 9, source: 'Acme · Pipelines', text: 'Built pipelines.' },
-    { revisionId: 3, source: 'No company · Side', text: 'Wrote a tool.' },
-  ])
-  const skills = skillsUsed(parts)
-  expect(skills).toEqual([
-    { revisionId: 5, name: 'PyTorch', category: 'ML & AI', level: 'expert' },
-    { revisionId: 2, name: 'SQL', category: 'Other', level: null },
-  ])
-  expect(skills.map(skillUsedSource)).toEqual(['ML & AI · Expert', 'Other'])
 })
 
-test('GET /api/cvs/:id returns skill parts the CV view lists as Skills Used and shows in its Skills section', async () => {
+test('the CV sheet is Letter or A4 at real size, remembers the paper, and counts pages with their margins', () => {
+  expect(PAPERS.letter).toMatchObject({ label: 'Letter', widthPx: 816, heightPx: 1056 })
+  expect(PAPERS.a4.widthPx).toBeCloseTo(793.7, 1)
+  expect(PAPERS.a4.heightPx).toBeCloseTo(1122.5, 1)
+  const stored = new Map<string, string>()
+  const storage = { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value) }
+  expect(readPaper(storage)).toBe('letter')
+  savePaper('a4', storage)
+  expect(stored.get(PAPER_KEY)).toBe('a4')
+  expect(readPaper(storage)).toBe('a4')
+  stored.set(PAPER_KEY, 'legal')
+  expect(readPaper(storage)).toBe('letter')
+  const broken = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } }
+  expect(readPaper(broken)).toBe('letter')
+  expect(() => savePaper('a4', broken)).not.toThrow()
+
+  const letterContent = 1056 - 96
+  expect(pageCount(0, 'letter')).toBe(1)
+  expect(pageCount(96 + letterContent, 'letter')).toBe(2)
+  expect(pageCount(letterContent, 'letter')).toBe(1)
+  expect(pageCount(letterContent + 0.5, 'letter')).toBe(1)
+  expect(pageCount(letterContent + 2, 'letter')).toBe(2)
+  expect(pageCount(3 * letterContent, 'letter')).toBe(3)
+  expect(pageCount(letterContent + 2, 'a4')).toBe(1)
+  expect(pageBreakOffsets(1, 'letter')).toEqual([])
+  expect(pageBreakOffsets(3, 'letter')).toEqual([48 + letterContent, 48 + 2 * letterContent])
+})
+
+test('the print warning reads [cv] page_limit from the settings, falling back to the default', () => {
+  expect(pageLimitOf({ cv: { page_limit: 1 } })).toBe(1)
+  expect(pageLimitOf({ cv: { page_limit: 3 } })).toBe(3)
+  for (const permissions of [{}, null, { cv: {} }, { cv: { page_limit: 'two' } }, { cv: { page_limit: 0 } }, { cv: { page_limit: 1.5 } }]) {
+    expect(pageLimitOf(permissions)).toBe(2)
+  }
+  const web = join(import.meta.dir, '..', 'web', 'src', 'components', 'resume')
+  const printer = readFileSync(join(web, 'print-cv-button.tsx'), 'utf8')
+  expect(printer).toContain("fetchJSON<PermissionsView>('/api/permissions')")
+  expect(printer).toContain('count > limit')
+  expect(printer).toContain('Print Anyway')
+})
+
+test('each bullet\'s source is a quiet marker with a popover that never prints, and the Bullets Used column is gone', () => {
+  const entry = {
+    title: 'Data Engineer', organization: 'Acme', dates: '2021 – Present', bullets: ['Built pipelines.', 'Profile bullet.', 'Old bullet.'],
+    bullet_sources: [{ kind: 'fact' as const, fact_id: 4, revision: 2, project: 'Pipelines' }, { kind: 'profile' as const }],
+  }
+  expect(bulletSourceAt(entry, 0)).toEqual({ kind: 'fact', fact_id: 4, revision: 2, project: 'Pipelines' })
+  expect(bulletSourceAt(entry, 1)).toEqual({ kind: 'profile' })
+  expect(bulletSourceAt(entry, 2)).toBeNull()
+  expect(bulletSourceAt({}, 0)).toBeNull()
+  const web = join(import.meta.dir, '..', 'web', 'src')
+  expect(existsSync(join(web, 'components', 'resume', 'bullets-used.tsx'))).toBe(false)
+  const marker = readFileSync(join(web, 'components', 'resume', 'bullet-source-marker.tsx'), 'utf8')
+  expect(marker).toContain('print:hidden')
+  expect(marker).toContain('href={PROFILE_FACTS_HREF}')
+  expect(marker).toContain('Revision {source.revision}')
+  expect(marker).toContain('From Your Profile')
+  expect(readFileSync(join(web, 'components', 'resume', 'entry-section.tsx'), 'utf8')).toContain('<BulletSourceMarker source={source} />')
+  for (const view of [join(web, 'views', 'cvs', 'cvs-view.tsx'), join(web, 'views', 'applications', 'cv-section.tsx')]) {
+    expect(readFileSync(view, 'utf8')).not.toContain('BulletsUsed')
+  }
+})
+
+test('GET /api/cvs/:id returns skill parts the CV shows in its Skills section', async () => {
   const [pytorch] = proposeSkills(db, { target_title: 'Staff ML Engineer', skills: [{ name: 'PyTorch', category: 'ML & AI', market_share: 0.6 }] }).added
   const accepted = updateSkill(db, pytorch!.id, { status: 'accepted', level: 'proficient' })
   const { cv } = createCv(db, { kind: 'tailored', parts: [{ skill_revision_id: accepted.revision_id }] })
   const { body } = await get(`/api/cvs/${cv.id}`)
-  expect(skillsUsed(body.parts as CvPartView[])).toEqual([
-    { revisionId: accepted.revision_id, name: 'PyTorch', category: 'ML & AI', level: 'proficient' },
-  ])
+  expect(body.parts).toEqual([expect.objectContaining({
+    skill_revision_id: accepted.revision_id, skill: { name: 'PyTorch', category: 'ML & AI', level: 'proficient' },
+  })])
   expect(body.resume.sections).toEqual([{ type: 'skills', category: 'Skills', groups: [{ label: 'ML & AI', items: 'PyTorch' }] }])
 })
 
@@ -373,6 +424,8 @@ test('an experience entry with no bullets shows No Bullets Yet on screen, linked
   expect(lacksBullets({ type: 'experience' }, entry([]))).toBe(true)
   expect(lacksBullets({ type: 'experience' }, entry(['Built pipelines.']))).toBe(false)
   expect(lacksBullets({ type: 'projects' }, entry([]))).toBe(false)
+  const profileOnly = { ...entry(['Profile bullet.']), bullet_sources: [{ kind: 'profile' as const }] }
+  expect(lacksBullets({ type: 'experience' }, profileOnly)).toBe(false)
   expect(routeFromHash(PROFILE_FACTS_HREF)).toEqual({ view: 'profile', section: 'facts' })
   const renderer = readFileSync(join(import.meta.dir, '..', 'web', 'src', 'components', 'resume', 'entry-section.tsx'), 'utf8')
   const hint = renderer.slice(renderer.indexOf('lacksBullets(section, entry)'), renderer.indexOf('</p>', renderer.indexOf('No Bullets Yet')))
@@ -402,11 +455,19 @@ test('the CVs page is a sidebar view, and printing uses the print stylesheet, ne
   expect(readFileSync(join(web, 'components', 'layout', 'app-shell.tsx'), 'utf8')).toMatch(/view: 'cvs', label: 'CVs'/)
   const printer = readFileSync(join(web, 'components', 'resume', 'print-cv-button.tsx'), 'utf8')
   expect(printer).toContain('window.print()')
+  expect(printer).toContain('<div className={PRINT_ROOT_CLASS} data-paper={paper}><CvSheet')
   expect(printer).not.toMatch(/react-to-print|<style|<iframe/)
-  const css = await (await fetch(`${dash.url}/style.css`)).text()
-  expect(css).toContain('@page{size:letter')
-  expect(css).toContain('.cv-print-root{display:none}')
-  expect(css).toMatch(/:has\(>\s*\.cv-print-root\)>:not\(\.cv-print-root\)\{display:none!important\}/)
+  const css = (await (await fetch(`${dash.url}/style.css`)).text()).replace(/\s+/g, '')
+  expect(css).toContain('@page{size:letter;margin:0}')
+  expect(css).toMatch(/@pagecv-letter\{size:letter;margin:0\}/)
+  expect(css).toMatch(/@pagecv-a4\{size:A4;margin:0\}/i)
+  expect(css).toContain('.cv-print-root[data-paper=letter]{page:cv-letter}')
+  expect(css).toContain('.cv-print-root[data-paper=a4]{page:cv-a4}')
+  expect(css).toMatch(/:has\(>\.cv-print-root\)>:not\(\.cv-print-root\)\{display:none!important\}/)
+  expect(css).toMatch(/box-decoration-break:clone/)
+  expect(css).toMatch(/print-color-adjust:exact/)
+  expect(css).toMatch(/break-inside:avoid/)
+  expect(css).toMatch(/break-after:avoid/)
 })
 
 test('GET /api/postings pages past 500 with a total and rejects out-of-range limit and offset with 400', async () => {

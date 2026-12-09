@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { EyeIcon, FileTextIcon } from 'lucide-react'
 import { LoadError } from '@/components/load-states'
-import { BulletsUsed } from '@/components/resume/bullets-used'
+import { CvSheet } from '@/components/resume/cv-sheet'
+import { PaperSelect, usePaper } from '@/components/resume/paper-select'
 import { PrintCvButton } from '@/components/resume/print-cv-button'
-import { ResumeDocument } from '@/components/resume/resume-document'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -14,6 +14,7 @@ import { cvKindLabel, cvTitle, fileName } from '@/lib/cvs'
 export function CvSection({ cvId }: { cvId: number }) {
   const { cv, error, retry } = useCv(cvId)
   const [viewing, setViewing] = useState(false)
+  const [paper, setPaper] = usePaper()
 
   return (
     <section className="space-y-3" aria-labelledby="f-cv">
@@ -32,7 +33,7 @@ export function CvSection({ cvId }: { cvId: number }) {
                 <EyeIcon data-icon="inline-start" />
                 View
               </Button>
-              <PrintCvButton resume={cv.resume} />
+              <PrintCvButton resume={cv.resume} paper={paper} />
             </div>
           </div>
           {cv.file && (
@@ -43,17 +44,17 @@ export function CvSection({ cvId }: { cvId: number }) {
               {cv.file.exists && !cv.file.unchanged && <span>(Changed Since Upload)</span>}
             </p>
           )}
-          <BulletsUsed parts={cv.parts} />
           <Dialog open={viewing} onOpenChange={setViewing}>
             <DialogContent className="max-h-[90svh] overflow-y-auto bg-muted sm:max-w-4xl">
               <DialogHeader>
                 <DialogTitle>{cvTitle(cv.cv)}</DialogTitle>
                 <DialogDescription>The CV exactly as it was saved for this application.</DialogDescription>
               </DialogHeader>
-              <div className="flex justify-end">
-                <PrintCvButton resume={cv.resume} />
+              <div className="flex justify-end gap-2">
+                <PaperSelect paper={paper} onChange={setPaper} />
+                <PrintCvButton resume={cv.resume} paper={paper} />
               </div>
-              <ResumeDocument resume={cv.resume} />
+              <CvSheet resume={cv.resume} paper={paper} fit />
             </DialogContent>
           </Dialog>
         </>
