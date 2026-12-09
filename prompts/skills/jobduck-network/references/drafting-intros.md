@@ -72,7 +72,7 @@ When a mutual is known, ask before drafting to the person: "You and <name> share
 
 ## Logging
 
-Log each draft with `log_contact_event`: `kind: "drafted"`, the `channel`, and the full draft as `body`. Show it in chat with the person's name and the channel. A rewrite is a new draft: log it again before asking for the OK. In `send_mode` `full_auto` the logged draft is what step 5 sends, so log the final text.
+Log each draft with `log_contact_event`: `kind: "drafted"`, the `channel`, and the full draft as `body`. Show it in chat with the person's name and the channel. The `drafted` body is exactly the text shown in chat, character for character: write the text once, then both log it and show it; never retype it. A rewrite is a new draft: log it again before asking for the OK. In `send_mode` `full_auto` the logged draft is what step 5 sends, so log the final text.
 
 ## Examples
 

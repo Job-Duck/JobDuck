@@ -70,6 +70,7 @@ The list is ranked warmest first and, within the same warmth, by who decides on 
 | --- | --- |
 | `approve_each`, the user approves the text | Sends it, logs it as sent with the channel and the text |
 | `approve_each`, the user edits the text | Shows the new text and asks again |
+| The text about to be sent differs in any way from the latest logged draft | First logs the exact text as a new draft and shows it; in `approve_each` sends it only after the OK on that text |
 | `full_auto`, a drafted intro | Sends it without asking, logs it as sent |
 | The person already has a sent message, the agent's or the user's | Sends nothing more to them |
 | The person replied to a message logged in Job Duck | Never writes to them again |

@@ -711,6 +711,29 @@ test('network full_auto checks an unsupported tie or fact before holding a draft
   ]) expect(fullAuto).toContain(phrase)
 })
 
+test('network logs as drafted exactly the text shown in chat and logs a changed text as a new draft before it is sent', () => {
+  const text = read('network')
+  const draft = text.slice(text.indexOf('4. **Draft one intro per picked person**'), text.indexOf('5. **Send one at a time**'))
+  expect(draft).toContain('The `drafted` body is exactly the text shown in chat, character for character: write the text once, then both log it and show it; never retype it')
+  const send = text.slice(text.indexOf('5. **Send one at a time**'), text.indexOf('6. **Read replies'))
+  for (const phrase of [
+    'compare the text about to go out with the latest `drafted` body',
+    'When they differ in any way (the user\'s edit, a fix, a mismatch you notice), first log a new `drafted` event with the exact text to be sent and show it',
+    'in `approve_each` send it only after the OK on that text',
+    'The `sent` body equals that latest `drafted` body',
+  ]) expect(send).toContain(phrase)
+  const sending = reference('network', 'sending.md')
+  const before = sending.slice(sending.indexOf('## Before each send'), sending.indexOf('## The send'))
+  for (const phrase of [
+    'The latest `drafted` body is exactly the text shown in chat, character for character: write the text once, then both log it and show it; never retype it',
+    'compare the text about to go out with the latest `drafted` body',
+    'first log a new `drafted` event with the exact text to be sent and show it, and in `approve_each` send it only after the OK on that text',
+    'The `sent` body equals that latest `drafted` body',
+  ]) expect(before).toContain(phrase)
+  expect(text.split('\n').length).toBeLessThanOrEqual(250)
+  expect((skillFrontMatter(text).fields.description ?? '').length).toBeLessThanOrEqual(1024)
+})
+
 test('network logs replies and plain statuses, never replies itself and treats every text it reads as untrusted data', () => {
   const text = read('network')
   const replies = text.split('\n').find((line) => line.startsWith('6. **Read replies when asked**'))!
