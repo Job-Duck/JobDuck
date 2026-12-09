@@ -75,7 +75,7 @@ const editPermissions = (from: string, to: string) => {
   writeFileSync(permissionsFile(), text.replace(from, to))
 }
 
-const enableNetwork = () => editPermissions('network = false', 'network = true')
+const enableNetwork = () => editPermissions('[modules]\n', '[modules]\nnetwork = true\n')
 
 const application = () => {
   seq += 1

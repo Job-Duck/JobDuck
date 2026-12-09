@@ -7,7 +7,6 @@ find = false
 track = false
 apply = false
 interview = false
-network = false
 
 [apply]
 autonomy = "confirm_each"           # confirm_each | confirm_batch | auto_after_approvals

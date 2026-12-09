@@ -8,7 +8,9 @@ import { permissionsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
 import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
 
-export const MODULES = ['cv', 'find', 'track', 'apply', 'interview', 'network'] as const
+/** Every released build parses `[modules]` strictly over these, so a switch outside them is written only when on. */
+export const RELEASED_MODULES = ['cv', 'find', 'track', 'apply', 'interview'] as const
+export const MODULES = [...RELEASED_MODULES, 'network'] as const
 export type ModuleName = (typeof MODULES)[number]
 
 const Modules = z.object(
@@ -186,10 +188,19 @@ function commentFor(path: string): string | undefined {
   return path === 'schedule.host' ? hostDirectory().ids.join(' | ') : COMMENTS[path]
 }
 
+const isReleasedModule = (name: string) => (RELEASED_MODULES as readonly string[]).includes(name)
+
+function withoutUnreleasedModulesOff(permissions: Record<string, unknown>): Record<string, unknown> {
+  const modules = permissions.modules
+  if (!isTable(modules)) return permissions
+  const kept = Object.fromEntries(Object.entries(modules).filter(([name, on]) => isReleasedModule(name) || on !== false))
+  return { ...permissions, modules: kept }
+}
+
 export function serializePermissions(permissions: Record<string, unknown>): string {
   let table = ''
   const lines: string[] = [...HEADER]
-  for (const line of stringify(permissions).trimEnd().split('\n')) {
+  for (const line of stringify(withoutUnreleasedModulesOff(permissions)).trimEnd().split('\n')) {
     const header = /^\[([^\]]+)\]$/.exec(line)
     if (header) {
       table = header[1]!

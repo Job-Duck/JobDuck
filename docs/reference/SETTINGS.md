@@ -18,7 +18,8 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 | `network` | `false` | Tracking the people found for the search and every message to and from them |
 
 - **Example.** With `find = true` and `apply = false`, an agent can build a shortlist, and every apply tool refuses.
-- **Edge case.** `apply = true` with `track = false`. Apply still records what it submits; only the track skill and its tools are off.
+- **Edge case 1.** `apply = true` with `track = false`. Apply still records what it submits; only the track skill and its tools are off.
+- **Edge case 2.** `network = true`. Builds released before networking know only the first five keys, so they cannot read `permissions.toml` until they are upgraded. While `network` is off, Job Duck leaves the key out of the file, so every build reads it.
 
 ## 2. `[apply]`: how far the agent goes alone
 

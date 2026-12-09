@@ -128,6 +128,7 @@ Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) sect
 - **Edge case 2.** A migration widens a CHECK constraint, such as a new status. SQLite can do that only by rebuilding the table, so the migration copies every row into the new table unchanged. An older build that meets a status or kind it does not know shows it as it is and does not change it.
 - **Edge case 3.** A migration fails. It runs in a transaction, so the store is left as it was; the error names the snapshot, and nothing else runs until `jobduck doctor` passes.
 - **Edge case 4.** The user asks for a profile question to be removed everywhere, such as whether a visa can be transferred. A migration deletes that field's stored answers, which are rows, not a column; an older build that still has the field reads it as unanswered.
+- **Edge case 5.** `permissions.toml` is shared too, and released builds read its `[modules]` strictly. A module those builds do not know, such as `network`, is written only when it is on; once the user turns it on, an older build cannot read the file until it is upgraded ([SETTINGS.md](../reference/SETTINGS.md) section 1).
 
 ## 9. A contact is a person, and every message to and from them is an event
 

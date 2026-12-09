@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ZodError } from 'zod'
+import { parse as parseToml } from 'smol-toml'
+import { ZodError, z } from 'zod'
 import { type Sandbox, sandbox } from './helpers'
 import {
   ApplyManifest, DEFAULT_DAILY_SEND_CAP, DEFAULT_NO_REPLY_DAYS, MAX_DAILY_SEND_CAP, MAX_NO_REPLY_DAYS, MIN_DAILY_SEND_CAP,
-  MIN_NO_REPLY_DAYS, MODULES, NetworkSettings, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, readStoredPermissions, serializePermissions,
+  MIN_NO_REPLY_DAYS, MODULES, NetworkSettings, RELEASED_MODULES, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, readStoredPermissions, serializePermissions,
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
 import { Profile } from '../src/engine/profile/profile'
@@ -317,13 +318,66 @@ test('the profile schema reads cv_files records, links and company stages', () =
   expect(() => Profile.parse({ relocation: 'maybe' })).toThrow()
 })
 
+const RELEASED_BUILD_SCHEMA = z.object({
+  modules: z.object({
+    cv: z.boolean().default(false),
+    find: z.boolean().default(false),
+    track: z.boolean().default(false),
+    apply: z.boolean().default(false),
+    interview: z.boolean().default(false),
+  }).strict().default({ cv: false, find: false, track: false, apply: false, interview: false }),
+})
+
+const readByReleasedBuild = (text: string) => RELEASED_BUILD_SCHEMA.parse(parseToml(text))
+const modulesTable = (text: string) => /^\[modules\]\n([^[]*)/m.exec(text)?.[1] ?? ''
+
 test('network is a module, off by default in the template and in an empty file', () => {
   expect(MODULES).toContain('network')
+  expect(RELEASED_MODULES).toEqual(['cv', 'find', 'track', 'apply', 'interview'])
   const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
-  expect(template).toMatch(/^\[modules\][^[]*^network = false$/m)
   expect(parsePermissions(template).modules.network).toBe(false)
   expect(parsePermissions('').modules.network).toBe(false)
   expect(parsePermissions('[modules]\nnetwork = true\n').modules.network).toBe(true)
+})
+
+test('a build released before networking reads the shipped template', () => {
+  const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  expect(modulesTable(template)).not.toMatch(/^network\b/m)
+  expect(() => readByReleasedBuild(template)).not.toThrow()
+})
+
+test('with network off, a write leaves it out of [modules] and a released build still reads the file', () => {
+  ensureHome()
+  const stored = readStoredPermissions()
+  const written = writePermissions({ ...stored.permissions, modules: { ...stored.permissions.modules, cv: true, network: false } }, stored.revision)
+  const text = readFileSync(permissionsPath(), 'utf8')
+  expect(modulesTable(text)).not.toMatch(/^network\b/m)
+  expect(modulesTable(text)).toMatch(/^cv = true$/m)
+  expect(modulesTable(text)).toMatch(/^interview = false$/m)
+  expect(readByReleasedBuild(text).modules.cv).toBe(true)
+  expect(written.permissions.modules.network).toBe(false)
+})
+
+test('serializePermissions drops only unreleased module switches that are off', () => {
+  const text = serializePermissions({ modules: { cv: false, find: true, network: false }, network: { daily_send_cap: 10, no_reply_days: 14 } })
+  expect(modulesTable(text).trim().split('\n')).toEqual(['cv = false', 'find = true'])
+  expect(text).toMatch(/^\[network\]$/m)
+  expect(() => readByReleasedBuild(text)).not.toThrow()
+})
+
+test('with network on, a write keeps network = true and the [network] table, and reads back as on', () => {
+  ensureHome()
+  const stored = readStoredPermissions()
+  writePermissions({
+    ...stored.permissions, modules: { ...stored.permissions.modules, network: true }, network: { daily_send_cap: 5, no_reply_days: 30 },
+  }, stored.revision)
+  const text = readFileSync(permissionsPath(), 'utf8')
+  expect(modulesTable(text)).toMatch(/^network = true$/m)
+  expect(text).toMatch(/^\[network\]\ndaily_send_cap = 5\b/m)
+  const reread = parsePermissions(text)
+  expect(reread.modules.network).toBe(true)
+  expect(reread.network).toEqual({ daily_send_cap: 5, no_reply_days: 30 })
+  expect(parsePermissions(serializePermissions(reread)).modules.network).toBe(true)
 })
 
 test('[network] defaults daily_send_cap to 10 and no_reply_days to 14, in the schema and the template', () => {
