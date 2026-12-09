@@ -5,7 +5,7 @@ import { parse as parseToml } from 'smol-toml'
 import { ZodError, z } from 'zod'
 import { type Sandbox, sandbox } from './helpers'
 import {
-  ApplyManifest, DEFAULT_DAILY_SEND_CAP, DEFAULT_NO_REPLY_DAYS, MAX_DAILY_SEND_CAP, MAX_NO_REPLY_DAYS, MIN_DAILY_SEND_CAP,
+  AUTONOMY_MODES, ApplyManifest, DEFAULT_DAILY_SEND_CAP, DEFAULT_NO_REPLY_DAYS, MAX_DAILY_SEND_CAP, MAX_NO_REPLY_DAYS, MIN_DAILY_SEND_CAP,
   MIN_NO_REPLY_DAYS, MODULES, NETWORK_SEND_MODES, NetworkSettings, RELEASED_MODULES, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, readStoredPermissions, serializePermissions,
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
@@ -406,16 +406,47 @@ test('[network] round-trips through serializePermissions with its comments', () 
   expect(parsePermissions(text).network).toEqual({ daily_send_cap: 5, no_reply_days: 21, send_mode: 'approve_each' })
 })
 
-test('[network] send_mode reads approve_each by default and full_auto when set, and refuses an unknown value', () => {
+test('[network] send_mode reads approve_each by default and full_auto only when set to exactly full_auto', () => {
   expect(NETWORK_SEND_MODES).toEqual(['approve_each', 'full_auto'])
   expect(parsePermissions('').network.send_mode).toBe('approve_each')
   expect(parsePermissions('[network]\nsend_mode = "approve_each"\n').network.send_mode).toBe('approve_each')
   expect(parsePermissions('[network]\nsend_mode = "full_auto"\n').network.send_mode).toBe('full_auto')
-  for (const bad of ['"auto"', '"FULL_AUTO"', 'true']) {
-    expect(() => parsePermissions(`[network]\nsend_mode = ${bad}\n`)).toThrow(ZodError)
-  }
   const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
   expect(template).not.toContain('send_mode')
+})
+
+test('[network] send_mode missing or unrecognised reads approve_each and the rest of the file still loads', () => {
+  for (const sendMode of ['', 'send_mode = "auto"', 'send_mode = "FULL_AUTO"', 'send_mode = true', 'send_mode = "some_future_mode"']) {
+    const permissions = parsePermissions(
+      `[modules]\nnetwork = true\n[apply]\nautonomy = "confirm_batch"\n[network]\ndaily_send_cap = 7\nno_reply_days = 30\n${sendMode}\n`,
+    )
+    expect(permissions.network).toEqual({ daily_send_cap: 7, no_reply_days: 30, send_mode: 'approve_each' })
+    expect(permissions.modules.network).toBe(true)
+    expect(permissions.apply.autonomy).toBe('confirm_batch')
+  }
+})
+
+test('a write refuses a send_mode this build does not know instead of saving it as approve_each', () => {
+  ensureHome()
+  const stored = readStoredPermissions()
+  const before = readFileSync(permissionsPath(), 'utf8')
+  for (const bad of ['auto', 'FULL_AUTO', true, 'some_future_mode']) {
+    expect(() => writePermissions({ ...stored.permissions, network: { ...stored.permissions.network, send_mode: bad } }, stored.revision))
+      .toThrow(/^permission network\.send_mode: /)
+  }
+  expect(readFileSync(permissionsPath(), 'utf8')).toBe(before)
+})
+
+test('no [apply] autonomy value changes network send_mode', () => {
+  ensureHome()
+  for (const autonomy of AUTONOMY_MODES) {
+    const stored = readStoredPermissions()
+    const written = writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, autonomy } }, stored.revision)
+    expect(written.permissions.apply.autonomy).toBe(autonomy)
+    expect(written.permissions.network.send_mode).toBe('approve_each')
+    expect(parsePermissions(readFileSync(permissionsPath(), 'utf8')).network.send_mode).toBe('approve_each')
+  }
+  expect(parsePermissions('[apply]\nautonomy = "auto_after_approvals"\n').network.send_mode).toBe('approve_each')
 })
 
 const NETWORK_BEFORE_SEND_MODE = z.object({ daily_send_cap: z.number(), no_reply_days: z.number() }).strict()

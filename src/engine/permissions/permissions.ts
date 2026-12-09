@@ -117,11 +117,18 @@ export const NETWORK_SEND_MODES = ['approve_each', 'full_auto'] as const
 export type NetworkSendMode = (typeof NETWORK_SEND_MODES)[number]
 export const DEFAULT_NETWORK_SEND_MODE: NetworkSendMode = 'approve_each'
 
-export const NetworkSettings = z.object({
+const SendMode = z.enum(NETWORK_SEND_MODES).default(DEFAULT_NETWORK_SEND_MODE)
+
+const networkSettings = (sendMode: z.ZodType<NetworkSendMode, unknown>) => z.object({
   daily_send_cap: wholeNumber(MIN_DAILY_SEND_CAP, MAX_DAILY_SEND_CAP, DEFAULT_DAILY_SEND_CAP),
   no_reply_days: wholeNumber(MIN_NO_REPLY_DAYS, MAX_NO_REPLY_DAYS, DEFAULT_NO_REPLY_DAYS),
-  send_mode: z.enum(NETWORK_SEND_MODES).default(DEFAULT_NETWORK_SEND_MODE),
+  send_mode: sendMode,
 }).strict()
+
+/** Fail-safe on read: a send_mode this build does not know reads as the stricter approve_each, never as full_auto. */
+export const NetworkSettings = networkSettings(SendMode.catch(DEFAULT_NETWORK_SEND_MODE))
+/** A write must name a known send_mode, so a client's typo is refused instead of silently saved as approve_each. */
+const NetworkSettingsInput = networkSettings(SendMode)
 
 export type NetworkSettings = z.infer<typeof NetworkSettings>
 
@@ -147,6 +154,10 @@ export const Permissions = z.object({
 })
 
 export type Permissions = z.infer<typeof Permissions>
+
+const PermissionsInput = Permissions.extend({
+  network: NetworkSettingsInput.default(() => NetworkSettingsInput.parse({})),
+})
 
 export function parsePermissions(text: string): Permissions {
   return Permissions.parse(parse(text))
@@ -248,7 +259,7 @@ export function readStoredPermissions(path = permissionsPath()): StoredPermissio
 export function writePermissions(input: unknown, revision?: string, path = permissionsPath()): StoredPermissions {
   const text = readOr(path, TEMPLATES['permissions.toml']!)
   checkRevision('permissions.toml', text, revision)
-  const permissions = parseOrExplain(Permissions, input, 'permission')
+  const permissions = parseOrExplain(PermissionsInput, input, 'permission')
   const next = serializePermissions({ ...(parse(text) as Record<string, unknown>), ...permissions })
   writePrivateFile(path, next)
   return { permissions: parsePermissions(next), revision: revisionOf(next) }

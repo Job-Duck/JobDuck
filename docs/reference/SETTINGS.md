@@ -108,10 +108,11 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 | --- | --- | --- |
 | `daily_send_cap` | `10` | A whole number from 1 to 50: the most connection requests and first messages logged as sent on one local calendar day |
 | `no_reply_days` | `14` | A whole number from 1 to 90: days after the last request with no reply before the contact is due to be marked no reply |
-| `send_mode` | `approve_each` | `approve_each`: the agent sends an intro only after the user's OK on that exact text. `full_auto`: the agent sends each drafted intro without asking, still within `daily_send_cap` and one intro per person. Independent of `[apply] autonomy`. Left out of the file at its default, so a build from before it still reads the file; written only as `full_auto` |
+| `send_mode` | `approve_each` | `approve_each`: the agent sends an intro only after the user's OK on that exact text. `full_auto`: the agent sends each drafted intro without asking, still within `daily_send_cap` and one intro per person. Reads as `approve_each` when missing or unrecognised (such as `"auto"`, `"FULL_AUTO"`, `true` or a mode from a newer build), so the rest of the file still loads; a write from the dashboard refuses an unknown value. Only the Send Mode select or an explicit `send_mode = "full_auto"` turns full auto on: no `[apply] autonomy` value or settings preset changes it. Left out of the file at its default, so a build from before it still reads the file; written only as `full_auto` |
 
 - **Example.** `daily_send_cap = 10` and ten messages already logged as sent today. The eleventh is refused until tomorrow, local time.
 - **Edge case.** A contact replies on day 15, after it was listed as due. The reply moves it to replied, so it is no longer listed.
+- **Edge case.** The user hand-edits `send_mode = "auto"`. It reads as `approve_each`, so every intro still waits for the user's OK.
 - **Edge case.** The user switches `send_mode` to `full_auto` after hearing the first LinkedIn terms notice. `get_network_status` owes the full-auto notice once more before the agent sends without asking.
 
 ## 9. `[feedback]`
