@@ -211,7 +211,7 @@ function CvPreview({ id, active, onSaved, onDirtyChange }: CvPreviewProps) {
           </div>
         )
         : (
-          <div className="overflow-x-auto rounded-lg bg-muted px-4 py-4 sm:px-20 sm:py-6">
+          <div className="overflow-x-auto rounded-lg bg-muted px-4 py-4 sm:px-10 sm:py-6">
             <CvSheet resume={draft} paper={paper}>
               <ResumeEditor value={draft} onChange={setDraft} />
             </CvSheet>

@@ -43,11 +43,11 @@ function EntryEditor({ value: entry, onChange }: EditorProps<Entry>) {
         </span>
       </div>
       <p className="mb-1 flex items-baseline gap-1 text-[13px] text-neutral-700">
-        <span className="flex-1 font-semibold">
-          <InlineText label="Organization" value={entry.organization} onChange={(organization) => onChange({ ...entry, organization })} />
+        <span className="font-semibold">
+          <InlineText label="Organization" className="w-auto min-w-12 field-sizing-content" value={entry.organization} onChange={(organization) => onChange({ ...entry, organization })} />
         </span>
         <span aria-hidden="true">·</span>
-        <span className="w-44 shrink-0">
+        <span className="flex-1">
           <InlineText label="Location" value={entry.location ?? ''} onChange={(location) => onChange({ ...entry, location })} />
         </span>
       </p>
@@ -113,11 +113,11 @@ function EducationEditor({ value: entry, onChange }: EditorProps<EducationEntry>
         </span>
       </div>
       <p className="mb-1 flex items-baseline gap-1 text-[13px] text-neutral-700">
-        <span className="flex-1 font-semibold">
-          <InlineText label="School" value={entry.school} onChange={(school) => onChange({ ...entry, school })} />
+        <span className="font-semibold">
+          <InlineText label="School" className="w-auto min-w-12 field-sizing-content" value={entry.school} onChange={(school) => onChange({ ...entry, school })} />
         </span>
         <span aria-hidden="true">· GPA:</span>
-        <span className="w-24 shrink-0">
+        <span className="flex-1">
           <InlineText label="GPA" value={entry.gpa ?? ''} onChange={(gpa) => onChange({ ...entry, gpa })} />
         </span>
       </p>
