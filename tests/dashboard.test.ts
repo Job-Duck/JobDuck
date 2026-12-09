@@ -18,7 +18,7 @@ import { permissionsPath } from '../src/engine/common/paths'
 import { createCv } from '../src/engine/db/cvs'
 import { writeProfileFields } from '../src/engine/db/profile-store'
 import { cvView } from '../src/engine/cv/view'
-import { bulletsUsed, contactLine, cvTitle, fileName, printTitle, sectionTitle } from '../web/src/lib/cvs'
+import { PROFILE_FACTS_HREF, bulletsUsed, contactLine, cvTitle, fileName, lacksBullets, printTitle, sectionTitle } from '../web/src/lib/cvs'
 import { submissionRows } from '../web/src/lib/submission'
 import { VIEWS, routeFromHash } from '../web/src/lib/routing'
 
@@ -242,6 +242,19 @@ test('the CV renderer helpers name sections, the contact line and the bullets us
     { revisionId: 9, source: 'Acme · Pipelines', text: 'Built pipelines.' },
     { revisionId: 3, source: 'No company · Side', text: 'Wrote a tool.' },
   ])
+})
+
+test('an experience entry with no bullets shows No Bullets Yet on screen, linked to the profile facts, never in print', () => {
+  const entry = (bullets: string[]) => ({ title: 'Analyst', organization: 'Initech', dates: '2018 – 2021', bullets })
+  expect(lacksBullets({ type: 'experience' }, entry([]))).toBe(true)
+  expect(lacksBullets({ type: 'experience' }, entry(['Built pipelines.']))).toBe(false)
+  expect(lacksBullets({ type: 'projects' }, entry([]))).toBe(false)
+  expect(routeFromHash(PROFILE_FACTS_HREF)).toEqual({ view: 'profile', section: 'facts' })
+  const renderer = readFileSync(join(import.meta.dir, '..', 'web', 'src', 'components', 'resume', 'entry-section.tsx'), 'utf8')
+  const hint = renderer.slice(renderer.indexOf('lacksBullets(section, entry)'), renderer.indexOf('</p>', renderer.indexOf('No Bullets Yet')))
+  expect(hint).toContain('No Bullets Yet')
+  expect(hint).toContain('print:hidden')
+  expect(hint).toContain('href={PROFILE_FACTS_HREF}')
 })
 
 test('the panel shows the submission fields as read-only rows, the confirmation as a link', () => {

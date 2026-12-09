@@ -1,4 +1,4 @@
-import type { Section } from '@/lib/cvs'
+import { lacksBullets, PROFILE_FACTS_HREF, type Section } from '@/lib/cvs'
 
 const present = (text: string | null | undefined): text is string => typeof text === 'string' && text.trim() !== ''
 
@@ -25,6 +25,12 @@ export function EntrySection({ section }: { section: Section }) {
               <ul className="my-1 list-disc ps-4">
                 {entry.bullets.map((bullet, bulletIndex) => <li key={bulletIndex} className="my-0.5 ps-0.5">{bullet}</li>)}
               </ul>
+            )}
+            {lacksBullets(section, entry) && (
+              <p className="my-1 text-xs text-neutral-500 italic print:hidden">
+                No Bullets Yet ·{' '}
+                <a href={PROFILE_FACTS_HREF} className="underline underline-offset-4 hover:text-neutral-700">Add Experience Facts</a>
+              </p>
             )}
           </div>
         )

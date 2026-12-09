@@ -1,4 +1,5 @@
-import { type FactText, type ResumeHeader, type ResumeJSON, factBullet } from '../../../src/engine/cv/resume'
+import { type Entry, type FactText, type ResumeHeader, type ResumeJSON, type Section, factBullet } from '../../../src/engine/cv/resume'
+import { hashFor } from './routing'
 
 export type { ResumeJSON, Section } from '../../../src/engine/cv/resume'
 
@@ -79,6 +80,12 @@ export function contactLine({ contact }: ResumeHeader): string {
     .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
     .join(' | ')
 }
+
+export const PROFILE_FACTS_HREF = hashFor({ view: 'profile', section: 'facts' })
+
+/** An experience entry no accepted fact gave a bullet: the screen says so, the printed CV shows its title and dates only. */
+export const lacksBullets = (section: Pick<Section, 'type'>, entry: Pick<Entry, 'bullets'>) =>
+  section.type === 'experience' && entry.bullets.length === 0
 
 export const printTitle = (resume: ResumeJSON) => (resume.header.name.trim() ? `${resume.header.name.trim()} - Resume` : 'Resume')
 
