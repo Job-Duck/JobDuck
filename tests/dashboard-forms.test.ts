@@ -3,7 +3,7 @@ import { SENIORITIES } from '../src/engine/posting/fields'
 import { allChecked, setAllChecked, toggleChecked } from '../web/src/lib/checks'
 import { numberText, parseNumberText } from '../web/src/lib/number-input'
 import {
-  changedFields, fieldOf, fromYesNo, PROFILE_GROUPS, SENIORITY, SETTINGS_GROUPS, visibleFields, withField, YES_NO, yesNoOf,
+  changedFields, fieldOf, fromYesNo, PROFILE_GROUPS, SENIORITY, SETTINGS_GROUPS, SETTINGS_TABS, settingsTab, visibleSettingsTabs, visibleFields, withField, YES_NO, yesNoOf,
   type Field, type Group,
 } from '../web/src/lib/forms'
 import * as forms from '../web/src/lib/forms'
@@ -183,6 +183,32 @@ describe('settings self-identification fields', () => {
 })
 
 describe('settings groups', () => {
+  test('every group names a tab that exists and every tab holds a group', () => {
+    const ids: string[] = SETTINGS_TABS.map(([id]) => id)
+    expect(SETTINGS_GROUPS.filter((group) => !ids.includes(group.tab))).toEqual([])
+    expect(ids.filter((id) => !SETTINGS_GROUPS.some((group) => group.tab === id))).toEqual([])
+  })
+
+  test('the groups land in the agreed tabs', () => {
+    const titlesIn = (tab: string) => SETTINGS_GROUPS.filter((group) => group.tab === tab).map((group) => group.title)
+    expect(SETTINGS_TABS.map(([, label]) => label)).toEqual(['General', 'Applying', 'Application Form', 'CVs', 'Email'])
+    expect(titlesIn('general')).toEqual(['Modules', 'Scheduled Runs'])
+    expect(titlesIn('applying')).toEqual(['Applying', 'Salary Questions', 'Consents It May Give'])
+    expect(titlesIn('form')).toEqual(['US Application Form', 'Saved Answers'])
+    expect(titlesIn('cvs')).toEqual(['CVs'])
+    expect(titlesIn('email')).toEqual(['Email Tracking'])
+  })
+
+  test('a tab with no visible group is hidden and its selection falls back to General', () => {
+    const off = { modules: { find: false, apply: false, track: false, cv: false } }
+    expect(visibleSettingsTabs(off).map(([id]) => id)).toEqual(['general'])
+    expect(settingsTab('applying', off)).toBe('general')
+    const on = { modules: { find: true, apply: true, track: true, cv: true } }
+    expect(visibleSettingsTabs(on)).toHaveLength(5)
+    expect(settingsTab('form', on)).toBe('form')
+    expect(settingsTab(null, on)).toBe('general')
+  })
+
   test('the US questionnaire sits in its own group right after Applying', () => {
     const titles = SETTINGS_GROUPS.map((group) => group.title)
     expect(titles.indexOf('US Application Form')).toBe(titles.indexOf('Applying') + 1)

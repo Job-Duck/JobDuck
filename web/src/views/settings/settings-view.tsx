@@ -1,13 +1,15 @@
 import { useEffect } from 'react'
+import { go } from '@/hooks/use-hash-route'
 import { GanCard, GanCardContent, GanCardDescription, GanCardHeader, GanCardTitle } from '@/components/composed/gan-card'
 import { FieldControl } from '@/components/fields/field-control'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { SaveBar } from '@/components/save-bar'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Switch } from '@/components/ui/switch'
 import type { DocForm } from '@/hooks/use-doc-form'
-import { type Draft, type Field, type Group, SETTINGS_GROUPS, fieldId, visibleFields, withField } from '@/lib/forms'
+import { type Draft, type Field, type SettingsGroup, SETTINGS_GROUPS, fieldId, settingsTab, visibleFields, visibleSettingsTabs, withField } from '@/lib/forms'
 import { getPath } from '@/lib/paths'
 import type { PermissionsView } from '@/lib/types'
 
@@ -34,7 +36,7 @@ function SwitchRow({ field, draft, onChange }: FieldProps) {
   )
 }
 
-function SettingsCard({ group, draft, onChange }: { group: Group; draft: Draft; onChange: (draft: Draft) => void }) {
+function SettingsCard({ group, draft, onChange }: { group: SettingsGroup; draft: Draft; onChange: (draft: Draft) => void }) {
   return (
     <GanCard variant="static">
       <GanCardHeader>
@@ -60,7 +62,7 @@ function SettingsCard({ group, draft, onChange }: { group: Group; draft: Draft; 
   )
 }
 
-export function SettingsView({ form, active }: { form: DocForm<PermissionsView>; active: boolean }) {
+export function SettingsView({ form, active, section }: { form: DocForm<PermissionsView>; active: boolean; section: string | null }) {
   const { loaded, load, view, draft, version, setDraft, loadError } = form
 
   useEffect(() => {
@@ -80,9 +82,18 @@ export function SettingsView({ form, active }: { form: DocForm<PermissionsView>;
 
       {!view || !draft ? (!loadError && <LoadSkeleton />) : (
         <div key={version} className="space-y-6">
-          {SETTINGS_GROUPS.filter((group) => !group.when || group.when(draft)).map((group) => (
-            <SettingsCard key={group.title} group={group} draft={draft} onChange={setDraft} />
-          ))}
+          <Tabs value={settingsTab(section, draft)} onValueChange={(tab) => go('settings', String(tab))}>
+            <TabsList variant="line" aria-label="Settings sections" className="max-w-full justify-start overflow-x-auto">
+              {visibleSettingsTabs(draft).map(([id, label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}
+            </TabsList>
+            {visibleSettingsTabs(draft).map(([id]) => (
+              <TabsContent key={id} value={id} className="flex flex-col gap-6 pt-4">
+                {SETTINGS_GROUPS.filter((group) => group.tab === id && (!group.when || group.when(draft))).map((group) => (
+                  <SettingsCard key={group.title} group={group} draft={draft} onChange={setDraft} />
+                ))}
+              </TabsContent>
+            ))}
+          </Tabs>
           <SaveBar {...form} onSave={() => void form.save()} onDiscard={() => void load()} />
           <p className="text-xs text-muted-foreground">Stored in {view.path}</p>
         </div>

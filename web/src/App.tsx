@@ -109,7 +109,7 @@ export function App() {
               <ProfileView form={profile} active={view === 'profile'} section={route.section} />
             </div>
             <div hidden={view !== 'settings'}>
-              <SettingsView form={settings} active={view === 'settings'} />
+              <SettingsView form={settings} active={view === 'settings'} section={route.section} />
             </div>
           </Main>
         </AppShell>

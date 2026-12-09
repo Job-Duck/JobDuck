@@ -17,7 +17,7 @@ export function routeFromHash(hash: string): Route {
   const [name = '', ...rest] = (ALIASES.get(raw) ?? raw).split('/')
   if (!(VIEWS as readonly string[]).includes(name)) return { view: DEFAULT_VIEW, section: null }
   const view = name as View
-  return { view, section: view === 'profile' && rest.join('/') ? rest.join('/') : null }
+  return { view, section: (view === 'profile' || view === 'settings') && rest.join('/') ? rest.join('/') : null }
 }
 
 export const viewFromHash = (hash: string): View => routeFromHash(hash).view

@@ -182,9 +182,10 @@ const selfIdOn = (draft: Draft) => applyValue(draft, 'eeo') === 'from_profile'
 const selfIdOptions = (questionId: string): Choice[] => (questionFor('US', questionId)?.choices ?? [])
   .map(({ value, label }) => [value, label] as const)
 
-export const SETTINGS_GROUPS: Group[] = [
+export const SETTINGS_GROUPS: SettingsGroup[] = [
   {
     title: 'Modules',
+    tab: 'general',
     help: 'Nothing runs until its module is on.',
     fields: MODULES.map(([key, label, help]) => ({
       key: `modules.${key}`, label, help, type: 'switch' as const,
@@ -195,6 +196,7 @@ export const SETTINGS_GROUPS: Group[] = [
   },
   {
     title: 'Applying',
+    tab: 'applying',
     when: applyOn,
     fields: [
       { key: 'apply.autonomy', label: 'Before Submitting', type: 'select', options: [['auto', 'Submit on its own'], ['confirm_each', 'Ask me before every submission'], ['confirm_batch', 'Ask me once per batch'], ['auto_after_approvals', 'Submit on its own after enough approvals']] },
@@ -213,6 +215,7 @@ export const SETTINGS_GROUPS: Group[] = [
   },
   {
     title: 'US Application Form',
+    tab: 'form',
     when: applyOn,
     fields: [
       { key: 'apply.eeo', label: 'Demographic Questions', type: 'select', options: choicesOf(EEO_OPTIONS), help: 'Voluntary. Answers stay on this computer.' },
@@ -224,6 +227,7 @@ export const SETTINGS_GROUPS: Group[] = [
   },
   {
     title: 'Salary Questions',
+    tab: 'applying',
     when: applyOn,
     fields: [
       { key: 'apply.salary_mode', label: 'How To Answer', type: 'select', options: [['leave_blank', 'Leave blank; ask me when required'], ['posting_range_upper', "Upper part of the posting's range"], ['fixed', 'Fixed numbers']] },
@@ -234,6 +238,7 @@ export const SETTINGS_GROUPS: Group[] = [
   },
   {
     title: 'Consents It May Give',
+    tab: 'applying',
     help: 'Checked boxes are agreed to without asking. Unchecked means the agent stops and asks you each time.',
     when: applyOn,
     fields: [
@@ -243,6 +248,7 @@ export const SETTINGS_GROUPS: Group[] = [
   },
   {
     title: 'Saved Answers',
+    tab: 'form',
     help: 'Answers to questions forms ask often, such as "How did you hear about us?".',
     when: applyOn,
     fields: [{
@@ -252,6 +258,7 @@ export const SETTINGS_GROUPS: Group[] = [
   },
   {
     title: 'Email Tracking',
+    tab: 'email',
     when: flag('modules.track'),
     fields: [
       { key: 'track.auto_apply_interview_signals', label: 'Record Interview, Assessment And Offer Emails Without Asking', type: 'checkbox', help: 'Off: each one waits on the Applications tab for you to confirm or dismiss.' },
@@ -259,6 +266,7 @@ export const SETTINGS_GROUPS: Group[] = [
   },
   {
     title: 'Scheduled Runs',
+    tab: 'general',
     help: 'A daily run of your agent with nobody watching. Run jobduck schedule install in a terminal once to add the job to your computer; jobduck schedule remove takes it away.',
     when: flag('modules.find'),
     fields: [
@@ -270,10 +278,36 @@ export const SETTINGS_GROUPS: Group[] = [
   },
   {
     title: 'CVs',
+    tab: 'cvs',
     when: flag('modules.cv'),
     fields: [{ key: 'cv.page_limit', label: 'Page Limit', type: 'number', min: 1 }],
   },
 ]
+
+export const SETTINGS_TABS = [
+  ['general', 'General'],
+  ['applying', 'Applying'],
+  ['form', 'Application Form'],
+  ['cvs', 'CVs'],
+  ['email', 'Email'],
+] as const
+
+export type SettingsTabId = (typeof SETTINGS_TABS)[number][0]
+
+export interface SettingsGroup extends Group {
+  tab: SettingsTabId
+}
+
+export const DEFAULT_SETTINGS_TAB: SettingsTabId = 'general'
+
+export function visibleSettingsTabs(draft: Draft): (typeof SETTINGS_TABS)[number][] {
+  return SETTINGS_TABS.filter(([id]) => SETTINGS_GROUPS.some((group) => group.tab === id && (!group.when || group.when(draft))))
+}
+
+export function settingsTab(section: string | null, draft: Draft): SettingsTabId {
+  const shown = visibleSettingsTabs(draft).map(([id]) => id)
+  return shown.find((id) => id === section) ?? DEFAULT_SETTINGS_TAB
+}
 
 export const visibleFields = (group: Group, draft: Draft) => group.fields.filter((field) => !field.when || field.when(draft))
 

@@ -39,8 +39,9 @@ describe('routeFromHash', () => {
     expect(routeFromHash('#profile/')).toEqual({ view: 'profile', section: null })
   })
 
-  test('only Profile has sections', () => {
-    expect(routeFromHash('#settings/experience')).toEqual({ view: 'settings', section: null })
+  test('only Profile and Settings have sections', () => {
+    expect(routeFromHash('#settings/applying')).toEqual({ view: 'settings', section: 'applying' })
+    expect(routeFromHash('#jobs/experience')).toEqual({ view: 'jobs', section: null })
   })
 
   test('#facts redirects to the Experience facts section of Profile', () => {
