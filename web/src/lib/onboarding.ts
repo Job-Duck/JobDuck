@@ -1,7 +1,7 @@
 import type { OnboardingStatus } from './types'
 
 export type BannerPage = 'profile' | 'applications'
-export type BannerKind = 'empty' | 'pending'
+export type BannerKind = 'empty'
 
 export interface Banner {
   kind: BannerKind
@@ -17,15 +17,7 @@ export const listOf = (items: string[]) =>
 export function bannerFor(status: OnboardingStatus | null, page: BannerPage): Banner | null {
   if (!status) return null
   if (page === 'applications' && !status.profile_empty) return null
-  if (status.pending_imports.length > 0) {
-    const names = listOf(status.pending_imports.map((file) => file.name))
-    return {
-      kind: 'pending',
-      title: 'Your Resume Is Waiting For Your Agent',
-      body: `Open any agent in ${status.workspace} and it imports ${names} automatically.`,
-    }
-  }
-  if (!status.profile_empty) return null
+  if (status.pending_imports.length > 0 || !status.profile_empty) return null
   return {
     kind: 'empty',
     title: 'Your Profile Is Empty',
@@ -40,3 +32,19 @@ export const LINKEDIN_STEPS = [
 ] as const
 
 export const dismissKey = (kind: BannerKind) => `onboarding-banner-dismissed:${kind}`
+
+export const PENDING_IMPORT_POLL_MS = 5_000
+export const PENDING_IMPORT_TITLE = 'Your Resume Is Waiting For Your Agent'
+export const PENDING_IMPORT_BODY = 'Your profile opens for editing once your agent has imported these files:'
+export const OPEN_AGENT_HINT = 'Open your agent (Claude Code, Codex or Gemini CLI) in this folder and it imports them automatically.'
+
+export interface PendingImport {
+  files: string[]
+  workspace: string
+}
+
+/** The files the agent has yet to import, which keep the Profile page locked; null once nothing is pending. */
+export function pendingImport(status: OnboardingStatus | null): PendingImport | null {
+  if (!status || status.pending_imports.length === 0) return null
+  return { files: status.pending_imports.map((file) => file.name), workspace: status.workspace }
+}

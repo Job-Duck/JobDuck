@@ -7,6 +7,7 @@ import type { Db } from '../db/client'
 import { type ProfileMigrationReport, profileMigrationReport } from '../db/profile-migration'
 import { readProfile } from '../db/profile-store'
 import { HOME_DIR, permissionsPath } from '../common/paths'
+import { type PostingToRead, postingsToRead } from '../applications/manual'
 import { type ImportCandidate, scanImports } from './ledger'
 
 export const DASHBOARD_HINT = 'jobduck dashboard --background --view welcome'
@@ -16,6 +17,7 @@ export interface OnboardingStatus {
   pending_imports: ImportCandidate[]
   missing_fields: MissingField[]
   profile_migration: ProfileMigrationReport | null
+  postings_to_read: PostingToRead[]
   dashboard_hint: string
   workspace: string
 }
@@ -43,17 +45,34 @@ export function onboardingStatus(db: Db, home: string, workspace: string): Onboa
     pending_imports: scanImports(home, workspace).pending,
     missing_fields: missingFields(profile, readStoredPermissions(permissionsPath(home)).permissions),
     profile_migration: profileMigrationReport(db) ?? null,
+    postings_to_read: postingsToRead(db, workspace),
     dashboard_hint: DASHBOARD_HINT,
     workspace,
   }
 }
 
-export function serverInstructions(status: OnboardingStatus): string | undefined {
+const postingLabel = (posting: PostingToRead) => {
+  const where = [posting.job_description_path, posting.url].filter((value) => value !== null).join(' or ')
+  const name = [posting.company, posting.title].filter((value) => value !== '').join(', ') || 'company and title not read yet'
+  return `#${posting.application_id} ${name}${where === '' ? '' : ` (${where})`}`
+}
+
+function readingInstructions(postings: PostingToRead[]): string | undefined {
+  if (postings.length === 0) return undefined
+  return [
+    `Job Duck: the user added ${postings.length === 1 ? 'an application' : `${postings.length} applications`} in the dashboard`,
+    `whose posting no agent has read yet: ${postings.map(postingLabel).join('; ')}.`,
+    'Read each job description PDF with your file tools, or open its URL in your browser, then call resolve_posting with',
+    'its application_id and the text you read, proposing an empty company or title as fields with their quote.',
+  ].join(' ')
+}
+
+function setupInstructions(status: OnboardingStatus): string | undefined {
   if (status.pending_imports.length > 0) {
     const files = status.pending_imports.map((file) => file.path).join(', ')
     return [
       `Job Duck: the user added files to import that no agent has imported yet: ${files}.`,
-      'Before anything else, and without asking, import them now: read the setup skill (skills/setup.md in the Job Duck home)',
+      'Before anything else, and without asking, import them now: read the setup skill (skills/jobduck-setup/SKILL.md in the Job Duck home)',
       'and follow its Step 2 for these files, then call mark_imported with their paths so no agent imports them again.',
       'Then tell the user what changed in their profile and ask them to review it: jobduck dashboard --view profile.',
     ].join(' ')
@@ -66,4 +85,10 @@ export function serverInstructions(status: OnboardingStatus): string | undefined
     ].join(' ')
   }
   return undefined
+}
+
+export function serverInstructions(status: OnboardingStatus): string | undefined {
+  const parts = [setupInstructions(status), readingInstructions(status.postings_to_read)]
+    .filter((part): part is string => part !== undefined)
+  return parts.length === 0 ? undefined : parts.join('\n\n')
 }

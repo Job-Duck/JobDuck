@@ -11,15 +11,19 @@ import { Separator } from '@/components/ui/separator'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { StatusBadge } from '@/components/status-badge'
+import { AgentWillReadBadge } from '@/components/agent-will-read-badge'
 import { useFlash } from '@/hooks/use-flash'
 import { POLL_MS, isVisible } from '@/hooks/use-visible-poll'
 import { type SaveResult, deleteJSON, errorMessage, fetchJSON, isConflict, patchJSON, postJSON } from '@/lib/api'
+import { applicationName } from '@/lib/display-name'
+import { jobDescriptionOf } from '@/lib/documents'
 import { postingPay, safeUrl } from '@/lib/format'
 import {
   type DialogScope, type StatusEntry, groupTimeline, isTimelineGroup, statusRequest, timelineLabel, undoableEntryId,
 } from '@/lib/status-entries'
 import type { ApplicationEvent, ApplicationRow, Stage, StageTypes } from '@/lib/types'
 import { AddStageForm } from '@/views/applications/add-stage-form'
+import { JobDescriptionSection } from '@/views/applications/job-description-section'
 import { PAY_FIELDS, type PayKey, PaySection } from '@/views/applications/pay-section'
 import { StageCard } from '@/views/applications/stage-card'
 import { StatusActionsMenu } from '@/views/applications/status-actions-menu'
@@ -214,12 +218,17 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
 
   const app = detail?.application.id === id ? detail.application : null
   const undoable = detail ? undoableEntryId(detail.events) : null
+  const jobDescription = app ? jobDescriptionOf(app) : null
+  const name = app ? applicationName(app) : null
 
   return (
     <Sheet open={id !== null} onOpenChange={(open) => { if (!open) onClose() }}>
       <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-lg">
         <SheetHeader className="pr-10">
-          <SheetTitle>{app ? `${app.company} — ${app.title}` : 'Loading…'}</SheetTitle>
+          <SheetTitle className="flex flex-wrap items-center gap-2">
+            {name ? `${name.company} — ${name.title}` : 'Loading…'}
+            {name?.unread && <AgentWillReadBadge />}
+          </SheetTitle>
           <SheetDescription>{app ? [app.location, app.work_mode].filter(Boolean).join(' · ') : ''}</SheetDescription>
           {app && safeUrl(app.url) && (
             <a
@@ -262,7 +271,7 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
                   <StatusActionsMenu
                     row={app}
                     busy={false}
-                    onAction={(_row, action) => setStatusDialog({ target: action.target, title: action.label, subject: app.company })}
+                    onAction={(_row, action) => setStatusDialog({ target: action.target, title: action.label, subject: applicationName(app).company })}
                   />
                 </div>
               </div>
@@ -270,6 +279,13 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
                 <p className="text-xs text-muted-foreground">Closed. To reopen it, Undo its latest entry in the Timeline.</p>
               )}
             </section>
+            {jobDescription && (
+              <JobDescriptionSection
+                applicationId={app.id}
+                document={jobDescription}
+                onMissing={() => void enqueue(() => load(app.id, 'poll')).catch(() => undefined)}
+              />
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="f-note">Note</Label>
               <Textarea

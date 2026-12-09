@@ -13,6 +13,7 @@ type RecordOf<Cs extends readonly FieldColumn[]> = Simplify<{ [C in Cs[number] a
 
 type ValueOf<F> = F extends { type: 'boolean' } ? boolean
   : F extends { type: 'number' } ? number
+  : F extends { type: 'select'; legacyText: true } ? string
   : F extends { type: 'select'; options: readonly FieldOption<infer V>[] } ? V
   : F extends { type: 'multi-select' | 'strings' } ? string[]
   : F extends { type: 'records'; columns: infer Cs extends readonly FieldColumn[] } ? RecordOf<Cs>[]
@@ -56,8 +57,11 @@ export function fieldSchema(field: FieldSpec): z.ZodType {
   }
 }
 
+export const storedFieldSchema = (field: FieldSpec): z.ZodType =>
+  field.type === 'select' && field.legacyText ? z.string() : fieldSchema(field)
+
 const withDefault = (field: FieldSpec) => {
-  const schema = fieldSchema(field)
+  const schema = storedFieldSchema(field)
   return field.default === undefined ? schema.optional() : schema.default(() => structuredClone(field.default))
 }
 

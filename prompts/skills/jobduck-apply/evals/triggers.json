@@ -1,0 +1,20 @@
+[
+  { "query": "apply to jobs for me today, up to five, ask me before each submit", "should_trigger": true },
+  { "query": "submit applications for everything on my shortlist that fits", "should_trigger": true },
+  { "query": "apply to this posting https://example.com/jobs/4410", "should_trigger": true },
+  { "query": "work through my shortlist", "should_trigger": true },
+  { "query": "I entered the code Acme emailed me, continue my pending applications", "should_trigger": true },
+  { "query": "fill out this application for me, the form is already open in the browser", "should_trigger": true },
+  { "query": "https://example.com/careers/platform-engineer this one, go ahead", "should_trigger": true },
+  { "query": "Job Duck scheduled run, mode: apply. Work on application ids 12, 15.", "should_trigger": true },
+  { "query": "find me some backend roles and apply to the best two", "should_trigger": true },
+  { "query": "find jobs that fit my profile, just show me the list", "should_trigger": false },
+  { "query": "I already applied to https://example.com/jobs/4410 myself yesterday, track it", "should_trigger": false },
+  { "query": "mark the Acme application as rejected", "should_trigger": false },
+  { "query": "what's my pipeline looking like?", "should_trigger": false },
+  { "query": "tailor my CV for the Acme posting, I'll submit it on my own", "should_trigger": false },
+  { "query": "turn on auto-apply and set approvals before auto to 5", "should_trigger": false },
+  { "query": "change my EEO answers to decline everything", "should_trigger": false },
+  { "query": "reply to the Acme recruiter and accept the interview slot", "should_trigger": false },
+  { "query": "draft a follow-up to Acme, I applied two weeks ago and heard nothing", "should_trigger": false }
+]

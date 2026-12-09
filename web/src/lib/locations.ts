@@ -91,17 +91,50 @@ const METROS: Record<string, readonly string[]> = {
   CR: ['San José'],
 }
 
+const EURO_COUNTRIES = ['IE', 'DE', 'FR', 'NL', 'BE', 'LU', 'AT', 'ES', 'PT', 'IT', 'FI', 'EE', 'LV', 'LT', 'GR']
+
+const CURRENCIES: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(EURO_COUNTRIES.map((code) => [code, 'EUR'])),
+  US: 'USD', CA: 'CAD', GB: 'GBP', CH: 'CHF', DK: 'DKK', SE: 'SEK', NO: 'NOK', PL: 'PLN', CZ: 'CZK', HU: 'HUF',
+  RO: 'RON', BG: 'BGN', RS: 'RSD', UA: 'UAH', TR: 'TRY', IL: 'ILS', AE: 'AED', SA: 'SAR', QA: 'QAR', EG: 'EGP',
+  ZA: 'ZAR', NG: 'NGN', KE: 'KES', MA: 'MAD', GH: 'GHS', IN: 'INR', CN: 'CNY', TW: 'TWD', JP: 'JPY', KR: 'KRW',
+  AU: 'AUD', NZ: 'NZD', MY: 'MYR', TH: 'THB', VN: 'VND', PH: 'PHP', ID: 'IDR', PK: 'PKR', BD: 'BDT', MX: 'MXN',
+  BR: 'BRL', AR: 'ARS', CL: 'CLP', CO: 'COP', PE: 'PEN', UY: 'UYU', CR: 'CRC', SG: 'SGD', HK: 'HKD',
+}
+
+export const FALLBACK_CURRENCY = 'USD'
+
+export const currencyFor = (countries: readonly string[]): string =>
+  countries.map((code) => CURRENCIES[code]).find((currency) => currency !== undefined) ?? FALLBACK_CURRENCY
+
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
+export const regionName = (code: string) => regionNames.of(code) ?? code
+const COUNTRY_SEPARATOR = ', '
+const inCountry = (place: string, code: string) => `${place}${COUNTRY_SEPARATOR}${code}`
 
 export const LOCATION_LIMIT = 50
 
 export const LOCATIONS: readonly string[] = [...new Set([
-  'Remote',
-  ...Object.entries(METROS).flatMap(([code, cities]) => cities.map((city) => `${city}, ${code}`)),
-  ...COUNTRY_CODES.map((code) => regionNames.of(code) ?? code),
-  ...US_STATES.map((state) => `${state}, US`),
-  ...CA_PROVINCES.map((province) => `${province}, CA`),
+  ...Object.entries(METROS).flatMap(([code, cities]) => cities.map((city) => inCountry(city, code))),
+  ...COUNTRY_CODES.map(regionName),
+  ...US_STATES.map((state) => inCountry(state, 'US')),
+  ...CA_PROVINCES.map((province) => inCountry(province, 'CA')),
 ])]
+
+const COUNTRY_BY_NAME = new Map(COUNTRY_CODES.map((code) => [regionName(code), code]))
+const KNOWN_CODES = new Set(COUNTRY_CODES)
+
+function countryOf(location: string): string | undefined {
+  const byName = COUNTRY_BY_NAME.get(location)
+  if (byName) return byName
+  const separator = location.lastIndexOf(COUNTRY_SEPARATOR)
+  if (separator < 0) return undefined
+  const code = location.slice(separator + COUNTRY_SEPARATOR.length)
+  return KNOWN_CODES.has(code) ? code : undefined
+}
+
+export const targetCountries = (locations: readonly string[]): string[] =>
+  [...new Set(locations.flatMap((location) => countryOf(location) ?? []))]
 
 const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 

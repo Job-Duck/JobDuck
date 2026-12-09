@@ -16,6 +16,7 @@ import {
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { ChevronRightIcon, ExternalLinkIcon, GripVerticalIcon } from 'lucide-react'
+import { AgentWillReadBadge } from '@/components/agent-will-read-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -39,9 +40,12 @@ import {
   saveCollapsed,
   visibleCards,
 } from '@/lib/board-density'
+import { applicationName } from '@/lib/display-name'
+import { jobDescriptionOf } from '@/lib/documents'
 import { day, safeUrl } from '@/lib/format'
 import type { ApplicationRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { JobDescriptionMark } from '@/views/applications/job-description-mark'
 import { StatusActionsMenu } from '@/views/applications/status-actions-menu'
 
 interface CardActions {
@@ -99,7 +103,10 @@ export function ApplicationBoard({ rows, terminal, density, onMove, ...actions }
     const row = rowOf(over.id)
     return row ? stageOf(row.status, terminal) : null
   }
-  const company = (active: Active) => rowOf(active.id)?.company ?? 'Application'
+  const company = (active: Active) => {
+    const row = rowOf(active.id)
+    return row ? applicationName(row).company : 'Application'
+  }
   const columnLabel = (over: Over | null) => {
     const key = columnOf(over)
     return key ? labels[key] : 'no column'
@@ -285,7 +292,7 @@ function SortableCard({ row, density, busyId, onOpen, onAction }: CardActions & 
       {...attributes}
       onKeyDown={(event) => listeners?.onKeyDown?.(event)}
       aria-pressed={undefined}
-      aria-label={`Move ${row.company}`}
+      aria-label={`Move ${applicationName(row).company}`}
       disabled={busy}
       className={cn(
         'relative -mr-1 shrink-0 cursor-grab rounded-sm p-0.5 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
@@ -301,7 +308,7 @@ function SortableCard({ row, density, busyId, onOpen, onAction }: CardActions & 
       className="block max-w-full truncate rounded-sm text-left text-sm leading-snug font-semibold outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:ring-3 focus-visible:ring-ring/50"
       onClick={() => onOpen(row.id)}
     >
-      {row.company}
+      {applicationName(row).company}
     </button>
   )
 
@@ -328,6 +335,7 @@ function SortableCard({ row, density, busyId, onOpen, onAction }: CardActions & 
 
 function CompactCardBody({ row, dragging = false, handle, heading }: Omit<CardBodyProps, 'actions'>) {
   const applied = day(row.applied_at)
+  const name = applicationName(row)
   return (
     <article
       className={cn(
@@ -337,9 +345,11 @@ function CompactCardBody({ row, dragging = false, handle, heading }: Omit<CardBo
       )}
     >
       <div className="max-w-[45%] shrink-0">
-        {heading ?? <p className="truncate text-sm leading-snug font-semibold">{row.company}</p>}
+        {heading ?? <p className="truncate text-sm leading-snug font-semibold">{name.company}</p>}
       </div>
-      <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={row.title}>{row.title}</p>
+      <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={name.title}>{name.title}</p>
+      {name.unread && <AgentWillReadBadge />}
+      <JobDescriptionMark row={row} />
       {applied && <span className="shrink-0 text-xs text-muted-foreground/70 tabular-nums">{applied}</span>}
       {handle}
     </article>
@@ -355,7 +365,9 @@ interface CardBodyProps {
 }
 
 function CardBody({ row, dragging = false, handle, heading, actions }: CardBodyProps) {
-  const linkable = safeUrl(row.url)
+  const url = safeUrl(row.url) ? row.url : null
+  const attached = jobDescriptionOf(row) !== null
+  const name = applicationName(row)
   return (
     <article
       className={cn(
@@ -366,8 +378,9 @@ function CardBody({ row, dragging = false, handle, heading, actions }: CardBodyP
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          {heading ?? <p className="truncate text-sm leading-snug font-semibold">{row.company}</p>}
-          <p className="mt-0.5 truncate text-xs text-muted-foreground" title={row.title}>{row.title}</p>
+          {heading ?? <p className="truncate text-sm leading-snug font-semibold">{name.company}</p>}
+          <p className="mt-0.5 truncate text-xs text-muted-foreground" title={name.title}>{name.title}</p>
+          {name.unread && <div className="mt-1"><AgentWillReadBadge /></div>}
           {row.pending_reason && (
             <p className="mt-1 truncate text-xs text-amber-700 dark:text-amber-400" title={row.pending_reason}>
               {row.pending_reason}
@@ -376,12 +389,13 @@ function CardBody({ row, dragging = false, handle, heading, actions }: CardBodyP
         </div>
         {handle}
       </div>
-      {(row.applied_at || linkable) && (
+      {(row.applied_at || url || attached) && (
         <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="truncate text-muted-foreground/70">{row.applied_at ? `Applied ${daysSince(row.applied_at)}d ago` : ''}</span>
-          {linkable && !dragging && (
+          <JobDescriptionMark row={row} />
+          {url && !dragging && (
             <a
-              href={row.url}
+              href={url}
               target="_blank"
               rel="noopener noreferrer"
               className="relative shrink-0 rounded-sm p-0.5 text-muted-foreground outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"

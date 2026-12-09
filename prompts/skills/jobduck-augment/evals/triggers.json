@@ -1,0 +1,19 @@
+[
+  { "query": "augment my profile", "should_trigger": true },
+  { "query": "enrich my experience at Acme, the bullets are too thin", "should_trigger": true },
+  { "query": "break my experience into facts I can review in the dashboard", "should_trigger": true },
+  { "query": "what's the story behind the pipeline migration project at Acme?", "should_trigger": true },
+  { "query": "I just added my Example Corp role to the profile, build facts for it", "should_trigger": true },
+  { "query": "my resume undersells what I did on the data platform, dig out the details behind each bullet", "should_trigger": true },
+  { "query": "turn my side projects into atomic facts the CV can draw from", "should_trigger": true },
+  { "query": "I want more specific material for future CVs, expand each role into proposed facts", "should_trigger": true },
+  { "query": "import my resume from inbox/resume.pdf into my profile", "should_trigger": false },
+  { "query": "import my LinkedIn export and set up Job Duck", "should_trigger": false },
+  { "query": "write my CV from my accepted facts", "should_trigger": false },
+  { "query": "tailor my resume for the Acme data engineer posting", "should_trigger": false },
+  { "query": "prep me for my interview at Acme, which stories should I tell?", "should_trigger": false },
+  { "query": "change my target titles to analytics engineer", "should_trigger": false },
+  { "query": "find jobs that match my experience", "should_trigger": false },
+  { "query": "draft a thank-you note that mentions my migration work", "should_trigger": false },
+  { "query": "show my applications and which CV I used for each", "should_trigger": false }
+]

@@ -66,6 +66,15 @@ describe('storage', () => {
     expect(answeredProfile(db)).toEqual({ name: 'Robin Example', links: { github: 'https://github.com/robin-example' }, sponsorship_required: false })
   })
 
+  test('us_work_authorized is a boolean field that saves, reloads and refuses a non-boolean', () => {
+    expect('us_work_authorized' in readProfile(db).profile).toBe(false)
+    for (const answer of [true, false]) {
+      writeProfileFields(db, { fields: { us_work_authorized: answer } })
+      expect(readProfile(db).profile.us_work_authorized).toBe(answer)
+    }
+    expect(() => writeProfileFields(db, { fields: { us_work_authorized: 'yes' } })).toThrow()
+  })
+
   test('a write sets only the given fields, merges links key by key and replaces lists whole', () => {
     writeProfileFields(db, { fields: { links: { linkedin: 'https://www.linkedin.com/in/robin-example' }, skills: ['Go', 'SQL'] } })
     const { profile } = writeProfileFields(db, { fields: { links: { github: 'https://github.com/robin-example' }, skills: ['Rust'] } })
@@ -145,11 +154,11 @@ describe('missing fields and onboarding', () => {
     writePermissions(modulesOn('find'), undefined, permissionsPath(box.home))
     const before = onboardingStatus(db, box.home, box.workspace)
     expect(before.profile_empty).toBe(true)
-    expect(before.missing_fields.map((field) => field.key)).toContain('years_experience')
+    expect(before.missing_fields.map((field) => field.key)).toContain('pay_floor')
     expect(before.profile_migration).toBeNull()
-    writeProfileFields(db, { fields: { years_experience: 4, target_titles: ['Data Engineer'] } })
+    writeProfileFields(db, { fields: { pay_floor: 0, target_titles: ['Data Engineer'] } })
     const after = onboardingStatus(db, box.home, box.workspace)
-    expect(after.missing_fields.map((field) => field.key)).not.toContain('years_experience')
+    expect(after.missing_fields.map((field) => field.key)).not.toContain('pay_floor')
     expect(after.profile_empty).toBe(true)
     writeProfileFields(db, { fields: { experience: [{ title: 'Data Engineer' }] } })
     expect(onboardingStatus(db, box.home, box.workspace).profile_empty).toBe(false)

@@ -9,13 +9,20 @@ import type { InboxUpload, PermissionsView, ProfileFields, ProfileView } from '@
 import { uploadToInbox } from '@/lib/upload'
 import { careerDna, companyStages, DEFAULT_QUIZ, modeOf, WIZARD_STEPS, workModesOf, type Quiz } from '@/lib/wizard'
 import {
-  BASICS_CONFLICT_MESSAGE, basicsFields, latestRevisions, permissionsChanged, profileChanges, type BasicsRevisions,
+  BASICS_CONFLICT_MESSAGE, basicsQuestionnaires, latestRevisions, permissionsChanged, profileChanges, type BasicsRevisions,
+  type CountryQuestionnaire,
 } from '@/lib/wizard-basics'
+import {
+  agreementsChanged, asksSponsorship, commonAnswersOf, commonChanges, residenceAsked, withAgreements, type CommonAnswers,
+  type ResidenceKey,
+} from '@/lib/wizard-common'
 import { doneSummary, NOTHING_SAVED, type SavedSteps } from '@/lib/wizard-done'
-import { targetChanges, targetsOf, type Targets } from '@/lib/wizard-targets'
+import { targetChanges, targetsMissing, targetsOf, type Targets } from '@/lib/wizard-targets'
 import { cn } from '@/lib/utils'
 import { BasicsStep, type WizardStores } from '@/views/welcome/basics-step'
+import { CommonStep } from '@/views/welcome/common-step'
 import { DoneStep } from '@/views/welcome/done-step'
+import { progressSegments, WIZARD_CARET } from '@/views/welcome/progress-segments'
 import { ModulesStep } from '@/views/welcome/modules-step'
 import { QuizStep } from '@/views/welcome/quiz-step'
 import { TargetsStep } from '@/views/welcome/targets-step'
@@ -31,29 +38,52 @@ const WELCOME_STEP = WIZARD_STEPS.indexOf('Welcome')
 const QUIZ_STEP = WIZARD_STEPS.indexOf('Career DNA')
 const TARGETS_STEP = WIZARD_STEPS.indexOf('Targets')
 const MODULES_STEP = WIZARD_STEPS.indexOf('Modules')
-const BASICS_STEP = WIZARD_STEPS.indexOf('Application Basics')
+const COMMON_STEP = WIZARD_STEPS.indexOf('Common Questions')
+const BASICS_STEP = WIZARD_STEPS.indexOf('Application Form')
 const DONE_STEP = WIZARD_STEPS.indexOf('Done')
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])
 
+interface Common {
+  answers: CommonAnswers
+  stored: ProfileFields
+  residence: ResidenceKey[]
+  sponsorship: boolean
+}
+
 interface Basics extends BasicsRevisions {
+  questionnaires: CountryQuestionnaire[]
   initial: WizardStores
   current: WizardStores
 }
 
-function Progress({ step }: { step: number }) {
+function Progress({ step, skipped, onBack }: { step: number; skipped: readonly number[]; onBack: (index: number) => void }) {
   return (
     <div className="space-y-3">
       <p className="text-center text-[11px] font-medium tracking-widest text-muted-foreground uppercase" aria-live="polite">
         {WIZARD_STEPS[step]}
       </p>
-      <div className="flex justify-center gap-1.5" aria-hidden="true">
-        {WIZARD_STEPS.map((name, index) => (
-          <div
-            key={name}
-            className={cn('h-0.5 rounded-full transition-all duration-500', index <= step ? 'w-14 bg-foreground' : 'w-10 bg-border')}
-          />
-        ))}
+      <div className="flex items-center justify-center gap-1.5">
+        {progressSegments(step, skipped).map(({ name, index, state, className }) => {
+          if (state !== 'finished') {
+            return (
+              <div key={name} aria-hidden="true" className="flex items-center py-2">
+                <span className={className} />
+              </div>
+            )
+          }
+          return (
+            <button
+              key={name}
+              type="button"
+              aria-label={`Back to ${name}`}
+              onClick={() => onBack(index)}
+              className="group flex cursor-pointer items-center py-2 outline-none"
+            >
+              <span className={cn(className, 'group-hover:bg-muted-foreground group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background')} />
+            </button>
+          )
+        })}
       </div>
     </div>
   )
@@ -67,10 +97,13 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const [noInbox, setNoInbox] = useState(false)
   const [quiz, setQuiz] = useState<Quiz>(DEFAULT_QUIZ)
   const [targets, setTargets] = useState<Targets | null>(null)
+  const [storedFields, setStoredFields] = useState<ProfileFields>({})
   const [modules, setModules] = useState<Record<string, boolean> | null>(null)
   const [saved, setSaved] = useState<SavedSteps>(NOTHING_SAVED)
+  const [common, setCommon] = useState<Common | null>(null)
   const [basics, setBasics] = useState<Basics | null>(null)
   const [missing, setMissing] = useState<string[]>([])
+  const [hasBasics, setHasBasics] = useState(false)
   const [ready, setReady] = useState(false)
   const stepRef = useRef(WELCOME_STEP)
 
@@ -87,6 +120,8 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
         fetchJSON<PermissionsView>(SETTINGS_DOC.url),
       ])
       setTargets(targetsOf(profile.fields))
+      setStoredFields(profile.fields)
+      setHasBasics(basicsQuestionnaires(list(profile.fields.locations)).length > 0)
       setModules({ ...permissions.permissions.modules })
       if (stepRef.current === DONE_STEP) {
         stepRef.current = WELCOME_STEP
@@ -94,6 +129,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
         setFile(null)
         setUploaded(null)
         setSaved(NOTHING_SAVED)
+        setCommon(null)
         setBasics(null)
         setMissing([])
       }
@@ -127,10 +163,26 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
     fetchJSON<PermissionsView>(SETTINGS_DOC.url),
   ])
 
+  const enterCommon = async () => {
+    const [profile, permissions] = await fetchStores()
+    const hasApplicationForm = basicsQuestionnaires(list(profile.fields.locations)).length > 0
+    setHasBasics(hasApplicationForm)
+    setCommon({
+      answers: commonAnswersOf(profile.fields, permissions.permissions),
+      stored: profile.fields,
+      residence: residenceAsked(profile.fields),
+      sponsorship: asksSponsorship(hasApplicationForm),
+    })
+    goTo(COMMON_STEP)
+  }
+
   const enterBasics = async () => {
     const [profile, permissions] = await fetchStores()
+    const questionnaires = basicsQuestionnaires(list(profile.fields.locations))
+    setHasBasics(questionnaires.length > 0)
+    if (questionnaires.length === 0) return finish(profile)
     const stores: WizardStores = { profile: profile.fields, permissions: permissions.permissions }
-    setBasics({ initial: stores, current: clone(stores), ...latestRevisions(profile, permissions) })
+    setBasics({ questionnaires, initial: stores, current: clone(stores), ...latestRevisions(profile, permissions) })
     goTo(BASICS_STEP)
   }
 
@@ -160,13 +212,16 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
       career_dna: careerDna(quiz),
     })
     setTargets(targetsOf(profile.fields))
+    setStoredFields(profile.fields)
     setSaved((prev) => ({ ...prev, quiz: true }))
     goTo(TARGETS_STEP)
   })
 
   const saveTargets = () => guarded(async () => {
     if (targets) {
-      await saveProfile(targetChanges(targets))
+      const profile = await saveProfile(targetChanges(targets))
+      setStoredFields(profile.fields)
+      setHasBasics(basicsQuestionnaires(targets.locations).length > 0)
       setSaved((prev) => ({ ...prev, targets: true }))
     }
     goTo(MODULES_STEP)
@@ -179,10 +234,31 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
     await putJSON<PermissionsView>(SETTINGS_DOC.url, { permissions, revision: current.revision })
     onSettingsSaved()
     setSaved((prev) => ({ ...prev, modules: true }))
+    await enterCommon()
+  })
+
+  const skipModules = () => guarded(enterCommon)
+
+  const saveCommon = () => guarded(async () => {
+    if (!common) return
+    const permissions = await fetchJSON<PermissionsView>(SETTINGS_DOC.url)
+    if (agreementsChanged(common.answers, permissions.permissions)) {
+      await putJSON<PermissionsView>(SETTINGS_DOC.url, {
+        permissions: withAgreements(permissions.permissions, common.answers.agreements),
+        revision: permissions.revision,
+      })
+      onSettingsSaved()
+      setSaved((prev) => ({ ...prev, common: true }))
+    }
+    const changes = commonChanges(common.answers, common.stored, common.sponsorship)
+    if (Object.keys(changes).length > 0) {
+      setStoredFields((await saveProfile(changes)).fields)
+      setSaved((prev) => ({ ...prev, common: true }))
+    }
     await enterBasics()
   })
 
-  const skipModules = () => guarded(enterBasics)
+  const skipCommon = () => guarded(enterBasics)
 
   const skipBasics = () => guarded(async () => finish(await fetchJSON<ProfileView>(PROFILE_DOC.url)))
 
@@ -203,14 +279,14 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
 
   const saveBasicsOnce = async () => {
     if (!basics) return
-    const { initial, current } = basics
+    const { questionnaires, initial, current } = basics
     if (permissionsChanged({ ...initial, permissions: basics.savedPermissions }, current)) {
       const stored = await putJSON<PermissionsView>(SETTINGS_DOC.url, { permissions: current.permissions, revision: basics.permissionsRevision })
       setBasics((prev) => prev && { ...prev, savedPermissions: stored.permissions, permissionsRevision: stored.revision })
       onSettingsSaved()
       setSaved((prev) => ({ ...prev, basics: true }))
     }
-    const changes = profileChanges(basicsFields(initial, current), current)
+    const changes = profileChanges(questionnaires, current)
     if (Object.keys(changes).length === 0) return finish(await fetchJSON<ProfileView>(PROFILE_DOC.url))
     const profile = await saveProfile(changes, basics.profileRevision)
     setSaved((prev) => ({ ...prev, basics: true }))
@@ -218,13 +294,13 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-background p-6">
+    <div className={cn('relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-background p-6', WIZARD_CARET)}>
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,var(--muted)_0%,transparent_60%)] opacity-60"
       />
       <div className="relative z-10 w-full max-w-lg space-y-8">
-        <Progress step={step} />
+        <Progress step={step} skipped={hasBasics ? [] : [BASICS_STEP]} onBack={goTo} />
         {ready && (
           <div key={step}>
             {step === WELCOME_STEP && (
@@ -232,14 +308,30 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
             )}
             {step === QUIZ_STEP && <QuizStep quiz={quiz} onChange={setQuiz} onContinue={saveQuiz} />}
             {step === TARGETS_STEP && targets && (
-              <TargetsStep targets={targets} onChange={setTargets} onSkip={() => goTo(MODULES_STEP)} onContinue={saveTargets} />
+              <TargetsStep
+                targets={targets}
+                missing={targetsMissing(storedFields, targets)}
+                onChange={setTargets}
+                onSkip={() => goTo(MODULES_STEP)}
+                onContinue={saveTargets}
+              />
             )}
             {step === MODULES_STEP && modules && (
               <ModulesStep modules={modules} onChange={setModules} onSkip={skipModules} onContinue={saveModules} />
             )}
+            {step === COMMON_STEP && common && (
+              <CommonStep
+                answers={common.answers}
+                residence={common.residence}
+                sponsorship={common.sponsorship}
+                onChange={(answers) => setCommon((prev) => prev && { ...prev, answers })}
+                onSkip={skipCommon}
+                onContinue={saveCommon}
+              />
+            )}
             {step === BASICS_STEP && basics && (
               <BasicsStep
-                initial={basics.initial}
+                questionnaires={basics.questionnaires}
                 stores={basics.current}
                 onChange={(current) => setBasics((prev) => prev && { ...prev, current })}
                 onSkip={skipBasics}

@@ -6,7 +6,7 @@ import { SCHEDULE_MODES } from '../db/scheduled-runs'
 import { hostDirectory } from '../common/host-directory'
 import { permissionsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
-import { EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
+import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
 
 export const MODULES = ['cv', 'find', 'track', 'apply', 'interview'] as const
 export type ModuleName = (typeof MODULES)[number]
@@ -16,7 +16,7 @@ const Modules = z.object(
 ).strict()
 
 export const AUTONOMY_MODES = ['confirm_each', 'confirm_batch', 'auto_after_approvals'] as const
-export const CONSENT_KEYS = ['privacy_policy', 'terms', 'arbitration', 'background_check', 'e_signature', 'marketing_opt_in'] as const
+export const CONSENT_KEYS = ['arbitration', 'background_check', 'e_signature', 'marketing_opt_in'] as const
 export const UPLOAD_KINDS = ['cv', 'cover_letter', 'portfolio', 'transcript'] as const
 
 const Consents = z.object(
@@ -26,18 +26,43 @@ const Consents = z.object(
 ).strict()
 
 export const SELF_ID_CHOICES = {
-  gender: ['decline', 'female', 'male', 'non_binary'],
-  veteran_status: ['decline', 'not_veteran', 'veteran'],
-  disability_status: ['decline', 'no', 'yes'],
+  gender: ['decline', 'male', 'female'],
+  race: [
+    'decline', 'american_indian_or_alaskan_native', 'asian', 'black_or_african_american', 'hispanic_or_latino',
+    'native_hawaiian_or_other_pacific_islander', 'white', 'two_or_more_races',
+  ],
+  veteran_status: ['decline', 'veteran', 'not_veteran'],
+  disability_status: ['decline', 'yes', 'no'],
 } as const
 export type SelfIdKey = keyof typeof SELF_ID_CHOICES
 export const SELF_ID_KEYS = Object.keys(SELF_ID_CHOICES) as SelfIdKey[]
 
+/** Earlier versions offered a gender the US form has no option for; it still reads, so an existing file stays valid. */
+const LEGACY_GENDER_CHOICES = ['non_binary'] as const
+
 const SelfId = z.object({
-  gender: z.enum(SELF_ID_CHOICES.gender).default('decline'),
+  gender: z.enum([...SELF_ID_CHOICES.gender, ...LEGACY_GENDER_CHOICES]).default('decline'),
+  race: z.enum(SELF_ID_CHOICES.race).default('decline'),
   veteran_status: z.enum(SELF_ID_CHOICES.veteran_status).default('decline'),
   disability_status: z.enum(SELF_ID_CHOICES.disability_status).default('decline'),
 }).strict()
+
+/** Earlier versions had consent keys for the boxes `agreements` now covers; both true read as `accept` when `agreements` is unset, and they are dropped either way. */
+const LEGACY_AGREEMENT_CONSENTS = ['privacy_policy', 'terms'] as const
+
+const isTable = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function migrateLegacyAgreementConsents(apply: unknown): unknown {
+  if (!isTable(apply) || !isTable(apply.consents)) return apply
+  const consents = apply.consents
+  if (!LEGACY_AGREEMENT_CONSENTS.some((key) => key in consents)) return apply
+  const legacyAccepted = LEGACY_AGREEMENT_CONSENTS.every((key) => consents[key] === true)
+  const current = Object.fromEntries(Object.entries(consents).filter(([key]) => !(LEGACY_AGREEMENT_CONSENTS as readonly string[]).includes(key)))
+  const migrated: Record<string, unknown> = { ...apply, consents: current }
+  if (legacyAccepted && apply.agreements === undefined) migrated.agreements = 'accept'
+  return migrated
+}
 
 const DEFAULT_APPROVALS_BEFORE_AUTO = 10
 const DEFAULT_MAX_PER_RUN = 10
@@ -49,6 +74,7 @@ export const ApplyManifest = z.object({
   approvals_before_auto: z.number().int().positive().default(DEFAULT_APPROVALS_BEFORE_AUTO),
   consents: Consents.default(() => Consents.parse({})),
   eeo: z.enum(EEO_MODES).default(EEO_DEFAULT),
+  agreements: z.enum(AGREEMENT_MODES).default(AGREEMENTS_DEFAULT),
   self_id: SelfId.default(() => SelfId.parse({})),
   ats_accounts: z.enum(['never', 'reuse', 'create']).default('never'),
   email_codes: z.enum(['ask', 'auto_from_mail']).default('ask'),
@@ -88,7 +114,7 @@ export type ScheduleSettings = z.infer<typeof ScheduleSettings>
 
 export const Permissions = z.object({
   modules: Modules.default(() => Modules.parse({})),
-  apply: ApplyManifest.default(() => ApplyManifest.parse({})),
+  apply: z.preprocess(migrateLegacyAgreementConsents, ApplyManifest).default(() => ApplyManifest.parse({})),
   track: TrackSettings.default(() => TrackSettings.parse({})),
   cv: CvSettings.default(() => CvSettings.parse({})),
   schedule: ScheduleSettings.default(() => ScheduleSettings.parse({})),
@@ -117,10 +143,12 @@ const COMMENTS: Record<string, string> = {
   'apply.autonomy': 'confirm_each | confirm_batch | auto_after_approvals',
   'apply.approvals_before_auto': 'approved submissions before auto_after_approvals takes over',
   'apply.eeo': 'decline | from_profile (from_profile answers with [apply.self_id])',
+  'apply.agreements': 'accept | ask (accept: the agent accepts the standard application agreements: privacy policy, data processing and terms boxes)',
   'apply.ats_accounts': 'never | reuse | create',
-  'apply.self_id.gender': 'decline | female | male | non_binary',
-  'apply.self_id.veteran_status': 'decline | not_veteran | veteran',
-  'apply.self_id.disability_status': 'decline | no | yes',
+  'apply.self_id.gender': 'decline | male | female',
+  'apply.self_id.race': 'decline | american_indian_or_alaskan_native | asian | black_or_african_american | hispanic_or_latino | native_hawaiian_or_other_pacific_islander | white | two_or_more_races',
+  'apply.self_id.veteran_status': 'decline | veteran | not_veteran',
+  'apply.self_id.disability_status': 'decline | yes | no',
   'apply.email_codes': 'ask | auto_from_mail',
   'apply.salary_mode': 'posting_range_upper | fixed | leave_blank',
   'apply.uploads': 'cv, cover_letter, portfolio, transcript',

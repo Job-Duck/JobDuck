@@ -12,6 +12,7 @@ interview = false
 autonomy = "confirm_each"           # confirm_each | confirm_batch | auto_after_approvals
 approvals_before_auto = 10          # approved submissions before auto_after_approvals takes over
 eeo = "decline"                     # decline | from_profile (from_profile answers with [apply.self_id])
+agreements = "ask"                  # accept | ask (accept: the agent accepts the standard application agreements: privacy policy, data processing and terms boxes)
 ats_accounts = "never"              # never | reuse | create
 email_codes = "ask"                 # ask | auto_from_mail
 salary_mode = "leave_blank"         # posting_range_upper | fixed | leave_blank
@@ -27,8 +28,6 @@ max_per_run = 10
 marker = true                       # paste the JobDuck-Application-Id marker into an editable field
 
 [apply.consents]
-privacy_policy = false
-terms = false
 arbitration = false
 background_check = false
 e_signature = false
@@ -36,9 +35,10 @@ marketing_opt_in = false
 
 [apply.self_id]
 # Voluntary self-identification. "decline" picks the form's prefer-not-to-say option.
-gender = "decline"                  # decline | female | male | non_binary
-veteran_status = "decline"          # decline | not_veteran | veteran
-disability_status = "decline"       # decline | no | yes
+gender = "decline"                  # decline | male | female
+race = "decline"                    # decline | american_indian_or_alaskan_native | asian | black_or_african_american | hispanic_or_latino | native_hawaiian_or_other_pacific_islander | white | two_or_more_races
+veteran_status = "decline"          # decline | veteran | not_veteran
+disability_status = "decline"       # decline | yes | no
 
 [apply.answers]
 

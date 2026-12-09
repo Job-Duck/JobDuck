@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import { type DashboardRecord, launchDashboard, liveDashboard, restartDashboard, runDashboard } from '../src/cli/commands/dashboard'
 import { allAdapters } from '../src/adapters/registry'
 import { DEFAULT_PORT, startDashboard } from '../src/dashboard/server'
 import { binaryIdentity } from '../src/engine/common/binary'
-import { COPIES_DIR, dashboardStatePath, ensureHome } from '../src/engine/common/paths'
+import { dashboardStatePath, ensureHome } from '../src/engine/common/paths'
 
 let box: Sandbox
 let lines: string[]
@@ -274,56 +274,45 @@ test('restartDashboard stops the live dashboard and respawns it on the same work
   }
 }, 10_000)
 
-describe('a store copy build and the real store build keep separate dashboards', () => {
-  const stable = binaryIdentity('/bin/jobduck', {})
+describe('every build shares the home\'s one dashboard record', () => {
   const local = binaryIdentity('/bin/jobduck-local', {})
 
-  test('the real store keeps dashboard.json and the copy records beside its copy', () => {
-    expect(dashboardStatePath(box.home, stable)).toBe(join(box.home, 'dashboard.json'))
-    expect(dashboardStatePath(box.home, local)).toBe(join(box.home, COPIES_DIR, 'local.dashboard.json'))
+  test('the record is dashboard.json in the home for every build', () => {
+    expect(dashboardStatePath(box.home)).toBe(join(box.home, 'dashboard.json'))
   })
 
-  test.each([
-    ['jobduck', 'jobduck-local'],
-    ['jobduck-local', 'jobduck'],
-  ])('with %s serving the workspace, %s starts its own dashboard and leaves that one running', async (runningName, launchingName) => {
-    const running = binaryIdentity(`/bin/${runningName}`, {})
-    const launching = binaryIdentity(`/bin/${launchingName}`, {})
+  test('with jobduck serving the workspace, jobduck-local opens that dashboard instead of starting another', async () => {
     const dash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: quiet })
     try {
-      const recordPath = dashboardStatePath(box.home, running)
-      mkdirSync(dirname(recordPath), { recursive: true })
-      writeFileSync(recordPath, JSON.stringify({ pid: 1, port: dash.port, url: dash.url, workspace: box.workspace }))
+      writeFileSync(dashboardStatePath(box.home), JSON.stringify({ pid: 1, port: dash.port, url: dash.url, workspace: box.workspace }))
       const spawns: NodeJS.ProcessEnv[] = []
-      let stops = 0
-      await expect(launchDashboard({
-        home: box.home, workspace: box.workspace, binary: launching, openBrowser: quiet, timeoutMs: 300,
-        stopDashboard: () => { stops++ }, spawn: (_command, _args, env) => { spawns.push(env); return {} },
-      })).rejects.toThrow('did not start')
-      expect(stops).toBe(0)
-      expect(spawns).toHaveLength(1)
-      expect(spawns[0]!.JOBDUCK_BINARY_NAME).toBe(launchingName)
-      expect(await liveDashboard(box.home, undefined, running)).not.toBeNull()
-      expect(await liveDashboard(box.home, undefined, launching)).toBeNull()
+      const opened: string[] = []
+      const page = await launchDashboard({
+        home: box.home, workspace: box.workspace, binary: local, openBrowser: (url) => { opened.push(url) }, timeoutMs: 300,
+        stopDashboard: () => { throw new Error('must not stop') }, spawn: (_command, _args, env) => { spawns.push(env); return {} },
+      })
+      expect(spawns).toEqual([])
+      expect(opened).toEqual([page])
+      expect(page.startsWith(dash.url)).toBe(true)
     } finally {
       await dash.close()
     }
   })
 
-  test('a foreground copy dashboard writes and removes only its own record', async () => {
+  test('a foreground jobduck-local dashboard writes and removes the home\'s record', async () => {
     const { stop, stopped } = stopper()
     const running = runDashboard({
       home: box.home, workspace: box.workspace, binary: local, port: 0, open: false, stop: stopped, out, err: quiet,
     })
     let record: DashboardRecord | null = null
     for (let i = 0; i < 100 && !record; i++) {
-      record = await liveDashboard(box.home, undefined, local)
+      record = await liveDashboard(box.home)
       if (!record) await Bun.sleep(20)
     }
     expect(record?.workspace).toBe(box.workspace)
-    expect(existsSync(dashboardStatePath(box.home, stable))).toBe(false)
+    expect(existsSync(join(box.home, 'copies'))).toBe(false)
     stop()
     expect(await running).toBe(0)
-    expect(existsSync(dashboardStatePath(box.home, local))).toBe(false)
+    expect(existsSync(dashboardStatePath(box.home))).toBe(false)
   })
 })

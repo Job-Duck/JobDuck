@@ -164,8 +164,8 @@ export interface LiveApplication {
   title: string
   company_override: string | null
   title_override: string | null
-  url: string
-  url_key: string
+  url: string | null
+  url_key: string | null
   source_id: string | null
   applied_at: string | null
 }

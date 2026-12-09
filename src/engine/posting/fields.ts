@@ -68,6 +68,12 @@ export const PAY_FIELDS = ['pay_min', 'pay_max', 'pay_period', 'currency'] as co
 
 export const STATE_COUNTRIES = ['US', 'CA']
 
+export const IDENTITY_FIELDS = ['title', 'company'] as const satisfies readonly PostingField[]
+export type IdentityField = (typeof IDENTITY_FIELDS)[number]
+
+export const missingIdentity = (fields: PostingFields): IdentityField[] =>
+  IDENTITY_FIELDS.filter((field) => fields[field] === undefined)
+
 export function missingCore(fields: PostingFields): CoreField[] {
   const missing: CoreField[] = []
   if (fields.country === undefined) missing.push('country')

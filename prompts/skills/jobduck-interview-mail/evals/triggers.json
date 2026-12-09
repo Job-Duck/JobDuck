@@ -1,0 +1,20 @@
+[
+  { "query": "check my interview mail", "should_trigger": true },
+  { "query": "any interview invites in my inbox this week?", "should_trigger": true },
+  { "query": "did Acme write back about scheduling the phone screen?", "should_trigger": true },
+  { "query": "reply to the recruiter at Example Corp, she asked when I'm free next week", "should_trigger": true },
+  { "query": "schedule my interview with Acme, find me a few open slots from my calendar", "should_trigger": true },
+  { "query": "has any recruiter emailed me about my applications in the last two weeks?", "should_trigger": true },
+  { "query": "Acme sent a take-home assessment by email, when is it due and can you log the round?", "should_trigger": true },
+  { "query": "go through my mail and tell me which companies are waiting on a reply from me", "should_trigger": true },
+  { "query": "I think Example Corp emailed me an offer, can you find it and record it?", "should_trigger": true },
+  { "query": "sort my job mail and archive the application confirmations", "should_trigger": false },
+  { "query": "file my rejection emails under a label", "should_trigger": false },
+  { "query": "any follow-ups due? I had three interviews last week", "should_trigger": false },
+  { "query": "draft a thank-you note to the Acme panel from yesterday's onsite", "should_trigger": false },
+  { "query": "prep me for the Acme phone screen they scheduled for Monday", "should_trigger": false },
+  { "query": "mock interview me for the Example Corp behavioral round", "should_trigger": false },
+  { "query": "I had a call with the Acme recruiter today and it went well, record the round", "should_trigger": false },
+  { "query": "mark Example Corp as rejected, they told me on the phone", "should_trigger": false },
+  { "query": "apply to https://example.com/jobs/77 and check my mail for the verification code", "should_trigger": false }
+]

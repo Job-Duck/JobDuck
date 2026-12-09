@@ -1,0 +1,101 @@
+import {
+  AGREEMENT_MODES, AGREEMENT_OPTIONS, AGREEMENTS_DEFAULT, fieldValue, isAnswered, type AgreementMode,
+} from '../../../src/engine/profile/profile-fields'
+import { setPath } from './paths'
+import type { Permissions, ProfileFields } from './types'
+
+export interface CommonAnswers {
+  start_date?: string
+  non_compete?: boolean
+  location: string
+  postal_code: string
+  languages: string[]
+  preferred_name: string
+  pronouns: string
+  sponsorship_required?: boolean
+  sponsorship_required_future?: boolean
+  agreements: AgreementMode
+}
+
+export const RESIDENCE_KEYS = ['location', 'postal_code'] as const
+export type ResidenceKey = (typeof RESIDENCE_KEYS)[number]
+
+export const SPONSORSHIP_KEYS = ['sponsorship_required', 'sponsorship_required_future'] as const
+const ALWAYS_REQUIRED = ['start_date', 'non_compete'] as const
+const PROFILE_KEYS = [
+  ...ALWAYS_REQUIRED, ...RESIDENCE_KEYS, 'languages', 'preferred_name', 'pronouns', ...SPONSORSHIP_KEYS,
+] as const satisfies readonly (keyof CommonAnswers)[]
+const AGREEMENTS_KEY = 'apply.agreements'
+
+export type { AgreementMode }
+export const AGREEMENT_CHOICES = AGREEMENT_OPTIONS.map(({ value, label }) => [value, label] as const)
+
+export const COMMON_COPY = {
+  title: 'Common Questions',
+  intro: 'Most application forms ask these. Answer them once and your agent never stops on them.',
+  startDate: 'When Can You Start?',
+  residence: 'Where You Live',
+  languages: 'Languages You Speak',
+  sponsorship: 'Visa Sponsorship',
+  agreements: 'Standard Application Agreements',
+  agreementsHelp: 'The privacy policy, data processing consent and terms boxes of the application.',
+} as const
+
+const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])
+const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+const bool = (value: unknown): boolean | undefined => (typeof value === 'boolean' ? value : undefined)
+const choice = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value : undefined)
+
+const agreementsOf = (permissions: Permissions): AgreementMode => {
+  const stored = fieldValue(permissions, AGREEMENTS_KEY)
+  return (AGREEMENT_MODES as readonly unknown[]).includes(stored) ? stored as AgreementMode : AGREEMENTS_DEFAULT
+}
+
+type ProfileAnswers = Omit<CommonAnswers, 'agreements'>
+
+const profileAnswersOf = (fields: ProfileFields): ProfileAnswers => ({
+  start_date: choice(fields.start_date),
+  non_compete: bool(fields.non_compete),
+  location: text(fields.location),
+  postal_code: text(fields.postal_code),
+  languages: list(fields.languages),
+  preferred_name: text(fields.preferred_name),
+  pronouns: text(fields.pronouns),
+  sponsorship_required: bool(fields.sponsorship_required),
+  sponsorship_required_future: bool(fields.sponsorship_required_future),
+})
+
+export const commonAnswersOf = (fields: ProfileFields, permissions: Permissions): CommonAnswers => ({
+  ...profileAnswersOf(fields),
+  agreements: agreementsOf(permissions),
+})
+
+export const residenceAsked = (fields: ProfileFields): ResidenceKey[] => RESIDENCE_KEYS.filter((key) => !isAnswered(fields[key]))
+
+export const asksSponsorship = (hasApplicationForm: boolean) => !hasApplicationForm
+
+export function commonMissing(answers: CommonAnswers, sponsorship: boolean): string[] {
+  const required: readonly (keyof CommonAnswers)[] = sponsorship ? [...ALWAYS_REQUIRED, ...SPONSORSHIP_KEYS] : ALWAYS_REQUIRED
+  return required.filter((key) => !isAnswered(answers[key]))
+}
+
+const normalized = (value: unknown) => (typeof value === 'string' ? value.trim() : value)
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
+export function commonChanges(answers: CommonAnswers, stored: ProfileFields, sponsorship: boolean): ProfileFields {
+  const keys = PROFILE_KEYS.filter((key) => sponsorship || !(SPONSORSHIP_KEYS as readonly string[]).includes(key))
+  const before = profileAnswersOf(stored)
+  const changes: ProfileFields = {}
+  for (const key of keys) {
+    const value = normalized(answers[key])
+    if (value === undefined || same(value, normalized(before[key]))) continue
+    changes[key] = value
+  }
+  return changes
+}
+
+export const agreementsChanged = (answers: CommonAnswers, permissions: Permissions) =>
+  answers.agreements !== agreementsOf(permissions)
+
+export const withAgreements = (permissions: Permissions, agreements: AgreementMode): Permissions =>
+  setPath(permissions, AGREEMENTS_KEY, agreements)

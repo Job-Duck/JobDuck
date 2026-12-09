@@ -12,7 +12,7 @@ import { openDb } from '../src/engine/db/client'
 import { upsertPosting } from '../src/engine/db/postings'
 import { ABANDONED_ERROR, type ScheduledRun } from '../src/engine/db/scheduled-runs'
 import { HOST_IDS, adapterById } from '../src/adapters/registry'
-import { COPIES_DIR, dbPath, ensureHome, permissionsPath } from '../src/engine/common/paths'
+import { dbPath, ensureHome, permissionsPath } from '../src/engine/common/paths'
 import { BINARY_NAME_ENV } from '../src/engine/common/binary'
 import {
   jobName, launchAgentPath, nextRunAt, readCrontab, scheduleHash, withCrontabJob, withoutCrontabJob,
@@ -427,7 +427,7 @@ describe('remove and status', () => {
     expect(out.at(-1)).toContain('found 4, applied 0, pending 1')
   })
 
-  test('status and a dry run from a branch build read no store copy and never create one', async () => {
+  test('status and a dry run from a branch build read the real store and create no copy', async () => {
     migratedDb(box.home).close()
     process.env[BINARY_NAME_ENV] = 'jobduck-feat-x'
     try {
@@ -438,7 +438,7 @@ describe('remove and status', () => {
       expect(await runScheduleRun({ ...options, dryRun: true, runHost: async () => {
         throw new Error('must not run')
       } })).toBe(0)
-      expect(existsSync(join(box.home, COPIES_DIR))).toBe(false)
+      expect(existsSync(join(box.home, 'copies'))).toBe(false)
     } finally {
       delete process.env[BINARY_NAME_ENV]
     }
@@ -759,8 +759,17 @@ describe('run', () => {
     })
 
     test('applyPrompt lists each id with its URL', () => {
-      const prompt = applyPrompt([{ id: 7, url: 'https://a.example/1' }, { id: 9, url: 'https://b.example/2' }])
+      const prompt = applyPrompt([
+        { id: 7, url: 'https://a.example/1', company: 'Acme', title: 'Engineer' },
+        { id: 9, url: 'https://b.example/2', company: 'Globex', title: 'Analyst' },
+      ])
       expect(prompt).toContain('#7 https://a.example/1; #9 https://b.example/2')
+    })
+
+    test('applyPrompt names the company and title of an application with no URL', () => {
+      const prompt = applyPrompt([{ id: 4, url: null, company: 'Initech', title: 'Designer' }])
+      expect(prompt).toContain('#4 Initech, Designer (no URL)')
+      expect(prompt).not.toContain('null')
     })
   })
 
@@ -845,7 +854,7 @@ describe('run', () => {
 
 test('no host command or prompt carries a permission-bypass flag', () => {
   const now = new Date()
-  const prompts = [schedulePrompt('find_only', null, now), applyPrompt([{ id: 1, url: 'https://example.com/jobs/1' }])]
+  const prompts = [schedulePrompt('find_only', null, now), applyPrompt([{ id: 1, url: 'https://example.com/jobs/1', company: 'Acme', title: 'Engineer' }])]
   for (const id of HOST_IDS) {
     for (const prompt of prompts) {
       const { argv } = adapterById(id).headless.command({ prompt })

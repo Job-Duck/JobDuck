@@ -1,26 +1,34 @@
 import { describe, expect, test } from 'bun:test'
 import { SENIORITIES } from '../src/engine/posting/fields'
 import { SENIORITY } from '../web/src/lib/forms'
-import { LOCATION_LIMIT, LOCATIONS, searchLocations } from '../web/src/lib/locations'
+import { currencyFor, FALLBACK_CURRENCY, LOCATION_LIMIT, targetCountries, LOCATIONS, searchLocations } from '../web/src/lib/locations'
 import { inferTrack, levelsFor, pruneToTrack, SENIORITY_LABELS, toggleLevel, TRACKS } from '../web/src/lib/seniority'
-import { EEO_DEFAULT, missingFields, PROFILE_FIELDS, type FieldSpec } from '../src/engine/profile/profile-fields'
+import { APPLICANT_QUESTIONNAIRES, EEO_DEFAULT, fieldValue, missingFields, PROFILE_FIELDS, questionnaireFor } from '../src/engine/profile/profile-fields'
+import { Permissions as PermissionsSchema } from '../src/engine/permissions/permissions'
+import { ProfileUpdate } from '../src/engine/profile/profile'
+import { setPath } from '../web/src/lib/paths'
 import { careerDna, DEFAULT_QUIZ, isToggle, modeOf, QUIZ, WIZARD_STEPS, workModesOf } from '../web/src/lib/wizard'
 import {
-  basicsFields, basicsValue, latestRevisions, permissionsChanged, profileChanges, storedValue, withBasic, type BasicsStores,
+  answerOf, applicationFormTitle, basicsQuestionnaires, isVoluntary, latestRevisions, permissionsChanged, profileChanges,
+  SELF_ID_BANNER, withAnswer, type BasicsStores, type Question,
 } from '../web/src/lib/wizard-basics'
-import { profileField } from '../web/src/lib/forms'
-import { targetChanges, targetsOf } from '../web/src/lib/wizard-targets'
+import { choicesWith, profileField, schemaOptions, SETTINGS_GROUPS } from '../web/src/lib/forms'
+import { currencyOf, targetChanges, targetsMissing, targetsOf, type Targets } from '../web/src/lib/wizard-targets'
 import type { Permissions, PermissionsView, ProfileView } from '../web/src/lib/types'
 import { doneSummary, nextStep, NOTHING_SAVED, STILL_NEEDED } from '../web/src/lib/wizard-done'
+import {
+  AGREEMENT_CHOICES, agreementsChanged, asksSponsorship, COMMON_COPY, commonAnswersOf, commonChanges, commonMissing,
+  residenceAsked, withAgreements, type CommonAnswers,
+} from '../web/src/lib/wizard-common'
 
 const titleCased = (text: string) =>
-  text.split(/[\s-]+/).filter((word) => /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
+  text.split(/[\s-]+/).filter((word) => word !== 'or' && /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
 
 describe('quiz', () => {
   test('asks builder, risk, team, mode, then motivation', () => {
     expect(QUIZ.map((question) => question.title)).toEqual([
-      'Build New Or Improve?',
-      'Startup Or Established Company?',
+      'Build New or Improve?',
+      'Startup or Established Company?',
       'Team Size',
       'Work Mode',
       'What Drives You?',
@@ -42,7 +50,7 @@ describe('quiz', () => {
       ...TRACKS.map(([, label]) => label),
       ...Object.values(SENIORITY_LABELS),
       doneSummary({ uploaded: null, saved: NOTHING_SAVED, modulesOn: 0 }).title,
-      doneSummary({ uploaded: 'resume.pdf', saved: { quiz: true, targets: true, modules: true, basics: false }, modulesOn: 1 }).title,
+      doneSummary({ uploaded: 'resume.pdf', saved: { ...NOTHING_SAVED, quiz: true, targets: true, modules: true }, modulesOn: 1 }).title,
       nextStep('resume.pdf').title,
       nextStep(null).title,
     ]
@@ -50,7 +58,8 @@ describe('quiz', () => {
   })
 
   test('the Title Case check rejects a lowercase word', () => {
-    expect(titleCased('Startup or Established Company?')).toBe(false)
+    expect(titleCased('Startup and Established Company?')).toBe(false)
+    expect(titleCased('Startup or Established Company?')).toBe(true)
     expect(titleCased('On-site')).toBe(false)
     expect(titleCased('On-Site')).toBe(true)
   })
@@ -81,6 +90,13 @@ describe('work mode', () => {
 
   test('Career DNA names Any', () => {
     expect(careerDna({ ...DEFAULT_QUIZ, mode: 'any' })).toContain('- Work Mode: Any')
+  })
+
+  test('Team Size offers Any last and Career DNA names it', () => {
+    const team = QUIZ.find((question) => question.key === 'team')
+    expect(team && isToggle(team) && team.options.map(([, label]) => label)).toEqual(['Small Teams', 'Large Orgs', 'Any'])
+    expect(careerDna({ ...DEFAULT_QUIZ, team: 'any' })).toContain('- Team Size: Any')
+    expect(DEFAULT_QUIZ.team).toBe('small')
   })
 })
 
@@ -121,8 +137,8 @@ describe('seniority', () => {
 })
 
 describe('locations', () => {
-  test('the list holds Remote, countries, states, provinces and metros, once each', () => {
-    expect(LOCATIONS[0]).toBe('Remote')
+  test('the list holds countries, states, provinces and metros, once each, and no Remote', () => {
+    expect(LOCATIONS).not.toContain('Remote')
     for (const place of ['United States', 'Germany', 'California, US', 'Ontario, CA', 'San Francisco Bay Area, US', 'London, GB', 'Bengaluru, IN']) {
       expect(LOCATIONS).toContain(place)
     }
@@ -149,107 +165,182 @@ describe('locations', () => {
 })
 
 describe('wizard steps', () => {
-  test('modules are chosen before Application Basics, which comes after Targets and before Done', () => {
-    expect([...WIZARD_STEPS]).toEqual(['Welcome', 'Career DNA', 'Targets', 'Modules', 'Application Basics', 'Done'])
+  test('Common Questions comes right before Application Form, after Modules, and Done is last', () => {
+    expect([...WIZARD_STEPS]).toEqual(['Welcome', 'Career DNA', 'Targets', 'Modules', 'Common Questions', 'Application Form', 'Done'])
     expect(WIZARD_STEPS.filter((step) => !titleCased(step))).toEqual([])
     expect(titleCased(STILL_NEEDED)).toBe(true)
   })
 })
 
-describe('Application Basics', () => {
-  const SPECS: readonly FieldSpec[] = PROFILE_FIELDS
-  const spec = (key: string) => SPECS.find((field) => field.key === key)!
-  const storesWith = (on: string[], profile: Record<string, unknown> = {}, apply: Record<string, unknown> = {}): BasicsStores => ({
-    profile,
-    permissions: { modules: Object.fromEntries(on.map((name) => [name, true])), apply } as BasicsStores['permissions'],
+describe('target countries', () => {
+  test('a country name or a ", <code>" suffix names its country, once each, in order', () => {
+    expect(targetCountries(['United States', 'California, US', 'Toronto, CA', 'Canada'])).toEqual(['US', 'CA'])
+    expect(targetCountries(['Berlin, DE', 'San Francisco Bay Area, US'])).toEqual(['DE', 'US'])
   })
-  const keys = (fields: readonly { key: string }[]) => fields.map((field) => field.key)
-  const missingKeys = (stores: BasicsStores) => keys(missingFields(stores.profile, stores.permissions))
 
-  const ASKED_AT_SETUP = ['notice_period', 'apply.eeo']
-  const withoutAskedAtSetup = (listed: string[]) => listed.filter((key) => !ASKED_AT_SETUP.includes(key))
+  test('nothing, or text that names no country, gives no countries', () => {
+    expect(targetCountries([])).toEqual([])
+    expect(targetCountries(['Somewhere Nice', 'Gotham, XX'])).toEqual([])
+  })
+})
 
-  test('lists exactly the missing required fields for the modules turned on, plus the fields asked once at setup', () => {
-    for (const on of [[], ['cv'], ['find'], ['apply'], ['find', 'apply']]) {
-      const stores = storesWith(on)
-      expect(withoutAskedAtSetup(keys(basicsFields(stores, stores)))).toEqual(missingKeys(stores))
+describe('applicant questionnaire registry', () => {
+  test('looks questionnaires up by country: US has one, Canada none', () => {
+    expect(questionnaireFor('US')).toBe(APPLICANT_QUESTIONNAIRES.US)
+    expect(questionnaireFor('CA')).toBeUndefined()
+    expect(Object.keys(APPLICANT_QUESTIONNAIRES)).toEqual(['US'])
+  })
+
+  test('the US eligibility questions are Yes or No and cite the DOJ IER FAQ', () => {
+    const [work, sponsorship] = questionnaireFor('US')!.questions.slice(0, 2) as [Question, Question]
+    for (const question of [work, sponsorship]) {
+      expect(question.choices.map((choice) => choice.label)).toEqual(['Yes', 'No'])
+      expect(question.source.url).toMatch(/^https:\/\/www\.justice\.gov\//)
     }
-    const apply = storesWith(['find', 'apply'])
-    expect(keys(basicsFields(apply, apply))).toEqual(expect.arrayContaining([
-      'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation', 'start_date',
-      'years_experience', 'work_modes', 'countries', 'pay_floor', 'apply.answers.heard_about_us',
-    ]))
   })
 
-  test('skips what is already answered', () => {
-    const stores = storesWith(['find'], { work_authorization: 'Citizen', countries: ['US'] })
-    const listed = keys(basicsFields(stores, stores))
-    expect(listed).not.toContain('work_authorization')
-    expect(listed).not.toContain('countries')
-    expect(listed).toEqual(missingKeys(stores))
+  test('every key a questionnaire writes is a profile field or a permissions key with that value allowed', () => {
+    const profileKeys: string[] = PROFILE_FIELDS.filter((field) => field.store === 'profile').map((field) => field.key)
+    const writes = Object.values(APPLICANT_QUESTIONNAIRES).flatMap((questionnaire) => questionnaire!.questions)
+      .flatMap((question) => question.choices).flatMap((choice) => [...choice.answer, ...(choice.alsoWrites ?? [])])
+    for (const write of writes) {
+      if (write.store === 'profile') expect(profileKeys).toContain(write.key)
+      else expect(() => PermissionsSchema.parse(setPath({ modules: {} }, write.key, write.value))).not.toThrow()
+    }
+  })
+})
+
+describe('Application Basics', () => {
+  const US = questionnaireFor('US')!
+  const question = (id: string) => US.questions.find((item) => item.id === id)!
+  const storesWith = (profile: Record<string, unknown> = {}, apply: Record<string, unknown> = {}): BasicsStores => ({
+    profile,
+    permissions: { modules: {}, apply } as BasicsStores['permissions'],
+  })
+  const changes = (stores: BasicsStores) => profileChanges(basicsQuestionnaires(['United States']), stores)
+
+  test('a US location shows the US questions, a mixed US and Canada selection too, and Canada alone shows none', () => {
+    expect(basicsQuestionnaires(['New York City, US'])).toEqual([{ country: 'US', ...US }])
+    expect(basicsQuestionnaires(['Toronto, CA', 'United States', 'Ontario, CA']).map((item) => item.country)).toEqual(['US'])
+    expect(basicsQuestionnaires(['Canada', 'Toronto, CA'])).toEqual([])
+    expect(basicsQuestionnaires([])).toEqual([])
   })
 
-  test('with apply on, asks the EEO policy and notice period though neither is missing, defaults preselected', () => {
-    const stores = storesWith(['apply'], {}, { eeo: EEO_DEFAULT })
-    const missing = missingKeys(stores)
-    expect(missing).not.toContain('apply.eeo')
-    expect(missing).not.toContain('notice_period')
-    expect(keys(basicsFields(stores, stores))).toEqual(expect.arrayContaining(ASKED_AT_SETUP))
-    expect(basicsValue(stores, spec('apply.eeo'))).toBe(EEO_DEFAULT)
-    expect(basicsValue(storesWith(['apply']), spec('apply.eeo'))).toBe(EEO_DEFAULT)
-    expect(basicsValue(stores, spec('notice_period'))).toBe('')
+  test('the work authorization answer saves to us_work_authorized', () => {
+    const empty = storesWith()
+    expect(answerOf(empty, question('legal_right_to_work'))).toBeUndefined()
+    expect(changes(empty)).toEqual({})
+    const answered = withAnswer(empty, question('legal_right_to_work'), 'no')
+    expect(answerOf(answered, question('legal_right_to_work'))).toBe('no')
+    expect(changes(answered)).toEqual({ us_work_authorized: false })
   })
 
-  test('the fields asked at setup stay out while apply is off, and stay listed once answered', () => {
-    const finding = storesWith(['find'])
-    expect(keys(basicsFields(finding, finding))).not.toContain('apply.eeo')
-    expect(keys(basicsFields(finding, finding))).not.toContain('notice_period')
-    const answered = storesWith(['apply'], { notice_period: 'two weeks' }, { eeo: 'from_profile' })
-    expect(keys(basicsFields(answered, answered))).toEqual(expect.arrayContaining(ASKED_AT_SETUP))
+  test('the sponsorship answer writes both sponsorship fields together', () => {
+    expect(changes(withAnswer(storesWith(), question('visa_sponsorship'), 'yes')))
+      .toEqual({ sponsorship_required: true, sponsorship_required_future: true })
+    expect(changes(withAnswer(storesWith({ sponsorship_required: true }), question('visa_sponsorship'), 'no')))
+      .toEqual({ sponsorship_required: false, sponsorship_required_future: false })
   })
 
-  test('the EEO choice saves to permissions and the notice period to the profile', () => {
-    const initial = storesWith(['apply'], {}, { eeo: EEO_DEFAULT })
-    let current = withBasic(initial, spec('apply.eeo'), 'from_profile')
-    current = withBasic(current, spec('notice_period'), 'two weeks')
-    expect(current.permissions).toMatchObject({ apply: { eeo: 'from_profile' } })
+  test('the sponsorship control shows Yes when either is true, No when both are false, else unanswered', () => {
+    const shown = (profile: Record<string, unknown>) => answerOf(storesWith(profile), question('visa_sponsorship'))
+    expect(shown({ sponsorship_required: true })).toBe('yes')
+    expect(shown({ sponsorship_required: false, sponsorship_required_future: true })).toBe('yes')
+    expect(shown({ sponsorship_required: false, sponsorship_required_future: false })).toBe('no')
+    expect(shown({ sponsorship_required: false })).toBeUndefined()
+    expect(shown({})).toBeUndefined()
+  })
+
+  test('a veteran or not-veteran answer also turns on answering EEO questions from the profile', () => {
+    for (const status of ['veteran', 'not_veteran']) {
+      const current = withAnswer(storesWith({}, { eeo: EEO_DEFAULT }), question('protected_veteran'), status)
+      expect(current.permissions).toMatchObject({ apply: { eeo: 'from_profile', self_id: { veteran_status: status } } })
+      expect(answerOf(current, question('protected_veteran'))).toBe(status)
+    }
+  })
+
+  test('declining leaves the EEO policy as it is and changes no profile field', () => {
+    const initial = storesWith({}, { eeo: EEO_DEFAULT })
+    const current = withAnswer(initial, question('protected_veteran'), 'decline')
+    expect(current.permissions).toMatchObject({ apply: { eeo: EEO_DEFAULT, self_id: { veteran_status: 'decline' } } })
     expect(permissionsChanged(initial, current)).toBe(true)
-    expect(profileChanges(basicsFields(initial, current), current)).toEqual({ notice_period: 'two weeks' })
+    expect(changes(current)).toEqual({})
   })
 
-  test('a conditional field appears once its condition holds and stays while it is answered', () => {
-    const initial = storesWith(['find', 'apply'])
-    expect(keys(basicsFields(initial, initial))).not.toContain('relocation_locations')
-    const relocating = withBasic(initial, spec('relocation'), 'yes')
-    expect(keys(basicsFields(initial, relocating))).toContain('relocation_locations')
-    const answered = withBasic(relocating, spec('relocation_locations'), ['Berlin'])
-    expect(keys(basicsFields(initial, answered))).toContain('relocation_locations')
-    expect(keys(basicsFields(initial, withBasic(initial, spec('sponsorship_required'), true)))).toContain('visa_transfer')
+  test('an unknown choice changes nothing', () => {
+    const stores = storesWith()
+    expect(withAnswer(stores, question('visa_sponsorship'), 'maybe')).toBe(stores)
   })
 
-  test('answered fields stay listed so the user can still change them', () => {
-    const initial = storesWith(['find'])
-    const current = withBasic(initial, spec('work_authorization'), 'Citizen')
-    expect(keys(basicsFields(initial, current))).toContain('work_authorization')
+  test('a key shared by two countries is saved once', () => {
+    const twice = [{ country: 'US', ...US }, { country: 'US', ...US }]
+    const current = withAnswer(storesWith(), question('legal_right_to_work'), 'yes')
+    expect(profileChanges(twice, current)).toEqual({ us_work_authorized: true })
   })
 
-  test('saves answered profile fields only, and an unanswered boolean is never sent as false', () => {
-    const initial = storesWith(['find', 'apply'])
-    let current = withBasic(initial, spec('sponsorship_required'), false)
-    current = withBasic(current, spec('years_experience'), 4)
-    current = withBasic(current, spec('apply.answers.heard_about_us'), 'Company website')
-    const changes = profileChanges(basicsFields(initial, current), current)
-    expect(changes).toEqual({ sponsorship_required: false, years_experience: 4 })
-    expect('sponsorship_required_future' in changes).toBe(false)
+  test('the page is titled from the country name: US Application Form', () => {
+    expect(applicationFormTitle(basicsQuestionnaires(['United States']))).toBe('US Application Form')
+    expect(titleCased(applicationFormTitle([US]))).toBe(true)
   })
 
-  test('permissions-stored answers land in the permissions store', () => {
-    const initial = storesWith(['apply'], {}, { answers: { referral: 'No' } })
-    expect(permissionsChanged(initial, initial)).toBe(false)
-    const current = withBasic(initial, spec('apply.answers.heard_about_us'), 'Company website')
-    expect(storedValue(current, spec('apply.answers.heard_about_us'))).toBe('Company website')
-    expect(current.permissions).toMatchObject({ apply: { answers: { referral: 'No', heard_about_us: 'Company website' } } })
-    expect(permissionsChanged(initial, current)).toBe(true)
+  test('the US form asks the six questions in order, with the Greenhouse option labels verbatim', () => {
+    const labels = (id: string) => question(id).choices.map((choice) => choice.label)
+    expect(US.questions.map((item) => item.label)).toEqual([
+      'Do You Have the Legal Right to Work in the United States?',
+      'Will You Need Sponsorship for an Employment Visa?',
+      'Gender',
+      'Race',
+      'Veteran Status',
+      'Disability',
+    ])
+    expect(labels('gender')).toEqual(['Male', 'Female', 'Decline To Self Identify'])
+    expect(labels('race')).toEqual([
+      'American Indian or Alaskan Native', 'Asian', 'Black or African American', 'Hispanic or Latino',
+      'Native Hawaiian or Other Pacific Islander', 'White', 'Two or More Races', 'Decline To Self Identify',
+    ])
+    expect(labels('protected_veteran')).toEqual([
+      'I identify as one or more of the classifications of a protected veteran', 'I am not a protected veteran', "I don't wish to answer",
+    ])
+    expect(labels('disability')).toEqual([
+      'Yes, I have a disability (or previously had a disability)', "No, I don't have a disability", "I don't wish to answer",
+    ])
+  })
+
+  test('the banner above the voluntary questions reads the approved text exactly', () => {
+    expect(SELF_ID_BANNER).toBe('These questions are voluntary. Job Duck never sends or shares your answers: they stay on this computer, '
+      + 'and your agent uses them only to fill in the same questions on job applications.')
+    expect(US.questions.map(isVoluntary)).toEqual([false, false, true, true, true, true])
+  })
+
+  test('each self-identification question cites the Greenhouse source, disability the Samsara form', () => {
+    for (const id of ['gender', 'race', 'protected_veteran']) expect(question(id).source.url).toContain('boards-api.greenhouse.io')
+    expect(question('disability').source.name).toContain('Samsara')
+  })
+
+  const SELF_ID = { gender: 'gender', race: 'race', protected_veteran: 'veteran_status', disability: 'disability_status' } as const
+
+  test('every self-identification question starts on its decline option, so Continue never waits on it', () => {
+    for (const stores of [storesWith(), storesWith({}, PermissionsSchema.parse({}).apply)]) {
+      for (const id of Object.keys(SELF_ID)) expect(answerOf(stores, question(id))).toBe('decline')
+    }
+  })
+
+  test('each self-identification answer saves a stable id under apply.self_id and turns on answering from settings', () => {
+    for (const [id, key] of Object.entries(SELF_ID)) {
+      for (const choice of question(id).choices) {
+        const current = withAnswer(storesWith({}, { eeo: EEO_DEFAULT }), question(id), choice.value)
+        expect(fieldValue(current.permissions, `apply.self_id.${key}`)).toBe(choice.value)
+        expect(fieldValue(current.permissions, 'apply.eeo')).toBe(choice.value === 'decline' ? EEO_DEFAULT : 'from_profile')
+        expect(answerOf(current, question(id))).toBe(choice.value)
+        expect(PermissionsSchema.parse(current.permissions).apply.self_id[key]).toBe(choice.value as never)
+        expect(changes(current)).toEqual({})
+      }
+    }
+  })
+
+  test('the settings veteran select uses the same official choices', () => {
+    const veteran = SETTINGS_GROUPS.flatMap((group) => group.fields).find((field) => field.key === 'apply.self_id.veteran_status')
+    expect(veteran?.options).toEqual(question('protected_veteran').choices.map(({ value, label }) => [value, label]))
   })
 })
 
@@ -267,24 +358,15 @@ describe('Done after Application Basics', () => {
 })
 
 describe('Targets salary', () => {
-  const FIND_ON = { modules: { find: true } } as unknown as Permissions
-  const askedAfterTargets = (stored: Record<string, unknown>) => {
-    const profile = { ...stored, ...targetChanges(targetsOf(stored)) }
-    const stores = { profile, permissions: FIND_ON }
-    return basicsFields(stores, stores).map((field) => field.key)
-  }
-
-  test('a blank salary is left unset, so Application Basics still asks it', () => {
+  test('a blank salary is left unset', () => {
     const targets = targetsOf({ target_titles: ['Lighthouse Keeper'] })
     expect(targets.pay_floor).toBeUndefined()
     expect(targetChanges(targets)).not.toHaveProperty('pay_floor')
-    expect(askedAfterTargets({ target_titles: ['Lighthouse Keeper'] })).toContain('pay_floor')
   })
 
-  test('a typed salary, 0 included, is saved and not asked again', () => {
+  test('a typed salary, 0 included, is saved', () => {
     for (const pay_floor of [0, 85000]) {
       expect(targetChanges({ ...targetsOf({}), pay_floor })).toMatchObject({ pay_floor })
-      expect(askedAfterTargets({ pay_floor })).not.toContain('pay_floor')
     }
   })
 
@@ -302,6 +384,105 @@ describe('Targets salary', () => {
   })
 })
 
+const EVERY_STEP_SAVED = { quiz: true, targets: true, modules: true, common: true, basics: true }
+const NO_PERMISSIONS: Permissions = { modules: {}, apply: {} }
+const commonAnswers = (overrides: Partial<CommonAnswers> = {}): CommonAnswers => ({
+  ...commonAnswersOf({}, NO_PERMISSIONS),
+  ...overrides,
+})
+
+const completeTargets = (overrides: Partial<Targets> = {}): Targets => ({
+  ...targetsOf({}),
+  target_titles: ['Lighthouse Keeper'],
+  locations: ['Berlin, DE'],
+  pay_floor: 60000,
+  ...overrides,
+})
+
+describe('Targets asks everything find and apply need from it', () => {
+  test('countries are derived from the targeted locations on save', () => {
+    expect(targetChanges(completeTargets({ locations: ['Toronto, CA', 'United States', 'California, US'] })).countries)
+      .toEqual(['CA', 'US'])
+  })
+
+  test('no recognised location leaves the stored countries alone', () => {
+    expect(targetChanges(completeTargets({ locations: [] }))).not.toHaveProperty('countries')
+  })
+
+  test('the currency defaults from the first targeted country with a known one, else USD', () => {
+    expect(currencyOf(completeTargets({ locations: ['Berlin, DE', 'London, GB'] }))).toBe('EUR')
+    expect(currencyOf(completeTargets({ locations: ['Somewhere Nice', 'London, GB'] }))).toBe('GBP')
+    expect(currencyOf(completeTargets({ locations: ['Antarctica'] }))).toBe(FALLBACK_CURRENCY)
+    expect(currencyOf(completeTargets({ locations: [] }))).toBe('USD')
+    expect(currencyFor(['XX'])).toBe('USD')
+  })
+
+  test('a typed currency wins over the default and is saved with the salary', () => {
+    expect(targetChanges(completeTargets({ currency: 'chf' }))).toMatchObject({ pay_floor: 60000, currency: 'CHF' })
+    expect(targetChanges(completeTargets())).toMatchObject({ currency: 'EUR' })
+  })
+
+  test('the stored currency is read back', () => {
+    expect(targetsOf({ currency: 'GBP' })).toMatchObject({ currency: 'GBP' })
+  })
+
+  test('Targets neither reads nor saves relocation or the start date', () => {
+    const targets = targetsOf({ relocation: 'yes', relocation_locations: ['Dublin, IE'], start_date: '2_weeks' })
+    for (const key of ['relocation', 'relocation_locations', 'start_date']) {
+      expect(targets).not.toHaveProperty(key)
+      expect(targetChanges(targets)).not.toHaveProperty(key)
+    }
+  })
+
+  test('a complete step leaves nothing missing', () => {
+    expect(targetsMissing({}, completeTargets())).toEqual([])
+  })
+
+  test('the salary blocks the step until it is set, and 0 needs no currency', () => {
+    expect(targetsMissing({}, completeTargets({ pay_floor: undefined }))).toEqual(['pay_floor'])
+    expect(targetsMissing({}, completeTargets({ pay_floor: 0 }))).toEqual([])
+  })
+
+  test('a location is required, and relocation never blocks the step', () => {
+    expect(targetsMissing({ relocation: 'yes' }, completeTargets())).toEqual([])
+    expect(targetsMissing({}, completeTargets({ locations: [] }))).toEqual(['locations'])
+    expect(targetsMissing({ countries: ['US'] }, completeTargets({ locations: [] }))).toEqual([])
+  })
+
+  test('fields outside the step never block it', () => {
+    expect(targetsMissing({ sponsorship_required: undefined }, completeTargets())).toEqual([])
+  })
+
+  test('After the wizard with a resume imported, Still Needed is empty', () => {
+    const permissions = PermissionsSchema.parse({ modules: { cv: true, find: true, track: true, apply: true, interview: true } })
+    const quiz = { work_modes: workModesOf('hybrid'), career_dna: 'answers' }
+    const imported = { name: 'Robin Example', experience: [{ title: 'Engineer' }] }
+    const targets = completeTargets({ locations: ['San Francisco Bay Area, US'] })
+    const basics = { us_work_authorized: true, sponsorship_required: false, sponsorship_required_future: false }
+    const common = commonChanges(commonAnswers({ start_date: '1_month', non_compete: false }), imported, asksSponsorship(true))
+    const profile = { ...imported, ...quiz, ...targetChanges(targets), ...common, ...basics }
+    expect(targetsMissing({ ...imported, ...quiz }, targets)).toEqual([])
+    const missing = missingFields(profile, permissions).map((field) => field.label)
+    expect(doneSummary({ uploaded: 'resume.pdf', saved: EVERY_STEP_SAVED, modulesOn: 5, missing }).missing)
+      .toEqual([])
+  })
+
+  test('the step labels are Title Case', () => {
+    expect(['When Can You Start?', ...schemaOptions('start_date').map(([, label]) => label)]
+      .filter((text) => !titleCased(text))).toEqual([])
+  })
+})
+
+describe('a select keeps a value that matches no option', () => {
+  test('an old free-text value is offered as it is until another is picked', () => {
+    const options = schemaOptions('start_date')
+    expect(choicesWith(options, 'two weeks after an offer')).toEqual([...options, ['two weeks after an offer', 'two weeks after an offer']])
+    expect(choicesWith(options, '2_weeks')).toEqual(options)
+    expect(choicesWith(options, undefined)).toEqual(options)
+    expect(choicesWith(options, '  ')).toEqual(options)
+  })
+})
+
 describe('Application Basics save conflict', () => {
   test('a retry uses the revisions read after the conflict', () => {
     const permissions = { modules: { apply: true } } as unknown as Permissions
@@ -312,5 +493,113 @@ describe('Application Basics save conflict', () => {
       permissionsRevision: 'permissions-rev-2',
       profileRevision: 'profile-rev-2',
     })
+  })
+})
+
+describe('Common Questions', () => {
+  test('answers are prefilled from the profile and the stored agreements policy, which defaults to ask', () => {
+    const fields = {
+      start_date: '2_weeks', non_compete: false, location: 'Springfield, US', postal_code: '00000', languages: ['English'],
+      preferred_name: 'Robin', pronouns: 'they/them', sponsorship_required: true,
+    }
+    expect(commonAnswersOf(fields, { modules: {}, apply: { agreements: 'accept' } })).toEqual({
+      ...fields, sponsorship_required_future: undefined, agreements: 'accept',
+    })
+    expect(commonAnswersOf({}, NO_PERMISSIONS)).toMatchObject({
+      start_date: undefined, non_compete: undefined, location: '', postal_code: '', languages: [], agreements: 'ask',
+    })
+  })
+
+  test('residence asks only the parts the profile leaves empty', () => {
+    expect(residenceAsked({})).toEqual(['location', 'postal_code'])
+    expect(residenceAsked({ location: 'Springfield, US' })).toEqual(['postal_code'])
+    expect(residenceAsked({ location: 'Springfield, US', postal_code: '00000' })).toEqual([])
+    expect(residenceAsked({ location: '  ', postal_code: '00000' })).toEqual(['location'])
+  })
+
+  test('Continue is blocked until the start date and the non-compete are answered', () => {
+    expect(commonMissing(commonAnswers(), false)).toEqual(['start_date', 'non_compete'])
+    expect(commonMissing(commonAnswers({ start_date: 'immediately' }), false)).toEqual(['non_compete'])
+    expect(commonMissing(commonAnswers({ start_date: 'immediately', non_compete: false }), false)).toEqual([])
+  })
+
+  test('optional answers never block the step', () => {
+    const answered = commonAnswers({ start_date: 'immediately', non_compete: true, location: '', languages: [], pronouns: '' })
+    expect(commonMissing(answered, false)).toEqual([])
+  })
+
+  test('sponsorship now and later are asked, and required, only when the Application Form is skipped', () => {
+    expect(asksSponsorship(false)).toBe(true)
+    expect(asksSponsorship(true)).toBe(false)
+    const base = commonAnswers({ start_date: 'immediately', non_compete: false })
+    expect(commonMissing(base, true)).toEqual(['sponsorship_required', 'sponsorship_required_future'])
+    expect(commonMissing({ ...base, sponsorship_required: false, sponsorship_required_future: true }, true)).toEqual([])
+  })
+
+  test('only changed answers are saved, trimmed, and sponsorship only when the step asked it', () => {
+    const stored = { location: 'Springfield, US', languages: ['English'] }
+    const answers = commonAnswers({
+      ...commonAnswersOf(stored, NO_PERMISSIONS), start_date: '1_month', non_compete: false, postal_code: ' 00000 ',
+      sponsorship_required: true, sponsorship_required_future: true,
+    })
+    expect(commonChanges(answers, stored, false)).toEqual({ start_date: '1_month', non_compete: false, postal_code: '00000' })
+    expect(commonChanges(answers, stored, true)).toMatchObject({ sponsorship_required: true, sponsorship_required_future: true })
+  })
+
+  test('confirmed languages that the user edits are saved, including clearing them', () => {
+    expect(commonChanges(commonAnswers({ languages: ['English', 'Spanish'] }), { languages: ['English'] }, false))
+      .toEqual({ languages: ['English', 'Spanish'] })
+    expect(commonChanges(commonAnswers({ languages: [] }), { languages: ['English'] }, false)).toEqual({ languages: [] })
+  })
+
+  test('every saved key is a valid profile field', () => {
+    const answers = commonAnswers({
+      start_date: '1_month', non_compete: true, location: 'Springfield, US', postal_code: '00000', languages: ['English'],
+      preferred_name: 'Robin', pronouns: 'they/them', sponsorship_required: false, sponsorship_required_future: false,
+    })
+    expect(() => ProfileUpdate.parse(commonChanges(answers, {}, true))).not.toThrow()
+  })
+
+  test('standard agreements offer accept or ask each time, and only a change is written to the permissions', () => {
+    expect(AGREEMENT_CHOICES).toEqual([['accept', 'Your Agent Accepts Them'], ['ask', 'Ask Me Each Time']])
+    const permissions = PermissionsSchema.parse({})
+    expect(agreementsChanged(commonAnswers({ agreements: 'ask' }), permissions)).toBe(false)
+    expect(agreementsChanged(commonAnswers({ agreements: 'accept' }), permissions)).toBe(true)
+    const next = withAgreements(permissions, 'accept')
+    expect(PermissionsSchema.parse(next).apply.agreements).toBe('accept')
+    expect(permissions.apply.agreements).toBe('ask')
+  })
+
+  test('the step copy is Title Case', () => {
+    const labels = [
+      COMMON_COPY.title, COMMON_COPY.startDate, COMMON_COPY.residence, COMMON_COPY.languages, COMMON_COPY.agreements,
+      ...AGREEMENT_CHOICES.map(([, label]) => label),
+      ...['non_compete', 'postal_code', 'preferred_name', 'pronouns', 'sponsorship_required', 'sponsorship_required_future']
+        .map((key) => profileField(key).label),
+    ]
+    expect(labels.filter((text) => !titleCased(text))).toEqual([])
+  })
+
+  test('a non-US user who answers Common Questions has nothing left in Still Needed', () => {
+    const permissions = PermissionsSchema.parse({ modules: { cv: true, find: true, track: true, apply: true, interview: true } })
+    const quiz = { work_modes: workModesOf('hybrid'), career_dna: 'answers' }
+    const imported = { name: 'Robin Example', experience: [{ title: 'Engineer' }] }
+    const targets = completeTargets({ locations: ['Berlin, DE'] })
+    const hasApplicationForm = basicsQuestionnaires(targets.locations).length > 0
+    expect(hasApplicationForm).toBe(false)
+    const answers = commonAnswers({
+      start_date: '1_month', non_compete: false, sponsorship_required: false, sponsorship_required_future: false,
+    })
+    expect(commonMissing(answers, asksSponsorship(hasApplicationForm))).toEqual([])
+    const profile = { ...imported, ...quiz, ...targetChanges(targets), ...commonChanges(answers, imported, asksSponsorship(hasApplicationForm)) }
+    const missing = missingFields(profile, permissions).map((field) => field.label)
+    expect(doneSummary({ uploaded: 'resume.pdf', saved: EVERY_STEP_SAVED, modulesOn: 5, missing }).missing).toEqual([])
+  })
+
+  test('the Done summary names the step when it saved something', () => {
+    expect(doneSummary({ uploaded: null, saved: { ...NOTHING_SAVED, common: true }, modulesOn: 1 }).body)
+      .toContain('your answers to common questions')
+    expect(doneSummary({ uploaded: null, saved: { ...NOTHING_SAVED, quiz: true }, modulesOn: 1 }).body)
+      .not.toContain('common questions')
   })
 })

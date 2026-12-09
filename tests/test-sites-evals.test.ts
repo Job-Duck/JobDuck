@@ -234,7 +234,7 @@ describe('sandbox seeding', () => {
       expect(path.startsWith(sandboxRoot)).toBe(true)
     }
     expect(existsSync(join(sandbox.workspace, '.claude', 'skills', 'jobduck-apply', 'SKILL.md'))).toBe(true)
-    expect(existsSync(join(sandbox.home, 'skills', 'apply.md'))).toBe(true)
+    expect(existsSync(join(sandbox.home, 'skills', 'jobduck-apply', 'SKILL.md'))).toBe(true)
     expect(readFileSync(sandbox.resumePath, 'utf8').startsWith('%PDF-')).toBe(true)
 
     const frontMatter = storedProfile(sandbox.home)

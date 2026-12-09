@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { DASHBOARD, DASHBOARD_FILES } from '../src/dashboard/assets'
 import { MIGRATIONS, SKILLS, TEMPLATES } from '../src/engine/common/assets'
 
@@ -8,10 +8,19 @@ const root = join(import.meta.dir, '..')
 const filesIn = (dir: string) => readdirSync(join(root, dir)).sort()
 const read = (dir: string, name: string) => readFileSync(join(root, dir, name), 'utf8')
 
-test('every skill on disk is embedded byte-identical', () => {
-  const names = filesIn('prompts/skills').filter((file) => file.endsWith('.md'))
-  expect(Object.keys(SKILLS).sort()).toEqual(names.map((file) => file.slice(0, -3)).sort())
-  for (const file of names) expect(SKILLS[file.slice(0, -3)]).toBe(read('prompts/skills', file))
+test('every file in every skill folder on disk is embedded byte-identical', () => {
+  const folders = filesIn('prompts/skills')
+  expect(Object.keys(SKILLS).sort()).toEqual(folders)
+  for (const folder of folders) {
+    const dir = join('prompts/skills', folder)
+    const files = readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(join(root, dir), join(entry.parentPath, entry.name)).split(sep).join('/'))
+      .sort()
+    expect(files).toContain('SKILL.md')
+    expect(Object.keys(SKILLS[folder]!).sort()).toEqual(files)
+    for (const file of files) expect(SKILLS[folder]![file]).toBe(read(dir, file))
+  }
 })
 
 test('every template on disk is embedded byte-identical', () => {

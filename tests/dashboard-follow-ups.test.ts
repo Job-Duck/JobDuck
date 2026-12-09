@@ -3,6 +3,7 @@ import { FOLLOW_UP_KINDS, DUE_KINDS, type FollowUpDue } from '../src/engine/db/f
 import {
   GHOSTED_HINT, allFollowUpsPrompt, dueText, followUpKindLabel, followUpPrompt, followUpSentLabel, waitLabel,
 } from '../web/src/lib/follow-ups'
+import { UNKNOWN_COMPANY, UNTITLED_ROLE } from '../web/src/lib/display-name'
 import type { FollowUpItem } from '../web/src/lib/types'
 
 const item = (patch: Partial<FollowUpItem> = {}): FollowUpItem => ({
@@ -66,6 +67,16 @@ describe('prompt builders', () => {
     expect(followUp).toContain('follow-up to Example Corp')
     expect(followUp).toContain('round_id 9')
     expect(followUp).not.toContain('thank-you')
+  })
+
+  test('followUpPrompt never leaves the company or title blank for a posting the agent has not read', () => {
+    for (const blank of ['', '   ']) {
+      const prompt = followUpPrompt(item({ company: blank, title: blank }))
+      expect(prompt).toContain(`to ${UNKNOWN_COMPANY} for the ${UNTITLED_ROLE} role`)
+      expect(prompt).toContain(`a reply from ${UNKNOWN_COMPANY},`)
+      expect(prompt).not.toMatch(/to {1,2}for|the {1,2}role|from ,/)
+    }
+    expect(followUpPrompt(item({ title: '' }))).toContain(`to Acme for the ${UNTITLED_ROLE} role`)
   })
 
   test('allFollowUpsPrompt asks what is due through the skill and never sends', () => {

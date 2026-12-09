@@ -9,7 +9,7 @@ test('skipping every step claims nothing was saved', () => {
 })
 
 test('a partial save names only what was saved', () => {
-  const summary = doneSummary({ uploaded: null, saved: { quiz: true, targets: false, modules: false, basics: false }, modulesOn: 0 })
+  const summary = doneSummary({ uploaded: null, saved: { quiz: true, targets: false, modules: false, common: false, basics: false }, modulesOn: 0 })
   expect(summary.title).toBe("You're Set Up.")
   expect(summary.body).toContain('Saved your Career DNA answers.')
   expect(summary.body).not.toContain('resume')
@@ -18,7 +18,7 @@ test('a partial save names only what was saved', () => {
 })
 
 test('every step saved lists each one in plain words', () => {
-  const summary = doneSummary({ uploaded: 'resume.pdf', saved: { quiz: true, targets: true, modules: true, basics: false }, modulesOn: 3 })
+  const summary = doneSummary({ uploaded: 'resume.pdf', saved: { quiz: true, targets: true, modules: true, common: false, basics: false }, modulesOn: 3 })
   expect(summary.body).toContain(
     "Saved your resume, your Career DNA answers, what you're looking for and what Job Duck should do.",
   )
@@ -26,7 +26,7 @@ test('every step saved lists each one in plain words', () => {
 })
 
 test('saving modules with none on says so and points to Settings', () => {
-  const summary = doneSummary({ uploaded: null, saved: { quiz: false, targets: false, modules: true, basics: false }, modulesOn: 0 })
+  const summary = doneSummary({ uploaded: null, saved: { quiz: false, targets: false, modules: true, common: false, basics: false }, modulesOn: 0 })
   expect(summary.title).toBe("You're Set Up.")
   expect(summary.body).toContain("Nothing is turned on, so Job Duck won't do anything yet.")
   expect(summary.body).toContain('Settings')

@@ -51,13 +51,13 @@ export interface FieldSpec {
   readonly label: string
   readonly type: FieldType
   readonly options?: readonly FieldOption[]
+  readonly legacyText?: boolean
   readonly columns?: readonly FieldColumn[]
   readonly min?: number
   readonly required: boolean
   readonly requiredFor?: readonly SkillModule[]
   readonly requiredWhen?: FieldCondition
   readonly default?: FieldValue
-  readonly askAtSetup?: boolean
   readonly skills: readonly SkillModule[]
   readonly group: FieldGroup
   readonly placeholder?: string
@@ -69,8 +69,12 @@ const optionsOf = <V extends string>(values: readonly V[], labels: Record<V, str
 
 export const MATCH_STRICTNESS = ['strict', 'balanced', 'stretch'] as const
 export const RELOCATION_CHOICES = ['yes', 'no', 'ask'] as const
+export const START_DATES = ['immediately', '2_weeks', '1_month', '2_plus_months'] as const
 export const EEO_MODES = ['decline', 'from_profile'] as const
 export const EEO_DEFAULT = 'decline' satisfies (typeof EEO_MODES)[number]
+export const AGREEMENT_MODES = ['accept', 'ask'] as const
+export type AgreementMode = (typeof AGREEMENT_MODES)[number]
+export const AGREEMENTS_DEFAULT = 'ask' satisfies AgreementMode
 
 const MATCH_STRICTNESS_OPTIONS = optionsOf(MATCH_STRICTNESS, {
   strict: 'Strict: only roles I fully meet',
@@ -80,6 +84,10 @@ const MATCH_STRICTNESS_OPTIONS = optionsOf(MATCH_STRICTNESS, {
 
 const RELOCATION_OPTIONS = optionsOf(RELOCATION_CHOICES, { yes: 'Yes', no: 'No', ask: 'Ask me each time' })
 
+const START_DATE_OPTIONS = optionsOf(START_DATES, {
+  immediately: 'Immediately', '2_weeks': '2 Weeks', '1_month': '1 Month', '2_plus_months': '2+ Months',
+})
+
 const WORK_MODE_OPTIONS = optionsOf<WorkMode>(WORK_MODES, { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-Site' })
 
 const SENIORITY_OPTIONS = optionsOf<Seniority>(SENIORITIES, {
@@ -88,6 +96,8 @@ const SENIORITY_OPTIONS = optionsOf<Seniority>(SENIORITIES, {
 })
 
 export const EEO_OPTIONS = optionsOf(EEO_MODES, { decline: 'Decline to answer', from_profile: 'Answer from my self-identification' })
+
+export const AGREEMENT_OPTIONS = optionsOf(AGREEMENT_MODES, { accept: 'Your Agent Accepts Them', ask: 'Ask Me Each Time' })
 
 const NO_MINIMUM = 0
 
@@ -103,11 +113,23 @@ export const PROFILE_FIELDS = [
     key: 'name', store: 'profile', label: 'Full Name', type: 'text', required: false, default: '',
     skills: ['cv', 'apply'], group: FIELD_GROUP.contact, placeholder: 'As it should appear on applications',
   },
+  {
+    key: 'preferred_name', store: 'profile', label: 'Preferred Name', type: 'text', required: false, default: '',
+    skills: ['apply'], group: FIELD_GROUP.contact, placeholder: 'Only if it differs from your full name',
+  },
+  {
+    key: 'pronouns', store: 'profile', label: 'Pronouns', type: 'text', required: false, default: '',
+    skills: ['apply'], group: FIELD_GROUP.contact, placeholder: 'e.g. she/her',
+  },
   { key: 'email', store: 'profile', label: 'Email', type: 'email', required: false, default: '', skills: ['cv', 'apply'], group: FIELD_GROUP.contact },
   { key: 'phone', store: 'profile', label: 'Phone', type: 'tel', required: false, default: '', skills: ['cv', 'apply'], group: FIELD_GROUP.contact },
   {
     key: 'location', store: 'profile', label: 'Where You Live', type: 'text', required: false, default: '',
     skills: ['cv', 'find', 'apply'], group: FIELD_GROUP.contact, placeholder: 'City, region, country',
+  },
+  {
+    key: 'postal_code', store: 'profile', label: 'ZIP or Postal Code', type: 'text', required: false, default: '',
+    skills: ['apply'], group: FIELD_GROUP.contact,
   },
   {
     key: 'links.linkedin', store: 'profile', label: 'LinkedIn', type: 'url', required: false, default: '',
@@ -122,9 +144,14 @@ export const PROFILE_FIELDS = [
     skills: ['cv', 'apply'], group: FIELD_GROUP.contact, placeholder: 'https://…',
   },
   {
-    key: 'work_authorization', store: 'profile', label: 'Work Authorization', type: 'text', required: true,
+    key: 'work_authorization', store: 'profile', label: 'Work Authorization', type: 'text', required: false,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     placeholder: 'In plain words, e.g. citizen, permanent resident, work visa',
+  },
+  {
+    key: 'us_work_authorized', store: 'profile', label: 'Legal Right To Work In The United States', type: 'boolean',
+    required: false, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
+    help: 'Asked as worded in the DOJ Immigrant and Employee Rights Section FAQ.',
   },
   {
     key: 'sponsorship_required', store: 'profile', label: 'Needs Visa Sponsorship Now', type: 'boolean', required: true,
@@ -137,38 +164,42 @@ export const PROFILE_FIELDS = [
     help: 'Whether you will need sponsorship in the future, e.g. when a student or temporary visa ends.',
   },
   {
-    key: 'visa_transfer', store: 'profile', label: 'Can Transfer An Existing Visa', type: 'boolean', required: true,
-    requiredFor: ['apply'], requiredWhen: { key: 'sponsorship_required', equals: true },
-    skills: ['apply'], group: FIELD_GROUP.eligibility, help: 'For example an H-1B transfer to a new employer.',
-  },
-  {
-    key: 'us_person', store: 'profile', label: 'US Person', type: 'boolean', required: true, requiredFor: ['apply'],
+    key: 'us_person', store: 'profile', label: 'US Person', type: 'boolean', required: false,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     help: 'A US citizen, permanent resident, refugee or asylee, as export-control (ITAR) roles require.',
   },
   {
     key: 'relocation', store: 'profile', label: 'Open To Relocating', type: 'select', options: RELOCATION_OPTIONS,
-    required: true, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
+    required: false, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
   },
   {
-    key: 'relocation_locations', store: 'profile', label: 'Where You Would Relocate', type: 'strings', required: true,
+    key: 'relocation_locations', store: 'profile', label: 'Where You Would Relocate', type: 'strings', required: false,
     requiredWhen: { key: 'relocation', equals: 'yes' }, default: [], skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     placeholder: 'e.g. New York, Berlin',
   },
   {
-    key: 'start_date', store: 'profile', label: 'Earliest Start', type: 'text', required: true, default: '',
-    skills: ['apply'], group: FIELD_GROUP.eligibility, placeholder: 'e.g. immediately, two weeks after an offer',
+    key: 'start_date', store: 'profile', label: 'Earliest Start', type: 'select', options: START_DATE_OPTIONS,
+    legacyText: true, required: true, skills: ['apply'], group: FIELD_GROUP.eligibility,
   },
   {
     key: 'notice_period', store: 'profile', label: 'Notice Period', type: 'text', required: false, default: '',
-    askAtSetup: true, skills: ['apply'], group: FIELD_GROUP.eligibility, placeholder: 'e.g. two weeks',
+    skills: ['apply'], group: FIELD_GROUP.eligibility, placeholder: 'e.g. two weeks',
+  },
+  {
+    key: 'non_compete', store: 'profile', label: 'Bound By A Non-Compete or Non-Solicitation Agreement', type: 'boolean',
+    required: true, skills: ['apply'], group: FIELD_GROUP.eligibility,
+    help: 'Whether an agreement with a current or past employer limits where you may work or whom you may approach.',
   },
   {
     key: 'education_level', store: 'profile', label: 'Highest Education', type: 'text', required: false, default: '',
     skills: ['cv', 'find', 'apply'], group: FIELD_GROUP.eligibility, placeholder: "e.g. Bachelor's degree",
   },
   {
-    key: 'years_experience', store: 'profile', label: 'Years Of Experience', type: 'number', min: 0, required: true,
+    key: 'languages', store: 'profile', label: 'Languages', type: 'strings', required: false, default: [],
+    skills: ['cv', 'apply'], group: FIELD_GROUP.eligibility, placeholder: 'e.g. English, Spanish',
+  },
+  {
+    key: 'years_experience', store: 'profile', label: 'Years Of Experience', type: 'number', min: 0, required: false,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
   },
   {
@@ -192,7 +223,7 @@ export const PROFILE_FIELDS = [
     default: [], skills: ['find'], group: FIELD_GROUP.search, placeholder: 'ISO codes, e.g. US',
   },
   {
-    key: 'locations', store: 'profile', label: 'Cities Or Regions', type: 'strings', required: true, requiredFor: ['find'],
+    key: 'locations', store: 'profile', label: 'Cities or Regions', type: 'strings', required: true, requiredFor: ['find'],
     requiredWhen: { key: 'work_modes', includesAny: IN_PERSON_MODES }, default: [], skills: ['find'],
     group: FIELD_GROUP.search,
   },
@@ -237,12 +268,17 @@ export const PROFILE_FIELDS = [
   },
   {
     key: 'apply.answers.heard_about_us', store: 'permissions', label: 'How You Heard About Us', type: 'text',
-    required: true, skills: ['apply'], group: FIELD_GROUP.applications,
+    required: false, skills: ['apply'], group: FIELD_GROUP.applications,
     placeholder: 'e.g. Company website', help: 'The default answer to "How did you hear about us?"',
   },
   {
     key: 'apply.eeo', store: 'permissions', label: 'Equal Opportunity Questions', type: 'select', options: EEO_OPTIONS,
-    required: false, default: EEO_DEFAULT, askAtSetup: true, skills: ['apply'], group: FIELD_GROUP.applications,
+    required: false, default: EEO_DEFAULT, skills: ['apply'], group: FIELD_GROUP.applications,
+  },
+  {
+    key: 'apply.agreements', store: 'permissions', label: 'Standard Application Agreements', type: 'select',
+    options: AGREEMENT_OPTIONS, required: false, default: AGREEMENTS_DEFAULT, skills: ['apply'], group: FIELD_GROUP.applications,
+    help: 'The privacy policy, data processing consent and terms boxes that most application forms ask you to accept.',
   },
   {
     key: 'summary', store: 'profile', label: 'Summary', type: 'text', required: false, default: '',
@@ -356,12 +392,11 @@ export function isRequired(field: FieldSpec, stores: FieldStores): boolean {
   return field.requiredWhen === undefined || conditionHolds(field.requiredWhen, stores)
 }
 
-export const isAskedAtSetup = (field: FieldSpec, stores: FieldStores): boolean =>
-  field.askAtSetup === true && field.skills.some((module) => stores.permissions.modules[module] === true)
-
 export function missingFields(profile: FieldStores['profile'], permissions: FieldStores['permissions']): MissingField[] {
   const stores = { profile, permissions }
   return FIELDS
     .filter((field) => isRequired(field, stores) && !isAnswered(fieldValue(stores[field.store], field.key)))
     .map(({ key, label, type, options, help, skills }) => ({ key, label, type, options, help, skills }))
 }
+
+export * from './questionnaires'

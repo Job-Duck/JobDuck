@@ -1,5 +1,5 @@
 import {
-  conditionHolds, EEO_OPTIONS, FIELD_GROUP, FIELD_GROUPS, PROFILE_FIELDS,
+  AGREEMENT_OPTIONS, conditionHolds, EEO_OPTIONS, FIELD_GROUP, FIELD_GROUPS, PROFILE_FIELDS, questionFor,
   type FieldGroup, type FieldOption, type FieldSpec, type FieldStores, type FieldType,
 } from '../../../src/engine/profile/profile-fields'
 import { SENIORITIES } from '../../../src/engine/posting/fields'
@@ -74,6 +74,9 @@ const PRESENTATION: Readonly<Record<string, Partial<Field>>> = {
   name: { autocomplete: 'name' },
   email: { autocomplete: 'email' },
   phone: { autocomplete: 'tel' },
+  preferred_name: { autocomplete: 'nickname' },
+  postal_code: { autocomplete: 'postal-code' },
+  languages: WIDE,
   relocation_locations: WIDE,
   years_experience: { step: HALF_YEAR },
   target_titles: WIDE,
@@ -108,6 +111,11 @@ export function schemaOptions(key: string): Choice[] {
   const spec: FieldSpec | undefined = PROFILE_FIELDS.find((field) => field.key === key)
   return (spec?.options ?? []).map(({ value, label }) => [value, label] as const)
 }
+
+export const choicesWith = (options: readonly Choice[], value: unknown): readonly Choice[] =>
+  typeof value === 'string' && value.trim() !== '' && !options.some(([option]) => option === value)
+    ? [...options, [value, value]]
+    : options
 
 const choicesOf = (options: readonly FieldOption[]): Choice[] => options.map(({ value, label }) => [value, label] as const)
 
@@ -171,7 +179,8 @@ const flag = (path: string) => (draft: Draft) => {
 const applyOn = flag('modules.apply')
 const applyValue = (draft: Draft, key: string) => (draft.apply as Draft | undefined)?.[key]
 const selfIdOn = (draft: Draft) => applyValue(draft, 'eeo') === 'from_profile'
-const DECLINE_TO_DISCLOSE: Choice = ['decline', 'Prefer not to disclose']
+const selfIdOptions = (questionId: string): Choice[] => (questionFor('US', questionId)?.choices ?? [])
+  .map(({ value, label }) => [value, label] as const)
 
 export const SETTINGS_GROUPS: Group[] = [
   {
@@ -195,10 +204,12 @@ export const SETTINGS_GROUPS: Group[] = [
       { key: 'apply.cover_letter', label: 'Cover Letters', type: 'select', options: [['only_when_required', 'Only when required'], ['never', 'Never'], ['always', 'Always']] },
       { key: 'apply.tailor_cv', label: 'Tailor The CV', type: 'select', options: [['never', 'Never, use my stock CV'], ['when_bottleneck', 'Only when the stock CV hides a must-have'], ['always', 'Always']] },
       { key: 'apply.free_text', label: 'Free-Text Questions', type: 'select', options: [['draft_for_approval', 'Draft an answer for me to approve'], ['auto_from_profile', 'Answer from my profile'], ['never', 'Stop and ask me']] },
+      { key: 'apply.agreements', label: 'Standard Application Agreements', type: 'select', options: choicesOf(AGREEMENT_OPTIONS), help: 'The privacy policy, data processing consent and terms boxes of the application.' },
       { key: 'apply.eeo', label: 'Demographic Questions', type: 'select', options: choicesOf(EEO_OPTIONS), help: 'Voluntary. Answers stay on this computer.' },
-      { key: 'apply.self_id.gender', label: 'Gender', type: 'select', when: selfIdOn, options: [DECLINE_TO_DISCLOSE, ['female', 'Female'], ['male', 'Male'], ['non_binary', 'Non-binary']] },
-      { key: 'apply.self_id.veteran_status', label: 'Veteran Status', type: 'select', when: selfIdOn, options: [DECLINE_TO_DISCLOSE, ['not_veteran', 'I am not a protected veteran'], ['veteran', 'I identify as a protected veteran']] },
-      { key: 'apply.self_id.disability_status', label: 'Disability Status', type: 'select', when: selfIdOn, options: [DECLINE_TO_DISCLOSE, ['no', 'I do not have a disability'], ['yes', 'I have a disability']] },
+      { key: 'apply.self_id.gender', label: 'Gender', type: 'select', when: selfIdOn, options: selfIdOptions('gender') },
+      { key: 'apply.self_id.race', label: 'Race', type: 'select', when: selfIdOn, options: selfIdOptions('race') },
+      { key: 'apply.self_id.veteran_status', label: 'Veteran Status', type: 'select', when: selfIdOn, options: selfIdOptions('protected_veteran') },
+      { key: 'apply.self_id.disability_status', label: 'Disability Status', type: 'select', when: selfIdOn, options: selfIdOptions('disability') },
       { key: 'apply.ats_accounts', label: 'Job-Site Accounts', type: 'select', options: [['never', 'Stop when a site needs an account'], ['reuse', 'I sign in to accounts I already have'], ['create', 'Create one with my email; I set the password']] },
       { key: 'apply.email_codes', label: 'Emailed Verification Codes', type: 'select', options: [['ask', 'Stop and ask me'], ['auto_from_mail', 'Read the code from my mail']], help: "Uses your agent's own mail tool, only for a code the open form just sent. SMS codes and CAPTCHAs always stop for you." },
       { key: 'apply.marker', label: 'Add A Tracking Line To An Optional Free-Text Field', type: 'checkbox', help: 'Lets a later email be matched to the application.' },
@@ -220,8 +231,8 @@ export const SETTINGS_GROUPS: Group[] = [
     help: 'Checked boxes are agreed to without asking. Unchecked means the agent stops and asks you each time.',
     when: applyOn,
     fields: [
-      ['privacy_policy', 'Privacy Policy'], ['terms', 'Terms Of Use'], ['arbitration', 'Arbitration Agreements'],
-      ['background_check', 'Background Checks'], ['e_signature', 'Electronic Signature'], ['marketing_opt_in', 'Marketing Emails'],
+      ['arbitration', 'Arbitration Agreements'], ['background_check', 'Background Checks'], ['e_signature', 'Electronic Signature'],
+      ['marketing_opt_in', 'Marketing Emails'],
     ].map(([key, label]) => ({ key: `apply.consents.${key}`, label: label!, type: 'checkbox' as const })),
   },
   {

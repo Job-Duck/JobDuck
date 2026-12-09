@@ -5,9 +5,9 @@ import { parse, stringify } from 'smol-toml'
 import { agentsPointer } from '../common/agents-file'
 import { applyChanges, planChange, readText } from '../common/files'
 import { onPath } from '../common/path-lookup'
-import { skillPointers } from '../common/skills'
+import { skillFolders } from '../common/skills'
 import { type McpServerEntry, contextBinary, mcpServer, toolServerCommand, toolServerName } from '../common/tool-server'
-import { homeLabel, isWorkspaceLocal, userHomeOf } from '../common/workspace'
+import { isWorkspaceLocal, userHomeOf } from '../common/workspace'
 import type { HostAdapter, HostContext } from '../host-adapter'
 
 export const CODEX_TRUST_NOTE = 'Codex reads .codex/config.toml only in trusted projects: trust this folder when Codex asks.'
@@ -128,7 +128,7 @@ export const codex: HostAdapter<'codex'> = {
       applyChanges([
         planChange(codexConfigPath(ctx), mergeCodexConfig(readText(codexConfigPath(ctx)), mcpServer(ctx), toolServerName(contextBinary(ctx)))),
         agentsPointer(ctx),
-        ...skillPointers(join(ctx.workspace, '.agents', 'skills'), homeLabel(ctx), null),
+        ...skillFolders(join(ctx.workspace, '.agents', 'skills'), null),
       ], ctx.dryRun),
     unregister: (ctx) => {
       const after = removeCodexServer(readText(codexConfigPath(ctx)), toolServerName(contextBinary(ctx)))

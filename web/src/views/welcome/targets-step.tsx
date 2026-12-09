@@ -1,27 +1,33 @@
 import { useState } from 'react'
 import { NumberInput } from '@/components/fields/number-input'
 import { TagInput } from '@/components/fields/tag-input'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { profileField } from '@/lib/forms'
 import { inferTrack, pruneToTrack, TRACKS, type Track } from '@/lib/seniority'
 import { cn } from '@/lib/utils'
-import type { Targets } from '@/lib/wizard-targets'
+import { currencyOf, type Targets } from '@/lib/wizard-targets'
 import { LocationPicker } from '@/components/fields/location-picker'
 import { SegmentedToggle } from '@/components/fields/segmented-toggle'
 import { SeniorityPicker } from '@/components/fields/seniority-picker'
 import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
 
 const PAY_FLOOR = profileField('pay_floor')
+const CURRENCY = profileField('currency')
 const SALARY_STEP = 1000
+const CURRENCY_CODE_LENGTH = 3
+
+const labelOf = (key: string) => profileField(key).label
 
 interface TargetsStepProps {
   targets: Targets
+  missing: readonly string[]
   onChange: (targets: Targets) => void
   onSkip: () => void
   onContinue: () => Promise<void>
 }
 
-export function TargetsStep({ targets, onChange, onSkip, onContinue }: TargetsStepProps) {
+export function TargetsStep({ targets, missing, onChange, onSkip, onContinue }: TargetsStepProps) {
   const [track, setTrack] = useState<Track>(() => inferTrack(targets.seniority))
   const count = targets.target_titles.length
   const label = count > 0 ? `Continue With ${count} Role${count > 1 ? 's' : ''}` : 'Continue'
@@ -61,7 +67,7 @@ export function TargetsStep({ targets, onChange, onSkip, onContinue }: TargetsSt
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="wizard-locations">Cities Or Regions</Label>
+          <Label htmlFor="wizard-locations">Cities or Regions</Label>
           <LocationPicker
             id="wizard-locations"
             value={targets.locations}
@@ -81,25 +87,43 @@ export function TargetsStep({ targets, onChange, onSkip, onContinue }: TargetsSt
             onChange={(seniority) => onChange({ ...targets, seniority })}
           />
         </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="wizard-pay_floor">{PAY_FLOOR.label}</Label>
-          <NumberInput
-            id="wizard-pay_floor"
-            value={targets.pay_floor}
-            min={PAY_FLOOR.min}
-            step={SALARY_STEP}
-            placeholder={PAY_FLOOR.placeholder}
-            onChange={(pay_floor) => onChange({ ...targets, pay_floor })}
-          />
-          {PAY_FLOOR.help && <p className="text-xs text-muted-foreground">{PAY_FLOOR.help}</p>}
+        <div className="flex gap-3">
+          <div className="flex-1 space-y-1.5">
+            <Label htmlFor="wizard-pay_floor">{PAY_FLOOR.label}</Label>
+            <NumberInput
+              id="wizard-pay_floor"
+              value={targets.pay_floor}
+              min={PAY_FLOOR.min}
+              step={SALARY_STEP}
+              placeholder={PAY_FLOOR.placeholder}
+              onChange={(pay_floor) => onChange({ ...targets, pay_floor })}
+            />
+          </div>
+          <div className="w-24 space-y-1.5">
+            <Label htmlFor="wizard-currency">{CURRENCY.label}</Label>
+            <Input
+              id="wizard-currency"
+              autoComplete="off"
+              maxLength={CURRENCY_CODE_LENGTH}
+              value={targets.currency || currencyOf(targets)}
+              onChange={(event) => onChange({ ...targets, currency: event.target.value.toUpperCase() })}
+            />
+          </div>
         </div>
+        {PAY_FLOOR.help && <p className="-mt-3 text-xs text-muted-foreground">{PAY_FLOOR.help}</p>}
       </div>
 
       <p className="text-xs text-muted-foreground" aria-live="polite">
         {count > 0 ? `${count} role${count > 1 ? 's' : ''} selected · remove a title to deselect it` : 'Add a target title to choose roles'}
       </p>
 
-      <StepActions label={label} onSkip={onSkip} onContinue={onContinue} />
+      {missing.length > 0 && (
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          To continue, fill in: {missing.map(labelOf).join(', ')}
+        </p>
+      )}
+
+      <StepActions label={label} disabled={missing.length > 0} onSkip={onSkip} onContinue={onContinue} />
     </div>
   )
 }

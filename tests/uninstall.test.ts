@@ -6,8 +6,7 @@ import { runUninstall } from '../src/cli/commands/uninstall'
 import { allAdapters } from '../src/adapters/registry'
 import type { HostContext } from '../src/adapters/host-adapter'
 import { binaryIdentity } from '../src/engine/common/binary'
-import { COPIES_DIR, DB_FILE, dashboardStatePath, ensureHome } from '../src/engine/common/paths'
-import { dropStoreCopy } from '../src/engine/common/store-copy'
+import { DB_FILE, dashboardStatePath, ensureHome } from '../src/engine/common/paths'
 import { importsPath } from '../src/engine/onboarding/ledger'
 
 let box: Sandbox
@@ -45,41 +44,53 @@ function uninstall(name: string, extra: Parameters<typeof runUninstall>[0] = {})
   })
 }
 
-function writeStoreCopy(suffix: string): string {
-  const copy = join(box.home, COPIES_DIR, `${suffix}.db`)
-  mkdirSync(join(box.home, COPIES_DIR), { recursive: true })
-  for (const side of ['', '-wal', '-shm']) writeFileSync(`${copy}${side}`, 'copy')
-  return copy
+function writeOldCopies(): string {
+  const copies = join(box.home, 'copies')
+  mkdirSync(copies, { recursive: true })
+  for (const file of ['feat-x.db', 'feat-x.db-wal', 'local.db', 'local.imports.json']) writeFileSync(join(copies, file), 'copy')
+  return copies
 }
 
-test('jobduck-feat-x uninstall removes its binary, its own tool-server entry and its store copy, and leaves jobduck alone', () => {
+function storeFiles(): string[] {
+  const files = [importsPath(box.home), dashboardStatePath(box.home)]
+  for (const file of files) writeFileSync(file, '{}')
+  return [join(box.home, DB_FILE), ...files]
+}
+
+test('jobduck-feat-x uninstall removes its binary and its own tool-server entry, and leaves jobduck and every store file alone', () => {
   const stablePath = installBuild('jobduck')
   const stableConfigs = allAdapters().map((adapter) => readFileSync(adapter.install.configPath(hostContext('jobduck')), 'utf8'))
   const branchPath = installBuild('jobduck-feat-x')
-  const copy = writeStoreCopy('feat-x')
-  const realStore = readFileSync(join(box.home, DB_FILE))
+  const kept = storeFiles()
+  const copies = writeOldCopies()
+  const store = snapshot(box.home)
 
   expect(uninstall('jobduck-feat-x')).toBe(0)
 
   expect(errors).toEqual([])
   expect(existsSync(branchPath)).toBe(false)
-  for (const side of ['', '-wal', '-shm']) expect(existsSync(`${copy}${side}`)).toBe(false)
   for (const adapter of allAdapters()) {
     expect(adapter.install.isRegistered(hostContext('jobduck-feat-x'))).toBe(false)
     expect(adapter.install.isRegistered(hostContext('jobduck'))).toBe(true)
   }
   expect(allAdapters().map((adapter) => readFileSync(adapter.install.configPath(hostContext('jobduck')), 'utf8'))).toEqual(stableConfigs)
-  expect(readFileSync(join(box.home, DB_FILE))).toEqual(realStore)
+  expect(snapshot(box.home)).toEqual(store)
+  for (const file of kept) expect(existsSync(file)).toBe(true)
+  expect(existsSync(copies)).toBe(true)
   expect(existsSync(stablePath)).toBe(true)
   expect(lines).toContain(`removed ${branchPath}`)
-  expect(lines).toContain(`removed the store copy ${copy}`)
+  expect(lines.some((line) => line.includes('store'))).toBe(false)
 })
 
 test('jobduck-local uninstall works the same, and a second run finds nothing left to remove', () => {
   const localPath = installBuild('jobduck-local')
-  writeStoreCopy('local')
+  const kept = storeFiles()
+  writeOldCopies()
+  const store = snapshot(box.home)
   expect(uninstall('jobduck-local')).toBe(0)
   expect(existsSync(localPath)).toBe(false)
+  expect(snapshot(box.home)).toEqual(store)
+  for (const file of kept) expect(existsSync(file)).toBe(true)
   const before = snapshot(box.root)
   lines.length = 0
   expect(uninstall('jobduck-local')).toBe(0)
@@ -95,7 +106,7 @@ test.each(['jobduck', 'jobduck-rc', 'jobduck-dev'])('%s uninstall refuses, says 
   expect(lines).toEqual([])
   expect(errors).toHaveLength(1)
   expect(errors[0]).toContain(`${name} uninstall refused`)
-  expect(errors[0]).toContain('real store')
+  expect(errors[0]).toContain('release channel')
 })
 
 test('on Windows the running binary is moved aside to .old, since it cannot delete itself', () => {
@@ -114,29 +125,4 @@ test('run from source under another executable, the executable is left in place'
   expect(existsSync(runtime)).toBe(true)
   expect(lines).toContain(`left ${runtime} in place: it is not the jobduck-feat-x binary`)
   expect(allAdapters().some((adapter) => adapter.install.isRegistered(hostContext('jobduck-feat-x')))).toBe(false)
-})
-
-function writeCopyState(name: string): string[] {
-  const files = [importsPath(box.home, identity(name)), dashboardStatePath(box.home, identity(name))]
-  for (const file of files) writeFileSync(file, '{}')
-  return files
-}
-
-test('uninstall drops the copy\'s import ledger and dashboard record, and keeps the real store\'s', () => {
-  installBuild('jobduck-feat-x')
-  writeStoreCopy('feat-x')
-  const copyState = writeCopyState('jobduck-feat-x')
-  const realState = writeCopyState('jobduck')
-  expect(uninstall('jobduck-feat-x')).toBe(0)
-  for (const file of copyState) expect(existsSync(file)).toBe(false)
-  for (const file of realState) expect(readFileSync(file, 'utf8')).toBe('{}')
-})
-
-test('dropping a store copy for a branch re-install drops its ledger and dashboard record too', () => {
-  const copy = writeStoreCopy('feat-x')
-  const copyState = writeCopyState('jobduck-feat-x')
-  const realState = writeCopyState('jobduck')
-  expect(dropStoreCopy(copy)).toBe(true)
-  for (const file of [copy, ...copyState]) expect(existsSync(file)).toBe(false)
-  for (const file of realState) expect(existsSync(file)).toBe(true)
 })

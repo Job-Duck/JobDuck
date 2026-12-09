@@ -1,10 +1,10 @@
-import { type Posting, type PostingInput, postingFields, postingSources, upsertPosting } from '../engine/db/postings'
+import { type Posting, type PostingInput, postingFields, postingSources, updatePosting } from '../engine/db/postings'
 import type { Db } from '../engine/db/client'
 import { type FetchLike, FreehireJob, getJob } from '../engine/sources/freehire/client'
 import { toPostingInput } from '../engine/sources/freehire/map'
 import type { AgentProposal } from '../engine/posting/evidence'
 import type { LookupLike } from '../engine/posting/fetch'
-import type { PostingFields } from '../engine/posting/fields'
+import { missingIdentity, type PostingFields } from '../engine/posting/fields'
 import { type Resolution, resolvePosting } from '../engine/posting/resolve'
 
 export const SEARCH_EXCERPT_CHARS = 1_100
@@ -22,7 +22,7 @@ export interface AgentEvidence {
 }
 
 export interface ResolveRequest extends AgentEvidence {
-  url: string
+  url: string | null
   posting?: Posting
   seed?: PostingFields
   detail: boolean
@@ -80,9 +80,13 @@ export async function resolveForPosting(request: ResolveRequest, deps: Resolutio
   }
 }
 
+/** The resolution as the agent sees it: a title or company the posting still lacks is missing too, for the agent to fill. */
 export function resolutionView(resolution: Resolution, posting: Posting): Record<string, unknown> {
-  const { missing, next, quality, pay_stated: payStated, fetched, rejected } = resolution
-  return { missing, next, quality, pay_stated: payStated, sources: postingSources(posting), fetched, rejected }
+  const { next, quality, pay_stated: payStated, fetched, rejected } = resolution
+  const unnamed = missingIdentity(postingFields(posting))
+  const missing = [...unnamed, ...resolution.missing]
+  const step = next === 'done' && quality !== 'gone' && unnamed.length > 0 ? 'agent_fill' : next
+  return { missing, next: step, quality, pay_stated: payStated, sources: postingSources(posting), fetched, rejected }
 }
 
 const holdsSearchExcerpt = (posting: Posting) =>
@@ -93,7 +97,7 @@ export async function withFullDescription(db: Db, posting: Posting, deps: Resolu
   if (!publicSlug(stored) || !holdsSearchExcerpt(posting)) return posting
   const detail = await fetchDetail(stored, deps)
   if (!detail) return posting
-  return upsertPosting(db, {
-    ...toPostingInput(detail), url: posting.url, raw: JSON.stringify({ ...stored, ...detail }), resolved_at: new Date().toISOString(),
+  return updatePosting(db, posting.id, {
+    ...toPostingInput(detail), raw: JSON.stringify({ ...stored, ...detail }), resolved_at: new Date().toISOString(),
   })
 }

@@ -45,7 +45,7 @@ export function LocationPicker({ id, value, onChange }: LocationPickerProps) {
               <ComboboxChipsInput
                 id={id}
                 className="h-6 bg-transparent px-1 placeholder:text-muted-foreground"
-                placeholder={selected.length > 0 ? '' : 'Search, e.g. Remote, London, California'}
+                placeholder={selected.length > 0 ? '' : 'Search, e.g. London, California'}
               />
             </>
           )}

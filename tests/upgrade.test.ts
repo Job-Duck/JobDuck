@@ -2,13 +2,12 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import {
   BRANCH_MANIFEST, BRANCH_TAG_PREFIX, DEV_TAG, RELEASE_REPO, assetName, channelOf, compareVersions, runUpgrade,
 } from '../src/cli/commands/upgrade'
 import type { FetchLike } from '../src/engine/common/fetch'
 import { binaryIdentity } from '../src/engine/common/binary'
-import { storePath } from '../src/engine/common/paths'
 
 const CURRENT_VERSION = '0.1.1'
 const NEW_VERSION = '9.9.9'
@@ -308,28 +307,32 @@ test('jobduck-dev upgrade --channel stable installs jobduck beside it', async ()
   expect(readFileSync(devPath, 'utf8')).toBe('old dev binary')
 })
 
-test('upgrade --branch feat/x installs the branch-feat-x release as jobduck-feat-x and drops its store copy', async () => {
-  const home = join(dir, 'home')
-  const copy = storePath(home, binaryIdentity(join(dir, 'jobduck-feat-x'), {}))
-  mkdirSync(dirname(copy), { recursive: true })
-  writeFileSync(copy, 'stale copy')
-  writeFileSync(`${copy}-wal`, 'stale wal')
+function oldCopies(): string {
+  const copies = join(dir, 'home', 'copies')
+  mkdirSync(copies, { recursive: true })
+  writeFileSync(join(copies, 'feat-x.db'), 'stale copy')
+  writeFileSync(join(copies, 'feat-x.db-wal'), 'stale wal')
+  return copies
+}
 
-  expect(await run(github({ api: branchApi }), { branch: 'feat/x', home })).toBe(0)
+function expectUntouched(copies: string): void {
+  expect(readFileSync(join(copies, 'feat-x.db'), 'utf8')).toBe('stale copy')
+  expect(readFileSync(join(copies, 'feat-x.db-wal'), 'utf8')).toBe('stale wal')
+}
+
+test('upgrade --branch feat/x installs the branch-feat-x release as jobduck-feat-x and takes no store copy', async () => {
+  const copies = oldCopies()
+  expect(await run(github({ api: branchApi }), { branch: 'feat/x' })).toBe(0)
   expect(calls[0]!.url).toBe(`https://api.github.com/repos/${RELEASE_REPO}/releases/tags/branch-feat-x`)
   expect(readFileSync(join(dir, 'jobduck-feat-x'), 'utf8')).toBe(NEW_BYTES)
   expect(readFileSync(execPath, 'utf8')).toBe('old jobduck binary')
   expect(JSON.parse(readFileSync(join(dir, BRANCH_MANIFEST), 'utf8'))).toEqual({ 'feat-x': 'feat/x' })
-  expect(existsSync(copy)).toBe(false)
-  expect(existsSync(`${copy}-wal`)).toBe(false)
-  expect(lines).toEqual([
-    `installed jobduck-feat-x 9.9.9-dev.5.gh40 at ${join(dir, 'jobduck-feat-x')}`,
-    'dropped the jobduck-feat-x store copy; its next open copies the real store again',
-  ])
+  expectUntouched(copies)
+  expect(lines).toEqual([`installed jobduck-feat-x 9.9.9-dev.5.gh40 at ${join(dir, 'jobduck-feat-x')}`])
 })
 
 test('a branch build checks its checksum like every download', async () => {
-  expect(await run(github({ api: branchApi, binary: 'tampered bytes' }), { branch: 'feat/x', home: null })).toBe(1)
+  expect(await run(github({ api: branchApi, binary: 'tampered bytes' }), { branch: 'feat/x' })).toBe(1)
   expect(errors[0]).toContain(`checksum mismatch for ${ASSET}`)
   expect(existsSync(join(dir, 'jobduck-feat-x'))).toBe(false)
   expect(existsSync(join(dir, BRANCH_MANIFEST))).toBe(false)
@@ -338,14 +341,14 @@ test('a branch build checks its checksum like every download', async () => {
 test('branches named dev, rc, local, a release target in any case, or no binary name are refused before any download', async () => {
   for (const branch of ['dev', 'rc', 'local', 'darwin-arm64', 'Dev', 'RC', 'Local', 'DARWIN-ARM64', 'feat x', '/x', '']) {
     errors = []
-    expect(await run(github({ api: branchApi }), { branch, home: null })).toBe(1)
+    expect(await run(github({ api: branchApi }), { branch })).toBe(1)
     expect(errors[0]).toMatch(/a name Job Duck keeps for itself|does not give a binary name/)
   }
   expect(calls).toHaveLength(0)
 })
 
 test('upgrade --branch feat/X installs the lower-cased branch-feat-x release as jobduck-feat-x', async () => {
-  expect(await run(github({ api: branchApi }), { branch: 'feat/X', home: null })).toBe(0)
+  expect(await run(github({ api: branchApi }), { branch: 'feat/X' })).toBe(0)
   expect(calls[0]!.url).toBe(`https://api.github.com/repos/${RELEASE_REPO}/releases/tags/branch-feat-x`)
   expect(readFileSync(join(dir, 'jobduck-feat-x'), 'utf8')).toBe(NEW_BYTES)
   expect(JSON.parse(readFileSync(join(dir, BRANCH_MANIFEST), 'utf8'))).toEqual({ 'feat-x': 'feat/X' })
@@ -354,7 +357,7 @@ test('upgrade --branch feat/X installs the lower-cased branch-feat-x release as 
 test('jobduck-local upgrade with no options or a version refuses and leaves its binary unchanged', async () => {
   const localPath = join(dir, 'jobduck-local')
   writeFileSync(localPath, 'local build', { mode: 0o755 })
-  const local = { execPath: localPath, binary: binaryIdentity(localPath, {}), home: null }
+  const local = { execPath: localPath, binary: binaryIdentity(localPath, {}) }
   expect(await run(github(), local)).toBe(1)
   expect(errors[0]).toContain('bun run install:local')
   expect(await run(github(), { ...local, version: NEW_VERSION })).toBe(1)
@@ -365,39 +368,36 @@ test('jobduck-local upgrade with no options or a version refuses and leaves its 
 test('jobduck-local upgrade --channel stable installs jobduck beside it', async () => {
   const localPath = join(dir, 'jobduck-local')
   writeFileSync(localPath, 'local build', { mode: 0o755 })
-  expect(await run(github(), { channel: 'stable', execPath: localPath, binary: binaryIdentity(localPath, {}), home: null })).toBe(0)
+  expect(await run(github(), { channel: 'stable', execPath: localPath, binary: binaryIdentity(localPath, {}) })).toBe(0)
   expect(readFileSync(execPath, 'utf8')).toBe(NEW_BYTES)
   expect(readFileSync(localPath, 'utf8')).toBe('local build')
 })
 
 test('a second branch that maps to an installed name is refused; the same branch upgrades it', async () => {
-  expect(await run(github({ api: branchApi }), { branch: 'feat/x', home: null })).toBe(0)
+  expect(await run(github({ api: branchApi }), { branch: 'feat/x' })).toBe(0)
   writeFileSync(join(dir, 'jobduck-feat-x'), 'installed feat/x', { mode: 0o755 })
 
   errors = []
-  expect(await run(github({ api: branchApi }), { branch: 'feat-x', home: null })).toBe(1)
+  expect(await run(github({ api: branchApi }), { branch: 'feat-x' })).toBe(1)
   expect(errors[0]).toContain("jobduck-feat-x is already installed from branch 'feat/x'; branch 'feat-x' maps to the same name")
   expect(readFileSync(join(dir, 'jobduck-feat-x'), 'utf8')).toBe('installed feat/x')
 
-  expect(await run(github({ api: branchApi }), { branch: 'feat/x', home: null })).toBe(0)
+  expect(await run(github({ api: branchApi }), { branch: 'feat/x' })).toBe(0)
   expect(readFileSync(join(dir, 'jobduck-feat-x'), 'utf8')).toBe(NEW_BYTES)
   expect(JSON.parse(readFileSync(join(dir, BRANCH_MANIFEST), 'utf8'))).toEqual({ 'feat-x': 'feat/x' })
 })
 
-test('a branch binary upgrades itself from its own branch release and drops its store copy', async () => {
+test('a branch binary upgrades itself from its own branch release and takes no store copy', async () => {
   const branchPath = join(dir, 'jobduck-feat-x')
   writeFileSync(branchPath, 'old branch binary', { mode: 0o755 })
   writeFileSync(join(dir, BRANCH_MANIFEST), JSON.stringify({ 'feat-x': 'feat/x' }))
-  const home = join(dir, 'home')
-  const copy = storePath(home, binaryIdentity(branchPath, {}))
-  mkdirSync(dirname(copy), { recursive: true })
-  writeFileSync(copy, 'stale copy')
+  const copies = oldCopies()
 
-  expect(await run(github({ api: branchApi }), { execPath: branchPath, binary: binaryIdentity(branchPath, {}), home })).toBe(0)
+  expect(await run(github({ api: branchApi }), { execPath: branchPath, binary: binaryIdentity(branchPath, {}) })).toBe(0)
   expect(calls[0]!.url).toBe(`https://api.github.com/repos/${RELEASE_REPO}/releases/tags/branch-feat-x`)
   expect(readFileSync(branchPath, 'utf8')).toBe(NEW_BYTES)
   expect(lines[0]).toBe(`upgraded ${CURRENT_VERSION} -> 9.9.9-dev.5.gh40`)
-  expect(existsSync(copy)).toBe(false)
+  expectUntouched(copies)
   expect(JSON.parse(readFileSync(join(dir, BRANCH_MANIFEST), 'utf8'))).toEqual({ 'feat-x': 'feat/x' })
   expect(restarts).toBe(1)
 })

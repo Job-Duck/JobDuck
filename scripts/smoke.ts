@@ -93,7 +93,7 @@ const entries = (dir: string): string[] => {
     return []
   }
 }
-const skillPointers = (dir: string) => entries(dir).filter((name) => name.startsWith('jobduck-') && isFile(join(dir, name, 'SKILL.md'))).length
+const skillFolders = (dir: string) => entries(dir).filter((name) => name.startsWith('jobduck-') && isFile(join(dir, name, 'SKILL.md'))).length
 const contains = (needle: string, text: string) => text.includes(needle) || show(text)
 const matches = (pattern: RegExp, text: string) => lines(text).some((line) => pattern.test(line))
 const count = (pattern: RegExp, text: string, want: number) => lines(text).filter((line) => pattern.test(line)).length === want || show(text)
@@ -169,7 +169,7 @@ try {
   const dry = mustRun(join(sandbox, 'dry.log'), ['init', '--dry-run', WORKSPACE_FLAG, workspace])
   await check('init --dry-run exits 0', () => true)
   await check('dry run detects all hosts', () => contains('Hosts: Claude Code, Codex CLI, Gemini CLI', dry))
-  await check('dry run groups skill pointers', () => contains(`create .claude/skills/jobduck-*/SKILL.md (${SKILL_COUNT} skill pointers)`, dry))
+  await check('dry run groups skill folders', () => contains(`create .claude/skills/jobduck-*/ (${SKILL_COUNT} skill folders)`, dry))
   await check('dry run shows codex config under ~', () => contains('update ~/.codex/config.toml', dry))
   await check('dry run prints no unified diff', () => !matches(/^[-+@]{2,3} /, dry) || show(dry))
   await check('dry run stays short', () => (dry.match(/\n/g) ?? []).length <= DRY_RUN_MAX_LINES)
@@ -187,15 +187,15 @@ try {
   await check('home has permissions and db', () => ['permissions.toml', 'jobduck.db'].every((name) => isFile(join(jobduckHome, name))))
   await check('ten skills installed', () => {
     const skills = join(jobduckHome, 'skills')
-    return entries(skills).filter((name) => name.endsWith('.md') && !name.startsWith('.')).length === SKILL_COUNT && isFile(join(skills, '.version'))
+    return skillFolders(skills) === SKILL_COUNT && isFile(join(skills, '.version'))
   })
   await check('claude: .mcp.json registers jobduck', () => contains('"jobduck"', read(join(workspace, '.mcp.json'))))
   await check('claude: AGENTS.md and CLAUDE.md pointer', () => isFile(join(workspace, 'AGENTS.md')) && read(join(workspace, 'CLAUDE.md')).includes('@AGENTS.md'))
-  await check('claude: ten skill pointers', () => skillPointers(join(workspace, '.claude', 'skills')) === SKILL_COUNT)
+  await check('claude: ten skill folders', () => skillFolders(join(workspace, '.claude', 'skills')) === SKILL_COUNT)
   const codexConfig = join(home, CODEX_DIR, CODEX_CONFIG)
   await check('codex: config.toml registers jobduck', () => contains('[mcp_servers.jobduck]', read(codexConfig)))
   await check('codex: existing config preserved', () => contains('model = "o4-mini"', read(codexConfig)))
-  await check('codex: ten skill pointers', () => skillPointers(join(workspace, '.agents', 'skills')) === SKILL_COUNT)
+  await check('codex: ten skill folders', () => skillFolders(join(workspace, '.agents', 'skills')) === SKILL_COUNT)
   const geminiSettings = join(home, GEMINI_DIR, GEMINI_SETTINGS)
   await check('gemini: settings.json registers jobduck', () => contains('"jobduck"', read(geminiSettings)))
   await check('gemini: existing settings preserved', () => contains('"theme"', read(geminiSettings)))

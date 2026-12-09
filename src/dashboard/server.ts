@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { DASHBOARD, DASHBOARD_FILES } from './assets'
@@ -12,7 +13,8 @@ import {
 } from '../engine/common/http-status'
 import { dbPath, ensureHome, jobduckHome } from '../engine/common/paths'
 import { AGENT_PATH, AUGMENT_PATH, type Agent, type AgentEvent, type AgentOptions, createAgent, parseAugmentBody } from './agent'
-import { ApiError, INBOX_MAX_BODY_BYTES, INBOX_PATH, handleApi } from './api'
+import { ApiError, BODY_LIMITS, InlineFile, errorBody, handleApi } from './api'
+import { type LaunchExec, launchDetached } from './reveal'
 
 export const DASHBOARD_HOST = '127.0.0.1'
 export const DASHBOARD_HEADER = 'x-jobduck-dashboard'
@@ -28,6 +30,8 @@ export interface DashboardOptions {
   view?: DashboardView
   out?: (line: string) => void
   agent?: AgentOptions
+  exec?: LaunchExec
+  platform?: NodeJS.Platform
 }
 
 export const DASHBOARD_VIEWS = ['applications', 'profile', 'facts', 'settings', 'welcome'] as const
@@ -83,6 +87,23 @@ function send(res: ServerResponse, status: number, type: string, body: string | 
 
 const sendJson = (res: ServerResponse, status: number, body: unknown) =>
   send(res, status, 'application/json; charset=utf-8', JSON.stringify(body))
+
+function sendInlineFile(res: ServerResponse, file: InlineFile): void {
+  let body: Buffer
+  try {
+    body = readFileSync(file.path)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return sendJson(res, HTTP_NOT_FOUND, { error: `the file is missing; expected ${file.path}` })
+  }
+  res.writeHead(HTTP_OK, {
+    ...SECURITY_HEADERS,
+    'Content-Type': file.type,
+    'Content-Disposition': `inline; filename="${file.name}"`,
+    'Content-Length': body.byteLength,
+  })
+  res.end(body)
+}
 
 const methodNotAllowed = (res: ServerResponse) => sendJson(res, HTTP_METHOD_NOT_ALLOWED, { error: 'method not allowed' })
 
@@ -194,12 +215,16 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
         if (requestOrigin !== undefined && !allowedOrigins.has(requestOrigin)) return sendJson(res, HTTP_FORBIDDEN, { error: 'cross-origin request refused' })
       }
       if (url.pathname === AGENT_PATH || url.pathname === AUGMENT_PATH) return await handleAgent(req, res, method, url.pathname, agent)
-      const limit = url.pathname === INBOX_PATH ? INBOX_MAX_BODY_BYTES : MAX_BODY_BYTES
+      const limit = BODY_LIMITS[url.pathname] ?? MAX_BODY_BYTES
       const body = MUTATIONS.has(method) ? parseJson(await readBody(req, limit)) : undefined
-      const result = handleApi({ db, home, workspace: options.workspace }, { method, path: url.pathname, query: url.searchParams, body })
+      const result = handleApi(
+        { db, home, workspace: options.workspace, launch: options.exec ?? launchDetached, platform: options.platform },
+        { method, path: url.pathname, query: url.searchParams, body },
+      )
+      if (result.body instanceof InlineFile) return sendInlineFile(res, result.body)
       sendJson(res, result.status, result.body)
     } catch (error) {
-      if (error instanceof ApiError) return sendJson(res, error.status, { error: error.message })
+      if (error instanceof ApiError) return sendJson(res, error.status, errorBody(error))
       sendJson(res, HTTP_INTERNAL_SERVER_ERROR, { error: error instanceof Error ? error.message : String(error) })
     }
   })

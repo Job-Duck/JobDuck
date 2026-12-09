@@ -12,7 +12,7 @@ import { SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/engine/per
 import { EEO_MODES, EEO_OPTIONS, MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/engine/profile/profile-fields'
 
 const titleCased = (text: string) =>
-  text.split(/[\s-]+/).filter((word) => /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
+  text.split(/[\s-]+/).filter((word) => word !== 'or' && /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
 
 const MODES = ['remote', 'hybrid', 'onsite']
 const profileFields = () => PROFILE_GROUPS.flatMap((group) => group.fields)
@@ -78,8 +78,6 @@ describe('profile fields come from the schema', () => {
     const shown = (draft: Record<string, unknown>) => visibleFields(eligibility, draft).map((field) => field.key)
     expect(shown({})).not.toContain('relocation_locations')
     expect(shown({ relocation: 'yes' })).toContain('relocation_locations')
-    expect(shown({ sponsorship_required: false })).not.toContain('visa_transfer')
-    expect(shown({ sponsorship_required: true })).toContain('visa_transfer')
   })
 })
 
@@ -116,7 +114,7 @@ describe('changedFields', () => {
 
 describe('profile target fields', () => {
   test('locations use the location combobox', () => {
-    expect(profileField('locations')).toMatchObject({ label: 'Cities Or Regions', type: 'locations' })
+    expect(profileField('locations')).toMatchObject({ label: 'Cities or Regions', type: 'locations' })
   })
 
   test('seniority uses the career track picker over backend seniorities', () => {
@@ -157,13 +155,18 @@ describe('settings self-identification fields', () => {
   const selfIdField = (key: SelfIdKey) => applying.fields.find((f) => f.key === `apply.self_id.${key}`)
   const draft = (eeo: string) => ({ modules: { apply: true }, apply: { eeo } })
 
-  test('each field offers exactly the schema choices, Prefer not to disclose first', () => {
+  test('each field offers exactly the schema choices, with the Greenhouse wording, declining last', () => {
     for (const key of SELF_ID_KEYS) {
       const field = selfIdField(key)
       expect(field?.type).toBe('select')
-      expect(field?.options?.map(([value]) => value)).toEqual([...SELF_ID_CHOICES[key]])
-      expect(field?.options?.[0]).toEqual(['decline', 'Prefer not to disclose'])
+      expect(field?.options?.map(([value]) => value).sort()).toEqual([...SELF_ID_CHOICES[key]].sort())
+      expect(field?.options?.at(-1)?.[0]).toBe('decline')
     }
+    expect(selfIdField('veteran_status')?.options).toEqual([
+      ['veteran', 'I identify as one or more of the classifications of a protected veteran'],
+      ['not_veteran', 'I am not a protected veteran'],
+      ['decline', "I don't wish to answer"],
+    ])
   })
 
   test('the demographic questions policy offers the schema EEO modes with their schema labels', () => {

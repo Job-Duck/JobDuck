@@ -15,6 +15,7 @@ flowchart LR
         CO["cv/original/<br/>the user's own CVs"]
         CG["cv/generated/<br/>CVs Job Duck wrote"]
         CL["cover-letters/"]
+        AP["applications/&lt;company&gt;-&lt;id&gt;/<br/>one folder per application"]
     end
 ```
 
@@ -26,7 +27,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | **Records** | The profile, preferences, postings, applications, events, runs | The store | The engine only, through the tool server, the dashboard or the CLI |
 | **Gates** | Which modules are on, how far the agent may go alone | `permissions.toml` | The user, by hand or by answering setup |
-| **Documents** | CVs, cover letters, files waiting for import | The workspace's folders | The user, and the cv skill for generated ones |
+| **Documents** | CVs, cover letters, job descriptions, files waiting for import | The workspace's folders | The user, the dashboard for a job description it saves, and the cv skill for generated CVs |
 
 - **Example 1.** "Needs sponsorship: yes" is a record. It is one validated field in the store.
 - **Example 2.** "Never create an account on a job site" is a gate. It is a line in `permissions.toml` that the user can read and change in any editor.
@@ -51,13 +52,17 @@ flowchart LR
 - **Edge case 1.** A field with no safe default is unset until the user answers. A report of unset required fields is part of every profile read, so a skill can tell the user what is missing.
 - **Edge case 2.** An older workspace has a `profile.md`. It is imported once, kept beside the store as a backup copy, and never read again.
 
-## 3. A posting is its URL, and an application is the user's relation to it
+## 3. A posting is its URL when it has one, and an application is the user's relation to it
 
-**One posting per URL. At most one live application per posting.**
+**One posting per URL. A posting with no known URL is identified by its application's job description. At most one live application per posting.**
+
+The user adds an application in the dashboard from a job URL or a job-description PDF, chosen with a toggle; only the chosen one is sent. The dashboard asks for no company or title, saves the URL or the file, and reads neither. The posting keeps an empty company and title, and stays unresolved, until the agent reads it: at its next session start, the onboarding status lists it, and the agent reads the PDF with its file tools or opens the URL in the browser, then fills the posting's fields with `resolve_posting`, the company and title included. A company or title already set is never replaced. Until then, the dashboard shows the URL's host or the PDF's file name in their place, with an **Agent Will Read** badge, never a blank.
 
 - **Example 1.** A find run meets a posting it has seen before. The lookup by URL finds it, and nothing is recorded twice.
 - **Example 2.** The same job appears on a job board and on the employer's own site. They are two URLs; the lookup by company and title finds the first, and the agent links them and keeps one application.
-- **Edge case.** The user withdrew and applies again a year later. The old application is closed, so a new one is allowed.
+- **Example 3.** A recruiter mails the user a PDF of a role that is not posted anywhere. The user picks **Job Description PDF** in the dashboard and adds the file. The board shows the file's name with an **Agent Will Read** badge. The posting has no URL; at the next session the agent reads the PDF and fills in the company, the title, the location, the work mode and the pay.
+- **Edge case 1.** The user withdrew and applies again a year later. The old application is closed, so a new one is allowed.
+- **Edge case 2.** The user adds a job with a URL that already has a live application. The dashboard refuses and links to the existing one.
 
 ## 4. A status changes only on evidence
 
@@ -90,11 +95,16 @@ flowchart LR
 
 ## 7. Documents are files, and the store points at them
 
-**A CV is a file the user can open. The store holds its path and the roles it is for, never its content.**
+**A CV or a job description is a file the user can open. The store holds its path, never its content.**
 
-- **Example 1.** The user keeps five CVs in `cv/original/`, one per kind of role. The apply skill uploads the one listed for the posting's role, unchanged.
-- **Example 2.** The cv skill writes a tailored CV to `cv/generated/`. The user's own files are never overwritten.
-- **Edge case.** No listed CV fits the posting's role, or two do. The agent asks the user and records the answer for that role.
+Each application gets its own folder in the workspace, `applications/<company>-<id>/`, or `applications/application-<id>/` while it has no company yet, named once when the first file arrives and never renamed, so a stored path stays valid. A job description is `job-description.pdf` there. The store keeps each application document's path, relative to the workspace, with its SHA-256, the name the file had when the user picked it, and the time it was added. The dashboard opens the file in the browser's PDF viewer or shows it in the system's file manager; the agent gets its full path from the application's record.
+
+- **Example 1.** The user adds Acme's role with a PDF, and it becomes application 42. The file is `applications/acme-42/job-description.pdf`. Before the interview, the interview skill reads it from the path the application's record gives.
+- **Example 2.** During an interview, the user clicks **Show in Folder** on the application and Finder opens with the file selected.
+- **Example 3.** The user keeps five CVs in `cv/original/`, one per kind of role. The apply skill uploads the one listed for the posting's role, unchanged.
+- **Example 4.** The cv skill writes a tailored CV to `cv/generated/`. The user's own files are never overwritten.
+- **Edge case 1.** The user moves or deletes a job description by hand. The dashboard says the file is missing and offers to attach it again; the application keeps its other records.
+- **Edge case 2.** No listed CV fits the posting's role, or two do. The agent asks the user and records the answer for that role.
 - **Open, for the Human.** The name of the generated folder: `generated`, `enhanced` or `augmented`. These pages use `generated`.
 
 ## 8. The store changes shape only by migration, and every version can read it
@@ -106,14 +116,15 @@ Planned (issue: Side-by-side binaries per channel): an older build showing a sta
 | Rule | Why |
 | --- | --- |
 | **Copied first.** The whole store is written to a snapshot file (SQLite's `VACUUM INTO`) before the first pending migration runs | A wrong migration is undone by restoring one file |
-| **Additive only.** A migration adds tables, columns or rows. It never drops, renames or changes the meaning of anything a supported release reads | Stable, rc and dev open the same store, so an older build must still read what a newer one wrote |
+| **Additive only.** A migration adds tables, columns or rows. It never drops, renames or changes the meaning of anything a supported release reads | Every binary opens the same store, so an older build must still read what a newer one wrote |
 | **Removal waits.** A column is dropped only by a later migration, once no supported release reads it (expand, then contract) | The same reason, over time |
 | **Recorded by number and name.** A build that finds its number applied under another name refuses to open the store | Two branches that both add a migration 010 cannot pass each other silently |
 
-Which binaries open the real store, and which a copy, is in [RELEASE.md](../contributing/RELEASE.md) section 1.
+Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) section 1), so a migration still under review is never tested with a branch or local build against a workspace that holds real data.
 
 - **Example 1.** `jobduck-dev` adds a column for interview notes. `jobduck` opens the store next, leaves the column alone and shows every application as before.
 - **Example 2.** A store holds migration 010 named `follow_up_notes`, and a build's 010 is `salary_bands`. The build refuses, names both, and changes nothing.
 - **Edge case 1.** A change cannot be made by adding alone, such as splitting one column into two. The migration adds the two columns and fills them, and the old column stays filled until no supported release reads it.
 - **Edge case 2.** A migration widens a CHECK constraint, such as a new status. SQLite can do that only by rebuilding the table, so the migration copies every row into the new table unchanged. An older build that meets a status or kind it does not know shows it as it is and does not change it.
 - **Edge case 3.** A migration fails. It runs in a transaction, so the store is left as it was; the error names the snapshot, and nothing else runs until `jobduck doctor` passes.
+- **Edge case 4.** The user asks for a profile question to be removed everywhere, such as whether a visa can be transferred. A migration deletes that field's stored answers, which are rows, not a column; an older build that still has the field reads it as unanswered.
