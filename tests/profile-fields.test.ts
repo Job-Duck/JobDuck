@@ -124,7 +124,8 @@ describe('missingFields', () => {
   test('reports the find fields when find is on, with label, type, options, help and skills', () => {
     const missing = missingFields(empty(), modulesOn('find'))
     expect(keysOf(missing)).toEqual([
-      'sponsorship_required', 'sponsorship_required_future', 'work_modes', 'countries', 'pay_floor',
+      'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation',
+      'work_modes', 'countries', 'pay_floor',
     ])
     expect(missing.find((field) => field.key === 'sponsorship_required')).toMatchObject({
       label: 'Needs Visa Sponsorship Now', type: 'boolean', skills: ['find', 'apply'],
@@ -134,16 +135,35 @@ describe('missingFields', () => {
 
   test('reports the apply fields when apply is on', () => {
     expect(keysOf(missingFields(empty(), modulesOn('apply')))).toEqual([
-      'sponsorship_required', 'sponsorship_required_future', 'start_date', 'non_compete',
+      'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation',
+      'start_date', 'non_compete',
     ])
   })
 
-  test('work_authorization, us_person, years_experience, heard_about_us and relocation are never required', () => {
+  test('work_authorization, us_person and relocation are required for find and apply, and false is an answer', () => {
+    for (const module of ['find', 'apply']) {
+      const missing = keysOf(missingFields(empty(), modulesOn(module)))
+      expect(missing).toEqual(expect.arrayContaining(['work_authorization', 'us_person', 'relocation']))
+      const answered = { ...empty(), work_authorization: 'US: citizen', us_person: false, relocation: 'no' as const }
+      expect(keysOf(missingFields(answered, modulesOn(module))))
+        .toEqual(expect.not.arrayContaining(['work_authorization', 'us_person', 'relocation']))
+    }
+    const blank = { ...empty(), work_authorization: '  ', us_person: true, relocation: 'ask' as const }
+    expect(keysOf(missingFields(blank, modulesOn('apply')))).toContain('work_authorization')
+  })
+
+  test('work_authorization asks for the right to work in each searched country', () => {
+    const spec = FIELDS.find((field) => field.key === 'work_authorization')!
+    expect(spec.placeholder).toContain('US: H-1B, needs sponsorship; Canada: citizen')
+    expect(spec.help).toContain('each country you search')
+  })
+
+  test('years_experience, heard_about_us and relocation_locations are never required', () => {
     const everyModule = modulesOn(...SKILL_MODULES)
     const missing = keysOf(missingFields(empty(), everyModule))
     expect(keysOf(missingFields({ ...empty(), relocation: 'yes' as const }, everyModule))).not.toContain('relocation_locations')
     for (const key of [
-      'work_authorization', 'us_person', 'years_experience', 'apply.answers.heard_about_us', 'relocation', 'relocation_locations',
+      'years_experience', 'apply.answers.heard_about_us', 'relocation_locations',
       'postal_code', 'languages', 'preferred_name', 'pronouns', 'apply.agreements',
     ]) {
       expect(missing).not.toContain(key)
@@ -206,8 +226,7 @@ describe('missing_fields on the read surfaces', () => {
     box.cleanup()
   })
 
-  const expected = () => keysOf(missingFields(empty(), modulesOn('find')))
-  const empty = () => Profile.parse({})
+  const expected = () => keysOf(missingFields(Profile.parse({ work_authorization: 'Citizen', years_experience: 4 }), modulesOn('find')))
 
   test('get_onboarding_status, GET /api/profile and get_profile return missing_fields', async () => {
     expect(keysOf(onboardingStatus(db, box.home, box.workspace).missing_fields)).toEqual(expected())

@@ -12,7 +12,8 @@ import { createServer } from '../src/mcp/server'
 import { importsPath, markImported, readLedger, scanImports, sha256Of } from '../src/engine/onboarding/ledger'
 import { DASHBOARD_HINT, onboardingStatus, profileEmpty, serverInstructions, workspaceOf } from '../src/engine/onboarding/status'
 import { BINARY_NAME_ENV } from '../src/engine/common/binary'
-import { ensureHome } from '../src/engine/common/paths'
+import { ensureHome, permissionsPath } from '../src/engine/common/paths'
+import { writePermissions } from '../src/engine/permissions/permissions'
 
 let box: Sandbox
 let inbox: string
@@ -164,6 +165,17 @@ describe('onboarding status and server instructions', () => {
       profile_migration: null,
       postings_to_read: [],
     })
+  })
+
+  test('missing_fields names work_authorization, us_person and relocation when unset, and us_person false is answered', () => {
+    writePermissions({ modules: { apply: true } }, undefined, permissionsPath(box.home))
+    const missing = () => onboardingStatus(db, box.home, box.workspace).missing_fields.map((field) => field.key)
+    expect(missing()).toEqual(expect.arrayContaining(['work_authorization', 'us_person', 'relocation']))
+    setProfile({ us_person: false })
+    expect(missing()).not.toContain('us_person')
+    expect(missing()).toEqual(expect.arrayContaining(['work_authorization', 'relocation']))
+    setProfile({ work_authorization: 'US: citizen', relocation: 'no' })
+    expect(missing()).toEqual(expect.not.arrayContaining(['work_authorization', 'us_person', 'relocation']))
   })
 
   test('pending imports direct the auto-import, whatever the profile holds', () => {

@@ -386,6 +386,7 @@ describe('Targets salary', () => {
 
 const EVERY_STEP_SAVED = { quiz: true, targets: true, modules: true, common: true, basics: true }
 const NO_PERMISSIONS: Permissions = { modules: {}, apply: {} }
+const AGENT_ASKED_LABELS = ['Work Authorization', 'US Person', 'Open To Relocating']
 const commonAnswers = (overrides: Partial<CommonAnswers> = {}): CommonAnswers => ({
   ...commonAnswersOf({}, NO_PERMISSIONS),
   ...overrides,
@@ -453,7 +454,7 @@ describe('Targets asks everything find and apply need from it', () => {
     expect(targetsMissing({ sponsorship_required: undefined }, completeTargets())).toEqual([])
   })
 
-  test('After the wizard with a resume imported, Still Needed is empty', () => {
+  test('After the wizard with a resume imported, Still Needed holds only the eligibility answers the agent asks before applying', () => {
     const permissions = PermissionsSchema.parse({ modules: { cv: true, find: true, track: true, apply: true, interview: true } })
     const quiz = { work_modes: workModesOf('hybrid'), career_dna: 'answers' }
     const imported = { name: 'Robin Example', experience: [{ title: 'Engineer' }] }
@@ -464,7 +465,7 @@ describe('Targets asks everything find and apply need from it', () => {
     expect(targetsMissing({ ...imported, ...quiz }, targets)).toEqual([])
     const missing = missingFields(profile, permissions).map((field) => field.label)
     expect(doneSummary({ uploaded: 'resume.pdf', saved: EVERY_STEP_SAVED, modulesOn: 5, missing }).missing)
-      .toEqual([])
+      .toEqual(AGENT_ASKED_LABELS)
   })
 
   test('the step labels are Title Case', () => {
@@ -580,7 +581,7 @@ describe('Common Questions', () => {
     expect(labels.filter((text) => !titleCased(text))).toEqual([])
   })
 
-  test('a non-US user who answers Common Questions has nothing left in Still Needed', () => {
+  test('a non-US user who answers Common Questions has only the eligibility answers the agent asks left in Still Needed', () => {
     const permissions = PermissionsSchema.parse({ modules: { cv: true, find: true, track: true, apply: true, interview: true } })
     const quiz = { work_modes: workModesOf('hybrid'), career_dna: 'answers' }
     const imported = { name: 'Robin Example', experience: [{ title: 'Engineer' }] }
@@ -593,7 +594,7 @@ describe('Common Questions', () => {
     expect(commonMissing(answers, asksSponsorship(hasApplicationForm))).toEqual([])
     const profile = { ...imported, ...quiz, ...targetChanges(targets), ...commonChanges(answers, imported, asksSponsorship(hasApplicationForm)) }
     const missing = missingFields(profile, permissions).map((field) => field.label)
-    expect(doneSummary({ uploaded: 'resume.pdf', saved: EVERY_STEP_SAVED, modulesOn: 5, missing }).missing).toEqual([])
+    expect(doneSummary({ uploaded: 'resume.pdf', saved: EVERY_STEP_SAVED, modulesOn: 5, missing }).missing).toEqual(AGENT_ASKED_LABELS)
   })
 
   test('the Done summary names the step when it saved something', () => {

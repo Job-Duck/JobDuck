@@ -144,9 +144,10 @@ export const PROFILE_FIELDS = [
     skills: ['cv', 'apply'], group: FIELD_GROUP.contact, placeholder: 'https://…',
   },
   {
-    key: 'work_authorization', store: 'profile', label: 'Work Authorization', type: 'text', required: false,
+    key: 'work_authorization', store: 'profile', label: 'Work Authorization', type: 'text', required: true,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
-    placeholder: 'In plain words, e.g. citizen, permanent resident, work visa',
+    placeholder: 'e.g. US: H-1B, needs sponsorship; Canada: citizen',
+    help: 'Your right to work in each country you search, named country by country.',
   },
   {
     key: 'us_work_authorized', store: 'profile', label: 'Legal Right To Work In The United States', type: 'boolean',
@@ -164,13 +165,13 @@ export const PROFILE_FIELDS = [
     help: 'Whether you will need sponsorship in the future, e.g. when a student or temporary visa ends.',
   },
   {
-    key: 'us_person', store: 'profile', label: 'US Person', type: 'boolean', required: false,
+    key: 'us_person', store: 'profile', label: 'US Person', type: 'boolean', required: true,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     help: 'A US citizen, permanent resident, refugee or asylee, as export-control (ITAR) roles require.',
   },
   {
     key: 'relocation', store: 'profile', label: 'Open To Relocating', type: 'select', options: RELOCATION_OPTIONS,
-    required: false, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
+    required: true, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
   },
   {
     key: 'relocation_locations', store: 'profile', label: 'Where You Would Relocate', type: 'strings', required: false,

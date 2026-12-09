@@ -23,11 +23,11 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 
 | Field | Type | Required | Used by |
 | --- | --- | --- | --- |
-| `work_authorization` | Text: the user's status, in their words; asked by apply on a form that needs it | No | find, apply |
+| `work_authorization` | Text: the right to work in each searched country, e.g. `US: H-1B, needs sponsorship; Canada: citizen` | Yes | find, apply |
 | `sponsorship_required` | Yes or no | Yes | find, apply |
 | `sponsorship_required_future` | Yes or no | Yes | find, apply |
-| `us_person` | Yes or no; asked by apply on a form that needs it | No | find, apply |
-| `relocation` | `yes`, `no`, `ask`; kept for reading, never asked | No | find, apply |
+| `us_person` | Yes or no | Yes | find, apply |
+| `relocation` | `yes`, `no`, `ask` | Yes | find, apply |
 | `relocation_locations` | List; kept for reading, never asked | No | find, apply |
 | `start_date` | `immediately`, `2_weeks`, `1_month`, `2_plus_months`; asked in the Common Questions step | For apply | apply |
 | `notice_period` | Text | No | apply |
@@ -39,7 +39,8 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 - **Example.** `start_date = 2_weeks`: a form that asks "When can you start?" gets two weeks.
 - **Relocation is derived, not stored.** The targeted `locations` are where the user will work. A form that asks about relocating gets yes when the posting is inside them and outside the home metro of `location`, and not applicable when the posting is remote or in the home metro.
 - **Sponsorship without a US target.** The Common Questions step asks `sponsorship_required` and `sponsorship_required_future` when the US Application Form step is skipped, so they are never left for the Profile page.
-- **Edge case.** `us_person` is unset and a posting is export-controlled. The application is held, and the note names the field.
+- **Asked before applying.** `work_authorization`, `us_person` and `relocation` are not in the setup wizard; the apply skill asks them with every other blank required answer in one message before its first form.
+- **Edge case.** A form asks "Can you work in Canada?" and `work_authorization` does not name Canada. The application stops and asks; the agent never guesses.
 
 ## 3. Search
 
