@@ -42,12 +42,22 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `find_application` | Finds the application for a posting, a company or a marker, with its documents, its `match_score`, `salary_asked` and `salary_asked_currency` | Nothing |
-| `record_application` | Records a posting and an application on it, as saved or applied, with an optional `match_score` (0 to 100, how well the posting fits the profile), `salary_asked` and `salary_asked_currency` (the salary asked on the form) | A `match_score` outside 0 to 100; a second live application on one posting; applied without a quoted confirmation; a posting with no URL |
-| `list_applications` | Lists applications, filtered by status, with the ones waiting on the user marked and each one's `match_score`, `salary_asked` and `salary_asked_currency` | Nothing |
-| `get_application` | Returns one application with its events and its documents, each with its absolute path and whether the file exists | An unknown id |
-| `update_application` | Edits an application's fields: the note, the CV used, the score, the flags, `match_score`, `salary_asked` and `salary_asked_currency` | A change of status: that is `update_status`; a `match_score` outside 0 to 100 |
+| `find_application` | Finds the application for a posting, a company or a marker, with its documents, its `cv_id`, `match_score`, `salary_asked`, `salary_asked_currency` and submission fields | Nothing |
+| `record_application` | Records a posting and an application on it, as saved or applied, with the CV submitted (`cv_id`), an optional `match_score` (0 to 100, how well the posting fits the profile), `salary_asked` and `salary_asked_currency` (the salary asked on the form), and the submission fields. Without `cv_id` the application gets the newest original CV, or a new original CV built from the current profile blocks | A `match_score` outside 0 to 100; an unknown `cv_id`; a second live application on one posting; applied without a quoted confirmation; a posting with no URL |
+| `list_applications` | Lists applications, filtered by status, with the ones waiting on the user marked and each one's `cv_id`, `match_score`, `salary_asked` and `salary_asked_currency` | Nothing |
+| `get_application` | Returns one application with its `cv_id` and a summary of that CV (`id`, `kind`, `label`, `posting_id`, `parent_id`, `file_path`, `created_at`, `part_count`), its events and its documents, each with its absolute path and whether the file exists | An unknown id |
+| `update_application` | Edits an application's fields: the note, the CV submitted (`cv_id`, never cleared), the score, the flags, `match_score`, `salary_asked`, `salary_asked_currency` and the submission fields | A change of status: that is `update_status`; a `match_score` outside 0 to 100; an unknown `cv_id` |
 | `update_status` | Changes the status, with the evidence; adds a note on an open application | A change the [statuses](STATUSES.md) do not allow; a change with no evidence |
+
+The submission fields say how an application was sent; each is optional, and null clears it.
+
+| Field | Holds |
+| --- | --- |
+| `applied_via` | The ATS or channel, such as `ashby`, `greenhouse`, `email` or `manual` |
+| `approval` | The autonomy mode used and who approved the submit, such as `ask_before_submit: user` |
+| `approved_at` | The date (`YYYY-MM-DD`) or time the submit was approved |
+| `confirmation_url` | The confirmation page, an absolute `http(s)` URL |
+| `confirmation_ref` | The confirmation or reference number the site showed |
 
 - **Example.** `record_application` on a URL the store already has returns the existing application and says so; nothing is duplicated.
 - **Edge case.** A held application: `update_status` keeps it saved and stores the note starting `Not submitted:`.
@@ -64,17 +74,21 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 | `record_follow_up` | Records that a note was sent, by the user | A note with no round or application |
 | `set_follow_up_wait` | Sets how long to wait before a follow-up is due, for one application or as the default | A wait below one day |
 
-## 7. Profile facts
+## 7. Profile facts and CVs
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `list_profile_facts` | Lists facts, by state: proposed, accepted, archived | Nothing |
+| `list_profile_facts` | Lists facts, by state: proposed, accepted, archived, each with `revision_id`, the id of its current text | Nothing |
 | `save_profile_facts` | Saves proposed facts, each with its source in the profile | A fact with no source |
 | `update_profile_fact` | Edits a fact, or accepts or archives it on the user's word | An unknown fact |
 | `delete_profile_fact` | Removes a fact | An unknown fact |
+| `create_cv` | Saves a CV (cv module) as ordered parts and returns `{ cv, reused, resume }`. Input: `kind` (`original` or `tailored`), optional `posting_id`, `parent_id`, `label`, `file_path` (relative to the workspace; Job Duck stores it with its SHA-256), and `parts`, each `{ block, version? }` (`contact`, `summary`, `experience`, `education` or `skills`; the latest version when `version` is omitted) or `{ fact_revision_id }`. The same parts in the same order with the same file return the CV already saved, with `reused` true | A `file_path` outside the workspace or naming no file; an unknown block version, fact revision, parent or posting; a block with no saved version |
+| `get_cv` | Returns one CV exactly as saved: `cv`, `parts` (each with its block content or fact text), `resume` (the `ResumeJSON` built from the parts: `{ schema_version: "1.0", header, sections }`) and `file` (`path`, `sha256`, `absolute_path`, `exists`, `unchanged`), or null | An unknown id |
+| `list_cvs` | Lists saved CVs, newest first, with `kind`, `label`, `posting_id`, `parent_id`, `file_path`, `created_at` and `part_count` | Nothing |
 
-- **Example.** The cv skill draws only from accepted facts and the profile's history.
-- **Edge case.** A fact is edited after a CV used it. The CV file is unchanged; the next one uses the new wording.
+- **Example 1.** The cv skill draws only from accepted facts and the profile's history.
+- **Example 2.** A CV made of contact version 1, education version 2 and the fact revisions 3, 5 and 9, in that order, builds the same `ResumeJSON` every time `get_cv` reads it.
+- **Edge case.** A fact is edited after a CV used it. The edit adds a revision; the CV keeps the old one, so `get_cv` still shows the old wording, and the next CV uses the new one.
 
 ## 8. Permits
 

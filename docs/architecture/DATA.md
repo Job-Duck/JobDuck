@@ -128,3 +128,23 @@ Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) sect
 - **Edge case 2.** A migration widens a CHECK constraint, such as a new status. SQLite can do that only by rebuilding the table, so the migration copies every row into the new table unchanged. An older build that meets a status or kind it does not know shows it as it is and does not change it.
 - **Edge case 3.** A migration fails. It runs in a transaction, so the store is left as it was; the error names the snapshot, and nothing else runs until `jobduck doctor` passes.
 - **Edge case 4.** The user asks for a profile question to be removed everywhere, such as whether a visa can be transferred. A migration deletes that field's stored answers, which are rows, not a column; an older build that still has the field reads it as unanswered.
+
+## 9. A CV is a fixed list of versioned parts, and every application names its CV
+
+**The profile's blocks and facts are versioned, a CV is an ordered list of those versions, and nothing in it changes once saved. Every application points at the CV submitted.**
+
+| Table | Holds | Changes |
+| --- | --- | --- |
+| `profile_block_versions` | One row per version of a profile block: `contact` (name, middle name, email, phone, location, links), `summary`, `experience` (the roles without their bullets), `education`, `skills`; the content as JSON with its SHA-256, unique on block and version | A profile write whose block content has a new SHA-256 adds the next version; an unchanged write adds none. Rows are never updated or deleted |
+| `profile_fact_revisions` | One row per revision of a profile fact: its text and tags, unique on fact and revision | An edit that changes a fact's content adds the next revision; a change of status or order adds none. Rows are never updated or deleted, and outlive a deleted fact |
+| `cvs` | One row per CV: `kind` (`original`, `tailored` or `backfilled`), the posting it was tailored for, the CV it came from, a label, and the file in the workspace with its SHA-256 | Never updated or deleted |
+| `cv_parts` | The CV's parts, by position: each holds exactly one of a block version or a fact revision | Written once, with the CV; never updated or deleted |
+| `cv_seals` | Marks a CV whose parts are written; no part may be added to a sealed CV | Written once |
+| `applications` | `cv_id`, never null, the CV submitted; and how it was submitted: `applied_via`, `approval`, `approved_at`, `confirmation_url`, `confirmation_ref` | `cv_id` can point at another CV, never at none |
+
+The block each profile field belongs to is one constant, `PROFILE_BLOCK_FIELDS` in `src/engine/profile/profile-blocks.ts`. `buildResume` in `src/engine/cv/resume.ts` turns a CV's parts into the `ResumeJSON` the dashboard renders, and reads nothing from the store.
+
+- **Example 1.** The user tailors a CV for Acme. It is saved as contact version 1, education version 2 and fact revisions 3, 5 and 9. A month later the user rewords fact 5: the fact gets revision 2, and the Acme CV still shows the old wording.
+- **Example 2.** The agent records an application without naming a CV. It is bound to the newest original CV, or, when there is none, to a new original CV made of the latest version of each block.
+- **Edge case 1.** A store from before CVs has applications. Migration 014 binds them all to one `backfilled` CV, so `cv_id` is never null. That CV's parts are written, and the CV sealed, the first time the store is opened after the migration: the latest version of each block, with the accepted facts' latest revisions under experience.
+- **Edge case 2.** Adding a NOT NULL column means rebuilding `applications`, so migration 014 copies every row into the new table unchanged, as section 8's second edge case describes.
