@@ -30,8 +30,23 @@ const sessionId = resume === -1 ? FAKE_SESSION_ID : args[resume + 1]!
 
 emit({ type: 'system', subtype: 'init', session_id: sessionId, model: 'opus', tools: [] })
 
+const toolCall = (id: string, name: string, result: string, isError = false) => {
+  emit({ type: 'assistant', session_id: sessionId, message: { content: [{ type: 'tool_use', id, name: `mcp__jobduck__${name}`, input: {} }] } })
+  emit({
+    type: 'user',
+    session_id: sessionId,
+    message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content: [{ type: 'text', text: result }] }] },
+  })
+}
+
 if (mode === 'hang') {
   setInterval(() => undefined, 1000)
+} else if (mode === 'cards') {
+  toolCall('toolu_field', 'request_profile_field', JSON.stringify({ key: 'work_authorization', label: 'Work Authorization', reason: 'Forms ask for it.' }))
+  toolCall('toolu_drafts', 'save_fact_drafts', JSON.stringify({ set_id: 4, set: { id: 4, drafts: [{ id: 1 }, { id: 2 }] } }))
+  toolCall('toolu_profile', 'get_profile', JSON.stringify({ fields: { name: 'Private' } }))
+  toolCall('toolu_failed', 'save_fact_drafts', 'draft set 9 not found', true)
+  emit({ type: 'result', subtype: 'success', is_error: false, session_id: sessionId, result: 'ok', permission_denials: [] })
 } else {
   emit({ type: 'stream_event', session_id: sessionId, event: { type: 'message_start' } })
   emit({ type: 'stream_event', session_id: sessionId, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Let me look at ' } } })

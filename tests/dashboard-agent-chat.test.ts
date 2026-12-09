@@ -5,14 +5,19 @@ import {
   AUGMENT_PATH,
   BUSY_MESSAGE,
   COPY_PROMPT,
+  FACTS_CHAT_SCOPE,
   MAX_MESSAGE_CHARS,
   TOOL_LABELS,
   chatErrorMessage,
   chatReducer,
+  chatStorageKey,
   createSseParser,
+  draftsHref,
   initialChat,
   parseSseFrames,
+  restoreChat,
   streamAugment,
+  toChatCard,
   toolLabel,
   type AgentEvent,
   type AgentMessage,
@@ -20,6 +25,8 @@ import {
   type ChatState,
   type FetchLike,
 } from '../web/src/lib/agent-chat'
+import { type ChatStorage, createChatStore } from '../web/src/lib/agent-chat-store'
+import { routeFromHash } from '../web/src/lib/routing'
 
 type Assert<T extends true> = T
 export type ServerEventsFit = Assert<ServerAgentEvent extends AgentEvent ? true : false>
@@ -33,6 +40,7 @@ const EVENTS: AgentEvent[] = [
   { type: 'session', sessionId: SESSION },
   { type: 'text', text: 'Proposed 2 facts for Acme — café ✓' },
   { type: 'tool', name: 'save_profile_facts' },
+  { type: 'tool_result', name: 'save_fact_drafts', result: { set_id: 3, set: { drafts: [{ id: 1 }] } } },
   { type: 'done', sessionId: SESSION, denials: ['update_profile_fact'], isError: false },
   { type: 'error', message: 'Claude Code exited with code 1 without a result' },
 ]
@@ -69,6 +77,7 @@ describe('SSE parser', () => {
       'data: not json\n\n',
       'data: {"type":"mystery"}\n\n',
       'data: {"type":"text"}\n\n',
+      'data: {"type":"tool_result","name":"save_fact_drafts","result":[1]}\n\n',
       'event: ping\n\n',
       frame({ type: 'text', text: 'Hello' }),
       ': comment inside\r\ndata: {"type":"tool","name":"get_profile"}\r\n\r\n',
@@ -156,6 +165,9 @@ describe('transcript reducer', () => {
     for (const tool of augmentTools()) expect(toolLabel(tool)).toBe(TOOL_LABELS[tool] ?? toolLabel(tool.replaceAll('_', ' ')))
     for (const tool of augmentTools()) expect(toolLabel(tool)).not.toBe('Unknown Tool')
     expect(toolLabel('save_profile_facts')).toBe('Saved Proposed Facts')
+    expect(toolLabel('save_fact_drafts')).toBe('Saved Fact Drafts')
+    expect(toolLabel('list_fact_drafts')).toBe('Listed Fact Drafts')
+    expect(toolLabel('request_profile_field')).toBe('Asked For A Profile Field')
     expect(toolLabel('mcp__jobduck__get_profile')).toBe('Read Profile')
     expect(toolLabel('web_fetch')).toBe('Web Fetch')
     expect(toolLabel('Bash')).toBe('Bash')
@@ -234,5 +246,192 @@ describe('streamAugment', () => {
     const error = await streamAugment({ message: 'Hi' }, () => undefined, undefined, fetch).catch((caught: unknown) => caught)
     expect((error as ApiError).status).toBe(403)
     expect(chatErrorMessage(error)).toBe('403 Forbidden')
+  })
+})
+
+const FIELD_RESULT = { key: 'work_authorization', label: 'Work Authorization', reason: 'Forms ask for it.' }
+const DRAFTS_RESULT = { set_id: 7, set: { id: 7, drafts: [{ id: 1 }, { id: 2 }, { id: 3 }] } }
+
+describe('chat cards', () => {
+  test('a request_profile_field result becomes a field card and a save_fact_drafts result a drafts card', () => {
+    expect(toChatCard('request_profile_field', FIELD_RESULT)).toEqual({ kind: 'field', ...FIELD_RESULT, saved: false })
+    expect(toChatCard('save_fact_drafts', DRAFTS_RESULT)).toEqual({ kind: 'drafts', setId: 7, count: 3 })
+    expect(toChatCard('request_profile_field', { key: 'x' })).toBeNull()
+    expect(toChatCard('save_fact_drafts', { set_id: 'x', set: { drafts: [] } })).toBeNull()
+    expect(toChatCard('get_profile', FIELD_RESULT)).toBeNull()
+  })
+
+  test('the drafts card links to the set on the Experience Facts page', () => {
+    expect(draftsHref(7)).toBe('#profile/facts?drafts=7')
+    expect(routeFromHash(draftsHref(7))).toEqual({ view: 'profile', section: 'facts', query: 'drafts=7' })
+  })
+
+  test('tool results add cards to the agent message, and field-saved marks only that field of that message', () => {
+    const state = run([
+      { type: 'send', message: 'Go' },
+      event({ type: 'tool', name: 'request_profile_field' }),
+      event({ type: 'tool_result', name: 'request_profile_field', result: FIELD_RESULT }),
+      event({ type: 'tool_result', name: 'save_fact_drafts', result: DRAFTS_RESULT }),
+      event({ type: 'tool_result', name: 'save_fact_drafts', result: { broken: true } }),
+      event({ type: 'done', sessionId: SESSION, denials: [], isError: false }),
+    ])
+    expect(lastAgent(state).cards).toEqual([{ kind: 'field', ...FIELD_RESULT, saved: false }, { kind: 'drafts', setId: 7, count: 3 }])
+    const saved = chatReducer(state, { type: 'field-saved', message: 1, key: 'work_authorization' })
+    expect(lastAgent(saved).cards[0]).toEqual({ kind: 'field', ...FIELD_RESULT, saved: true })
+    expect(chatReducer(state, { type: 'field-saved', message: 0, key: 'work_authorization' }).messages).toEqual(state.messages)
+  })
+})
+
+function memoryStorage(): ChatStorage & { items: Map<string, string> } {
+  const items = new Map<string, string>()
+  return {
+    items,
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => void items.set(key, value),
+    removeItem: (key) => void items.delete(key),
+  }
+}
+
+const LONG_ANSWER = Array.from({ length: 40 }, (_, index) => `- **Project ${index + 1}**: cut build time by ${index + 10}%.\n`).join('')
+
+function scriptedFetch(events: AgentEvent[], gate?: Promise<void>): FetchLike {
+  return async () => new Response(new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const [first, ...rest] = events
+      if (first) controller.enqueue(encoder.encode(frame(first)))
+      await gate
+      for (const value of rest) controller.enqueue(encoder.encode(frame(value)))
+      controller.close()
+    },
+  }), { status: 200 })
+}
+
+const ANSWER: AgentEvent[] = [
+  { type: 'session', sessionId: SESSION },
+  { type: 'text', text: LONG_ANSWER },
+  { type: 'tool', name: 'save_fact_drafts' },
+  { type: 'tool_result', name: 'save_fact_drafts', result: DRAFTS_RESULT },
+  { type: 'done', sessionId: SESSION, denials: [], isError: false },
+]
+
+describe('chat store', () => {
+  test('the answer outlives the chat view: a remount mid-stream neither stops the turn nor loses the transcript', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const store = createChatStore(FACTS_CHAT_SCOPE, { storage: memoryStorage(), fetchImpl: scriptedFetch(ANSWER, gate) })
+    const unsubscribe = store.subscribe(() => undefined)
+    const turn = store.send('Augment my Acme role')
+    await Bun.sleep(0)
+    unsubscribe()
+    let seen = 0
+    store.subscribe(() => {
+      seen += 1
+    })
+    release()
+    await turn
+    expect(seen).toBeGreaterThan(0)
+    const state = store.getState()
+    expect(state.running).toBe(false)
+    expect(state.sessionId).toBe(SESSION)
+    expect(state.messages[0]).toEqual({ role: 'user', text: 'Augment my Acme role' })
+    expect(lastAgent(state)).toMatchObject({ text: LONG_ANSWER, pending: false, stopped: false, cards: [{ kind: 'drafts', setId: 7, count: 3 }] })
+  })
+
+  test('a refresh after done restores the transcript and session of that scope from storage', async () => {
+    const storage = memoryStorage()
+    const store = createChatStore(FACTS_CHAT_SCOPE, { storage, fetchImpl: scriptedFetch(ANSWER) })
+    let done = 0
+    store.onDone(() => {
+      done += 1
+    })
+    await store.send('Augment my Acme role')
+    expect(done).toBe(1)
+    expect(storage.items.has(chatStorageKey(FACTS_CHAT_SCOPE))).toBe(true)
+    const restored = createChatStore(FACTS_CHAT_SCOPE, { storage }).getState()
+    expect(restored.sessionId).toBe(SESSION)
+    expect(restored.messages[0]).toEqual({ role: 'user', text: 'Augment my Acme role' })
+    expect(lastAgent(restored)).toMatchObject({ text: LONG_ANSWER, tools: ['Saved Fact Drafts'], cards: [{ kind: 'drafts', setId: 7, count: 3 }], pending: false })
+    expect(createChatStore('role:Acme|Engineer', { storage }).getState()).toEqual(initialChat)
+  })
+
+  test('the next turn after a refresh resumes the stored session', async () => {
+    const storage = memoryStorage()
+    await createChatStore(FACTS_CHAT_SCOPE, { storage, fetchImpl: scriptedFetch(ANSWER) }).send('First')
+    const { fetch, calls } = fakeFetch(() => sseResponse([]))
+    await createChatStore(FACTS_CHAT_SCOPE, { storage, fetchImpl: fetch }).send('Second')
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ message: 'Second', sessionId: SESSION })
+  })
+
+  test('New Chat clears only its own scope', async () => {
+    const storage = memoryStorage()
+    const facts = createChatStore(FACTS_CHAT_SCOPE, { storage, fetchImpl: scriptedFetch(ANSWER) })
+    const role = createChatStore('role:Acme|Engineer', { storage, fetchImpl: scriptedFetch(ANSWER) })
+    await facts.send('Facts')
+    await role.send('Role')
+    facts.reset()
+    expect(facts.getState()).toEqual(initialChat)
+    expect(storage.items.has(chatStorageKey(FACTS_CHAT_SCOPE))).toBe(false)
+    expect(createChatStore(FACTS_CHAT_SCOPE, { storage }).getState()).toEqual(initialChat)
+    expect(createChatStore('role:Acme|Engineer', { storage }).getState().messages[0]).toEqual({ role: 'user', text: 'Role' })
+  })
+
+  test('a saved field card stays saved after a refresh', async () => {
+    const storage = memoryStorage()
+    const store = createChatStore(FACTS_CHAT_SCOPE, {
+      storage,
+      fetchImpl: scriptedFetch([
+        { type: 'tool_result', name: 'request_profile_field', result: FIELD_RESULT },
+        { type: 'done', sessionId: SESSION, denials: [], isError: false },
+      ]),
+    })
+    await store.send('Go')
+    store.fieldSaved(1, 'work_authorization')
+    expect(lastAgent(createChatStore(FACTS_CHAT_SCOPE, { storage }).getState()).cards).toEqual([{ kind: 'field', ...FIELD_RESULT, saved: true }])
+  })
+
+  test('stop aborts the turn and keeps what streamed', async () => {
+    const store = createChatStore(FACTS_CHAT_SCOPE, {
+      fetchImpl: async (_input, init) => new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(frame({ type: 'text', text: 'Half' })))
+          init.signal?.addEventListener('abort', () => controller.error(new DOMException('aborted', 'AbortError')))
+        },
+      }), { status: 200 }),
+    })
+    const turn = store.send('Go')
+    await Bun.sleep(5)
+    store.stop()
+    await turn
+    expect(store.getState().running).toBe(false)
+    expect(lastAgent(store.getState())).toMatchObject({ text: 'Half', stopped: true, pending: false })
+  })
+
+  test('a reload mid-turn restores the pending answer as stopped, and bad storage restores nothing', () => {
+    const pending = {
+      messages: [{ role: 'user', text: 'Go' }, { role: 'agent', text: 'Half', tools: [], cards: [], denials: [], pending: true }],
+      sessionId: SESSION,
+      running: true,
+    }
+    const state = restoreChat(JSON.stringify(pending))
+    expect(state.running).toBe(false)
+    expect(state.sessionId).toBe(SESSION)
+    expect(lastAgent(state)).toMatchObject({ text: 'Half', pending: false, stopped: true })
+    for (const bad of [null, '', 'not json', '[]', '{"messages":[{"role":"system","text":"x"}]}', '{"messages":"x"}']) {
+      expect(restoreChat(bad)).toEqual(initialChat)
+    }
+  })
+
+  test('a storage that throws never breaks the chat', async () => {
+    const fail = () => {
+      throw new Error('storage unavailable')
+    }
+    const broken: ChatStorage = { getItem: fail, setItem: fail, removeItem: fail }
+    const store = createChatStore(FACTS_CHAT_SCOPE, { storage: broken, fetchImpl: scriptedFetch(ANSWER) })
+    await store.send('Go')
+    expect(lastAgent(store.getState()).text).toBe(LONG_ANSWER)
+    store.reset()
+    expect(store.getState()).toEqual(initialChat)
   })
 })

@@ -1,4 +1,5 @@
 import { ApiError, errorMessage, isConflict } from './api'
+import { hashFor } from './routing'
 
 const DATA_FIELD = 'data:'
 
@@ -10,6 +11,7 @@ export type AgentEvent =
   | { type: 'session'; sessionId: string }
   | { type: 'text'; text: string }
   | { type: 'tool'; name: string }
+  | { type: 'tool_result'; name: string; result: Record<string, unknown> }
   | { type: 'done'; sessionId: string | null; denials: string[]; isError: boolean }
   | { type: 'error'; message: string }
 
@@ -36,6 +38,9 @@ export const TOOL_LABELS: Record<string, string> = {
   list_profile_facts: 'Listed Profile Facts',
   save_profile_facts: 'Saved Proposed Facts',
   update_profile_fact: 'Updated Profile Fact',
+  save_fact_drafts: 'Saved Fact Drafts',
+  list_fact_drafts: 'Listed Fact Drafts',
+  request_profile_field: 'Asked For A Profile Field',
 }
 
 const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
@@ -63,6 +68,8 @@ export function toAgentEvent(value: unknown): AgentEvent | null {
       return typeof value.text === 'string' ? { type: 'text', text: value.text } : null
     case 'tool':
       return typeof value.name === 'string' ? { type: 'tool', name: value.name } : null
+    case 'tool_result':
+      return typeof value.name === 'string' && isRecord(value.result) ? { type: 'tool_result', name: value.name, result: value.result } : null
     case 'done':
       return (typeof value.sessionId === 'string' || value.sessionId === null) && isStringArray(value.denials)
         ? { type: 'done', sessionId: value.sessionId, denials: value.denials, isError: value.isError === true }
@@ -163,10 +170,44 @@ export interface UserMessage {
   text: string
 }
 
+export interface FieldRequestCard {
+  kind: 'field'
+  key: string
+  label: string
+  reason: string
+  saved: boolean
+}
+
+export interface DraftsCard {
+  kind: 'drafts'
+  setId: number
+  count: number
+}
+
+export type ChatCard = FieldRequestCard | DraftsCard
+
+export const draftsHref = (setId: number) => hashFor({ view: 'profile', section: 'facts', query: `drafts=${setId}` })
+
+export function toChatCard(name: string, result: Record<string, unknown>): ChatCard | null {
+  if (name === 'request_profile_field') {
+    const { key, label, reason } = result
+    return typeof key === 'string' && typeof label === 'string' && typeof reason === 'string'
+      ? { kind: 'field', key, label, reason, saved: false }
+      : null
+  }
+  if (name === 'save_fact_drafts') {
+    const setId = result.set_id
+    const drafts = isRecord(result.set) ? result.set.drafts : undefined
+    return Number.isInteger(setId) && Array.isArray(drafts) ? { kind: 'drafts', setId: setId as number, count: drafts.length } : null
+  }
+  return null
+}
+
 export interface AgentMessage {
   role: 'agent'
   text: string
   tools: string[]
+  cards: ChatCard[]
   denials: string[]
   isError: boolean
   error: string | null
@@ -190,11 +231,12 @@ export type ChatAction =
   | { type: 'stopped' }
   | { type: 'end' }
   | { type: 'reset' }
+  | { type: 'field-saved'; message: number; key: string }
 
 export const initialChat: ChatState = { messages: [], sessionId: null, running: false }
 
 const agentMessage = (): AgentMessage => ({
-  role: 'agent', text: '', tools: [], denials: [], isError: false, error: null, stopped: false, pending: true, afterTool: false,
+  role: 'agent', text: '', tools: [], cards: [], denials: [], isError: false, error: null, stopped: false, pending: true, afterTool: false,
 })
 
 function updateAgent(state: ChatState, update: (message: AgentMessage) => AgentMessage): ChatState {
@@ -218,6 +260,10 @@ function applyEvent(state: ChatState, event: AgentEvent): ChatState {
       }))
     case 'tool':
       return updateAgent(state, (message) => ({ ...message, tools: unique([...message.tools, toolLabel(event.name)]), afterTool: true }))
+    case 'tool_result': {
+      const card = toChatCard(event.name, event.result)
+      return card ? updateAgent(state, (message) => ({ ...message, cards: [...message.cards, card] })) : state
+    }
     case 'done':
       return {
         ...updateAgent(state, (message) => ({
@@ -245,5 +291,53 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return state.running ? { ...updateAgent(state, (message) => ({ ...message, pending: false })), running: false } : state
     case 'reset':
       return initialChat
+    case 'field-saved':
+      return {
+        ...state,
+        messages: state.messages.map((message, index) => index === action.message && message.role === 'agent'
+          ? { ...message, cards: message.cards.map((card) => (card.kind === 'field' && card.key === action.key ? { ...card, saved: true } : card)) }
+          : message),
+      }
+  }
+}
+
+export const FACTS_CHAT_SCOPE = 'facts'
+const CHAT_STORAGE_PREFIX = 'jobduck.agent-chat.'
+
+export const chatStorageKey = (scope: string) => `${CHAT_STORAGE_PREFIX}${scope}`
+
+const isCard = (value: unknown): value is ChatCard => isRecord(value) && (
+  (value.kind === 'field' && typeof value.key === 'string' && typeof value.label === 'string' && typeof value.reason === 'string'
+    && typeof value.saved === 'boolean')
+  || (value.kind === 'drafts' && Number.isInteger(value.setId) && Number.isInteger(value.count)))
+
+function restoredMessage(value: unknown): ChatMessage | null {
+  if (!isRecord(value) || typeof value.text !== 'string') return null
+  if (value.role === 'user') return { role: 'user', text: value.text }
+  if (value.role !== 'agent') return null
+  const pending = value.pending === true
+  return {
+    ...agentMessage(),
+    text: value.text,
+    tools: isStringArray(value.tools) ? value.tools : [],
+    cards: Array.isArray(value.cards) ? value.cards.filter(isCard) : [],
+    denials: isStringArray(value.denials) ? value.denials : [],
+    isError: value.isError === true,
+    error: typeof value.error === 'string' ? value.error : null,
+    stopped: value.stopped === true || pending,
+    pending: false,
+  }
+}
+
+export function restoreChat(saved: string | null): ChatState {
+  if (saved === null) return initialChat
+  try {
+    const value: unknown = JSON.parse(saved)
+    if (!isRecord(value) || !Array.isArray(value.messages)) return initialChat
+    const messages = value.messages.map(restoredMessage)
+    if (messages.some((message) => message === null)) return initialChat
+    return { messages: messages as ChatMessage[], sessionId: typeof value.sessionId === 'string' ? value.sessionId : null, running: false }
+  } catch {
+    return initialChat
   }
 }

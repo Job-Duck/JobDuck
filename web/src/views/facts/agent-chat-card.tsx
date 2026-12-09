@@ -1,32 +1,32 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { BotIcon, LoaderCircleIcon, MessageSquarePlusIcon, SendIcon, SquareIcon, WrenchIcon } from 'lucide-react'
 import { CopyPromptButton } from '@/components/composed/copy-prompt-button'
+import { MarkdownText } from '@/components/composed/markdown-text'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { useAgentChat } from '@/hooks/use-agent-chat'
 import {
   AGENT_STATUS_PATH,
   COPY_PROMPT,
+  FACTS_CHAT_SCOPE,
   MAX_MESSAGE_CHARS,
-  chatErrorMessage,
-  chatReducer,
-  initialChat,
-  streamAugment,
   type AgentMessage,
   type AgentStatus,
   type ChatMessage,
 } from '@/lib/agent-chat'
 import { fetchJSON } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { DraftsLink, FieldRequest } from '@/views/facts/chat-cards'
 
 const STICK_PX = 48
 
-function AgentReply({ message }: { message: AgentMessage }) {
+function AgentReply({ message, onFieldSaved }: { message: AgentMessage; onFieldSaved: (key: string) => void }) {
   const waiting = message.pending && message.text === ''
   return (
-    <div className="flex max-w-[90%] flex-col gap-1.5 self-start">
+    <div className="flex w-full max-w-[90%] flex-col gap-1.5 self-start">
       {message.tools.length > 0 && (
         <ul aria-label="Tools used" className="flex flex-wrap gap-1">
           {message.tools.map((label) => (
@@ -40,15 +40,18 @@ function AgentReply({ message }: { message: AgentMessage }) {
         </ul>
       )}
       {(message.text !== '' || waiting) && (
-        <div className="rounded-lg bg-muted px-3 py-2 text-sm break-words whitespace-pre-wrap text-foreground">
+        <div className="rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
           {waiting ? (
             <span className="inline-flex items-center gap-1.5 text-muted-foreground">
               <LoaderCircleIcon className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
               Thinking…
             </span>
-          ) : message.text}
+          ) : <MarkdownText text={message.text} />}
         </div>
       )}
+      {message.cards.map((card) => card.kind === 'field'
+        ? <FieldRequest key={`field-${card.key}`} card={card} onSaved={() => onFieldSaved(card.key)} />
+        : <DraftsLink key={`drafts-${card.setId}`} card={card} />)}
       {message.denials.length > 0 && (
         <p className="text-xs text-muted-foreground">Blocked in this chat: {message.denials.join(', ')}.</p>
       )}
@@ -66,7 +69,13 @@ function AgentReply({ message }: { message: AgentMessage }) {
   )
 }
 
-function Transcript({ messages, running }: { messages: ChatMessage[]; running: boolean }) {
+interface TranscriptProps {
+  messages: ChatMessage[]
+  running: boolean
+  onFieldSaved: (message: number, key: string) => void
+}
+
+function Transcript({ messages, running, onFieldSaved }: TranscriptProps) {
   const ref = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
 
@@ -95,40 +104,33 @@ function Transcript({ messages, running }: { messages: ChatMessage[]; running: b
           <span className="sr-only">You: </span>
           {message.text}
         </p>
-      ) : <AgentReply key={index} message={message} />)}
+      ) : <AgentReply key={index} message={message} onFieldSaved={(key) => onFieldSaved(index, key)} />)}
     </div>
   )
 }
 
-function Chat({ status, onDone }: { status: AgentStatus; onDone: () => void }) {
-  const [state, dispatch] = useReducer(chatReducer, initialChat)
+interface ChatProps {
+  status: AgentStatus
+  scope: string
+  onDone: () => void
+  onProfileSaved: () => void
+}
+
+function Chat({ status, scope, onDone, onProfileSaved }: ChatProps) {
+  const { store, state } = useAgentChat(scope)
   const [draft, setDraft] = useState('')
-  const controller = useRef<AbortController | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
 
-  useEffect(() => () => controller.current?.abort(), [])
+  useEffect(() => store.onDone(onDone), [store, onDone])
 
-  const send = useCallback(async () => {
+  const send = async () => {
     const message = draft.trim()
     if (message === '' || state.running) return
-    const abort = new AbortController()
-    controller.current = abort
     setDraft('')
-    dispatch({ type: 'send', message })
     input.current?.focus()
-    try {
-      await streamAugment({ message, sessionId: state.sessionId }, (event) => {
-        dispatch({ type: 'event', event })
-        if (event.type === 'done') onDone()
-      }, abort.signal)
-      dispatch({ type: 'end' })
-    } catch (error) {
-      dispatch(abort.signal.aborted ? { type: 'stopped' } : { type: 'fail', message: chatErrorMessage(error) })
-    } finally {
-      if (controller.current === abort) controller.current = null
-      if (document.activeElement === document.body) input.current?.focus()
-    }
-  }, [draft, state.running, state.sessionId, onDone])
+    await store.send(message)
+    if (document.activeElement === document.body) input.current?.focus()
+  }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -142,14 +144,19 @@ function Chat({ status, onDone }: { status: AgentStatus; onDone: () => void }) {
   }
 
   const reset = () => {
-    dispatch({ type: 'reset' })
+    store.reset()
     setDraft('')
     input.current?.focus()
   }
 
+  const fieldSaved = (message: number, key: string) => {
+    store.fieldSaved(message, key)
+    onProfileSaved()
+  }
+
   return (
     <div className="flex flex-col gap-3">
-      {state.messages.length > 0 && <Transcript messages={state.messages} running={state.running} />}
+      {state.messages.length > 0 && <Transcript messages={state.messages} running={state.running} onFieldSaved={fieldSaved} />}
       <form onSubmit={submit} className="flex flex-col gap-2">
         <label htmlFor="agent-chat-message" className="sr-only">Message to {status.label}</label>
         <Textarea
@@ -167,7 +174,7 @@ function Chat({ status, onDone }: { status: AgentStatus; onDone: () => void }) {
         />
         <div className="flex flex-wrap items-center gap-2">
           {state.running ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => controller.current?.abort()}>
+            <Button type="button" variant="outline" size="sm" onClick={store.stop}>
               <SquareIcon data-icon="inline-start" aria-hidden="true" />
               Stop
             </Button>
@@ -200,7 +207,13 @@ function Fallback() {
   )
 }
 
-export function AgentChatCard({ onDone }: { onDone: () => void }) {
+interface AgentChatCardProps {
+  onDone: () => void
+  onProfileSaved: () => void
+  scope?: string
+}
+
+export function AgentChatCard({ onDone, onProfileSaved, scope = FACTS_CHAT_SCOPE }: AgentChatCardProps) {
   const [status, setStatus] = useState<AgentStatus | null>(null)
 
   useEffect(() => {
@@ -234,7 +247,7 @@ export function AgentChatCard({ onDone }: { onDone: () => void }) {
         )}
       </CardHeader>
       <CardContent>
-        {status === null ? <Skeleton className="h-16 w-full" /> : available ? <Chat status={status} onDone={onDone} /> : <Fallback />}
+        {status === null ? <Skeleton className="h-16 w-full" /> : available ? <Chat status={status} scope={scope} onDone={onDone} onProfileSaved={onProfileSaved} /> : <Fallback />}
       </CardContent>
     </Card>
   )

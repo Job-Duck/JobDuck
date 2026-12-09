@@ -4,8 +4,8 @@ import { join, resolve } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
 import { type SessionHostOptions, chatSessionHost } from '../src/cli/commands/dashboard'
 import {
-  AUGMENT_SKILL, MAX_MESSAGE_CHARS, NO_SESSION_HOST_MESSAGE, type AgentEvent, type SessionHost, agentStatus, augmentSystemPrompt,
-  augmentTools, augmentTurn, createAgent, parseAugmentBody,
+  AUGMENT_SKILL, CHAT_RESULT_TOOLS, MAX_MESSAGE_CHARS, NO_SESSION_HOST_MESSAGE, type AgentEvent, type SessionHost, agentStatus,
+  augmentSystemPrompt, augmentTools, augmentTurn, chatEvents, createAgent, parseAugmentBody,
 } from '../src/dashboard/agent'
 import { ApiError } from '../src/dashboard/api'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
@@ -167,6 +167,31 @@ test('the session host maps the stream-json lines it knows', () => {
   expect(line({ type: 'result', is_error: true })).toEqual([{ type: 'done', sessionId: null, denials: [], isError: true }])
 })
 
+test('the session host reads tool_use ids and the tool results they answer', () => {
+  const line = (value: unknown) => parseStreamLine(JSON.stringify(value))
+  expect(line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tu_1', name: 'mcp__jobduck__request_profile_field' }] } }))
+    .toEqual([{ type: 'tool', name: 'request_profile_field', id: 'tu_1' }])
+  expect(line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: [{ type: 'text', text: '{"a":' }, { type: 'text', text: '1}' }] }] } }))
+    .toEqual([{ type: 'tool_output', id: 'tu_1', isError: false, text: '{"a":1}' }])
+  expect(line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu_2', is_error: true, content: 'boom' }] } }))
+    .toEqual([{ type: 'tool_output', id: 'tu_2', isError: true, text: 'boom' }])
+})
+
+test('chat events forward only the results of the tools the chat renders, by the name of the call they answer', () => {
+  expect([...CHAT_RESULT_TOOLS].sort()).toEqual(['request_profile_field', 'save_fact_drafts'])
+  const toChat = chatEvents()
+  expect(toChat({ type: 'tool', name: 'request_profile_field', id: 'a' })).toEqual({ type: 'tool', name: 'request_profile_field' })
+  expect(toChat({ type: 'tool', name: 'get_profile', id: 'b' })).toEqual({ type: 'tool', name: 'get_profile' })
+  expect(toChat({ type: 'tool_output', id: 'a', isError: false, text: '{"key":"email"}' }))
+    .toEqual({ type: 'tool_result', name: 'request_profile_field', result: { key: 'email' } })
+  expect(toChat({ type: 'tool_output', id: 'b', isError: false, text: '{"fields":{}}' })).toBeNull()
+  expect(toChat({ type: 'tool_output', id: 'a', isError: true, text: '{"key":"email"}' })).toBeNull()
+  expect(toChat({ type: 'tool_output', id: 'a', isError: false, text: 'not json' })).toBeNull()
+  expect(toChat({ type: 'tool_output', id: 'a', isError: false, text: '[1]' })).toBeNull()
+  expect(toChat({ type: 'tool_output', id: 'unknown', isError: false, text: '{}' })).toBeNull()
+  expect(toChat({ type: 'text', text: 'hi' })).toEqual({ type: 'text', text: 'hi' })
+})
+
 test('the session host returns null for unknown types, assistant text and malformed JSON', () => {
   const line = (value: unknown) => parseStreamLine(JSON.stringify(value))
   expect(line({ type: 'user', message: { content: [{ type: 'tool_result' }] } })).toBeNull()
@@ -260,6 +285,19 @@ test('POST /api/agent/augment streams one turn and resumes the session on the ne
   const second = records()[1]!
   expect(second.args).toEqual(turnArgs(FAKE_SESSION_ID))
   expect(second.stdin).toBe('Next project.')
+})
+
+test('POST /api/agent/augment streams the profile field request and the draft set, never other tool output', async () => {
+  await start({ command: fake('--fake-mode=cards') })
+  const events = await collect(await post({ message: 'Augment my Acme role.' }))
+  expect(events.filter((event) => event.type === 'tool_result')).toEqual([
+    { type: 'tool_result', name: 'request_profile_field', result: { key: 'work_authorization', label: 'Work Authorization', reason: 'Forms ask for it.' } },
+    { type: 'tool_result', name: 'save_fact_drafts', result: { set_id: 4, set: { id: 4, drafts: [{ id: 1 }, { id: 2 }] } } },
+  ])
+  expect(events.filter((event) => event.type === 'tool').map((event) => event.type === 'tool' && event.name))
+    .toEqual(['request_profile_field', 'save_fact_drafts', 'get_profile', 'save_fact_drafts'])
+  expect(JSON.stringify(events)).not.toContain('Private')
+  expect(events.at(-1)!.type).toBe('done')
 })
 
 test('POST /api/agent/augment rejects anything outside the allowlist without spawning', async () => {

@@ -49,6 +49,14 @@ describe('routeFromHash', () => {
     expect(hashFor(routeFromHash('#facts'))).toBe('#profile/facts')
   })
 
+  test('a section may carry a query, which hashFor keeps', () => {
+    expect(routeFromHash('#profile/facts?drafts=7')).toEqual({ view: 'profile', section: 'facts', query: 'drafts=7' })
+    expect(hashFor(routeFromHash('#profile/facts?drafts=7'))).toBe('#profile/facts?drafts=7')
+    expect(routeFromHash('#profile/facts?')).toEqual({ view: 'profile', section: 'facts' })
+    expect(routeFromHash('#jobs?drafts=7')).toEqual({ view: 'jobs', section: null })
+    expect(hashFor({ view: 'jobs', section: null, query: 'drafts=7' })).toBe('#jobs')
+  })
+
   test('hashFor round-trips', () => {
     for (const hash of ['#applications', '#profile', '#profile/cv-files', '#settings', '#welcome']) {
       expect(hashFor(routeFromHash(hash))).toBe(hash)

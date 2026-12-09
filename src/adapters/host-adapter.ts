@@ -80,7 +80,8 @@ export interface HeadlessToolNames {
 export type SessionEvent =
   | { type: 'session'; sessionId: string }
   | { type: 'text'; text: string }
-  | { type: 'tool'; name: string }
+  | { type: 'tool'; name: string; id?: string }
+  | { type: 'tool_output'; id: string; isError: boolean; text: string }
   | { type: 'done'; sessionId: string | null; denials: string[]; isError: boolean }
 
 export interface StreamedRun {

@@ -6,6 +6,7 @@ export type View = (typeof VIEWS)[number]
 export interface Route {
   view: View
   section: string | null
+  query?: string
 }
 
 export const DEFAULT_VIEW: View = 'applications'
@@ -13,16 +14,18 @@ export const DEFAULT_VIEW: View = 'applications'
 const ALIASES = new Map([['facts', 'profile/facts']])
 
 export function routeFromHash(hash: string): Route {
-  const raw = hash.replace(/^#/, '')
-  const [name = '', ...rest] = (ALIASES.get(raw) ?? raw).split('/')
+  const [path = '', query = ''] = hash.replace(/^#/, '').split(/\?(.*)/s)
+  const [name = '', ...rest] = (ALIASES.get(path) ?? path).split('/')
   if (!(VIEWS as readonly string[]).includes(name)) return { view: DEFAULT_VIEW, section: null }
   const view = name as View
-  return { view, section: (view === 'profile' || view === 'settings') && rest.join('/') ? rest.join('/') : null }
+  const section = (view === 'profile' || view === 'settings') && rest.join('/') ? rest.join('/') : null
+  return section !== null && query !== '' ? { view, section, query } : { view, section }
 }
 
 export const viewFromHash = (hash: string): View => routeFromHash(hash).view
 
-export const hashFor = ({ view, section }: Route): string => (section ? `#${view}/${section}` : `#${view}`)
+export const hashFor = ({ view, section, query }: Route): string =>
+  `${section ? `#${view}/${section}` : `#${view}`}${section && query ? `?${query}` : ''}`
 
 export function profileSection(section: string | null, slugs: readonly string[]): string {
   return section && slugs.includes(section) ? section : (slugs[0] ?? '')

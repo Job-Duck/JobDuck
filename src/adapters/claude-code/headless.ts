@@ -152,6 +152,12 @@ function streamedOptions(request: StreamedRequest): string[] {
 const isRecord = (value: unknown): value is Message =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+function toolResultText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.flatMap((part) => (isRecord(part) && part.type === 'text' && typeof part.text === 'string' ? [part.text] : [])).join('')
+}
+
 export function readClaudeStreamLine(line: string, toolServer: string): SessionEvent[] | null {
   let data: unknown
   try {
@@ -174,8 +180,18 @@ export function readClaudeStreamLine(line: string, toolServer: string): SessionE
     case 'assistant': {
       const content = isRecord(data.message) && Array.isArray(data.message.content) ? data.message.content : []
       const tools = content.flatMap((block): SessionEvent[] =>
-        isRecord(block) && block.type === 'tool_use' && typeof block.name === 'string' ? [{ type: 'tool', name: bareTool(block.name) }] : [])
+        isRecord(block) && block.type === 'tool_use' && typeof block.name === 'string'
+          ? [{ type: 'tool', name: bareTool(block.name), ...(typeof block.id === 'string' ? { id: block.id } : {}) }]
+          : [])
       return tools.length > 0 ? tools : null
+    }
+    case 'user': {
+      const content = isRecord(data.message) && Array.isArray(data.message.content) ? data.message.content : []
+      const outputs = content.flatMap((block): SessionEvent[] =>
+        isRecord(block) && block.type === 'tool_result' && typeof block.tool_use_id === 'string'
+          ? [{ type: 'tool_output', id: block.tool_use_id, isError: block.is_error === true, text: toolResultText(block.content) }]
+          : [])
+      return outputs.length > 0 ? outputs : null
     }
     case 'result': {
       const denials = Array.isArray(data.permission_denials)

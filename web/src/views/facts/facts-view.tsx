@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   DndContext,
   KeyboardSensor,
@@ -133,8 +133,9 @@ function ProjectGroup({ project, facts, defaultOpen, onReorder, onSave, onDelete
   )
 }
 
-export function FactsView({ facts, loaded, mutate, reorder, refresh }: ProfileFacts) {
+export function FactsView({ facts, loaded, mutate, reorder, refresh, onProfileSaved }: ProfileFacts & { onProfileSaved: () => void }) {
   const [tab, setTab] = useState<FactStatus>('proposed')
+  const refreshFacts = useCallback(() => void refresh(), [refresh])
 
   const counts = useMemo(() => Object.fromEntries(TABS.map(({ status }) =>
     [status, facts.filter((fact) => fact.status === status).length])) as Record<FactStatus, number>, [facts])
@@ -158,7 +159,7 @@ export function FactsView({ facts, loaded, mutate, reorder, refresh }: ProfileFa
         handle to reorder facts within a project.
       </p>
 
-      <AgentChatCard onDone={() => void refresh()} />
+      <AgentChatCard onDone={refreshFacts} onProfileSaved={onProfileSaved} />
 
       {loaded && facts.length === 0 ? <EmptyState /> : (
         <>

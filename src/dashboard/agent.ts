@@ -25,10 +25,16 @@ export type AgentEvent =
   | { type: 'session'; sessionId: string }
   | { type: 'text'; text: string }
   | { type: 'tool'; name: string }
+  | { type: 'tool_result'; name: string; result: Record<string, unknown> }
   | { type: 'done'; sessionId: string | null; denials: string[]; isError: boolean }
   | { type: 'error'; message: string }
 
-export type SessionEvent = Exclude<AgentEvent, { type: 'error' }>
+export type SessionEvent =
+  | Exclude<AgentEvent, { type: 'error' | 'tool' | 'tool_result' }>
+  | { type: 'tool'; name: string; id?: string }
+  | { type: 'tool_output'; id: string; isError: boolean; text: string }
+
+export const CHAT_RESULT_TOOLS: ReadonlySet<string> = new Set(['request_profile_field', 'save_fact_drafts'])
 
 export type ChatModelTier = 'small' | 'medium' | 'large'
 
@@ -129,6 +135,34 @@ const stderrTail = (stderr: string) => {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+function parseResult(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text)
+    return isRecord(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+export function chatEvents(): (event: SessionEvent) => AgentEvent | null {
+  const toolNames = new Map<string, string>()
+  return (event) => {
+    switch (event.type) {
+      case 'tool':
+        if (event.id !== undefined) toolNames.set(event.id, event.name)
+        return { type: 'tool', name: event.name }
+      case 'tool_output': {
+        const name = toolNames.get(event.id)
+        if (name === undefined || event.isError || !CHAT_RESULT_TOOLS.has(name)) return null
+        const result = parseResult(event.text)
+        return result ? { type: 'tool_result', name, result } : null
+      }
+      default:
+        return event
+    }
+  }
+}
+
 export function createAgent(context: { workspace: string; options?: AgentOptions }): Agent {
   const host = context.options?.host
   const timeoutMs = context.options?.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS
@@ -222,10 +256,13 @@ export function createAgent(context: { workspace: string; options?: AgentOptions
     proc.stderr!.on('data', (chunk: string) => {
       stderr = (stderr + chunk).slice(-STDERR_KEEP_CHARS)
     })
+    const toChat = chatEvents()
     createInterface({ input: proc.stdout!, crlfDelay: Infinity }).on('line', (line) => {
       if (ended) return
-      for (const event of host.readLine(line) ?? []) {
+      for (const sessionEvent of host.readLine(line) ?? []) {
         if (ended) return
+        const event = toChat(sessionEvent)
+        if (event === null) continue
         if (event.type !== 'done') {
           emit(event)
           continue

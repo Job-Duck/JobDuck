@@ -189,14 +189,16 @@ interface BodyProps {
   onChange: (draft: Draft) => void
   facts: ProfileFacts
   skills: ProfileSkills
+  onProfileSaved: () => void
+  version: number
 }
 
-function SectionContent({ body, draft, onChange, facts, skills }: BodyProps) {
+function SectionContent({ body, draft, onChange, facts, skills, onProfileSaved, version }: BodyProps) {
   switch (body.kind) {
     case 'fields':
-      return <FieldsSection group={body.group} draft={draft} onChange={onChange} />
+      return <FieldsSection key={version} group={body.group} draft={draft} onChange={onChange} />
     case 'facts':
-      return <FactsView {...facts} />
+      return <FactsView {...facts} onProfileSaved={onProfileSaved} />
     case 'skills':
       return <SkillsView {...skills} />
   }
@@ -242,6 +244,10 @@ export function ProfileView({ form, active, section }: { form: DocForm<ProfileDo
     void refreshSkills()
   }, [load, refreshFacts, refreshSkills])
   const pending = usePendingImport(active, imported)
+  const { dirty: formDirty } = form
+  const profileSaved = useCallback(() => {
+    if (!formDirty) void load()
+  }, [formDirty, load])
 
   return (
     <>
@@ -254,14 +260,14 @@ export function ProfileView({ form, active, section }: { form: DocForm<ProfileDo
       {loadError && <LoadError message={loadError} onRetry={() => void load()} />}
 
       {!view || !draft ? (!loadError && <LoadSkeleton />) : (
-        <div key={version} className="space-y-4">
+        <div className="space-y-4">
           <OnboardingBanner page="profile" active={active} refreshKey={view.revision} />
           <StillNeeded missing={view.missing_fields} onPick={pick} />
           <div className="flex flex-col gap-6 lg:flex-row">
             <SectionNav groups={PROFILE_SECTIONS} active={current} proposed={proposed} dirty={dirty} />
             <SectionPills groups={PROFILE_SECTIONS} active={current} proposed={proposed} dirty={dirty} />
             <div id={PROFILE_FORM_ID} className="min-w-0 flex-1 space-y-4">
-              <SectionContent body={item.body} draft={draft} onChange={setDraft} facts={facts} skills={skills} />
+              <SectionContent body={item.body} draft={draft} onChange={setDraft} facts={facts} skills={skills} onProfileSaved={profileSaved} version={version} />
               {item.body.kind === 'fields' && (
                 <SaveBar {...form} onSave={() => void form.save()} onDiscard={() => void load()} />
               )}
