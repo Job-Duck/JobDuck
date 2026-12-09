@@ -16,6 +16,13 @@ export const MAX_NOTE_LENGTH = 2000
 
 export type DraftSetStatus = (typeof DRAFT_SET_STATUSES)[number]
 export type DraftSetSource = (typeof DRAFT_SET_SOURCES)[number]
+/** Set on the tool server a dashboard run starts, so the draft sets it opens are marked as the dashboard's. */
+export const RUN_SOURCE_ENV = 'JOBDUCK_RUN_SOURCE'
+export const DASHBOARD_RUN_SOURCE: DraftSetSource = 'dashboard'
+
+export const runSourceFromEnv = (env: NodeJS.ProcessEnv): DraftSetSource =>
+  env[RUN_SOURCE_ENV] === DASHBOARD_RUN_SOURCE ? DASHBOARD_RUN_SOURCE : 'agent'
+
 type ContentColumn = (typeof FACT_CONTENT_COLUMNS)[number]
 
 export type DraftContent = Pick<FactInput, ContentColumn>

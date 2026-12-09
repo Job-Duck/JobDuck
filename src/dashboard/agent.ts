@@ -62,6 +62,7 @@ export interface SessionTurn {
 export interface SessionCommand {
   argv: string[]
   stdin: string
+  env?: NodeJS.ProcessEnv
 }
 
 export interface HostSessionSummary {
@@ -293,6 +294,7 @@ export function createAgent(context: { workspace: string; options?: AgentOptions
       stdin = command.stdin
       child = spawn(binary!, args, {
         cwd: context.workspace,
+        ...(command.env === undefined ? {} : { env: command.env }),
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
       })

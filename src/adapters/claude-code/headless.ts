@@ -29,6 +29,15 @@ export const CLAUDE_JSON_OUTPUT = 'json'
 export const CLAUDE_STREAM_OUTPUT = 'stream-json'
 export const CLAUDE_NEVER_ASK_MODE = 'dontAsk'
 export const CLAUDE_ISOLATED_SETTING_SOURCES = 'project'
+/** Variables a running Claude Code session sets for its children; a spawned run that kept them would record that session's entry point. */
+export const CLAUDE_PARENT_SESSION_VARS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT'] as const
+
+export function claudeChildEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env = { ...parent }
+  for (const name of CLAUDE_PARENT_SESSION_VARS) delete env[name]
+  return env
+}
+
 export const CLAUDE_FILE_TOOLS = ['Read', 'Write', 'Edit', 'Glob'] as const
 export const CLAUDE_COST_CAP_SUBTYPE = 'error_max_budget_usd'
 export const CLAUDE_TURN_LIMIT_SUBTYPE = 'error_max_turns'
@@ -216,6 +225,7 @@ export const claudeStreamed: StreamedRun = {
     ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
   }),
   readLine: readClaudeStreamLine,
+  childEnv: claudeChildEnv,
 }
 
 export const claudeHeadless: HeadlessRun = {

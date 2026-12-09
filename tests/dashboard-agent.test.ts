@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
-import { CLAUDE_PROJECTS_DIR, claudeProjectFolder, claudeResumeCommand } from '../src/adapters/claude-code'
+import {
+  CLAUDE_PARENT_SESSION_VARS, CLAUDE_PROJECTS_DIR, claudeChildEnv, claudeProjectFolder, claudeResumeCommand,
+} from '../src/adapters/claude-code'
 import { type SessionHostOptions, chatSessionHost } from '../src/cli/commands/dashboard'
 import {
   AUGMENT_SKILL, CHAT_RESULT_TOOLS, DASHBOARD_EXPAND_CAP, EXPAND_CAP_MESSAGE, MAX_MESSAGE_CHARS, NO_SESSION_HOST_MESSAGE, type AgentEvent, type SessionHost, agentStatus,
@@ -13,7 +15,9 @@ import { type Dashboard, startDashboard } from '../src/dashboard/server'
 import { SKILL_FILE, SKILLS } from '../src/engine/common/assets'
 import { skillFrontMatter } from '../src/engine/common/skill-front-matter'
 import { TOOL_NAMES } from '../src/mcp/tools'
-import { AUGMENT_SKILLS_OFF_MESSAGE, CV_OFF_MESSAGE, SKILLS_PROMPT, augmentPrompt, experienceRole, rolePrompt } from '../src/dashboard/augment-prompt'
+import {
+  AUGMENT_SKILLS_OFF_MESSAGE, CV_OFF_MESSAGE, DASHBOARD_READER_LINE, SKILLS_PROMPT, augmentPrompt, experienceRole, roleTitle, rolePrompt,
+} from '../src/dashboard/augment-prompt'
 import { TEMPLATES } from '../src/engine/common/assets'
 import { listDraftSets } from '../src/engine/db/fact-drafts'
 import { writeProfileFields } from '../src/engine/db/profile-store'
@@ -50,7 +54,7 @@ const start = async ({ command, timeoutMs }: { command: string[]; timeoutMs?: nu
   return dash
 }
 
-interface Record_ { pid: number; args: string[]; stdin: string }
+interface Record_ { pid: number; args: string[]; stdin: string; env: Record<string, string | null> }
 const records = (): Record_[] =>
   existsSync(out) ? readFileSync(out, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record_) : []
 
@@ -109,7 +113,9 @@ const turnArgs = (sessionId?: string) =>
 
 test('a chat turn builds exactly the allowlisted argv', () => {
   const args = turnArgs()
-  const mcpConfig = JSON.stringify({ mcpServers: { jobduck: { command: 'jobduck', args: ['mcp'], env: { JOBDUCK_HOME: resolve(box.home) } } } })
+  const mcpConfig = JSON.stringify({
+    mcpServers: { jobduck: { command: 'jobduck', args: ['mcp'], env: { JOBDUCK_HOME: resolve(box.home), JOBDUCK_RUN_SOURCE: 'dashboard' } } },
+  })
   expect(args).toEqual([
     '-p',
     '--output-format', 'stream-json',
@@ -126,6 +132,28 @@ test('a chat turn builds exactly the allowlisted argv', () => {
   ])
   expect(Object.keys(JSON.parse(args[args.indexOf('--mcp-config') + 1]!).mcpServers)).toEqual(['jobduck'])
   expect(args).not.toContain('--resume')
+})
+
+test('a chat turn runs with the parent env minus the Claude Code session markers, auth and ANTHROPIC_* kept', () => {
+  const env = {
+    PATH: '/usr/bin', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_OAUTH_TOKEN: 'test-token',
+    ANTHROPIC_BASE_URL: 'https://example.com', ANTHROPIC_API_KEY: 'test-key',
+  }
+  const command = sessionHost({ env }).command(augmentTurn({ message: 'x' }))
+  expect(command.env).toEqual({
+    PATH: '/usr/bin', CLAUDE_CODE_OAUTH_TOKEN: 'test-token', ANTHROPIC_BASE_URL: 'https://example.com', ANTHROPIC_API_KEY: 'test-key',
+  })
+  expect(env.CLAUDECODE).toBe('1')
+  expect(CLAUDE_PARENT_SESSION_VARS).toEqual(['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT'])
+  expect(claudeChildEnv({ HOME: '/h' })).toEqual({ HOME: '/h' })
+})
+
+test('a dashboard run started from inside a Claude Code session spawns the agent without its markers', async () => {
+  const marked = { ...process.env, CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' }
+  const agent = { host: sessionHost({ command: fake(), env: { ...marked, JOBDUCK_TEST_KEEP: 'kept' } }) }
+  dash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined, agent })
+  await collect(await post({ message: 'hi' }))
+  expect(records()[0]!.env).toEqual({ CLAUDECODE: null, CLAUDE_CODE_ENTRYPOINT: null, JOBDUCK_TEST_KEEP: 'kept' })
 })
 
 test("the chat allows exactly the augment skill's metadata.tools, each a registered tool", () => {
@@ -439,11 +467,21 @@ test("a role run gets the server template with the profile's own role, target an
   expect(turn.message).toContain('Target: expand:10: write exactly 10 drafts in total for this role')
   expect(turn.message).toContain('save_fact_drafts')
   expect(turn.message).toContain('"pipeline"')
+  expect(turn.message.split('\n')[0]).toBe('Augment Data Engineer at Acme: expand to 10 bullets.')
+  expect(turn.message).toContain(DASHBOARD_READER_LINE)
   const withText = augmentPrompt({ message: 'Also the on-call work.', sessionId: OTHER_SESSION_ID, start: { kind: 'role', role: ROLE, target: 'fill_gaps' } }, context())
   expect(withText.sessionId).toBe(OTHER_SESSION_ID)
   expect(withText.message.endsWith("\n\nThe user's message:\nAlso the on-call work.")).toBe(true)
   expect(withText.message).toContain('The user left no note.')
+  expect(withText.message.split('\n')[0]).toBe('Augment Data Engineer at Acme: fill gaps.')
   expect(augmentPrompt({ message: 'hi' }, () => { throw new Error('a plain turn reads no context') })).toEqual({ message: 'hi' })
+})
+
+test('a role title reads as one short line for each target', () => {
+  expect(roleTitle(ROLE, 'expand:1')).toBe('Augment Data Engineer at Acme: expand to 1 bullet.')
+  expect(roleTitle(ROLE, 'expand:7')).toBe('Augment Data Engineer at Acme: expand to 7 bullets.')
+  expect(roleTitle(ROLE, 'fill_gaps')).toBe('Augment Data Engineer at Acme: fill gaps.')
+  expect(rolePrompt({ ...ROLE, experience_index: 1 }, 'fill_gaps').split('\n')[1]).toStartWith('Run the augment skill')
 })
 
 test("a role must be in the profile's Experience, at its index when one is given", () => {
@@ -457,6 +495,8 @@ test("a role must be in the profile's Experience, at its index when one is given
 test('mode skills runs the Skills part template, and is refused while augment_skills or the cv module is off', () => {
   expect(augmentPrompt({ start: { kind: 'skills' } }, context())).toEqual({ message: SKILLS_PROMPT })
   expect(SKILLS_PROMPT).toContain('Skills part only')
+  expect(SKILLS_PROMPT.split('\n')[0]).toBe('Augment my skills: research what my target roles ask for.')
+  expect(SKILLS_PROMPT).toContain(DASHBOARD_READER_LINE)
   expect(() => augmentPrompt({ start: { kind: 'skills' } }, context({ augmentSkillsEnabled: false }))).toThrow(AUGMENT_SKILLS_OFF_MESSAGE)
   expect(() => augmentPrompt({ start: { kind: 'skills' } }, context({ cvEnabled: false }))).toThrow(CV_OFF_MESSAGE)
   expect(() => augmentPrompt({ start: { kind: 'role', role: ROLE, target: 'fill_gaps' } }, context({ cvEnabled: false }))).toThrow(CV_OFF_MESSAGE)
@@ -487,7 +527,7 @@ test('POST /api/agent/augment with a role starts the template turn and the fake 
   expect(result?.type === 'tool_result' && result.name).toBe('save_fact_drafts')
   expect(events.at(-1)!.type).toBe('done')
   const [set] = readBack((db) => listDraftSets(db, { status: 'open' }))
-  expect(set).toMatchObject({ company: 'Acme', title: 'Data Engineer', target: 'expand:7', source: 'agent' })
+  expect(set).toMatchObject({ company: 'Acme', title: 'Data Engineer', target: 'expand:7', source: 'dashboard' })
   expect(set!.drafts).toHaveLength(7)
   expect(result?.type === 'tool_result' && result.result.set_id).toBe(set!.id)
   expect(records()[0]!.stdin).toBe(rolePrompt({ ...ROLE, experience_index: 1 }, 'expand:7', 'the pipeline'))

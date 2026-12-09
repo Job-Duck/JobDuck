@@ -18,11 +18,12 @@ import { useFlash } from '@/hooks/use-flash'
 import { draftsHref } from '@/lib/agent-chat'
 import { deleteJSON, errorMessage, isConflict, patchJSON, postJSON } from '@/lib/api'
 import {
-  STATUS_LABELS, type FactDraft, type FactDraftSet, ageText, draftPath, draftSetPath, selectedCount, targetLabel,
+  SOURCE_LABELS, STATUS_LABELS, type FactDraft, type FactDraftSet, ageText, draftPath, draftSetPath, selectedCount, targetLabel,
 } from '@/lib/fact-drafts'
 import type { ProfileFact } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { FactBody, FactEditor, type FactEdit, sameList, tagsOf } from '@/views/facts/fact-row'
+import { sameList, tagsOf, tagsText } from '@/lib/fact-tags'
+import { FactBody, FactEditor, type FactEdit } from '@/views/facts/fact-row'
 
 export const CLOSED_ELSEWHERE = 'This draft set was closed somewhere else, so it was reloaded.'
 
@@ -38,8 +39,8 @@ const editOf = (draft: FactDraft): FactEdit => ({
   action: draft.action,
   outcome: draft.outcome ?? '',
   metrics: draft.metrics ?? '',
-  skills: draft.skills.join(', '),
-  tools: draft.tools.join(', '),
+  skills: tagsText(draft.skills),
+  tools: tagsText(draft.tools),
   openedAt: '',
 })
 
@@ -230,7 +231,7 @@ export function ReviewDrafts({ set, onChange, onReload, onCommitted, onClose }: 
           <h2 id="review-drafts-title">Review Drafts: {set.title} At {set.company}</h2>
         </CardTitle>
         <CardDescription>
-          {targetLabel(set.target)} · {plural(set.drafts.length, 'draft', 'drafts')} · {set.source === 'agent' ? 'From your agent' : 'From the dashboard'}
+          {targetLabel(set.target)} · {plural(set.drafts.length, 'draft', 'drafts')} · {SOURCE_LABELS[set.source]}
           {' · '}{ageText(set.created_at)}
           {set.note && <span className="block pt-1">Note: {set.note}</span>}
         </CardDescription>

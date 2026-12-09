@@ -9,6 +9,10 @@ export const MAX_NOTE_CHARS = 2000
 
 export type DraftSetStatus = 'open' | 'saved' | 'discarded'
 
+export type DraftSetSource = 'dashboard' | 'agent'
+
+export const SOURCE_LABELS: Record<DraftSetSource, string> = { dashboard: 'From The Dashboard', agent: 'From Your Agent' }
+
 export type DraftContent = Pick<ProfileFact, 'project' | 'category' | 'action' | 'outcome' | 'metrics' | 'skills' | 'tools' | 'basis'
   | 'confidence' | 'rationale'>
 
@@ -27,7 +31,7 @@ export interface FactDraftSet {
   target: string
   note: string | null
   status: DraftSetStatus
-  source: 'dashboard' | 'agent'
+  source: DraftSetSource
   created_at: string
   closed_at: string | null
   drafts: FactDraft[]

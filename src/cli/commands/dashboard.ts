@@ -15,6 +15,7 @@ import {
   NoHomeError, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, dashboardStatePath, discoverHome, jobduckHome, resolveWorkspace,
 } from '../../engine/common/paths'
 import { MS_PER_SECOND } from '../../engine/common/time'
+import { DASHBOARD_RUN_SOURCE, RUN_SOURCE_ENV } from '../../engine/db/fact-drafts'
 
 export interface DashboardRecord {
   pid: number
@@ -66,6 +67,7 @@ export interface SessionHostOptions {
   userHome?: string
   platform?: NodeJS.Platform
   sessionFiles?: SessionFiles
+  env?: NodeJS.ProcessEnv
 }
 
 export function chatSessionHost(options: SessionHostOptions): SessionHost | undefined {
@@ -74,7 +76,9 @@ export function chatSessionHost(options: SessionHostOptions): SessionHost | unde
   const toolNames = adapter?.headless.toolNames
   if (!adapter || !streamed || !toolNames) return undefined
   const override = options.command?.length ? options.command : undefined
-  const toolServers = { [TOOL_SERVER_NAME]: mcpServer({ home: options.home, workspace: options.workspace, dryRun: true }) }
+  const server = mcpServer({ home: options.home, workspace: options.workspace, dryRun: true })
+  const toolServers = { [TOOL_SERVER_NAME]: { ...server, env: { ...server.env!, [RUN_SOURCE_ENV]: DASHBOARD_RUN_SOURCE } } }
+  const parentEnv = options.env ?? process.env
   return {
     id: adapter.id,
     label: adapter.label,
@@ -94,7 +98,11 @@ export function chatSessionHost(options: SessionHostOptions): SessionHost | unde
       })
       if (!built.ok) throw new Error(`${adapter.label} does not support ${built.unsupported.join(', ')} for a chat turn`)
       const [binary, ...args] = built.command.argv
-      return { argv: override ? [...override, ...args] : [binary!, ...args], stdin: built.command.stdin ?? '' }
+      return {
+        argv: override ? [...override, ...args] : [binary!, ...args],
+        stdin: built.command.stdin ?? '',
+        env: streamed.childEnv ? streamed.childEnv(parentEnv) : { ...parentEnv },
+      }
     },
     readLine: (line) => streamed.readLine(line, TOOL_SERVER_NAME),
     ...(adapter.resumeCommand

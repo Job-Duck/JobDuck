@@ -89,6 +89,8 @@ export interface StreamedRun {
   supports: readonly StreamedField[]
   command(request: StreamedRequest): HeadlessCommand
   readLine(line: string, toolServer: string): SessionEvent[] | null
+  /** The environment the host runs with, from the one the caller would pass it. */
+  childEnv?(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv
 }
 
 export interface HeadlessRun {

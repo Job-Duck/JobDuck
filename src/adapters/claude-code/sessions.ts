@@ -20,6 +20,7 @@ const ENTRY_POINTS: Record<string, SessionEntryPoint> = {
   'cli': 'terminal',
   'claude-desktop': 'desktop',
   'sdk-cli': 'dashboard',
+  'sdk-ts': 'dashboard',
 }
 
 /** Claude Code's folder for a working directory under ~/.claude/projects: every character but a letter or digit becomes `-`. */
@@ -45,7 +46,8 @@ function userText(line: Line): string | null {
 }
 
 function shortTitle(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
+  const firstLine = text.split(/\r?\n/).find((line) => line.trim() !== '') ?? ''
+  const flat = firstLine.replace(/\s+/g, ' ').trim()
   return flat.length <= SESSION_TITLE_CHARS ? flat : `${flat.slice(0, SESSION_TITLE_CHARS - 1).trimEnd()}…`
 }
 

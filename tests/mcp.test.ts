@@ -53,11 +53,15 @@ beforeEach(async () => {
   requests = []
   unexpected = []
   searchHandler = undefined
-  jobduck = createServer({ home: box.home, fetch: fixtureFetch, lookup: refusingLookup, sleep: async () => {} })
+  await connect({})
+})
+
+async function connect(env: NodeJS.ProcessEnv) {
+  jobduck = createServer({ home: box.home, fetch: fixtureFetch, lookup: refusingLookup, sleep: async () => {}, env })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   client = new Client({ name: 'jobduck-test', version: '0.0.0' })
   await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
-})
+}
 
 afterEach(async () => {
   expect(unexpected).toEqual([])
@@ -725,6 +729,15 @@ test('save_fact_drafts and list_fact_drafts are refused while cv is off and writ
     expect(refused.content[0]?.text).toBe(CV_DISABLED)
   }
   inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM fact_draft_sets').get()).toEqual({ n: 0 }))
+})
+
+test('save_fact_drafts opens a set as dashboard when the server runs with JOBDUCK_RUN_SOURCE=dashboard', async () => {
+  enableCv()
+  await client.close()
+  await jobduck.close()
+  await connect({ JOBDUCK_RUN_SOURCE: 'dashboard' })
+  const opened = await data('save_fact_drafts', { role: draftRole, drafts: [draft] })
+  expect(opened.set).toMatchObject({ source: 'dashboard' })
 })
 
 test('save_fact_drafts opens a set as agent, appends or replaces into it by set_id, and list_fact_drafts shows it', async () => {

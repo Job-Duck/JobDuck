@@ -14,6 +14,7 @@ const ID_A = 'aaaaaaaa-0000-4000-8000-000000000001'
 const ID_B = 'bbbbbbbb-0000-4000-8000-000000000002'
 const ID_C = 'cccccccc-0000-4000-8000-000000000003'
 const ID_D = 'dddddddd-0000-4000-8000-000000000004'
+const ID_E = 'eeeeeeee-0000-4000-8000-000000000005'
 const BASE_MS = Date.UTC(2026, 11, 1, 12, 0, 0)
 const MINUTE_MS = 60_000
 
@@ -83,12 +84,13 @@ test('listSessions lists the workspace sessions newest first with title, entry p
     line({ type: 'summary', summary: 'old' }),
     user('<command-name>/clear</command-name>'),
     user('Caveat: local command output', { isMeta: true }),
-    user('  Augment my\nAcme role  '),
+    user('\n  Augment my   Acme role  \nRun the augment skill on this role.'),
     user('a later message that is never read'),
   ].join(''), 30)
   session(ID_B, user([{ type: 'text', text: 'Find data jobs' }], { entrypoint: 'claude-desktop' }), 5)
   session(ID_C, user('Run the augment skill', { entrypoint: 'sdk-cli' }), 10)
   session(ID_D, user('Something else', { entrypoint: 'vscode' }), 20)
+  session(ID_E, user('Augment my skills', { entrypoint: 'sdk-ts' }), 25)
   writeFileSync(join(folder, 'notes.jsonl'), user('not a session'))
   mkdirSync(join(folder, `${ID_A.replace('a', 'e')}.jsonl`))
 
@@ -96,6 +98,7 @@ test('listSessions lists the workspace sessions newest first with title, entry p
     { id: ID_B, title: 'Find data jobs', entryPoint: 'desktop', updatedAt: new Date(BASE_MS - 5 * MINUTE_MS).toISOString() },
     { id: ID_C, title: 'Run the augment skill', entryPoint: 'dashboard', updatedAt: new Date(BASE_MS - 10 * MINUTE_MS).toISOString() },
     { id: ID_D, title: 'Something else', entryPoint: 'other', updatedAt: new Date(BASE_MS - 20 * MINUTE_MS).toISOString() },
+    { id: ID_E, title: 'Augment my skills', entryPoint: 'dashboard', updatedAt: new Date(BASE_MS - 25 * MINUTE_MS).toISOString() },
     { id: ID_A, title: 'Augment my Acme role', entryPoint: 'terminal', updatedAt: new Date(BASE_MS - 30 * MINUTE_MS).toISOString() },
   ])
 })

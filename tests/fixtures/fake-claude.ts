@@ -1,7 +1,9 @@
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { CLAUDE_PROJECTS_DIR, claudeProjectFolder } from '../../src/adapters/claude-code/sessions'
 import { dbPath } from '../../src/engine/common/paths'
 import { openDb } from '../../src/engine/db/client'
-import { DRAFT_TARGET, FILL_GAPS, openDraftSet, saveDrafts } from '../../src/engine/db/fact-drafts'
+import { DRAFT_TARGET, type DraftSetSource, FILL_GAPS, openDraftSet, runSourceFromEnv, saveDrafts } from '../../src/engine/db/fact-drafts'
 import { proposeSkills } from '../../src/engine/db/profile-skills'
 
 const FAKE_SESSION_ID = '00000000-0000-4000-8000-000000000001'
@@ -18,10 +20,18 @@ function roleRun(prompt: string): { role: FakeRole; target: string; count: numbe
   return { role: JSON.parse(role) as FakeRole, target, count }
 }
 
-function saveRealDrafts(home: string, { role, target, count }: { role: FakeRole; target: string; count: number }) {
+/** The source the real tool server would record: read from the env of the server entry the caller passed in --mcp-config. */
+function toolServerSource(args: string[]): DraftSetSource {
+  const config = args.indexOf('--mcp-config')
+  if (config === -1) return 'agent'
+  const servers = (JSON.parse(args[config + 1]!) as { mcpServers: Record<string, { env?: Record<string, string> }> }).mcpServers
+  return runSourceFromEnv(Object.values(servers)[0]?.env ?? {})
+}
+
+function saveRealDrafts(home: string, { role, target, count }: { role: FakeRole; target: string; count: number }, source: DraftSetSource) {
   const db = openDb(dbPath(home))
   try {
-    const set = openDraftSet(db, { role, target, source: 'agent' })
+    const set = openDraftSet(db, { role, target, source })
     const drafts = Array.from({ length: count }, (_, index) => ({
       project: index < 2 ? 'Data Pipeline' : 'Reporting',
       category: 'action' as const,
@@ -64,7 +74,19 @@ const mode = fake.mode ?? 'ok'
 const chunks: Buffer[] = []
 for await (const chunk of process.stdin) chunks.push(chunk as Buffer)
 const stdin = Buffer.concat(chunks).toString('utf8')
-if (fake.out) appendFileSync(fake.out, `${JSON.stringify({ pid: process.pid, args, stdin })}\n`)
+const inherited = { CLAUDECODE: process.env.CLAUDECODE ?? null, CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT ?? null, JOBDUCK_TEST_KEEP: process.env.JOBDUCK_TEST_KEEP ?? null }
+if (fake.out) appendFileSync(fake.out, `${JSON.stringify({ pid: process.pid, args, stdin, env: inherited })}\n`)
+
+/** With --fake-sessions=<user home>, writes the session file real claude would, its entry point read from the env it inherited. */
+if (fake.sessions) {
+  const folder = join(fake.sessions, CLAUDE_PROJECTS_DIR, claudeProjectFolder(realpathSync(process.cwd())))
+  mkdirSync(folder, { recursive: true })
+  const resumed = args.indexOf('--resume')
+  const id = resumed === -1 ? crypto.randomUUID() : args[resumed + 1]!
+  const entrypoint = process.env.CLAUDE_CODE_ENTRYPOINT ?? 'sdk-cli'
+  const line = { type: 'user', entrypoint, sessionId: id, message: { role: 'user', content: stdin } }
+  if (resumed === -1) writeFileSync(join(folder, `${id}.jsonl`), `${JSON.stringify(line)}\n`)
+}
 
 const emit = (line: unknown) => process.stdout.write(`${JSON.stringify(line)}\n`)
 
@@ -92,7 +114,7 @@ if (mode === 'hang') {
 } else if (mode === 'cards' && fake.home && roleRun(stdin)) {
   const run = roleRun(stdin)!
   const { role, count } = run
-  const set = saveRealDrafts(fake.home, run)
+  const set = saveRealDrafts(fake.home, run, toolServerSource(args))
   emit({ type: 'assistant', session_id: sessionId, message: { content: [{ type: 'text', text: `Drafting ${count} bullets for ${role.title}.` }] } })
   emit({ type: 'stream_event', session_id: sessionId, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: `I wrote **${set.drafts.length} drafts** for ${role.title} at ${role.company}.` } } })
   toolCall('toolu_drafts', 'save_fact_drafts', JSON.stringify({ set_id: set.id, set }))

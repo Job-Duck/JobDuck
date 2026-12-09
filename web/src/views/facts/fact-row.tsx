@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import type { SaveResult } from '@/lib/api'
-import { splitList } from '@/lib/paths'
+import { sameList, tagLabel as label, tagsOf } from '@/lib/fact-tags'
 import type { FactStatus, ProfileFact } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -40,8 +40,6 @@ const MOVES: { status: FactStatus; label: string; icon: typeof CheckIcon; primar
 const EDITOR_LABEL = 'text-[10px] font-medium uppercase tracking-wide text-muted-foreground'
 const TAG = 'h-4 px-1.5 text-[10px] font-normal'
 
-const label = (tag: string) => tag.replace(/_/g, ' ')
-
 const draftOf = (fact: ProfileFact): FactEdit => ({
   action: fact.action,
   outcome: fact.outcome ?? '',
@@ -50,11 +48,6 @@ const draftOf = (fact: ProfileFact): FactEdit => ({
   tools: fact.tools.join(', '),
   openedAt: fact.updated_at,
 })
-
-export const tagsOf = (text: string) =>
-  [...new Set(splitList(text).map((tag) => tag.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')).filter(Boolean))]
-
-export const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((item, index) => item === b[index])
 
 function changes(fact: ProfileFact, draft: FactEdit): Record<string, unknown> {
   const body: Record<string, unknown> = {}

@@ -17,6 +17,8 @@ import {
 } from '../web/src/lib/fact-drafts'
 import { routeFromHash } from '../web/src/lib/routing'
 import { draftsHref } from '../web/src/lib/agent-chat'
+import { sameList, tagLabel, tagsOf, tagsText } from '../web/src/lib/fact-tags'
+import { SOURCE_LABELS } from '../web/src/lib/fact-drafts'
 
 describe('fact drafts web helpers', () => {
   test('match the engine contract', () => {
@@ -78,5 +80,22 @@ describe('fact drafts web helpers', () => {
     expect(ageText('2026-01-02T11:30:00Z', now)).toBe('30 min ago')
     expect(ageText('2026-01-02T09:00:00Z', now)).toBe('3 h ago')
     expect(ageText('2026-01-01T12:00:00Z', now)).toBe('1 day ago')
+  })
+})
+
+describe('draft editor tags', () => {
+  test('the editor shows the read view labels and saves the same keys back', () => {
+    const keys = ['data_pipelines', 'batch_processing', 'sql']
+    expect(tagsText(keys)).toBe('data pipelines, batch processing, sql')
+    expect(tagsText(keys).split(', ')).toEqual(keys.map(tagLabel))
+    expect(tagsOf(tagsText(keys))).toEqual(keys)
+    expect(sameList(tagsOf(tagsText(keys)), keys)).toBe(true)
+    expect(tagsOf('data pipelines, Stream Processing')).toEqual(['data_pipelines', 'stream_processing'])
+    expect(tagsText([])).toBe('')
+    expect(tagsOf('')).toEqual([])
+  })
+
+  test('the source reads in Title Case', () => {
+    expect(SOURCE_LABELS).toEqual({ dashboard: 'From The Dashboard', agent: 'From Your Agent' })
   })
 })

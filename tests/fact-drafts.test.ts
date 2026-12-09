@@ -3,7 +3,7 @@ import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 import type { Db } from '../src/engine/db/client'
 import {
   type DraftInput, DraftNotFound, DraftSetClosed, MAX_DRAFTS_PER_SET, commitDraftSet, deleteDraft, discardDraftSet, getDraftSet,
-  listDraftSets, openDraftSet, reorderDrafts, saveDrafts, updateDraft,
+  listDraftSets, openDraftSet, reorderDrafts, runSourceFromEnv, saveDrafts, updateDraft,
 } from '../src/engine/db/fact-drafts'
 import { listFacts, saveFacts } from '../src/engine/db/profile-facts'
 import { handleApi } from '../src/dashboard/api'
@@ -193,4 +193,11 @@ test('draft mutations over HTTP need the dashboard header and a same-origin requ
   } finally {
     await dash.close()
   }
+})
+
+test('a run is the dashboard\'s only when JOBDUCK_RUN_SOURCE is dashboard, else the agent\'s', () => {
+  expect(runSourceFromEnv({ JOBDUCK_RUN_SOURCE: 'dashboard' })).toBe('dashboard')
+  expect(runSourceFromEnv({})).toBe('agent')
+  expect(runSourceFromEnv({ JOBDUCK_RUN_SOURCE: 'cli' })).toBe('agent')
+  expect(runSourceFromEnv({ JOBDUCK_RUN_SOURCE: '' })).toBe('agent')
 })

@@ -21,7 +21,7 @@ import {
   setFollowUpWait,
 } from '../engine/db/follow-ups'
 import {
-  DRAFT_SET_STATUSES, DraftRole, DraftTarget, getDraftSet, listDraftSets, MAX_DRAFTS_PER_SET, openDraftSet, saveDrafts,
+  DRAFT_SET_STATUSES, type DraftSetSource, DraftRole, DraftTarget, getDraftSet, listDraftSets, MAX_DRAFTS_PER_SET, openDraftSet, saveDrafts,
 } from '../engine/db/fact-drafts'
 import { takeProfileMigrationReport } from '../engine/db/profile-migration'
 import { changedFieldKeys, readProfile, writeProfileFields } from '../engine/db/profile-store'
@@ -59,6 +59,7 @@ export interface ToolDeps {
   fetch?: FetchLike
   lookup?: LookupLike
   sleep?: (ms: number) => Promise<void>
+  runSource?: DraftSetSource
 }
 
 export const TOOL_NAMES = [
@@ -791,7 +792,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }, ({ set_id: setId, role, target, note, mode, drafts }) => run(() => {
     requireCv()
     return transaction(db, () => {
-      const set = setId === undefined ? openDraftSet(db, { role, target, note, source: 'agent' }) : getDraftSet(db, setId)
+      const set = setId === undefined ? openDraftSet(db, { role, target, note, source: deps.runSource ?? 'agent' }) : getDraftSet(db, setId)
       if (!set) throw new Error(`draft set ${setId} not found`)
       const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
       if (!same(set.company, role.company) || !same(set.title, role.title)) {
