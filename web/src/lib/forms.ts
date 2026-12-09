@@ -179,6 +179,7 @@ const flag = (path: string) => (draft: Draft) => {
 }
 const applyOn = flag('modules.apply')
 const applyValue = (draft: Draft, key: string) => (draft.apply as Draft | undefined)?.[key]
+const cvRulesMode = (draft: Draft) => (draft.cv as Draft | undefined)?.section_order_mode === 'rules'
 const selfIdOn = (draft: Draft) => applyValue(draft, 'eeo') === 'from_profile'
 const salaryFixed = (draft: Draft) => applyValue(draft, 'salary_mode') === 'fixed'
 const selfIdOptions = (questionId: string): Choice[] => (questionFor('US', questionId)?.choices ?? [])
@@ -288,10 +289,17 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ],
   },
   {
-    title: 'CVs',
-    tab: 'cvs',
+    title: 'CV Tailoring',
+    tab: 'cv',
+    view: 'cv-tailoring',
+    help: 'How the cv skill shapes every CV it writes. Save to keep your changes.',
     when: flag('modules.cv'),
-    fields: [{ key: 'cv.page_limit', label: 'Page Limit', type: 'number', min: 1 }],
+    fields: [
+      { key: 'cv.page_limit', label: 'Max Pages' },
+      { key: 'cv.section_order_mode', label: 'Section Order' },
+      { key: 'cv.section_order', label: 'Default Order', when: cvRulesMode },
+      { key: 'cv.order_rules', label: 'Order Rules', when: cvRulesMode },
+    ],
   },
 ]
 
@@ -299,7 +307,7 @@ export const SETTINGS_TABS = [
   ['general', 'General'],
   ['applying', 'Applying'],
   ['form', 'Application Form'],
-  ['cvs', 'CVs'],
+  ['cv', 'CV Tailoring'],
   ['email', 'Email'],
 ] as const
 
@@ -307,6 +315,8 @@ export type SettingsTabId = (typeof SETTINGS_TABS)[number][0]
 
 export interface SettingsGroup extends Group {
   tab: SettingsTabId
+  /** A group the settings view draws with its own card instead of one control per field. */
+  view?: 'cv-tailoring'
 }
 
 export const DEFAULT_SETTINGS_TAB: SettingsTabId = 'general'

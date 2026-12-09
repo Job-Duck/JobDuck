@@ -10,7 +10,10 @@ import * as forms from '../web/src/lib/forms'
 import * as wizard from '../web/src/lib/wizard'
 import { changedSettingLabels, currentMode, MODE_CHOICES, modeChoices, withSettingsMode } from '../web/src/lib/settings-modes'
 import { Permissions } from '../src/engine/permissions/permissions'
-import { SETTINGS_MODES } from '../src/engine/permissions/modes'
+import { CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, SETTINGS_MODES } from '../src/engine/permissions/modes'
+import {
+  keywordsFromText, keywordsText, moveSection, newOrderRule, ORDER_MODE_CHOICES, orderModeOf, orderRulesOf, PAGE_CHOICES, SECTION_LABELS, sectionOrderOf,
+} from '../web/src/lib/cv-tailoring'
 import { ApplyManifest, SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/engine/permissions/permissions'
 import { EEO_MODES, EEO_OPTIONS, MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/engine/profile/profile-fields'
 
@@ -297,11 +300,11 @@ describe('settings groups', () => {
 
   test('the groups land in the agreed tabs', () => {
     const titlesIn = (tab: string) => SETTINGS_GROUPS.filter((group) => group.tab === tab).map((group) => group.title)
-    expect(SETTINGS_TABS.map(([, label]) => label)).toEqual(['General', 'Applying', 'Application Form', 'CVs', 'Email'])
+    expect(SETTINGS_TABS.map(([, label]) => label)).toEqual(['General', 'Applying', 'Application Form', 'CV Tailoring', 'Email'])
     expect(titlesIn('general')).toEqual(['Modules', 'Scheduled Runs'])
     expect(titlesIn('applying')).toEqual(['Applying', 'Salary Questions', 'Consents It May Give'])
     expect(titlesIn('form')).toEqual(['US Application Form', 'Standard Answers', 'Saved Answers'])
-    expect(titlesIn('cvs')).toEqual(['CVs'])
+    expect(titlesIn('cv')).toEqual(['CV Tailoring'])
     expect(titlesIn('email')).toEqual(['Email Tracking'])
   })
 
@@ -326,6 +329,64 @@ describe('settings groups', () => {
   test('Before Submitting offers auto first as Submit on its own', () => {
     const field = SETTINGS_GROUPS.find((group) => group.title === 'Applying')!.fields.find((f) => f.key === 'apply.autonomy')
     expect(field?.options?.[0]).toEqual(['auto', 'Submit on its own'])
+  })
+})
+
+describe('CV Tailoring tab', () => {
+  const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'CV Tailoring')!
+  const cvDraft = (cv: Record<string, unknown>) => ({ modules: { cv: true }, cv })
+  const shown = (cv: Record<string, unknown>) => visibleFields(group, cvDraft(cv)).map((field) => field.label)
+
+  test('it sits in its own tab, drawn by its own card, shown with the cv module', () => {
+    expect(group.tab).toBe('cv')
+    expect(group.view).toBe('cv-tailoring')
+    expect(visibleSettingsTabs(cvDraft({})).map(([, label]) => label)).toContain('CV Tailoring')
+    expect(visibleSettingsTabs({ modules: { cv: false } }).map(([, label]) => label)).not.toContain('CV Tailoring')
+  })
+
+  test('agent mode shows Max Pages and Section Order; rules mode adds the default order and the rules', () => {
+    expect(shown({ section_order_mode: 'agent' })).toEqual(['Max Pages', 'Section Order'])
+    expect(shown({ section_order_mode: 'rules' })).toEqual(['Max Pages', 'Section Order', 'Default Order', 'Order Rules'])
+  })
+
+  test('the toggle offers Let the Agent Decide and Use My Rules, and Max Pages 1 to 3', () => {
+    expect(ORDER_MODE_CHOICES).toEqual([['agent', 'Let the Agent Decide'], ['rules', 'Use My Rules']])
+    expect(PAGE_CHOICES).toEqual([['1', '1 Page'], ['2', '2 Pages'], ['3', '3 Pages']])
+    expect(orderModeOf('rules')).toBe('rules')
+    expect(orderModeOf(undefined)).toBe('agent')
+    expect(CV_SECTIONS.map((section) => SECTION_LABELS[section]).every(titleCased)).toBe(true)
+  })
+
+  test('moving a section swaps it with its neighbour, and a move past either end changes nothing', () => {
+    const order: CvSection[] = [...DEFAULT_CV_SECTION_ORDER]
+    expect(moveSection(order, 2, -1)).toEqual(['summary', 'education', 'experience', 'skills', 'projects'])
+    expect(moveSection(order, 0, 1)).toEqual(['experience', 'summary', 'education', 'skills', 'projects'])
+    expect(moveSection(order, 0, -1)).toEqual(order)
+    expect(moveSection(order, 4, 1)).toEqual(order)
+    expect(order).toEqual([...DEFAULT_CV_SECTION_ORDER])
+  })
+
+  test('a stored order or rule list that is not valid shows as the default', () => {
+    expect(sectionOrderOf(['summary', 'education', 'experience', 'projects', 'skills'])).toEqual(['summary', 'education', 'experience', 'projects', 'skills'])
+    expect(sectionOrderOf(['summary'])).toEqual([...DEFAULT_CV_SECTION_ORDER])
+    expect(sectionOrderOf(undefined)).toEqual([...DEFAULT_CV_SECTION_ORDER])
+    expect(orderRulesOf(undefined)).toEqual([])
+    expect(orderRulesOf([{ title_keywords: ['scientist', 3], order: ['skills'] }])).toEqual([{ title_keywords: ['scientist'], order: [...DEFAULT_CV_SECTION_ORDER] }])
+    expect(newOrderRule()).toEqual({ title_keywords: [], order: [...DEFAULT_CV_SECTION_ORDER] })
+  })
+
+  test('keywords are comma-separated text', () => {
+    expect(keywordsFromText(' Scientist, research ,, ')).toEqual(['Scientist', 'research'])
+    expect(keywordsFromText('')).toEqual([])
+    expect(keywordsText(['scientist', 'research'])).toBe('scientist, research')
+  })
+
+  test('a draft edited by the tab is accepted by the settings schema', () => {
+    const cv = {
+      page_limit: 1, section_order_mode: 'rules' as const, section_order: moveSection([...DEFAULT_CV_SECTION_ORDER], 2, -1),
+      order_rules: [{ ...newOrderRule(), title_keywords: keywordsFromText('scientist, research') }],
+    }
+    expect(Permissions.parse({ cv }).cv).toEqual(cv)
   })
 })
 

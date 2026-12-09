@@ -104,7 +104,8 @@ export const DEFAULT_CV_SECTION_ORDER: readonly CvSection[] = CV_SECTIONS
 /** `agent`: the cv skill picks the order per posting; `rules`: the first matching `[[cv.order_rules]]`, else `section_order`. */
 export const CV_SECTION_ORDER_MODES = ['agent', 'rules'] as const
 export type CvSectionOrderMode = (typeof CV_SECTION_ORDER_MODES)[number]
-export const CV_PAGE_LIMITS = [1, 2, 3] as const
+export const MAX_CV_PAGES = 3
+export const CV_PAGE_LIMITS = [1, 2, MAX_CV_PAGES] as const
 
 export const isCvSectionOrder = (order: readonly string[]): boolean =>
   order.length === CV_SECTIONS.length && CV_SECTIONS.every((section) => order.includes(section))

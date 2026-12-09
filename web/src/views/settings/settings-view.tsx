@@ -12,6 +12,7 @@ import { Switch } from '@/components/ui/switch'
 import type { DocForm } from '@/hooks/use-doc-form'
 import { type Draft, type Field, type SettingsGroup, SETTINGS_GROUPS, fieldId, settingsTab, visibleFields, visibleSettingsTabs, withField } from '@/lib/forms'
 import { getPath } from '@/lib/paths'
+import { CvTailoringCard } from './cv-tailoring-card'
 import { changedSettingLabels, currentMode, modeChoices, withSettingsMode } from '@/lib/settings-modes'
 import type { PermissionsView } from '@/lib/types'
 
@@ -127,7 +128,9 @@ export function SettingsView({ form, active, section }: { form: DocForm<Permissi
               <TabsContent key={id} value={id} className="flex flex-col gap-6 pt-4">
                 {id === 'general' && original && <ModeCard draft={draft} original={original} onChange={setDraft} />}
                 {SETTINGS_GROUPS.filter((group) => group.tab === id && (!group.when || group.when(draft))).map((group) => (
-                  <SettingsCard key={group.title} group={group} draft={draft} onChange={setDraft} />
+                  group.view === 'cv-tailoring'
+                    ? <CvTailoringCard key={group.title} group={group} draft={draft} onChange={setDraft} />
+                    : <SettingsCard key={group.title} group={group} draft={draft} onChange={setDraft} />
                 ))}
               </TabsContent>
             ))}
