@@ -1,0 +1,377 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Db, nowIso, openDb } from '../src/engine/db/client'
+import { dbPath } from '../src/engine/common/paths'
+import { loadMigrations, migrate } from '../src/engine/db/migrate'
+import { createApplication, getApplication } from '../src/engine/db/applications'
+import { CURRENT_PROFILE_LABEL, createCv, defaultCvId, getCvDetail, listCvParts, listCvs } from '../src/engine/db/cvs'
+import { listBlockVersions } from '../src/engine/db/profile-block-versions'
+import { putSetting, writeProfileFields } from '../src/engine/db/profile-store'
+import { type FactInput, listFacts, saveFacts, updateFact } from '../src/engine/db/profile-facts'
+import { upsertPosting } from '../src/engine/db/postings'
+import { buildResume, type ResolvedPart } from '../src/engine/cv/resume'
+import { createServer, type JobduckServer } from '../src/mcp/server'
+
+const PROFILE = {
+  name: '<your name>',
+  email: 'you@example.com',
+  location: 'Springfield',
+  summary: 'Engineer who ships data systems.',
+  experience: [
+    { title: 'Data Engineer', company: 'Acme', location: 'Remote', start: '2021-03', end: 'present', bullets: ['Built pipelines.'] },
+    { title: 'Analyst', company: 'Initech', location: '', start: '2018-01', end: '2021-02', bullets: [] },
+  ],
+  education: [{ degree: 'BSc Computer Science', institution: 'Example University', start: '2014', end: '2018', gpa: '' }],
+  skills: ['SQL', 'Python'],
+}
+
+const fact = (index: number, overrides: Partial<FactInput> = {}): FactInput => ({
+  company: index % 2 === 0 ? 'Acme' : 'Initech', role: null, project: `Project ${index}`, category: 'action',
+  action: `Did thing ${index}.`, outcome: `Result ${index}.`, metrics: `${index} things`, basis: 'stated', sort_order: index,
+  ...overrides,
+})
+
+const versionsOf = (db: Db, block: string) => listBlockVersions(db).filter((version) => version.block === block)
+
+let box: Sandbox
+
+beforeEach(() => {
+  box = sandbox()
+})
+afterEach(() => box.cleanup())
+
+describe('migration 014', () => {
+  const beforeCvs = () => loadMigrations().filter((migration) => migration.version < 14)
+
+  function version13Store(): Db {
+    mkdirSync(box.home, { recursive: true })
+    const db = openDb(dbPath(box.home))
+    migrate(db, beforeCvs())
+    const now = nowIso()
+    putSetting(db, 'profile.name', JSON.stringify(PROFILE.name))
+    putSetting(db, 'profile.experience', JSON.stringify(PROFILE.experience))
+    putSetting(db, 'profile.skills', JSON.stringify(PROFILE.skills))
+    db.prepare(`INSERT INTO postings (id, source, url, url_key, title, company, created_at, updated_at)
+      VALUES (1, 'manual', 'https://example.com/jobs/1', 'example.com/jobs/1', 'Engineer', 'Acme', ?, ?)`).run(now, now)
+    db.prepare(`INSERT INTO applications (id, posting_id, status, created_at, updated_at)
+      VALUES (1, 1, 'applied', ?, ?)`).run(now, now)
+    db.prepare(`INSERT INTO profile_facts (company, project, category, action, basis, status, sort_order, created_at, updated_at)
+      VALUES ('Acme', 'Pipelines', 'action', 'Built pipelines.', 'stated', 'accepted', 1, ?, ?)`).run(now, now)
+    return db
+  }
+
+  test('binds existing applications to the backfilled CV, which has parts after the first open', () => {
+    const db = version13Store()
+    expect(migrate(db)).toEqual([14])
+    const application = getApplication(db, 1)!
+    expect(application).toMatchObject({ cv_id: 1, applied_via: null, approval: null, approved_at: null, confirmation_url: null,
+      confirmation_ref: null })
+    const [cv] = listCvs(db)
+    expect(cv).toMatchObject({ id: 1, kind: 'backfilled', file_path: null, file_sha256: null })
+    expect(cv!.part_count).toBeGreaterThan(0)
+    const detail = getCvDetail(db, 1)!
+    expect(detail.parts.map((part) => ('fact' in part ? 'fact' : part.block))).toEqual(['contact', 'experience', 'fact', 'skills'])
+    expect(detail.resume.sections.find((section) => section.type === 'experience')!.entries![0]!.bullets)
+      .toEqual(['Built pipelines.'])
+    const parts = listCvParts(db, 1)
+    migrate(db)
+    expect(listCvParts(db, 1)).toEqual(parts)
+    db.close()
+  })
+
+  test('backfills revision 1 for every existing fact', () => {
+    const db = version13Store()
+    migrate(db)
+    expect(db.prepare('SELECT fact_id, revision, action FROM profile_fact_revisions').all())
+      .toEqual([{ fact_id: 1, revision: 1, action: 'Built pipelines.' }])
+    expect(listFacts(db)[0]!.revision_id).toBe(1)
+    db.close()
+  })
+
+  test('a fresh store gets no CV until one is needed', () => {
+    const db = migratedDb(box.home)
+    expect(listCvs(db)).toEqual([])
+    db.close()
+  })
+})
+
+describe('the store enforces the CV rules', () => {
+  let db: Db
+  beforeEach(() => {
+    db = migratedDb(box.home)
+    writeProfileFields(db, { fields: PROFILE })
+  })
+  afterEach(() => db.close())
+
+  const posting = () => upsertPosting(db, { source: 'manual', url: 'https://example.com/jobs/9', title: 'T', company: 'Acme' })
+
+  test('applications.cv_id is NOT NULL and references cvs', () => {
+    const { id } = posting()
+    const now = nowIso()
+    const insert = (cvId: number | null) => db.prepare(`INSERT INTO applications (posting_id, status, cv_id, created_at, updated_at)
+      VALUES (?, 'applied', ?, ?, ?)`).run(id, cvId, now, now)
+    expect(() => insert(null)).toThrow(/NOT NULL/)
+    expect(() => insert(999)).toThrow(/FOREIGN KEY/)
+  })
+
+  test('a saved CV and its parts can be neither updated nor deleted, nor given new parts', () => {
+    const { cv } = createCv(db, { kind: 'original', parts: [{ block: 'contact' }, { block: 'skills' }] })
+    expect(() => db.prepare("UPDATE cvs SET label = 'x' WHERE id = ?").run(cv.id)).toThrow(/never changes/)
+    expect(() => db.prepare('DELETE FROM cvs WHERE id = ?').run(cv.id)).toThrow()
+    expect(() => db.prepare('UPDATE cv_parts SET block_version = 1 WHERE cv_id = ?').run(cv.id)).toThrow()
+    expect(() => db.prepare('DELETE FROM cv_parts WHERE cv_id = ?').run(cv.id)).toThrow()
+    expect(() => db.prepare(`INSERT INTO cv_parts (cv_id, position, block, block_version) VALUES (?, 3, 'summary', 1)`)
+      .run(cv.id)).toThrow()
+    expect(() => db.prepare('UPDATE profile_block_versions SET sha256 = ?').run('x')).toThrow()
+    saveFacts(db, [fact(1)])
+    expect(() => db.prepare('DELETE FROM profile_fact_revisions').run()).toThrow()
+    expect(listCvParts(db, cv.id)).toHaveLength(2)
+  })
+
+  test('a part holds exactly one of a block version or a fact revision', () => {
+    const now = nowIso()
+    db.prepare("INSERT INTO cvs (id, kind, created_at) VALUES (50, 'original', ?)").run(now)
+    expect(() => db.prepare(`INSERT INTO cv_parts (cv_id, position, block, block_version, fact_revision_id)
+      VALUES (50, 1, 'experience', NULL, NULL)`).run()).toThrow()
+    const [saved] = saveFacts(db, [fact(1)]).facts
+    expect(() => db.prepare(`INSERT INTO cv_parts (cv_id, position, block, block_version, fact_revision_id)
+      VALUES (50, 1, 'experience', 1, ?)`).run(saved!.revision_id)).toThrow()
+  })
+
+  test('a changed block adds a version and an unchanged write does not', () => {
+    expect(versionsOf(db, 'skills').map((version) => version.version)).toEqual([1])
+    writeProfileFields(db, { fields: { skills: PROFILE.skills } })
+    writeProfileFields(db, { fields: { target_titles: ['Engineer'] } })
+    expect(versionsOf(db, 'skills')).toHaveLength(1)
+    writeProfileFields(db, { fields: { skills: ['SQL', 'Python', 'Go'] } })
+    expect(versionsOf(db, 'skills').map((version) => version.version)).toEqual([1, 2])
+    expect(versionsOf(db, 'contact')).toHaveLength(1)
+    writeProfileFields(db, { fields: { experience: [{ ...PROFILE.experience[0]!, bullets: ['Other.'] }, PROFILE.experience[1]!] } })
+    expect(versionsOf(db, 'experience')).toHaveLength(1)
+  })
+
+  test('editing a fact keeps the old revision and a saved CV still shows the old text', () => {
+    const [saved] = saveFacts(db, [fact(2)]).facts
+    const { cv } = createCv(db, { kind: 'original', parts: [{ block: 'experience' }, { fact_revision_id: saved!.revision_id }] })
+    const edited = updateFact(db, saved!.id, { action: 'Did a better thing.' })
+    expect(edited.revision_id).not.toBe(saved!.revision_id)
+    expect(updateFact(db, saved!.id, { status: 'accepted' }).revision_id).toBe(edited.revision_id)
+    expect(updateFact(db, saved!.id, { action: 'Did a better thing.' }).revision_id).toBe(edited.revision_id)
+    const bullets = getCvDetail(db, cv.id)!.resume.sections[0]!.entries![0]!.bullets
+    expect(bullets).toEqual(['Did thing 2; Result 2 (2 things).'])
+  })
+
+  test('the same parts and file give back the saved CV', () => {
+    const [saved] = saveFacts(db, [fact(2)]).facts
+    const parts = [{ block: 'contact' as const }, { fact_revision_id: saved!.revision_id }]
+    const first = createCv(db, { kind: 'original', parts })
+    expect(first.reused).toBe(false)
+    expect(createCv(db, { kind: 'original', parts: [{ block: 'contact', version: 1 }, ...parts.slice(1)] }))
+      .toEqual({ cv: first.cv, reused: true })
+    expect(createCv(db, { kind: 'original', parts: [...parts].reverse() }).reused).toBe(false)
+    const file = { path: 'cv/acme.pdf', sha256: 'a'.repeat(64) }
+    const withFile = createCv(db, { kind: 'original', parts, file })
+    expect(withFile.reused).toBe(false)
+    expect(createCv(db, { kind: 'original', parts, file }).cv.id).toBe(withFile.cv.id)
+  })
+
+  test('createCv refuses an unknown block version, fact revision, parent or posting', () => {
+    expect(() => createCv(db, { kind: 'original', parts: [{ block: 'contact', version: 9 }] })).toThrow(/contact version 9/)
+    expect(() => createCv(db, { kind: 'original', parts: [{ fact_revision_id: 99 }] })).toThrow(/fact revision 99/)
+    expect(() => createCv(db, { kind: 'tailored', parentId: 7, parts: [{ block: 'contact' }] })).toThrow(/parent CV 7/)
+    expect(() => createCv(db, { kind: 'tailored', postingId: 7, parts: [{ block: 'contact' }] })).toThrow(/posting 7/)
+    expect(listCvs(db)).toEqual([])
+  })
+
+  test('an application without a CV gets the newest original CV, else a new one from the current blocks', () => {
+    const { id: postingId } = posting()
+    const first = createApplication(db, { postingId, status: 'applied' })
+    const made = listCvs(db)
+    expect(made).toHaveLength(1)
+    expect(made[0]).toMatchObject({ id: first.cv_id, kind: 'original', label: CURRENT_PROFILE_LABEL, part_count: 5 })
+    const newer = createCv(db, { kind: 'original', parts: [{ block: 'contact' }] }).cv
+    expect(defaultCvId(db)).toBe(newer.id)
+    createCv(db, { kind: 'tailored', parentId: newer.id, parts: [{ block: 'skills' }] })
+    expect(defaultCvId(db)).toBe(newer.id)
+  })
+})
+
+describe('buildResume', () => {
+  test("the Human's example (contact v1, education v2, facts 3, 5, 9) builds the same ResumeJSON every time", () => {
+    const db = migratedDb(box.home)
+    writeProfileFields(db, { fields: PROFILE })
+    writeProfileFields(db, { fields: { education: [{ ...PROFILE.education[0]!, gpa: '3.8/4.0' }] } })
+    const saved = saveFacts(db, Array.from({ length: 9 }, (_, index) => fact(index + 1))).facts
+    expect(saved.map((row) => row.revision_id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    const parts = [
+      { block: 'contact' as const, version: 1 }, { block: 'education' as const, version: 2 },
+      { fact_revision_id: 3 }, { fact_revision_id: 5 }, { fact_revision_id: 9 },
+    ]
+    const { cv } = createCv(db, { kind: 'original', parts })
+    const first = getCvDetail(db, cv.id)!
+    expect(first.resume).toEqual({
+      schema_version: '1.0',
+      header: {
+        name: '<your name>', title: '', summary: '',
+        contact: { email: 'you@example.com', phone: null, city: 'Springfield', linkedin: null, github: null, website: null },
+      },
+      sections: [
+        {
+          type: 'education', category: 'Education',
+          education_entries: [{ degree: 'BSc Computer Science', school: 'Example University', dates: '2014 – 2018', gpa: '3.8/4.0' }],
+        },
+        {
+          type: 'experience', category: 'Experience',
+          entries: [{
+            title: '', organization: 'Initech', dates: '', location: null,
+            bullets: ['Did thing 3; Result 3 (3 things).', 'Did thing 5; Result 5 (5 things).', 'Did thing 9; Result 9 (9 things).'],
+          }],
+        },
+      ],
+    })
+    updateFact(db, saved[2]!.id, { action: 'Changed.' })
+    writeProfileFields(db, { fields: { email: 'other@example.com' } })
+    expect(getCvDetail(db, cv.id)!.resume).toEqual(first.resume)
+    expect(buildResume(first.parts as ResolvedPart[])).toEqual(first.resume)
+    db.close()
+  })
+
+  test('facts sit under their role, facts without a company under projects, sections in first-appearance order', () => {
+    const roles = PROFILE.experience.map(({ title, company, location, start, end }) => ({ title, company, location, start, end }))
+    const resume = buildResume([
+      { block: 'skills', version: 1, content: { skills: ['SQL', 'Go'] } },
+      { block: 'experience', version: 1, content: { experience: roles } },
+      { block: 'experience', fact_revision_id: 1, fact: { company: 'acme', role: null, project: 'P', action: 'Cut costs.',
+        outcome: null, metrics: '30%' } },
+      { block: 'experience', fact_revision_id: 2, fact: { company: null, role: null, project: 'Side Tool', action: 'Built it',
+        outcome: 'Used by 10 teams', metrics: '10 teams' } },
+    ])
+    expect(resume.header.title).toBe('Data Engineer')
+    expect(resume.sections.map((section) => section.type)).toEqual(['skills', 'experience', 'projects'])
+    expect(resume.sections[0]!.groups).toEqual([{ label: 'Skills', items: 'SQL, Go' }])
+    expect(resume.sections[1]!.entries!.map((entry) => entry.bullets)).toEqual([['Cut costs (30%).'], []])
+    expect(resume.sections[1]!.entries![0]).toMatchObject({ dates: '2021-03 – present', location: 'Remote' })
+    expect(resume.sections[2]!.entries).toEqual([
+      { title: 'Side Tool', organization: '', dates: '', location: null, bullets: ['Built it; Used by 10 teams.'] },
+    ])
+  })
+})
+
+describe('MCP tools', () => {
+  let jobduck: JobduckServer
+  let client: Client
+
+  beforeEach(async () => {
+    jobduck = createServer({ home: box.home, workspace: box.workspace, fetch: async (input) => {
+      throw new Error(`unexpected fetch ${input}`)
+    }, lookup: async (host) => {
+      throw new Error(`unexpected lookup ${host}`)
+    }, sleep: async () => {} })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    client = new Client({ name: 'jobduck-test', version: '0.0.0' })
+    await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
+    const path = join(box.home, 'permissions.toml')
+    writeFileSync(path, readFileSync(path, 'utf8').replace('track = false', 'track = true').replace('cv = false', 'cv = true'))
+  })
+  afterEach(async () => {
+    await client.close()
+    await jobduck.close()
+  })
+
+  type Result = { isError?: boolean; content: { text: string }[] }
+  const call = async (name: string, args: Record<string, unknown> = {}) =>
+    (await client.callTool({ name, arguments: args })) as Result
+  async function data(name: string, args: Record<string, unknown> = {}): Promise<Record<string, Json>> {
+    const result = await call(name, args)
+    if (result.isError) throw new Error(`${name} failed: ${result.content[0]?.text}`)
+    return JSON.parse(result.content[0]!.text)
+  }
+  const withDb = <T>(fn: (db: Db) => T): T => {
+    const db = openDb(dbPath(box.home))
+    try {
+      return fn(db)
+    } finally {
+      db.close()
+    }
+  }
+
+  const posting = { url: 'https://jobs.lever.co/acme/abc-123', title: 'Staff Engineer', company: 'Acme', status: 'applied' }
+
+  test('create_cv hashes a workspace file, refuses one outside it, and dedups; get_cv and list_cvs read it back', async () => {
+    withDb((db) => writeProfileFields(db, { fields: PROFILE }))
+    const { facts } = await data('save_profile_facts', { facts: [fact(2)] }) as { facts: { revision_id: number }[] }
+    mkdirSync(join(box.workspace, 'cv'))
+    writeFileSync(join(box.workspace, 'cv', 'acme.pdf'), 'pdf bytes')
+    writeFileSync(join(box.root, 'outside.pdf'), 'pdf bytes')
+    const parts = [{ block: 'contact' }, { block: 'experience' }, { fact_revision_id: facts[0]!.revision_id }]
+
+    for (const file_path of ['../outside.pdf', join(box.root, 'outside.pdf')]) {
+      const refused = await call('create_cv', { kind: 'original', file_path, parts })
+      expect(refused.isError).toBe(true)
+      expect(refused.content[0]!.text).toContain('outside the workspace')
+    }
+    expect((await call('create_cv', { kind: 'original', file_path: 'cv/missing.pdf', parts })).isError).toBe(true)
+    expect((await call('create_cv', { kind: 'backfilled', parts })).isError).toBe(true)
+
+    const created = await data('create_cv', { kind: 'original', label: 'Acme', file_path: './cv/acme.pdf', parts })
+    expect(created).toMatchObject({ reused: false, cv: { kind: 'original', label: 'Acme', file_path: 'cv/acme.pdf' } })
+    expect((created.resume as { schema_version: string }).schema_version).toBe('1.0')
+    const id = (created.cv as { id: number }).id
+    expect(await data('create_cv', { kind: 'original', label: 'Acme', file_path: 'cv/acme.pdf', parts }))
+      .toMatchObject({ reused: true, cv: { id } })
+
+    const read = await data('get_cv', { id })
+    expect(read.parts).toHaveLength(3)
+    expect(read.resume).toEqual(created.resume)
+    expect(read.file).toMatchObject({ path: 'cv/acme.pdf', exists: true, unchanged: true })
+    expect((read.file as { sha256: string }).sha256).toMatch(/^[0-9a-f]{64}$/)
+    writeFileSync(join(box.workspace, 'cv', 'acme.pdf'), 'edited')
+    expect((await data('get_cv', { id })).file).toMatchObject({ unchanged: false })
+    expect((await call('get_cv', { id: 999 })).isError).toBe(true)
+    expect((await data('list_cvs')).cvs).toEqual([expect.objectContaining({ id, part_count: 3 })])
+  })
+
+  test('record_application falls back to a CV, and cv_id with the structured fields round-trips', async () => {
+    withDb((db) => writeProfileFields(db, { fields: PROFILE }))
+    const fallback = (await data('record_application', posting)).application as Record<string, Json>
+    expect(fallback.cv_id).toEqual(expect.any(Number))
+
+    const { cv } = await data('create_cv', { kind: 'tailored', parent_id: fallback.cv_id, parts: [{ block: 'skills' }] })
+    const cvId = (cv as { id: number }).id
+    const submission = {
+      applied_via: 'lever', approval: 'ask_before_submit: user', approved_at: '2026-12-01',
+      confirmation_url: 'https://jobs.lever.co/acme/abc-123/thanks', confirmation_ref: 'REF-42',
+    }
+    const second = (await data('record_application', {
+      ...posting, url: 'https://jobs.lever.co/acme/def-456', cv_id: cvId, ...submission,
+    })).application as Record<string, Json>
+    expect(second).toMatchObject({ cv_id: cvId, ...submission })
+
+    const got = await data('get_application', { id: second.id })
+    expect(got.application).toMatchObject({ cv_id: cvId, ...submission })
+    expect(got.cv).toMatchObject({ id: cvId, kind: 'tailored', parent_id: fallback.cv_id, part_count: 1 })
+    expect((await data('find_application', { url: 'https://jobs.lever.co/acme/def-456' })).application)
+      .toMatchObject({ cv_id: cvId })
+    const listed = (await data('list_applications')).applications as Record<string, Json>[]
+    expect(listed.map((row) => row.cv_id).sort()).toEqual([fallback.cv_id, cvId].sort())
+
+    const updated = await data('update_application', { id: fallback.id, cv_id: cvId, applied_via: 'email', confirmation_ref: null })
+    expect(updated.application).toMatchObject({ cv_id: cvId, applied_via: 'email', confirmation_ref: null })
+    expect((await call('update_application', { id: fallback.id, cv_id: 999 })).isError).toBe(true)
+    expect((await call('update_application', { id: fallback.id, confirmation_url: 'not a url' })).isError).toBe(true)
+    expect((await call('update_application', { id: fallback.id, approved_at: 'yesterday' })).isError).toBe(true)
+    expect((await call('record_application', { ...posting, url: 'https://jobs.lever.co/acme/x', cv_id: 999 })).isError).toBe(true)
+  })
+
+  test('list_profile_facts gives each fact its current revision id', async () => {
+    const { facts } = await data('save_profile_facts', { facts: [fact(1)] }) as { facts: { id: number; revision_id: number }[] }
+    const before = facts[0]!
+    await data('update_profile_fact', { id: before.id, action: 'Did it differently.' })
+    const listed = (await data('list_profile_facts')).facts as { id: number; revision_id: number }[]
+    expect(listed[0]!.revision_id).toBeGreaterThan(before.revision_id)
+  })
+})

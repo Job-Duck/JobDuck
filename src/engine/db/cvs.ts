@@ -1,6 +1,7 @@
 import { buildResume, type FactText, type ResolvedPart, type ResumeJSON } from '../cv/resume'
 import { PROFILE_BLOCKS, type ProfileBlock } from '../profile/profile-blocks'
 import { type Db, nowIso, one, transaction } from './client'
+import { getPosting } from './postings'
 import { getBlockVersion, latestBlockVersion } from './profile-block-versions'
 import { ensureBlockVersions, readProfile } from './profile-store'
 
@@ -151,10 +152,11 @@ export function createCv(db: Db, input: CreateCvInput): CreatedCv {
     throw new Error(`kind must be one of ${CV_KINDS.join(', ')}, got ${JSON.stringify(input.kind)}`)
   }
   return transaction(db, () => {
+    if (input.parentId != null && !getCv(db, input.parentId)) throw new Error(`parent CV ${input.parentId} not found`)
+    if (input.postingId != null && !getPosting(db, input.postingId)) throw new Error(`posting ${input.postingId} not found`)
     const parts = input.parts.map((ref, index) => toStoredPart(db, ref, index))
     const same = findSameCv(db, parts, input.file?.sha256 ?? null)
     if (same) return { cv: same, reused: true }
-    if (input.parentId != null && !getCv(db, input.parentId)) throw new Error(`parent CV ${input.parentId} not found`)
     const cv = one<Cv>(db.prepare(`INSERT INTO cvs (kind, posting_id, parent_id, label, file_path, file_sha256, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         RETURNING *`), input.kind, input.postingId ?? null, input.parentId ?? null, input.label ?? null,

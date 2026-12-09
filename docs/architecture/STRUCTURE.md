@@ -2,7 +2,7 @@
 
 The parts of Job Duck, where each lives in the repo, and which part may depend on which. A contributor reads this before adding a file.
 
-The top-level folders are built. `src/` is sorted into `adapters/`, `cli/`, `dashboard/`, `engine/` and `mcp/`, and the lint rule for the table in section 3 is built (`eslint.config.js`). Temporary (issue: Restructure the repo): `web/` still imports the three schema files `engine/profile/profile-fields`, `engine/posting/fields` and `engine/permissions/modes`, allowed by name, until the dashboard's API serves the schema; and `engine/application/` is not yet split out of `engine/db/`.
+The top-level folders are built. `src/` is sorted into `adapters/`, `cli/`, `dashboard/`, `engine/` and `mcp/`, and the lint rule for the table in section 3 is built (`eslint.config.js`). Temporary (issue: Restructure the repo): `web/` still imports the four schema files `engine/profile/profile-fields`, `engine/posting/fields`, `engine/permissions/modes` and `engine/cv/resume` (the `ResumeJSON` types and `buildResume`), allowed by name, until the dashboard's API serves the schema; and `engine/application/` is not yet split out of `engine/db/`.
 
 ```mermaid
 flowchart TD
@@ -52,6 +52,7 @@ JobDuck/
 | `engine/db/` | The store: its connection, its migrations, its queries |
 | `engine/profile/` | The profile's one schema, its validation, its import and export |
 | `engine/posting/` | Postings: URL identity, the fields read from a page |
+| `engine/cv/` | CVs: building the `ResumeJSON` from a CV's parts (`buildResume`, pure, no store), the CV file in the workspace |
 | `engine/application/` | Applications: statuses, events, the marker, dedupe |
 | `engine/permissions/` | Modules and gates: reading `permissions.toml`, answering "may this run?" |
 | `engine/schedule/` | Scheduled runs: the plan for a run, the record of each run |
