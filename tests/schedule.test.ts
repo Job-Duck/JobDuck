@@ -11,7 +11,7 @@ import { createApplication, setStatus } from '../src/engine/db/applications'
 import { openDb } from '../src/engine/db/client'
 import { upsertPosting } from '../src/engine/db/postings'
 import { ABANDONED_ERROR, type ScheduledRun } from '../src/engine/db/scheduled-runs'
-import { HOST_IDS, adapterById } from '../src/adapters/registry'
+import { HOST_DIRECTORY, HOST_IDS, adapterById } from '../src/adapters/registry'
 import { dbPath, ensureHome, permissionsPath } from '../src/engine/common/paths'
 import { BINARY_NAME_ENV } from '../src/engine/common/binary'
 import {
@@ -23,6 +23,7 @@ import {
 } from '../src/engine/schedule/run'
 import { type Exec, type ExecResult, type HostRunner, type ScheduleFs, pathOf } from '../src/engine/schedule/system'
 import { SETTINGS_GROUPS } from '../web/src/lib/forms'
+import { withAgentChoices } from '../web/src/lib/agent-settings'
 import { runCounts as cardCounts, runTimeLine, scheduleLine, showScheduleCard } from '../web/src/lib/schedule'
 
 let box: Sandbox
@@ -917,9 +918,9 @@ describe('dashboard', () => {
     expect(scheduleLine({ settings, last_run: run })).toBe('Runs Daily At 08:00')
   })
 
-  test('Settings offers enabled, time, mode and host under Scheduled Runs', () => {
-    const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Scheduled Runs')!
-    expect(group.fields.map((field) => field.key)).toEqual(['schedule.enabled', 'schedule.time', 'schedule.mode', 'schedule.host'])
+  test('Settings offers enabled, time, mode and host under Agent And Scheduled Runs, the hosts from the registry', () => {
+    const group = withAgentChoices(SETTINGS_GROUPS.find((candidate) => candidate.title === 'Agent And Scheduled Runs')!, HOST_DIRECTORY.hosts, {})
+    expect(group.fields.map((field) => field.key).slice(0, 4)).toEqual(['schedule.enabled', 'schedule.time', 'schedule.mode', 'schedule.host'])
     expect(group.fields.find((field) => field.key === 'schedule.host')!.options!.map(([value]) => value)).toEqual([...HOST_IDS])
   })
 })

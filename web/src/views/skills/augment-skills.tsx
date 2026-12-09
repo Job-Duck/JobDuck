@@ -8,6 +8,7 @@ import { fetchJSON } from '@/lib/api'
 import { SETTINGS_DOC } from '@/lib/docs'
 import type { PermissionsView } from '@/lib/types'
 import { AgentChatCard } from '@/views/facts/agent-chat-card'
+import { AgentRunNote } from '@/views/facts/agent-run-note'
 
 /** The Augment Skills button and its chat, which runs the augment skill's Skills part from a server prompt. */
 export function AugmentSkills({ active, onDone }: { active: boolean; onDone: () => void }) {
@@ -45,6 +46,7 @@ export function AugmentSkills({ active, onDone }: { active: boolean; onDone: () 
         </Button>
         {reason !== null && <p className="text-xs text-muted-foreground">{reason}</p>}
       </div>
+      <AgentRunNote status={agent} />
       {(chatOpen || state.running || state.messages.length > 0) && (
         <AgentChatCard
           scope={SKILLS_CHAT_SCOPE}

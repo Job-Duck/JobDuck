@@ -301,7 +301,7 @@ describe('settings groups', () => {
   test('the groups land in the agreed tabs', () => {
     const titlesIn = (tab: string) => SETTINGS_GROUPS.filter((group) => group.tab === tab).map((group) => group.title)
     expect(SETTINGS_TABS.map(([, label]) => label)).toEqual(['General', 'Applying', 'Application Form', 'Find', 'CV Tailoring', 'Email'])
-    expect(titlesIn('general')).toEqual(['Modules', 'Scheduled Runs'])
+    expect(titlesIn('general')).toEqual(['Modules', 'Agent And Scheduled Runs'])
     expect(titlesIn('applying')).toEqual(['Applying', 'Salary Questions', 'Consents It May Give'])
     expect(titlesIn('form')).toEqual(['US Application Form', 'Standard Answers', 'Saved Answers'])
     expect(titlesIn('find')).toEqual(['Job Sites'])

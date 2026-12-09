@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   AGENT_SESSIONS_PATH as SERVER_AGENT_SESSIONS_PATH, AUGMENT_PATH as SERVER_AUGMENT_PATH, RESUME_COMMAND_PATH as SERVER_RESUME_COMMAND_PATH,
   augmentTools, MAX_MESSAGE_CHARS as SERVER_MAX, parseAugmentBody, SKILLS_MODE,
+  RUN_EFFORT_HEADER as SERVER_RUN_EFFORT_HEADER, RUN_MODEL_HEADER as SERVER_RUN_MODEL_HEADER,
   type AgentEvent as ServerAgentEvent,
 } from '../src/dashboard/agent'
 import { ApiError } from '../web/src/lib/api'
@@ -36,8 +39,16 @@ import {
   type ChatAction,
   type ChatState,
   type FetchLike,
+  type AgentHost,
+  RUN_EFFORT_HEADER,
+  RUN_MODEL_HEADER,
+  runChoiceOf,
 } from '../web/src/lib/agent-chat'
 import { type ChatStorage, createChatStore } from '../web/src/lib/agent-chat-store'
+import { AGENT_SETTINGS_HREF, DEFAULT_EFFORT_LABEL, DEFAULT_MODEL_LABEL, runChoiceText, withAgentChoices } from '../web/src/lib/agent-settings'
+import {
+  AGENT_GROUP_TITLE, AGENT_HOST_KEY, AUGMENT_EFFORT_KEY, AUGMENT_MODEL_KEY, type SettingsGroup, SETTINGS_GROUPS, visibleFields, withField,
+} from '../web/src/lib/forms'
 import { routeFromHash } from '../web/src/lib/routing'
 
 type Assert<T extends true> = T
@@ -410,7 +421,7 @@ describe('chat store', () => {
     const facts = createChatStore(FACTS_CHAT_SCOPE, { storage, fetchImpl: scriptedFetch(ANSWER) })
     await facts.send('Earlier turn')
     facts.openSession(picked)
-    expect(facts.getState()).toEqual({ messages: [], sessionId: PICKED, running: false, opened: picked })
+    expect(facts.getState()).toEqual({ messages: [], sessionId: PICKED, running: false, opened: picked, run: null })
     expect(createChatStore('role:Acme|Engineer', { storage }).getState()).toEqual(initialChat)
 
     const { fetch, calls } = fakeFetch(() => sseResponse([]))
@@ -551,5 +562,79 @@ describe('augment starts', () => {
     expect(augmentSkillsBlock({ modules: { cv: true }, cv: {} })).toBeNull()
     expect(augmentSkillsBlock({ modules: { cv: false }, cv: { augment_skills: true } })).toContain('CV module')
     expect(augmentSkillsBlock({ modules: { cv: true }, cv: { augment_skills: false } })).toContain('Augment Skills')
+  })
+})
+
+describe('the run choice a chat starts with', () => {
+  const doneFrame = frame({ type: 'session', sessionId: PICKED }) + frame({ type: 'done', result: '' })
+  const withRun = (model: string, effort: string) => () => new Response(sseResponse([doneFrame]).body, {
+    status: 200, headers: { 'Content-Type': 'text/event-stream', [RUN_MODEL_HEADER]: model, [RUN_EFFORT_HEADER]: effort },
+  })
+
+  test('the server headers name the run; follow-ups send it back and a refresh keeps it', async () => {
+    const storage = memoryStorage()
+    const first = fakeFetch(withRun('fable', 'high'))
+    const store = createChatStore(SKILLS_CHAT_SCOPE, { storage, fetchImpl: first.fetch })
+    await store.send('', { mode: 'skills' })
+    expect(store.getState().run).toEqual({ model: 'fable', effort: 'high' })
+    expect(JSON.parse(first.calls[0]!.init.body as string)).not.toHaveProperty('model')
+
+    const later = fakeFetch(withRun('fable', 'high'))
+    const restored = createChatStore(SKILLS_CHAT_SCOPE, { storage, fetchImpl: later.fetch })
+    expect(restored.getState().run).toEqual({ model: 'fable', effort: 'high' })
+    await restored.send('More, please.')
+    expect(JSON.parse(later.calls[0]!.init.body as string)).toMatchObject({ sessionId: PICKED, model: 'fable', effort: 'high' })
+    restored.reset()
+    expect(restored.getState().run).toBeNull()
+  })
+
+  test('runChoiceOf needs both headers, named as the server names them', () => {
+    expect(runChoiceOf(new Headers({ [RUN_MODEL_HEADER]: '', [RUN_EFFORT_HEADER]: '' }))).toEqual({ model: '', effort: '' })
+    expect(runChoiceOf(new Headers({ [RUN_MODEL_HEADER]: 'm-big' }))).toBeNull()
+    expect([SERVER_RUN_MODEL_HEADER, SERVER_RUN_EFFORT_HEADER]).toEqual([RUN_MODEL_HEADER, RUN_EFFORT_HEADER])
+  })
+})
+
+describe('the Agent settings group', () => {
+  const hosts: AgentHost[] = [
+    { id: 'alpha', label: 'Alpha CLI', canChat: true, models: [{ value: 'm-big', label: 'Big' }, { value: 'm-small', label: 'Small' }], efforts: ['low', 'high'] },
+    { id: 'beta', label: 'Beta CLI', canChat: false, models: [], efforts: [] },
+  ]
+  const group = SETTINGS_GROUPS.find((candidate) => candidate.title === AGENT_GROUP_TITLE)!
+  const draftFor = (host: string, model = '', effort = '') => ({ modules: { find: false }, schedule: { host }, agent: { augment: { model, effort } } })
+  const optionsOf = (filled: SettingsGroup, key: string) => filled.fields.find((field) => field.key === key)!.options
+
+  test('the Agent options are the registered agents, with Model and Effort right under it from the picked agent', () => {
+    const filled = withAgentChoices(group, hosts, draftFor('alpha'))
+    expect(visibleFields(filled, draftFor('alpha')).map((field) => field.key)).toEqual([AGENT_HOST_KEY, AUGMENT_MODEL_KEY, AUGMENT_EFFORT_KEY])
+    expect(optionsOf(filled, AGENT_HOST_KEY)).toEqual([['alpha', 'Alpha CLI'], ['beta', 'Beta CLI']])
+    expect(optionsOf(filled, AUGMENT_MODEL_KEY)).toEqual([['', DEFAULT_MODEL_LABEL], ['m-big', 'Big'], ['m-small', 'Small']])
+    expect(optionsOf(filled, AUGMENT_EFFORT_KEY)).toEqual([['', DEFAULT_EFFORT_LABEL], ['low', 'Low'], ['high', 'High']])
+    const blank = withAgentChoices(group, hosts, draftFor(''))
+    expect(visibleFields(blank, draftFor('')).map((field) => field.key)).toContain(AUGMENT_MODEL_KEY)
+  })
+
+  test('an agent with no choices hides Model and Effort, and picking it clears a saved model and effort', () => {
+    const draft = draftFor('beta', 'm-big', 'high')
+    const filled = withAgentChoices(group, hosts, draft)
+    expect(visibleFields(filled, draft).map((field) => field.key)).toEqual([AGENT_HOST_KEY])
+    const agentField = filled.fields.find((field) => field.key === AGENT_HOST_KEY)!
+    expect(withField(draftFor('alpha', 'm-big', 'high'), agentField, 'beta').agent).toEqual({ augment: { model: '', effort: '' } })
+    expect(withField(draftFor('beta', 'm-big', 'low'), agentField, 'alpha').agent).toEqual({ augment: { model: 'm-big', effort: 'low' } })
+  })
+
+  test('the Agent help names scheduled runs and dashboard chats, and the web source names no model', () => {
+    expect(group.fields.find((field) => field.key === AGENT_HOST_KEY)!.help).toContain('scheduled runs and dashboard chats')
+    const web = join(import.meta.dir, '..', 'web')
+    for (const file of new Bun.Glob('src/**/*.{ts,tsx}').scanSync({ cwd: web })) {
+      expect(readFileSync(join(web, file), 'utf8')).not.toMatch(/['"](fable|opus|sonnet|haiku)['"]/i)
+    }
+  })
+
+  test('the run note names the model by its adapter label, a blank as the default, and links to Settings', () => {
+    const status = { models: hosts[0]!.models }
+    expect(runChoiceText(status, { model: 'm-big', effort: 'high' })).toBe('Big · High')
+    expect(runChoiceText(status, { model: '', effort: '' })).toBe(`${DEFAULT_MODEL_LABEL} · ${DEFAULT_EFFORT_LABEL}`)
+    expect(routeFromHash(AGENT_SETTINGS_HREF)).toMatchObject({ view: 'settings', section: 'general' })
   })
 })

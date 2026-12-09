@@ -16,12 +16,39 @@ export type AgentEvent =
   | { type: 'done'; sessionId: string | null; denials: string[]; isError: boolean }
   | { type: 'error'; message: string }
 
+export interface ModelOption {
+  value: string
+  label: string
+}
+
+/** A registered agent as the server's adapter declares it: the web holds no model names of its own. */
+export interface AgentHost {
+  id: string
+  label: string
+  canChat: boolean
+  models: readonly ModelOption[]
+  efforts: readonly string[]
+}
+
+/** The model and effort a chat runs with; blank means the agent's default for each. */
+export interface RunChoice {
+  model: string
+  effort: string
+}
+
+export const RUN_MODEL_HEADER = 'X-JobDuck-Model'
+export const RUN_EFFORT_HEADER = 'X-JobDuck-Effort'
+
 export interface AgentStatus {
   available: boolean
   host: string
   label: string
   canResume: boolean
   canListSessions: boolean
+  models: readonly ModelOption[] | null
+  efforts: readonly string[] | null
+  hosts: AgentHost[]
+  augment: RunChoice
 }
 
 export const AGENT_SESSIONS_PATH = '/api/agent/sessions'
@@ -62,6 +89,7 @@ export interface AugmentBody {
   message?: string
   sessionId?: string | null
   start?: AugmentStart
+  run?: RunChoice | null
 }
 
 export const SKILLS_CHAT_SCOPE = 'skills'
@@ -188,16 +216,25 @@ export type FetchLike = (input: string, init: RequestInit) => Promise<Response>
 
 const defaultFetch: FetchLike = (input, init) => fetch(input, init)
 
+/** The model and effort the server says a turn runs with, or null when it named none. */
+export function runChoiceOf(headers: Headers): RunChoice | null {
+  const model = headers.get(RUN_MODEL_HEADER)
+  const effort = headers.get(RUN_EFFORT_HEADER)
+  return model === null || effort === null ? null : { model, effort }
+}
+
 export async function streamAugment(
   body: AugmentBody,
   onEvent: (event: AgentEvent) => void,
   signal?: AbortSignal,
   fetchImpl: FetchLike = defaultFetch,
+  onRun?: (run: RunChoice) => void,
 ): Promise<void> {
   const payload = {
     ...(body.message ? { message: body.message } : {}),
     ...(body.sessionId ? { sessionId: body.sessionId } : {}),
     ...body.start,
+    ...(body.run ? { model: body.run.model, effort: body.run.effort } : {}),
   }
   const init: RequestInit = {
     method: 'POST',
@@ -211,6 +248,8 @@ export async function streamAugment(
     const message = isRecord(data) && typeof data.error === 'string' ? data.error : `${res.status} ${res.statusText}`
     throw new ApiError(res.status, message)
   }
+  const run = runChoiceOf(res.headers)
+  if (run && onRun) onRun(run)
   if (!res.body) throw new Error('Your agent sent no reply.')
   const parser = createSseParser()
   const reader = res.body.getReader()
@@ -284,6 +323,8 @@ export interface ChatState {
   sessionId: string | null
   running: boolean
   opened: OpenedSession | null
+  /** What the chat started with; its follow-ups send it so a Settings change mid-chat does not switch models. */
+  run: RunChoice | null
 }
 
 export type ChatAction =
@@ -295,8 +336,9 @@ export type ChatAction =
   | { type: 'reset' }
   | { type: 'open-session'; session: OpenedSession }
   | { type: 'field-saved'; message: number; key: string }
+  | { type: 'run'; run: RunChoice }
 
-export const initialChat: ChatState = { messages: [], sessionId: null, running: false, opened: null }
+export const initialChat: ChatState = { messages: [], sessionId: null, running: false, opened: null, run: null }
 
 const agentMessage = (): AgentMessage => ({
   role: 'agent', text: '', tools: [], cards: [], denials: [], isError: false, error: null, stopped: false, pending: true, afterTool: false,
@@ -356,6 +398,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return initialChat
     case 'open-session':
       return state.running ? state : { ...initialChat, sessionId: action.session.id, opened: action.session }
+    case 'run':
+      return state.run?.model === action.run.model && state.run.effort === action.run.effort ? state : { ...state, run: action.run }
     case 'field-saved':
       return {
         ...state,
@@ -404,11 +448,15 @@ export function restoreChat(saved: string | null): ChatState {
     const opened = isRecord(value.opened) && typeof value.opened.id === 'string' && typeof value.opened.title === 'string'
       ? { id: value.opened.id, title: value.opened.title }
       : null
+    const run = isRecord(value.run) && typeof value.run.model === 'string' && typeof value.run.effort === 'string'
+      ? { model: value.run.model, effort: value.run.effort }
+      : null
     return {
       messages: messages as ChatMessage[],
       sessionId: typeof value.sessionId === 'string' ? value.sessionId : null,
       running: false,
       opened,
+      run,
     }
   } catch {
     return initialChat

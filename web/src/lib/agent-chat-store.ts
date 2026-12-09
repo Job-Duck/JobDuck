@@ -71,14 +71,16 @@ export function createChatStore(scope: string, options: ChatStoreOptions = {}): 
     if ((message === '' && !start) || state.running) return
     const abort = new AbortController()
     controller = abort
-    const sessionId = state.sessionId
+    const { sessionId, run } = state
     dispatch({ type: 'send', message: start ? [startLabel(start), message].filter(Boolean).join('\n') : message })
     try {
-      await streamAugment({ message, sessionId, ...(start ? { start } : {}) }, (event) => {
+      await streamAugment({ message, sessionId, run: sessionId ? run : null, ...(start ? { start } : {}) }, (event) => {
         if (controller !== abort) return
         dispatch({ type: 'event', event })
         if (event.type === 'done') for (const listener of doneListeners) listener()
-      }, abort.signal, options.fetchImpl)
+      }, abort.signal, options.fetchImpl, (used) => {
+        if (controller === abort) dispatch({ type: 'run', run: used })
+      })
       if (controller === abort) dispatch({ type: 'end' })
     } catch (error) {
       if (controller === abort) dispatch(abort.signal.aborted ? { type: 'stopped' } : { type: 'fail', message: chatErrorMessage(error) })

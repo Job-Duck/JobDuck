@@ -192,6 +192,11 @@ const JOB_SITE_CHOICES: Choice[] = DEFAULT_JOB_SITES.map(({ host, label }) => [h
 const selfIdOptions = (questionId: string): Choice[] => (questionFor('US', questionId)?.choices ?? [])
   .map(({ value, label }) => [value, label] as const)
 
+export const AGENT_GROUP_TITLE = 'Agent And Scheduled Runs'
+export const AGENT_HOST_KEY = 'schedule.host'
+export const AUGMENT_MODEL_KEY = 'agent.augment.model'
+export const AUGMENT_EFFORT_KEY = 'agent.augment.effort'
+
 export const SETTINGS_GROUPS: SettingsGroup[] = [
   {
     title: 'Modules',
@@ -293,15 +298,16 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ],
   },
   {
-    title: 'Scheduled Runs',
+    title: AGENT_GROUP_TITLE,
     tab: 'general',
-    help: 'A daily run of your agent with nobody watching. Run jobduck schedule install in a terminal once to add the job to your computer; jobduck schedule remove takes it away.',
-    when: findOn,
+    help: 'Your agent runs the dashboard chats and, while Find is on, a daily run with nobody watching. Run jobduck schedule install in a terminal once to add that job to your computer; jobduck schedule remove takes it away.',
     fields: [
-      { key: 'schedule.enabled', label: 'Run On A Timer', type: 'switch', help: 'Off pauses scheduled runs; the job on your computer stays until you remove it.' },
-      { key: 'schedule.time', label: 'Time Of Day', placeholder: '08:00', help: "24-hour HH:MM in your computer's time. Run jobduck schedule install again after changing it." },
-      { key: 'schedule.mode', label: 'What It Does', type: 'select', options: [['find_only', 'Find postings and save a shortlist'], ['apply', 'Apply, within the Applying settings']], help: 'Apply submits on its own only after enough approvals; everything else is saved as pending for you.' },
-      { key: 'schedule.host', label: 'Agent', type: 'select', options: [['claude', 'Claude Code'], ['codex', 'Codex CLI'], ['gemini', 'Gemini CLI']], help: 'Empty: the first agent registered in this workspace, else Claude Code.' },
+      { key: 'schedule.enabled', label: 'Run On A Timer', type: 'switch', when: findOn, help: 'Off pauses scheduled runs; the job on your computer stays until you remove it.' },
+      { key: 'schedule.time', label: 'Time Of Day', placeholder: '08:00', when: findOn, help: "24-hour HH:MM in your computer's time. Run jobduck schedule install again after changing it." },
+      { key: 'schedule.mode', label: 'What It Does', type: 'select', when: findOn, options: [['find_only', 'Find postings and save a shortlist'], ['apply', 'Apply, within the Applying settings']], help: 'Apply submits on its own only after enough approvals; everything else is saved as pending for you.' },
+      { key: AGENT_HOST_KEY, label: 'Agent', type: 'select', options: [], help: 'The agent for scheduled runs and dashboard chats. Empty: the first agent registered in this workspace, else Claude Code.' },
+      { key: AUGMENT_MODEL_KEY, label: 'Augment Model', type: 'select', options: [], help: 'The model for Augment and Augment Skills. Default: the augment skill\'s own tier.' },
+      { key: AUGMENT_EFFORT_KEY, label: 'Augment Effort', type: 'select', options: [], help: 'The reasoning effort for Augment and Augment Skills. Default: your agent\'s own.' },
     ],
   },
   {

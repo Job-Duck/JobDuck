@@ -14,6 +14,7 @@ import {
 import type { AgentStatus } from '@/lib/agent-chat'
 import type { ProfileFact } from '@/lib/types'
 import { AgentChatCard } from '@/views/facts/agent-chat-card'
+import { AgentRunNote } from '@/views/facts/agent-run-note'
 
 type TargetKind = 'expand' | 'fill'
 
@@ -31,9 +32,10 @@ interface AugmentDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onStart: (start: AugmentStart) => void
+  status: AgentStatus | null
 }
 
-function AugmentDialog({ role, current, open, onOpenChange, onStart }: AugmentDialogProps) {
+function AugmentDialog({ role, current, open, onOpenChange, onStart, status }: AugmentDialogProps) {
   const [kind, setKind] = useState<TargetKind>('expand')
   const [count, setCount] = useState(String(defaultExpandCount(current)))
   const [note, setNote] = useState('')
@@ -102,6 +104,7 @@ function AugmentDialog({ role, current, open, onOpenChange, onStart }: AugmentDi
               onChange={(event) => setNote(event.target.value)}
             />
           </div>
+          <AgentRunNote status={status} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="submit" disabled={!valid}>
@@ -184,7 +187,7 @@ function RoleRow({ role, current, status, onDraftsSaved, onProfileSaved }: RoleR
           onProfileSaved={onProfileSaved}
         />
       )}
-      <AugmentDialog key={dialogOpen ? 'open' : 'closed'} role={role} current={current} open={dialogOpen} onOpenChange={setDialogOpen} onStart={start} />
+      <AugmentDialog key={dialogOpen ? 'open' : 'closed'} role={role} current={current} open={dialogOpen} onOpenChange={setDialogOpen} onStart={start} status={status} />
     </li>
   )
 }
