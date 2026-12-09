@@ -151,7 +151,7 @@ describe('settings apply fields', () => {
 })
 
 describe('settings self-identification fields', () => {
-  const applying = SETTINGS_GROUPS.find((group) => group.title === 'Applying')!
+  const applying = SETTINGS_GROUPS.find((group) => group.title === 'US Application Form')!
   const selfIdField = (key: SelfIdKey) => applying.fields.find((f) => f.key === `apply.self_id.${key}`)
   const draft = (eeo: string) => ({ modules: { apply: true }, apply: { eeo } })
 
@@ -179,6 +179,21 @@ describe('settings self-identification fields', () => {
     const shown = (eeo: string) => visibleFields(applying, draft(eeo)).map((f) => f.key).filter((k) => k.startsWith('apply.self_id.'))
     expect(shown('decline')).toEqual([])
     expect(shown('from_profile')).toEqual(SELF_ID_KEYS.map((key) => `apply.self_id.${key}`))
+  })
+})
+
+describe('settings groups', () => {
+  test('the US questionnaire sits in its own group right after Applying', () => {
+    const titles = SETTINGS_GROUPS.map((group) => group.title)
+    expect(titles.indexOf('US Application Form')).toBe(titles.indexOf('Applying') + 1)
+    const keys = (title: string) => SETTINGS_GROUPS.find((group) => group.title === title)!.fields.map((f) => f.key)
+    expect(keys('US Application Form')).toEqual(['apply.eeo', ...SELF_ID_KEYS.map((key) => `apply.self_id.${key}`)])
+    expect(keys('Applying').some((key) => key === 'apply.eeo' || key.startsWith('apply.self_id.'))).toBe(false)
+  })
+
+  test('Before Submitting offers auto first as Submit on its own', () => {
+    const field = SETTINGS_GROUPS.find((group) => group.title === 'Applying')!.fields.find((f) => f.key === 'apply.autonomy')
+    expect(field?.options?.[0]).toEqual(['auto', 'Submit on its own'])
   })
 })
 

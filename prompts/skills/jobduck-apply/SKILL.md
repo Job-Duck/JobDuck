@@ -43,7 +43,7 @@ Whenever you stop on an application you cannot finish alone (a CAPTCHA, an SMS c
 
 In a scheduled run nobody is watching:
 - Never pause for input or ask a question. Every stop (a CAPTCHA, an SMS code, an emailed code step 5 does not fill, a near-duplicate, a question the profile and manifest cannot answer, a consent whose key is false, a login wall, a free-text draft awaiting approval) is recorded as `pending` per Stops with its `pending_reason`; then move on. Save no new `[apply.answers]` entry.
-- Submit only when `autonomy` is `auto_after_approvals` and step 6's count already meets `approvals_before_auto` (with no `Approval: corrected` among the latest); record those per step 7 with `Approval: auto`. Otherwise do not open the form: save the application as `pending` with `pending_reason` `Scheduled run: review this posting, then tell me to apply.`
+- Submit only when `autonomy` is `auto`, or `auto_after_approvals` and step 6's count already meets `approvals_before_auto` (with no `Approval: corrected` among the latest); record those per step 7 with `Approval: auto`. Otherwise do not open the form: save the application as `pending` with `pending_reason` `Scheduled run: review this posting, then tell me to apply.`
 - Respect `max_per_run`. CAPTCHAs and SMS codes always stop, in every mode.
 - When the prompt lists application ids, work on those only (When); otherwise discover with the find skill using the prompt's `posted_within_days`. End with step 8's report.
 
@@ -91,6 +91,7 @@ First check the open page for a submission confirmation: a URL or page title say
 
 Present, per application: company, title, URL, location / mode, posted pay, CV (stock or tailored), uploads, every answer that did not come straight from the profile, all free text, consents ticked. Take a screenshot of the filled form if your browser tool can.
 
+- `auto`: the gate passes with no approval: click Submit once, still stopping for CAPTCHAs, SMS codes, emailed codes (unless `email_codes = "auto_from_mail"` fills one per step 5), sign-ins and passwords, false consents, attestations and unanswered eligibility fields. Record `Approval: auto`.
 - `confirm_each`: the user approves each submit: wait for their OK on this one form, then click Submit once.
 - `confirm_batch`: fill up to five forms in separate tabs, present them together, submit only those the user approves by name.
 - `auto_after_approvals`: count applications whose note contains `Approval: as filled` (`list_applications`; `Approval: already submitted` does not count). Below `approvals_before_auto`, or with any `Approval: corrected` among the latest `approvals_before_auto`, behave as `confirm_each`. Otherwise submit, still stopping for CAPTCHAs, SMS codes, emailed codes (unless `email_codes = "auto_from_mail"` fills one per step 5), unasked questions and false consents.
@@ -113,7 +114,7 @@ A table: `Company | Title | Location / mode | CV | Submitted | Recorded`. Then: 
 
 **"Work through my shortlist" under `confirm_batch`.** Step 0 lists one `pending` application whose code the user has since entered; resume it first. Fill up to five forms in separate tabs, present them together, and submit only the ones the user approves by name. One posting requires US-person status and `us_person` is unanswered: hold it `saved` with `Not submitted:` and move on.
 
-**Scheduled run, `mode: apply`, under `confirm_each`.** Nobody is watching and autonomy is not `auto_after_approvals`, so open no form: save each new posting as `pending` with `Scheduled run: review this posting, then tell me to apply.` and end with the report.
+**Scheduled run, `mode: apply`, under `confirm_each`.** Nobody is watching and autonomy is neither `auto` nor `auto_after_approvals`, so open no form: save each new posting as `pending` with `Scheduled run: review this posting, then tell me to apply.` and end with the report.
 
 ## Gotchas
 

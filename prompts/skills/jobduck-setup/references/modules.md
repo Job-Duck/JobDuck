@@ -29,7 +29,7 @@ The required find answers come from `missing_fields` (Missing fields in the setu
 
 The `[apply]` manifest in `permissions.toml`.
 
-1. **Autonomy** `autonomy` [`confirm_each`]: `confirm_each` (approve each submit; the agent moves on to the next form by itself), `confirm_batch` (approve a filled batch by name), `auto_after_approvals` (confirm each until `approvals_before_auto` [10] approvals with no corrections, then submit without asking).
+1. **Autonomy** `autonomy` [`auto`]: `auto` (submit with no approval; CAPTCHAs, SMS codes, sign-ins, false consents, attestations and unanswered eligibility fields still stop), `confirm_each` (approve each submit; the agent moves on to the next form by itself), `confirm_batch` (approve a filled batch by name), `auto_after_approvals` (confirm each until `approvals_before_auto` [10] approvals with no corrections, then submit without asking).
 2. **Consents** `[apply.consents]` [false each]: `arbitration`, `background_check`, `e_signature`, `marketing_opt_in`. False means "ask me each time", not "refuse". **Standard agreements** `agreements` [`ask`], the one setting for the privacy policy, data processing and terms boxes: `accept` (the agent accepts them) or `ask`; the wizard's Common Questions step sets it.
 3. **Demographic questions** `eeo` [`decline`] and `self_id` (`[apply.self_id]`, [`decline`] each): almost every application asks these. Say first that answering is voluntary, that the answers stay in `permissions.toml` on this machine, and that "prefer not to disclose" is always fine. Then ask the four in one message, each with its choices:
    - `gender`: `male`, `female`, or `decline`;
@@ -43,7 +43,7 @@ The `[apply]` manifest in `permissions.toml`.
 7. **Uploads** `uploads` [`["cv"]`]: any of `cv`, `cover_letter`, `portfolio`, `transcript`; paths other than CVs go in `[apply.answers]` (`portfolio_path`, `transcript_path`).
 8. **Cover letter** `cover_letter` [`only_when_required`]: `only_when_required`, `never`, `always`.
 9. **CV tailoring** `tailor_cv` [`never`]: `never`, `when_bottleneck` (only when the stock CV hides a must-have the user really has), `always`.
-10. **Free-text questions** `free_text` [`draft_for_approval`]: `never`, `draft_for_approval`, `auto_from_profile`.
+10. **Free-text questions** `free_text` [`auto_from_profile`]: `never`, `draft_for_approval`, `auto_from_profile`.
 11. **Companies to skip** `skip_companies`; **applications per run** `max_per_run` [10].
 12. **Marker** `marker` [true]: paste the `JobDuck-Application-Id` line into an optional free-text field so a later email can be matched.
 13. **Recurring answers** `[apply.answers]`, string values: at least `sponsorship_detail`, `government_official`; the apply skill asks `heard_about_us` on the first form that needs it. Non-compete, notice period, experience, education, start date, languages, authorization and sponsorship are profile fields; do not ask them again. Relocation is never asked: the apply skill derives it from the targeted locations.

@@ -315,11 +315,13 @@ test('apply moves to the next form after each submit and never waits on a stop',
   expect(dedupe).not.toMatch(/\bwait\b/)
   expect(text.match(/\bwait\b.*/g)).toEqual(['wait for their OK on this one form, then click Submit once.'])
   expect(dedupe).toContain('show near matches to the user and leave it for their call per Stops')
+  expect(gate).toContain('`auto`: the gate passes with no approval')
   expect(gate).toContain('`confirm_each`: the user approves each submit')
   expect(gate).toContain('An earlier approval never covers a later form')
   expect(record).toContain('open and fill the next item without waiting for the user')
   expect(record).toContain('Stop after `max_per_run` submissions or when none are left')
   const setup = readWithReferences('setup')
+  expect(setup).toContain('`autonomy` [`auto`]')
   expect(setup).toContain('`confirm_each` (approve each submit; the agent moves on to the next form by itself)')
 })
 
@@ -596,7 +598,7 @@ test('find and apply recognise the scheduled run prompts and carry the unattende
   for (const phrase of [
     'Never pause for input or ask a question',
     'is recorded as `pending` per Stops with its `pending_reason`',
-    "Submit only when `autonomy` is `auto_after_approvals` and step 6's count already meets `approvals_before_auto`",
+    "Submit only when `autonomy` is `auto`, or `auto_after_approvals` and step 6's count already meets `approvals_before_auto`",
     'save the application as `pending`',
     'Respect `max_per_run`',
     'CAPTCHAs and SMS codes always stop',

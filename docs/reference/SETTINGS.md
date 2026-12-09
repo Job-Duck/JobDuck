@@ -23,12 +23,12 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 
 | Key | Default | Values |
 | --- | --- | --- |
-| `autonomy` | `confirm_each` | `confirm_each`: the user approves every application. `confirm_batch`: the user approves a list once. `auto_after_approvals`: the agent submits alone after enough approved ones |
+| `autonomy` | `auto` | `auto`: the agent submits with no approval. `confirm_each`: the user approves every application. `confirm_batch`: the user approves a list once. `auto_after_approvals`: the agent submits alone after enough approved ones |
 | `approvals_before_auto` | `10` | How many approved applications `auto_after_approvals` waits for |
 | `max_per_run` | `10` | The cap on applications in one run |
 | `ats_accounts` | `never` | `never`, `reuse` an account the user already has, `create` one |
 | `email_codes` | `ask` | `ask` the user for a code sent by mail, or `auto_from_mail`: read it through the mail connector |
-| `free_text` | `draft_for_approval` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
+| `free_text` | `auto_from_profile` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
 | `cover_letter` | `never` | `never`, `when_required`, `always` |
 | `tailor_cv` | `never` | `never`, `when_required`, `always` |
 | `agreements` | `ask` | The one setting for the privacy policy, data processing and terms boxes. `accept`: the agent accepts these standard application agreements, or `ask` the user each time. Set in the setup wizard's Common Questions step |

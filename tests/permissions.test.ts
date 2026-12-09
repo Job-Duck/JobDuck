@@ -11,7 +11,7 @@ import { Profile } from '../src/engine/profile/profile'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 
 const SAFE_APPLY: Permissions['apply'] = {
-  autonomy: 'confirm_each',
+  autonomy: 'auto',
   approvals_before_auto: 10,
   consents: {
     arbitration: false, background_check: false, e_signature: false, marketing_opt_in: false,
@@ -28,7 +28,7 @@ const SAFE_APPLY: Permissions['apply'] = {
   uploads: ['cv'],
   cover_letter: 'only_when_required',
   tailor_cv: 'never',
-  free_text: 'draft_for_approval',
+  free_text: 'auto_from_profile',
   skip_companies: [],
   max_per_run: 10,
   marker: true,
@@ -117,6 +117,12 @@ test('apply manifest rejects unknown keys and bad values', () => {
     '[apply.answers]\nrelocation = true\n',
     '[modules]\nteleport = true\n',
   ]) expect(() => parsePermissions(bad)).toThrow()
+})
+
+test('a home with no autonomy key reads auto and keeps a confirm_each set in its file', () => {
+  expect(parsePermissions('[apply]\n').apply.autonomy).toBe('auto')
+  expect(parsePermissions('[apply]\n').apply.free_text).toBe('auto_from_profile')
+  expect(parsePermissions('[apply]\nautonomy = "confirm_each"\n').apply.autonomy).toBe('confirm_each')
 })
 
 test('self_id defaults every field to decline', () => {

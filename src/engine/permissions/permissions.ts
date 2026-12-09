@@ -15,7 +15,7 @@ const Modules = z.object(
   Object.fromEntries(MODULES.map((name) => [name, z.boolean().default(false)])) as Record<ModuleName, z.ZodDefault<z.ZodBoolean>>,
 ).strict()
 
-export const AUTONOMY_MODES = ['confirm_each', 'confirm_batch', 'auto_after_approvals'] as const
+export const AUTONOMY_MODES = ['auto', 'confirm_each', 'confirm_batch', 'auto_after_approvals'] as const
 export const CONSENT_KEYS = ['arbitration', 'background_check', 'e_signature', 'marketing_opt_in'] as const
 export const UPLOAD_KINDS = ['cv', 'cover_letter', 'portfolio', 'transcript'] as const
 
@@ -70,7 +70,7 @@ const DEFAULT_MAX_PER_RUN = 10
 const Amount = z.number().int().nonnegative().default(0)
 
 export const ApplyManifest = z.object({
-  autonomy: z.enum(AUTONOMY_MODES).default('confirm_each'),
+  autonomy: z.enum(AUTONOMY_MODES).default('auto'),
   approvals_before_auto: z.number().int().positive().default(DEFAULT_APPROVALS_BEFORE_AUTO),
   consents: Consents.default(() => Consents.parse({})),
   eeo: z.enum(EEO_MODES).default(EEO_DEFAULT),
@@ -85,7 +85,7 @@ export const ApplyManifest = z.object({
   uploads: z.array(z.enum(UPLOAD_KINDS)).default(() => ['cv' as const]),
   cover_letter: z.enum(['only_when_required', 'never', 'always']).default('only_when_required'),
   tailor_cv: z.enum(['never', 'when_bottleneck', 'always']).default('never'),
-  free_text: z.enum(['never', 'draft_for_approval', 'auto_from_profile']).default('draft_for_approval'),
+  free_text: z.enum(['never', 'draft_for_approval', 'auto_from_profile']).default('auto_from_profile'),
   skip_companies: z.array(z.string()).default(() => []),
   max_per_run: z.number().int().positive().default(DEFAULT_MAX_PER_RUN),
   marker: z.boolean().default(true),
@@ -140,7 +140,7 @@ const HEADER = [
 ]
 
 const COMMENTS: Record<string, string> = {
-  'apply.autonomy': 'confirm_each | confirm_batch | auto_after_approvals',
+  'apply.autonomy': 'auto | confirm_each | confirm_batch | auto_after_approvals',
   'apply.approvals_before_auto': 'approved submissions before auto_after_approvals takes over',
   'apply.eeo': 'decline | from_profile (from_profile answers with [apply.self_id])',
   'apply.agreements': 'accept | ask (accept: the agent accepts the standard application agreements: privacy policy, data processing and terms boxes)',
