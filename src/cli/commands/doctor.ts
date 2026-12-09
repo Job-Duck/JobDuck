@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { describeFallback, readPermissionsFile } from '../../engine/permissions/permissions'
 import { openDb } from '../../engine/db/client'
-import { currentVersion, loadMigrations, migrate } from '../../engine/db/migrate'
+import { currentVersion, loadMigrations, migrate, pendingMigrations } from '../../engine/db/migrate'
 import { type ProfileMigrationReport, importLegacyProfile, profileMigrationReport } from '../../engine/db/profile-migration'
 import { answeredProfile, changedFieldKeys } from '../../engine/db/profile-store'
 import { userHomeOf } from '../../adapters/common/workspace'
@@ -153,7 +153,8 @@ function homeChecks(home: string): Check[] {
       migrate(db)
       const version = currentVersion(db)
       const latest = loadMigrations().at(-1)?.version ?? 0
-      if (version < latest) throw new Error(`migration version ${version}, expected ${latest}`)
+      const missing = pendingMigrations(db).map((m) => m.version)
+      if (missing.length > 0) throw new Error(`migration(s) ${missing.join(', ')} not applied, expected every one up to ${latest}`)
       if (version > latest) {
         storeAhead = true
         return newerStoreMessage(version, latest)

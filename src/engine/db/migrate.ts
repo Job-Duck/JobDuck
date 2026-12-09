@@ -30,9 +30,18 @@ export function currentVersion(db: Db): number {
   return one<{ v: number | null }>(db.prepare('SELECT MAX(version) AS v FROM schema_migrations'))?.v ?? 0
 }
 
+export function recordedVersions(db: Db): Set<number> {
+  if (!hasMigrationsTable(db)) return new Set()
+  const rows = db.prepare('SELECT version FROM schema_migrations').all() as { version: number }[]
+  return new Set(rows.map((row) => row.version))
+}
+
 export function pendingMigrations(db: Db | null, migrations = loadMigrations()): Migration[] {
-  const version = db ? currentVersion(db) : 0
-  return migrations.filter((m) => m.version > version)
+  const recorded = db ? recordedVersions(db) : new Set<number>()
+  const buildLatest = Math.max(0, ...migrations.map((m) => m.version))
+  const storeAhead = [...recorded].some((version) => version > buildLatest)
+  if (storeAhead) return []
+  return migrations.filter((m) => !recorded.has(m.version)).sort((a, b) => a.version - b.version)
 }
 
 export const FOREIGN_KEYS_OFF = '-- jobduck:foreign_keys=off'

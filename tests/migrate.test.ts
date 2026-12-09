@@ -590,3 +590,68 @@ test('a store with migrations newer than the build opens, applies nothing and ke
   expect(backups(box.home)).toEqual([])
   db.close()
 })
+
+const upTo = (version: number) => loadMigrations().filter((m) => m.version <= version)
+const recorded = (db: Db) => (db.prepare('SELECT version FROM schema_migrations ORDER BY version').all() as { version: number }[])
+  .map((row) => row.version)
+const SYNTHETIC_NOTES: Migration = {
+  version: 19, name: '019_synthetic_notes.sql', sql: 'CREATE TABLE synthetic_notes (id INTEGER PRIMARY KEY, body TEXT);',
+}
+const SYNTHETIC_TAGS: Migration = {
+  version: 20, name: '020_synthetic_tags.sql', sql: 'ALTER TABLE synthetic_notes ADD COLUMN tag TEXT;',
+}
+
+test('a store missing a version below its highest gets it applied, in version order, and recorded', () => {
+  const db = fileDb(box.home)
+  const store = [...upTo(18), ...loadMigrations().filter((m) => m.version === 22)]
+  migrate(db, store)
+  expect(recorded(db)).toEqual([...upTo(18).map((m) => m.version), 22])
+
+  expect(migrate(db, [...store, SYNTHETIC_TAGS, SYNTHETIC_NOTES])).toEqual([19, 20])
+  expect(recorded(db)).toEqual([...upTo(18).map((m) => m.version), 19, 20, 22])
+  expect(db.prepare('SELECT name FROM schema_migrations WHERE version = 19').get()).toEqual({ name: '019_synthetic_notes.sql' })
+  expect(columns(db, 'synthetic_notes')).toEqual(['id', 'body', 'tag'])
+  expect(migrate(db, [...store, SYNTHETIC_NOTES, SYNTHETIC_TAGS])).toEqual([])
+  db.close()
+})
+
+test('a lower version recorded under another name is refused and the store is left unchanged', () => {
+  const db = fileDb(box.home)
+  migrate(db, [...upTo(18), SYNTHETIC_NOTES])
+  const before = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()
+  const otherBranch = [...upTo(18), { ...SYNTHETIC_NOTES, name: '019_other_branch.sql' }, ...loadMigrations().filter((m) => m.version > 18)]
+
+  let error: unknown
+  try { migrate(db, otherBranch) } catch (caught) { error = caught }
+  expect(error).toBeInstanceOf(MigrationMismatchError)
+  expect((error as MigrationMismatchError).version).toBe(19)
+  expect(db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()).toEqual(before)
+  expect(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'cv_documents'").get()).toBeNull()
+  expect(backups(box.home)).toEqual([])
+  db.close()
+})
+
+test('a contacts table referencing applications keeps its links when 013-018 rebuild applications', () => {
+  const contacts: Migration = {
+    version: 19,
+    name: '019_synthetic_contacts.sql',
+    sql: `CREATE TABLE contacts (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      application_id INTEGER REFERENCES applications(id)
+    );`,
+  }
+  const db = fileDb(box.home)
+  expect(migrate(db, [...upTo(12), contacts])).toEqual([...upTo(12).map((m) => m.version), 19])
+  seedPosting(db)
+  const now = '2026-01-02T03:04:05.000Z'
+  db.prepare(`INSERT INTO applications (id, posting_id, status, applied_at, created_at, updated_at)
+    VALUES (7, 1, 'applied', ?, ?, ?)`).run(now, now, now)
+  db.prepare("INSERT INTO contacts (id, name, application_id) VALUES (1, 'A Recruiter', 7)").run()
+
+  expect(migrate(db, [...upTo(18), contacts])).toEqual([13, 14, 15, 16, 17, 18])
+  expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+  expect(db.prepare('SELECT application_id FROM contacts WHERE id = 1').get()).toEqual({ application_id: 7 })
+  expect(db.prepare('SELECT id FROM applications').all()).toEqual([{ id: 7 }])
+  db.close()
+})
