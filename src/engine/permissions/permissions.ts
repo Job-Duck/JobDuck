@@ -112,9 +112,15 @@ export const DEFAULT_NO_REPLY_DAYS = 14
 const wholeNumber = (min: number, max: number, fallback: number) =>
   z.number().int(`must be a whole number from ${min} to ${max}`).min(min).max(max).default(fallback)
 
+/** approve_each: an intro goes out only after the user's OK on that exact text. full_auto: each drafted intro goes out without asking. */
+export const NETWORK_SEND_MODES = ['approve_each', 'full_auto'] as const
+export type NetworkSendMode = (typeof NETWORK_SEND_MODES)[number]
+export const DEFAULT_NETWORK_SEND_MODE: NetworkSendMode = 'approve_each'
+
 export const NetworkSettings = z.object({
   daily_send_cap: wholeNumber(MIN_DAILY_SEND_CAP, MAX_DAILY_SEND_CAP, DEFAULT_DAILY_SEND_CAP),
   no_reply_days: wholeNumber(MIN_NO_REPLY_DAYS, MAX_NO_REPLY_DAYS, DEFAULT_NO_REPLY_DAYS),
+  send_mode: z.enum(NETWORK_SEND_MODES).default(DEFAULT_NETWORK_SEND_MODE),
 }).strict()
 
 export type NetworkSettings = z.infer<typeof NetworkSettings>
@@ -182,6 +188,7 @@ const COMMENTS: Record<string, string> = {
   'schedule.mode': 'find_only | apply',
   'network.daily_send_cap': `most connection requests and first messages sent in one day, ${MIN_DAILY_SEND_CAP} to ${MAX_DAILY_SEND_CAP}`,
   'network.no_reply_days': `days after a request with no reply before the contact is marked no reply, ${MIN_NO_REPLY_DAYS} to ${MAX_NO_REPLY_DAYS}`,
+  'network.send_mode': 'approve_each | full_auto (full_auto: the agent sends each drafted intro without asking, within every limit)',
 }
 
 function commentFor(path: string): string | undefined {
@@ -197,10 +204,25 @@ function withoutUnreleasedModulesOff(permissions: Record<string, unknown>): Reco
   return { ...permissions, modules: kept }
 }
 
+/** Released builds parse these tables strictly, so a setting added since is written only when it differs from its default. */
+const OMITTED_AT_DEFAULT: readonly { table: string; key: string; value: unknown }[] = [
+  { table: 'network', key: 'send_mode', value: DEFAULT_NETWORK_SEND_MODE },
+]
+
+function withoutSettingsAtDefault(permissions: Record<string, unknown>): Record<string, unknown> {
+  const result = { ...permissions }
+  for (const { table, key, value } of OMITTED_AT_DEFAULT) {
+    const current = result[table]
+    if (!isTable(current) || current[key] !== value) continue
+    result[table] = Object.fromEntries(Object.entries(current).filter(([name]) => name !== key))
+  }
+  return result
+}
+
 export function serializePermissions(permissions: Record<string, unknown>): string {
   let table = ''
   const lines: string[] = [...HEADER]
-  for (const line of stringify(withoutUnreleasedModulesOff(permissions)).trimEnd().split('\n')) {
+  for (const line of stringify(withoutSettingsAtDefault(withoutUnreleasedModulesOff(permissions))).trimEnd().split('\n')) {
     const header = /^\[([^\]]+)\]$/.exec(line)
     if (header) {
       table = header[1]!

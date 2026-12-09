@@ -349,6 +349,10 @@ function checkDailyCap(cap: number): number {
   return cap
 }
 
+function hasSent(db: Db, contactId: number): boolean {
+  return one(db.prepare(`SELECT 1 FROM contact_events WHERE contact_id = ? AND kind = 'sent' LIMIT 1`), contactId) !== undefined
+}
+
 export function logContactEvent(db: Db, id: number, input: ContactEventInput): ContactChange {
   const kind = oneOf(LOGGABLE_EVENT_KINDS, input.kind, 'kind')
   const channel = input.channel == null ? null : oneOf(CONTACT_CHANNELS, input.channel, 'channel')
@@ -357,6 +361,9 @@ export function logContactEvent(db: Db, id: number, input: ContactEventInput): C
   const cap = input.dailySendCap === undefined ? undefined : checkDailyCap(input.dailySendCap)
   return transaction(db, () => {
     const contact = requireContact(db, id)
+    if (kind === 'sent' && hasSent(db, id)) {
+      throw new Error(`contact ${id} already has a sent intro: one intro per person; the user carries the conversation from here`)
+    }
     if (kind === 'sent' && cap !== undefined) {
       const sent = sentOnLocalDay(db, new Date(occurredAt))
       if (sent >= cap) {
@@ -452,14 +459,30 @@ export function noReplyDue(db: Db, days: number, now: Date = new Date()): NoRepl
 }
 
 export const NETWORK_NOTICE_KEY = 'network_terms_notice_shown_at'
+export const NETWORK_FULL_AUTO_NOTICE_KEY = 'network_full_auto_notice_shown_at'
 
-export function networkNoticeShownAt(db: Db): string | null {
-  return one<{ value: string }>(db.prepare('SELECT value FROM settings WHERE key = ?'), NETWORK_NOTICE_KEY)?.value ?? null
+/** first: LinkedIn's User Agreement forbids automated messaging. full_auto: that, and the agent now sends without asking. */
+export const NETWORK_NOTICE_KINDS = ['first', 'full_auto'] as const
+export type NetworkNoticeKind = (typeof NETWORK_NOTICE_KINDS)[number]
+
+const NOTICE_KEYS: Record<NetworkNoticeKind, string> = {
+  first: NETWORK_NOTICE_KEY,
+  full_auto: NETWORK_FULL_AUTO_NOTICE_KEY,
 }
 
-export function markNetworkNoticeShown(db: Db): string {
+export function networkNoticeShownAt(db: Db, kind: NetworkNoticeKind = 'first'): string | null {
+  return one<{ value: string }>(db.prepare('SELECT value FROM settings WHERE key = ?'), NOTICE_KEYS[kind])?.value ?? null
+}
+
+export function markNetworkNoticeShown(db: Db, kind: NetworkNoticeKind = 'first'): string {
   const now = nowIso()
   db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING')
-    .run(NETWORK_NOTICE_KEY, now, now)
-  return networkNoticeShownAt(db) ?? now
+    .run(NOTICE_KEYS[kind], now, now)
+  return networkNoticeShownAt(db, kind) ?? now
+}
+
+/** The notice still owed to the user: full_auto when full auto is on and was never announced, else first until it was given. */
+export function networkNoticeDue(db: Db, fullAuto: boolean): NetworkNoticeKind | null {
+  if (fullAuto && networkNoticeShownAt(db, 'full_auto') === null) return 'full_auto'
+  return networkNoticeShownAt(db, 'first') === null ? 'first' : null
 }
