@@ -31,7 +31,7 @@ End to end: shortlist, dedupe, pick the CV, fill the form in the browser, pass t
 
 Call `get_permissions`. If `modules.apply` or `modules.track` is false, stop: "Apply needs the apply and track modules. Run the setup skill (`setup --module apply`)." Do nothing else.
 
-Call `get_profile`. When `missing_fields` lists entries whose `skills` include `apply`, tell the user their labels in one line and that the setup skill or the dashboard Profile tab (`jobduck dashboard --view profile`) fills them; never guess their answers. Step 2 holds every posting that needs a missing authorization or sponsorship field.
+**Batch check.** Before the first form of the run, call `get_profile`. When `missing_fields` lists entries whose `skills` include `apply`, ask them all in one message, never one by one: each `label`, its `options` as the choices and its `help` as the hint; never guess their answers. Save the answers with `update_profile` (keys starting with `apply.` go to `permissions.toml` with your file tools), then go on. A yes/no is saved only from the user's explicit answer; one the user skips stays blank, and step 2 holds every posting that needs it. In an unattended run, ask nothing: hold the batch (open no form) and name the missing fields in step 8's report.
 
 Then, before any new work, call `list_applications` with `status: ["pending", "saved"]` and list the `pending` ones first (`ID | Company | Title | pending_reason`), then the `saved` ones (started, not submitted yet). Resume each pending one the user has since cleared (code entered, question answered, approval given) from the step it stopped at; the rest stay pending. Resume the saved ones from step 4 (CV and documents) before any new posting, except a saved one whose note holds `Not submitted:` (step 2 held it): leave it unless the user asks for it by name.
 
@@ -42,7 +42,7 @@ Whenever you stop on an application you cannot finish alone (a CAPTCHA, an SMS c
 ### Unattended
 
 In a scheduled run nobody is watching:
-- Never pause for input or ask a question. Every stop (a CAPTCHA, an SMS code, an emailed code step 5 does not fill, a near-duplicate, a question the profile and manifest cannot answer, a consent whose key is false, a login wall, a free-text draft awaiting approval) is recorded as `pending` per Stops with its `pending_reason`; then move on. Save no new `[apply.answers]` entry.
+- Never pause for input or ask a question. Missing apply fields at step 0's batch check hold the whole batch. Every stop (a CAPTCHA, an SMS code, an emailed code step 5 does not fill, a near-duplicate, a question the profile and manifest cannot answer, a consent whose key is false, a login wall, a free-text draft awaiting approval) is recorded as `pending` per Stops with its `pending_reason`; then move on. Save no new `[apply.answers]` entry.
 - Submit only when `autonomy` is `auto`, or `auto_after_approvals` and step 6's count already meets `approvals_before_auto` (with no `Approval: corrected` among the latest); record those per step 7 with `Approval: auto`. Otherwise do not open the form: save the application as `pending` with `pending_reason` `Scheduled run: review this posting, then tell me to apply.`
 - Respect `max_per_run`. CAPTCHAs and SMS codes always stop, in every mode.
 - When the prompt lists application ids, work on those only (When); otherwise discover with the find skill using the prompt's `posted_within_days`. End with step 8's report.
@@ -106,11 +106,11 @@ Once a form is done (recorded `applied`, already submitted, declined, or left `p
 
 ### 8. Report
 
-A table: `Company | Title | Location / mode | CV | Submitted | Recorded`. Then: skips (one line each with the reason), borderline roles, every application left `pending` with its `pending_reason`, and every answer newly saved to `[apply.answers]`.
+A table: `Company | Title | Location / mode | CV | Submitted | Recorded`. Then: skips (one line each with the reason), borderline roles, every application left `pending` with its `pending_reason`, every answer newly saved to `[apply.answers]`, and in an unattended run held by step 0's batch check, the missing fields' labels.
 
 ## Examples
 
-**"Apply to this posting https://example.com/jobs/4410."** Skip discovery. `find_application` with the `url` finds nothing, so record it `saved` per step 3 and act on `resolution.next`. `cv_files` matches the stock CV. Fill the form from the profile; the form asks how the user heard about the job and `heard_about_us` is blank, so ask once and save it. Under `confirm_each`, present the filled form and click Submit only after the user's OK, then record `applied` with `Approval: as filled` and the confirmation URL.
+**"Apply to this posting https://example.com/jobs/4410."** Skip discovery. `find_application` with the `url` finds nothing, so record it `saved` per step 3 and act on `resolution.next`. `cv_files` matches the stock CV. Fill the form from the profile; the form asks how the user heard about the job and `heard_about_us` is blank, so answer "Company website", where the posting was found. Under `confirm_each`, present the filled form and click Submit only after the user's OK, then record `applied` with `Approval: as filled` and the confirmation URL.
 
 **"Work through my shortlist" under `confirm_batch`.** Step 0 lists one `pending` application whose code the user has since entered; resume it first. Fill up to five forms in separate tabs, present them together, and submit only the ones the user approves by name. One posting requires US-person status and `us_person` is unanswered: hold it `saved` with `Not submitted:` and move on.
 

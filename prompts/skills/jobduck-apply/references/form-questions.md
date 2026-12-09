@@ -13,13 +13,22 @@ Read this in step 5 before filling the first form of a run, and whenever a quest
 - Relocation ("Are you open to relocating for this role?") is derived, never asked and never read from `relocation_locations`: the posting is remote, or inside the home metro of the profile's `location` → not applicable (pick the form's "not applicable" or "no relocation needed" option, else no); the posting is inside the targeted `locations` or `countries` and outside that home metro → yes. A posting outside the targets was never shortlisted.
 - Willing to work in an office: yes when `work_modes` includes `hybrid` or `onsite`, else no.
 
-## Asked on the first form that needs them
+## Asked before the run
 
-Setup does not ask these. Ask each once, on the form that needs it, and save it so later forms reuse it.
+`work_authorization`, `us_person` and `relocation` are required answers: SKILL.md step 0 asks them, with every other blank required apply field, in one message before the first form. A form that still meets one blank (the user skipped it) is a question nothing covers (below): ask once and save it with `update_profile`.
 
-- `work_authorization` (free text) is not asked at setup: when a form asks it in words and it is blank, ask the user once, then save it with `update_profile`; never before a form needs it.
-- `us_person` is not asked at setup: when a form asks it and it is unanswered, ask the user once, then save it with `update_profile`; never before a form needs it.
-- `[apply.answers] heard_about_us` is not asked at setup: when a form asks how the user heard about the job and it is blank, ask the user once, then save it with your file tools; never before a form needs it.
+## How did you hear about us
+
+- "How did you hear about us?" (or how the user found this job) is derived, never a stop, in every mode:
+  1. `[apply.answers] heard_about_us` when it is set.
+  2. Otherwise, where the posting was found: the job board's name when it came from a board, "Company website" when it came from the employer's own careers page, or "Job board" when it came from freehire search results (`search_jobs`).
+  3. On a dropdown, pick the closest option, else "Other" or "Online job board".
+  Never save a derived answer to `[apply.answers]`: it differs per posting.
+
+## Can you work in a country
+
+- "Can you work in <country>?" (or "Are you legally authorized to work in <country>?") is answered from `work_authorization`, which names the right to work country by country (e.g. `US: H-1B, needs sponsorship; Canada: citizen`); for the United States, from `us_work_authorized` too.
+- When `work_authorization` does not name that country, stop and ask the user per Stops, then add the answer to `work_authorization` with `update_profile`; never guess from another country's status.
 
 ## Self-identification
 

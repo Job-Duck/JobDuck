@@ -459,7 +459,7 @@ test('find and apply tell the user the missing fields they read instead of guess
   expect(find).toContain('A field absent from `profile` is unknown, never `false` or 0.')
   const apply = readWithReferences('apply')
   const gate = apply.slice(apply.indexOf('### 0. Gate'), apply.indexOf('### Stops'))
-  expect(gate).toContain('When `missing_fields` lists entries whose `skills` include `apply`, tell the user their labels')
+  expect(gate).toContain('When `missing_fields` lists entries whose `skills` include `apply`, ask them all in one message')
   expect(gate).toContain('never guess their answers')
   const fit = apply.slice(apply.indexOf('### 2. Fit filter'), apply.indexOf('### 3. Dedupe'))
   expect(fit).toContain('Hold, before opening any form')
@@ -471,13 +471,47 @@ test('find and apply tell the user the missing fields they read instead of guess
   expect(apply).toContain('never answer it as "no"')
 })
 
-test('apply asks work_authorization, us_person and heard_about_us on the form that needs them, never before', () => {
+test('apply asks every missing apply field in one message before the first form, and holds an unattended batch', () => {
+  const apply = read('apply')
+  const gate = apply.slice(apply.indexOf('### 0. Gate'), apply.indexOf('### Stops'))
+  expect(gate).toContain('**Batch check.** Before the first form of the run, call `get_profile`')
+  expect(gate).toContain('ask them all in one message, never one by one')
+  expect(gate).toContain('then go on')
+  expect(gate).toContain('In an unattended run, ask nothing: hold the batch (open no form) and name the missing fields')
+  expect(apply).toContain("Missing apply fields at step 0's batch check hold the whole batch")
   const fill = reference('apply', 'form-questions.md')
-  for (const key of ['`work_authorization` (free text)', '`us_person`', '`[apply.answers] heard_about_us`']) {
-    const line = fill.split('\n').find((text) => text.startsWith(`- ${key} is not asked at setup`))
-    expect(line).toBeDefined()
-    expect(line).toContain('never before a form needs it')
+  expect(fill).toContain('`work_authorization`, `us_person` and `relocation` are required answers: SKILL.md step 0 asks them')
+  expect(fill).not.toContain('is not asked at setup')
+})
+
+test('apply derives "How did you hear about us?" from where the posting was found and never stops on it', () => {
+  const fill = reference('apply', 'form-questions.md')
+  const heard = fill.slice(fill.indexOf('## How did you hear about us'), fill.indexOf('## Can you work in a country'))
+  expect(heard).toContain('is derived, never a stop, in every mode')
+  expect(heard).toContain('`[apply.answers] heard_about_us` when it is set')
+  for (const answer of ["the job board's name", '"Company website"', '"Job board" when it came from freehire search results']) {
+    expect(heard).toContain(answer)
   }
+  expect(heard).toContain('pick the closest option, else "Other" or "Online job board"')
+  expect(read('apply')).not.toContain('`heard_about_us` is blank, so ask once')
+})
+
+test('apply answers "Can you work in <country>?" from work_authorization and stops only when the country is not named', () => {
+  const fill = reference('apply', 'form-questions.md')
+  const country = fill.slice(fill.indexOf('## Can you work in a country'), fill.indexOf('## Self-identification'))
+  expect(country).toContain('is answered from `work_authorization`')
+  expect(country).toContain('for the United States, from `us_work_authorized` too')
+  expect(country).toContain('When `work_authorization` does not name that country, stop and ask the user per Stops')
+  expect(country).toContain('never guess')
+})
+
+test("apply attaches files with the host's file-upload tool, a hidden file input included, and stops only without one or after two failures", () => {
+  const flows = reference('apply', 'site-flows.md')
+  const upload = flows.split('\n').find((line) => line.startsWith('- **File uploads:**'))!
+  expect(upload).toContain("the host's file-upload tool")
+  expect(upload).toContain('`input[type=file]`')
+  expect(upload).toContain('including a hidden one')
+  expect(upload).toContain('only when the host has no file-upload tool, or after two failed tries')
 })
 
 test('apply derives relocation from the targets and office willingness from work_modes, and maps each Common Questions field', () => {
