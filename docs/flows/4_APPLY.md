@@ -72,9 +72,9 @@ flowchart TD
 
 ## 7. Applied means confirmed
 
-**The application becomes applied only when the site shows its confirmation. The note quotes it, with the CV used and the answers given.**
+**The application becomes applied only when the site shows its confirmation. It records the exact CV submitted (`cv_id`) and how it went in, each in its own field: `applied_via`, `approval`, `approved_at`, `confirmation_url` and `confirmation_ref`. The note is left for what the user should double-check.**
 
-- **Example.** "Applied on the employer's page. CV: senior-engineer.pdf. Confirmation: 'Thanks, we have your application.'"
+- **Example.** Applied through Greenhouse with the tailored Acme CV: `cv_id` names that CV, `applied_via` is `greenhouse`, `approval` is `confirm_each: as filled`, and `confirmation_url` is the thank-you page. The dashboard's application panel shows these rows and the CV itself, with the bullets it used.
 - **Edge case.** Submit returns an error or a blank page. The application stays saved, with what was seen, for the user to check.
 
 ## 8. The run ends with a table
