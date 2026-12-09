@@ -30,8 +30,8 @@ function EmptyState() {
 
 const listDetail = (cv: CvSummary) => {
   if (cv.kind === 'current') return 'Built from your profile now'
-  const date = day(cv.created_at)
-  return [cv.kind === 'uploaded' ? `Imported ${date}` : date, cv.file_path ? fileName(cv.file_path) : null].filter(Boolean).join(' · ')
+  if (cv.kind === 'uploaded') return `Imported ${day(cv.created_at)}`
+  return [day(cv.created_at), cv.file_path ? fileName(cv.file_path) : null].filter(Boolean).join(' · ')
 }
 
 function CvList({ cvs, selected, onSelect }: { cvs: CvSummary[]; selected: CvId | null; onSelect: (id: CvId) => void }) {

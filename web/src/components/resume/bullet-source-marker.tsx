@@ -15,7 +15,7 @@ export function BulletSourceMarker({ source }: { source: BulletSource }) {
         delay={HOVER_DELAY_MS}
         onFocus={() => setOpen(true)}
         aria-label={fact ? `Source: fact from ${source.project || 'no project'}` : 'Source: your profile'}
-        className="cv-source-marker absolute top-[0.55em] right-[calc(100%+1.1rem)] size-1.5 rounded-full bg-neutral-300 outline-offset-2 transition-colors hover:bg-blue-500 focus-visible:bg-blue-500 data-popup-open:bg-blue-500 print:hidden"
+        className="cv-source-marker absolute top-[0.55em] right-[calc(100%+1.6rem)] size-1.5 rounded-full bg-neutral-300 outline-offset-2 transition-colors hover:bg-blue-500 focus-visible:bg-blue-500 data-popup-open:bg-blue-500 print:hidden"
       />
       <PopoverContent side="left" align="start" className="w-60 text-xs">
         <PopoverHeader>
