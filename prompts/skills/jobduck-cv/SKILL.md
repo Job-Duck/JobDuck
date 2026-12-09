@@ -22,7 +22,8 @@ Generate a CV as markdown from the profile and the user's accepted profile facts
 
 ## Inputs
 
-- `get_profile` (from the local Job Duck database): the contact fields (`name`, `email`, `phone`, `location`) and `links`; `summary`, `experience` (each role's `title`, `company`, `location`, `start`, `end`, `bullets`), `projects`, `education`, `skills`, `writing_style` and `fixed_facts`. The profile is the only source for contact details, job titles, employers, locations, dates, education and the skill pool.
+- `get_profile` (from the local Job Duck database): the contact fields (`name`, `email`, `phone`, `location`) and `links`; `summary`, `experience` (each role's `title`, `company`, `location`, `start`, `end`, `bullets`), `projects`, `education`, `skills`, `writing_style` and `fixed_facts`. The profile is the only source for contact details, job titles, employers, locations, dates and education.
+- `list_profile_skills` with `status: "accepted"`: the skill pool, each with `name`, `category`, `level` and `revision_id`. The profile's own `skills` are in it as accepted already. Never use a `proposed` or `rejected` skill: the user has not vouched for it.
 - `list_profile_facts` with `status: "accepted"`: the evidence pool for experience and project bullets; each fact's `revision_id` names the exact text a saved CV cites. Never request or use `proposed` or `archived` facts: the user has not vouched for them.
 - `get_permissions` (`module: "cv"`), the CV Tailoring settings: `page_limit` (1 to 3, default 2); `section_order_mode`, `agent` (default) or `rules`; `section_order`, the default order of `summary`, `experience`, `education`, `skills` and `projects`; and `order_rules`, each with `title_keywords` and an `order` of the same five sections.
 - `get_onboarding_status`: `roles_without_facts`, the experience entries no accepted fact covers at all.
@@ -30,7 +31,7 @@ Generate a CV as markdown from the profile and the user's accepted profile facts
 
 ## Steps
 
-1. **Load** the profile, the `[cv]` settings and the accepted facts. If `experience` is empty, stop and offer `setup --module cv`.
+1. **Load** the profile, the `[cv]` settings, the accepted facts and the accepted skills. If `experience` is empty, stop and offer `setup --module cv`.
 2. **Pick the bullet source.**
    - With accepted facts: match each fact to a role (by `company`, and by `role` when the fact names one) and pick each role's best-fitting accepted facts for the target, building bullets as [references/facts-to-bullets.md](references/facts-to-bullets.md) says. A role with no accepted fact that fits keeps its title, employer, location and dates only, with no bullets: never fill it from the profile `bullets` or with a fact that does not fit. Tell the user which roles were left without bullets, and offer the augment skill limited to those of them listed in `roles_without_facts`.
    - With zero accepted facts: use each role's `bullets` from the profile, and tell the user that running the `augment` skill and accepting facts in the dashboard (Experience facts tab) yields stronger, more specific bullets.
@@ -49,7 +50,7 @@ Generate a CV as markdown from the profile and the user's accepted profile facts
    - experience: reverse chronological; for each role the title, employer, location, dates exactly as the profile writes them, then the three to five most relevant bullets;
    - projects;
    - education;
-   - skills: only the profile's `skills` that its `experience` or `projects` show in use.
+   - skills: the accepted skills that match the target, most relevant first: a skill the posting names (or the `target_titles` call for) before one it does not, then one the facts show in use. Keep each skill's `name` exactly and group them by `category`. Cut the least relevant first to fit the page limit; never add a skill that is not accepted. With no accepted skill, leave the section out and offer the augment skill's Skills part.
    - One fact, one bullet, with every number in its `metrics` copied exactly.
    - Never add a number, tool, scope or outcome that is not in an accepted fact or the profile.
    - Copy every `fixed_facts` entry verbatim.
@@ -62,7 +63,7 @@ Generate a CV as markdown from the profile and the user's accepted profile facts
    - [ ] No proposed or archived fact was used.
    - [ ] Job titles, employers, locations and dates are unchanged from the profile.
    - [ ] Every number is unchanged from its fact's `metrics` or the profile line: no rounding up, no new metrics, no two facts' numbers combined.
-   - [ ] No employer, title, degree or certification appears that the profile does not contain, and the skills list draws only on the profile.
+   - [ ] No employer, title, degree or certification appears that the profile does not contain, and every skill listed is an accepted skill from `list_profile_skills`, named exactly as it is there.
    - [ ] Every `fixed_facts` entry is verbatim.
    - [ ] Contact details match the profile's contact fields.
    - [ ] Summary and bullet order target the posting or `target_titles`; gaps are not papered over.
@@ -77,7 +78,7 @@ Generate a CV as markdown from the profile and the user's accepted profile facts
    - experience: `{ block: "experience" }`, then `{ fact_revision_id }` for every fact bullet of a role (its `revision_id` from step 1's `list_profile_facts`, in the order the bullets appear);
    - projects: `{ fact_revision_id }` for every project fact bullet (a fact with no company), in the order the bullets appear;
    - education: `{ block: "education" }`;
-   - skills: `{ block: "skills" }`.
+   - skills: `{ skill_revision_id }` for every skill listed (its `revision_id` from step 1's `list_profile_skills`), in the order the skills appear, in place of a skills block. `create_cv` refuses a skill that is not accepted.
 
    Leave out a section the CV does not have. Pass `kind: "tailored"` with the application's `posting_id` for a posting (`kind: "original"` for a general CV), a `label` such as `Acme Data Engineer`, and in agent mode end the label with the order's reason, e.g. `Acme Research Scientist (Education first: research role)`, and `file_path` the file saved in step 7 (or the PDF the user rendered from it). Record the returned `cv.id`: the apply skill passes it as `cv_id`, and the dashboard shows the CV with its bullets. `reused: true` means the same CV was already saved. When `create_cv` refuses because the cv module is off, say so: the application then binds to the newest original CV.
 
@@ -96,7 +97,7 @@ Generate a CV as markdown from the profile and the user's accepted profile facts
 ## Gotchas
 
 - A fact matches a role only on its `company` (and its `role` when set). A fact whose company the profile does not list is left out and reported, never placed under the nearest role.
-- The profile's `skills` list is the whole skill pool. A tool named in a fact helps choose bullets but is not added to the skills section.
+- The accepted skills are the whole skill pool. A tool named in a fact helps choose bullets and rank skills, but is not added to the skills section unless it is an accepted skill.
 - Cutting for the page limit removes bullets and older detail, never a role or its dates: a missing role reads as a hidden gap.
 - With zero accepted facts the CV is still written, from the profile `bullets`; the augment skill is an offer, not a precondition.
 - Few facts fitting a posting is a poor fit only when the user has enough accepted facts to choose from; with fewer than `MIN_FITTING_FACTS` in all, it is a facts gap, and the answer is the augment skill.
@@ -105,7 +106,7 @@ Generate a CV as markdown from the profile and the user's accepted profile facts
 ## Never
 
 - Invent, inflate or round a fact, metric, title, employer, date or skill.
-- Use a proposed or archived fact, or accept a fact on the user's behalf.
+- Use a proposed or archived fact or a proposed or rejected skill, or accept either on the user's behalf.
 - Merge two facts' numbers into one claim, or two roles into one.
 - Stretch dates, or drop a role to hide a gap.
 - Write a CV for a posting fewer than `MIN_FITTING_FACTS` accepted facts fit, unless the user has fewer than that in all.

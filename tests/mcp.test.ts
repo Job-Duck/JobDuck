@@ -119,6 +119,7 @@ test('get_profile reads the database profile and get_permissions the home file',
 test('get_permissions returns every [cv] key, rules included', async () => {
   expect((await data('get_permissions', { module: 'cv' })).settings).toEqual({
     page_limit: 2, section_order_mode: 'agent', section_order: ['summary', 'experience', 'education', 'skills', 'projects'], order_rules: [],
+    augment_experience: true, augment_skills: true,
   })
   const path = join(box.home, 'permissions.toml')
   const order = ['summary', 'education', 'experience', 'projects', 'skills']
