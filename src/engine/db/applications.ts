@@ -69,6 +69,7 @@ export interface Application {
   match_score: number | null
   salary_asked: number | null
   salary_asked_currency: string | null
+  poor_fit_reason: string | null
   cv_id: number
   applied_via: string | null
   approval: string | null
@@ -345,7 +346,7 @@ export const TEXT_FIELDS = [
   'currency', 'country_override', 'state_override', 'city_override',
 ] as const
 export type TextField = (typeof TEXT_FIELDS)[number]
-export const ASKED_FIELDS = ['match_score', 'salary_asked', 'salary_asked_currency'] as const
+export const ASKED_FIELDS = ['match_score', 'salary_asked', 'salary_asked_currency', 'poor_fit_reason'] as const
 export const SUBMISSION_FIELDS = ['applied_via', 'approval', 'approved_at', 'confirmation_url', 'confirmation_ref'] as const
 export type SubmissionField = (typeof SUBMISSION_FIELDS)[number]
 export const EDITABLE_FIELDS = [...TEXT_FIELDS, ...PAY_FIELDS, ...ASKED_FIELDS, ...SUBMISSION_FIELDS, 'cv_id'] as const
@@ -354,6 +355,7 @@ export interface AskedFields {
   match_score?: number | null
   salary_asked?: number | null
   salary_asked_currency?: string | null
+  poor_fit_reason?: string | null
 }
 export type SubmissionFields = Partial<Record<SubmissionField, string | null>>
 export type ApplicationFields = Partial<Record<TextField, string | null> & Record<PayField, number | null>> & AskedFields
@@ -370,13 +372,16 @@ export const MatchScoreSchema = z.number().int('must be a whole number')
 export const CurrencyCodeSchema = z.string()
   .regex(new RegExp(`^[A-Z]{${CURRENCY_CODE_LENGTH}}$`), `must be a ${CURRENCY_CODE_LENGTH}-letter uppercase currency code`)
 
+export const SUBMISSION_TEXT_MAX = 500
+export const POOR_FIT_REASON_MAX = 500
+
 const askedShape = {
   match_score: MatchScoreSchema.nullable().optional(),
   salary_asked: pay,
   salary_asked_currency: CurrencyCodeSchema.nullable().optional(),
+  poor_fit_reason: z.string().trim().min(1, 'must not be empty; pass null to clear it').max(POOR_FIT_REASON_MAX)
+    .nullable().optional(),
 }
-
-export const SUBMISSION_TEXT_MAX = 500
 export const CONFIRMATION_URL_ERROR = 'must be an absolute http(s) URL'
 
 const submissionText = z.string().trim().min(1, 'must not be empty').max(SUBMISSION_TEXT_MAX)
@@ -491,13 +496,13 @@ export interface ApplicationWithPosting extends Application {
 
 export type ApplicationSummary = Pick<ApplicationWithPosting,
   'id' | 'status' | 'pending_reason' | 'title' | 'company' | 'location' | 'url' | 'applied_at' | 'closed_at' | 'updated_at' | 'note'
-  | 'match_score' | 'salary_asked' | 'salary_asked_currency' | 'cv_id'>
+  | 'match_score' | 'salary_asked' | 'salary_asked_currency' | 'poor_fit_reason' | 'cv_id'>
 
 export const summarizeApplication = (row: ApplicationWithPosting): ApplicationSummary => ({
   id: row.id, status: row.status, pending_reason: row.pending_reason, title: row.title, company: row.company, location: row.location, url: row.url,
   applied_at: row.applied_at, closed_at: row.closed_at, updated_at: row.updated_at, note: row.note,
   match_score: row.match_score, salary_asked: row.salary_asked, salary_asked_currency: row.salary_asked_currency,
-  cv_id: row.cv_id,
+  poor_fit_reason: row.poor_fit_reason, cv_id: row.cv_id,
 })
 
 export interface ListApplicationsWithPostingsFilter extends ListApplicationsFilter {

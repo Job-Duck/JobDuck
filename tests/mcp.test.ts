@@ -414,7 +414,7 @@ test('list_applications joins postings and filters', async () => {
   expect(acme).toEqual({
     id: a.id, status: 'applied', pending_reason: null, title: 'Staff Engineer', company: 'Acme Corp', location: null,
     url: application.url, applied_at: a.applied_at, closed_at: null, updated_at: a.updated_at, note: null,
-    match_score: null, salary_asked: null, salary_asked_currency: null, cv_id: a.cv_id,
+    match_score: null, salary_asked: null, salary_asked_currency: null, poor_fit_reason: null, cv_id: a.cv_id,
   })
   const pending = await data('list_applications', { status: 'pending' })
   expect(pending.applications.map((row: Json) => row.id)).toEqual([b.id])
@@ -628,6 +628,25 @@ test('a match_score outside 0 to 100, a negative salary asked or a bad currency 
   expect(badCurrency.isError).toBe(true)
   expect(badCurrency.content[0]?.text).toContain('salary_asked_currency: must be a 3-letter uppercase currency code')
   expect((await data('get_application', { id: created.id })).application).toMatchObject({ match_score: 40, salary_asked_currency: null })
+})
+
+test('poor_fit_reason is stored by record_application, set and cleared by update_application and returned by every read', async () => {
+  enableTrack()
+  const poorFit = { match_score: 20, poor_fit_reason: 'Asks for clinical trial design; no accepted fact covers it.' }
+  const { application: created } = await data('record_application', { ...application, ...poorFit })
+  expect(created).toMatchObject(poorFit)
+  inspect((db) => {
+    expect(db.prepare('SELECT match_score, poor_fit_reason FROM applications WHERE id = ?').get(created.id)).toEqual(poorFit)
+  })
+  expect((await data('list_applications')).applications[0]).toMatchObject(poorFit)
+  expect((await data('find_application', { url: application.url })).application).toMatchObject(poorFit)
+  expect((await data('get_application', { id: created.id })).application).toMatchObject(poorFit)
+
+  const blank = await call('update_application', { id: created.id, poor_fit_reason: '  ' })
+  expect(blank.isError).toBe(true)
+  expect(blank.content[0]?.text).toContain('poor_fit_reason: must not be empty')
+  const { application: cleared } = await data('update_application', { id: created.id, poor_fit_reason: null })
+  expect(cleared).toMatchObject({ match_score: 20, poor_fit_reason: null })
 })
 
 test('get_application returns the posting description, list_applications does not', async () => {
