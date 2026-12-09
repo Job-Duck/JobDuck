@@ -8,13 +8,14 @@ import { type Db, nowIso, one, openDb } from '../src/engine/db/client'
 import { dbPath } from '../src/engine/common/paths'
 import { loadMigrations, migrate } from '../src/engine/db/migrate'
 import { createApplication, getApplication } from '../src/engine/db/applications'
-import { CURRENT_PROFILE_LABEL, createCv, defaultCvId, getCvDetail, listCvParts, listCvs } from '../src/engine/db/cvs'
+import { CURRENT_PROFILE_LABEL, CvNotFound, createCv, defaultCvId, getCvDetail, listCvParts, listCvs, saveCvEdit } from '../src/engine/db/cvs'
+import { CvDocumentError } from '../src/engine/cv/document'
 import { listBlockVersions } from '../src/engine/db/profile-block-versions'
 import { putSetting, writeProfileFields } from '../src/engine/db/profile-store'
 import { type FactInput, listFacts, saveFacts, updateFact } from '../src/engine/db/profile-facts'
 import { upsertPosting } from '../src/engine/db/postings'
 import { buildResume, type ResolvedPart, type ResumeJSON, roleIndexOfFact } from '../src/engine/cv/resume'
-import { CURRENT_CV_ID, currentCvView } from '../src/engine/cv/view'
+import { CURRENT_CV_ID, currentCvView, cvView } from '../src/engine/cv/view'
 import { createServer, type JobduckServer } from '../src/mcp/server'
 import { AUGMENT_SKILLS_DISABLED, CV_DISABLED } from '../src/mcp/tools'
 
@@ -38,6 +39,19 @@ const fact = (index: number, overrides: Partial<FactInput> = {}): FactInput => (
 })
 
 const experienceOf = (resume: ResumeJSON) => resume.sections.find((section) => section.type === 'experience')!
+
+/** The resume with its first role's first bullet reworded and a bullet added, a new name, and education first. */
+function editOf(resume: ResumeJSON): ResumeJSON {
+  const edited = structuredClone(resume)
+  const role = experienceOf(edited).entries![0]!
+  const [source] = role.bullet_sources!
+  role.bullets = [`${role.bullets[0]} Reworded.`, 'A bullet I added.']
+  role.bullet_sources = [{ ...source!, edited: true } as NonNullable<typeof source>, { kind: 'user' }]
+  edited.header.name = '<your edited name>'
+  edited.sections = [...edited.sections.filter((section) => section.type === 'education'),
+    ...edited.sections.filter((section) => section.type !== 'education')]
+  return edited
+}
 
 const versionsOf = (db: Db, block: string) => listBlockVersions(db).filter((version) => version.block === block)
 
@@ -70,7 +84,7 @@ describe('migration 014', () => {
 
   test('binds existing applications to the backfilled CV, which has parts after the first open', () => {
     const db = version13Store()
-    expect(migrate(db)).toEqual([14, 15, 16, 17, 18])
+    expect(migrate(db)).toEqual([14, 15, 16, 17, 18, 22])
     const application = getApplication(db, 1)!
     expect(application).toMatchObject({ cv_id: 1, applied_via: null, approval: null, approved_at: null, confirmation_url: null,
       confirmation_ref: null })
@@ -256,6 +270,96 @@ describe('the store enforces the CV rules', () => {
     const empty = migratedDb(join(box.root, 'empty-home'))
     expect(currentCvView(empty).cv.part_count).toBe(0)
     empty.close()
+  })
+})
+
+describe('an edited CV', () => {
+  let db: Db
+  beforeEach(() => {
+    db = migratedDb(box.home)
+    writeProfileFields(db, { fields: PROFILE })
+  })
+  afterEach(() => db.close())
+
+  const posting = () => upsertPosting(db, { source: 'manual', url: 'https://example.com/jobs/7', title: 'T', company: 'Acme' })
+
+  /** The resume with its Acme role's bullets reversed, the first reworded, one bullet added, a new name, and education first. */
+  function reorderedEditOf(resume: ResumeJSON): ResumeJSON {
+    const edited = structuredClone(resume)
+    const acme = experienceOf(edited).entries![0]!
+    acme.bullets = ['Reworded thing 4.', acme.bullets[0]!, 'A bullet I added.']
+    const [first, second] = acme.bullet_sources!
+    acme.bullet_sources = [{ ...second!, edited: true } as NonNullable<typeof second>, first!, { kind: 'user' }]
+    edited.header.name = '<your edited name>'
+    edited.sections = [...edited.sections.filter((section) => section.type === 'education'),
+      ...edited.sections.filter((section) => section.type !== 'education')]
+    return edited
+  }
+
+  test('saving an edit of the Current profile seals it first, then saves a child CV with the edited document', () => {
+    const accepted = saveFacts(db, [fact(2), fact(4)], { status: 'accepted' }).facts
+    const { id: postingId } = posting()
+    const bound = createApplication(db, { postingId, status: 'applied' })
+    const parentParts = listCvParts(db, bound.cv_id)
+    const parentResume = getCvDetail(db, bound.cv_id)!.resume
+    const document = reorderedEditOf(currentCvView(db).resume)
+
+    const cv = saveCvEdit(db, 'current', { document, author: 'user' })
+    expect(cv).toMatchObject({ kind: 'original', parent_id: bound.cv_id, label: CURRENT_PROFILE_LABEL, edited_by: 'user' })
+    expect(getCvDetail(db, cv.id)!.resume).toEqual(document)
+    expect(cvView(db, box.workspace, cv.id)!.resume).toEqual(document)
+    const row = one<{ document: string; author: string }>(db.prepare('SELECT document, author FROM cv_documents WHERE cv_id = ?'), cv.id)!
+    expect(JSON.parse(row.document)).toEqual(document)
+    expect(row.author).toBe('user')
+
+    const factOrder = listCvParts(db, cv.id).map((part) => part.fact_revision_id).filter((id) => id !== null)
+    expect(factOrder).toEqual([accepted[1]!.revision_id, accepted[0]!.revision_id])
+    expect(listCvParts(db, cv.id).map((part) => part.block))
+      .toEqual(['contact', 'summary', 'education', 'experience', 'experience', 'experience', 'skills'])
+
+    expect(listCvParts(db, bound.cv_id)).toEqual(parentParts)
+    expect(getCvDetail(db, bound.cv_id)!.resume).toEqual(parentResume)
+    expect(getApplication(db, bound.id)!.cv_id).toBe(bound.cv_id)
+    expect(listCvs(db).find((summary) => summary.id === cv.id)).toMatchObject({ edited_by: 'user', parent_id: bound.cv_id })
+    expect(listCvs(db).find((summary) => summary.id === bound.cv_id)).toMatchObject({ edited_by: null })
+  })
+
+  test('an edit of a tailored CV stays tailored for its posting, and a later createCv with the same parts never reuses it', () => {
+    const { id: postingId } = posting()
+    const parts = [{ block: 'contact' as const }, { block: 'skills' as const }]
+    const { cv: tailored } = createCv(db, { kind: 'tailored', postingId, label: 'Acme', parts })
+    const document = structuredClone(getCvDetail(db, tailored.id)!.resume)
+    document.sections[0]!.groups![0]!.items = 'SQL, Python, Go'
+    const edited = saveCvEdit(db, tailored.id, { document, author: 'agent' })
+    expect(edited).toMatchObject({ kind: 'tailored', posting_id: postingId, parent_id: tailored.id, label: 'Acme', edited_by: 'agent' })
+    expect(listCvParts(db, edited.id).map((part) => part.block)).toEqual(['contact', 'skills'])
+    const again = createCv(db, { kind: 'tailored', postingId, label: 'Acme', parts })
+    expect(again).toMatchObject({ reused: true, cv: { id: tailored.id } })
+    expect(getCvDetail(db, edited.id)!.resume.sections[0]!.groups![0]!.items).toBe('SQL, Python, Go')
+  })
+
+  test('a document is append-only, and saveCvEdit refuses an unknown CV or an invalid document', () => {
+    const { cv: parent } = createCv(db, { kind: 'original', parts: [{ block: 'contact' }] })
+    const document = getCvDetail(db, parent.id)!.resume
+    const edited = saveCvEdit(db, parent.id, { document, author: 'user' })
+    expect(() => db.prepare("UPDATE cv_documents SET author = 'agent' WHERE cv_id = ?").run(edited.id)).toThrow(/never changes/)
+    expect(() => db.prepare('DELETE FROM cv_documents WHERE cv_id = ?').run(edited.id)).toThrow(/never changes/)
+    expect(() => saveCvEdit(db, 999, { document, author: 'user' })).toThrow(CvNotFound)
+    const invalid = (change: (doc: Record<string, unknown>) => void) => {
+      const doc = structuredClone(document) as unknown as Record<string, unknown>
+      change(doc)
+      return () => saveCvEdit(db, parent.id, { document: doc, author: 'user' })
+    }
+    expect(invalid((doc) => { (doc.header as Record<string, unknown>).name = 42 })).toThrow(CvDocumentError)
+    expect(invalid((doc) => { (doc.header as Record<string, unknown>).name = 'x'.repeat(301) })).toThrow(/document.header.name/)
+    expect(invalid((doc) => { doc.sections = [{ type: 'hobbies', category: 'Hobbies' }] })).toThrow(CvDocumentError)
+    expect(invalid((doc) => { doc.extra = 'x' })).toThrow(CvDocumentError)
+    expect(invalid((doc) => {
+      doc.sections = [{ type: 'experience', category: 'Experience', entries: [{
+        title: 'T', organization: 'O', dates: '', bullets: ['a', 'b'], bullet_sources: [{ kind: 'user' }],
+      }] }]
+    })).toThrow(/bullet_sources/)
+    expect(listCvs(db).map((cv) => cv.id)).toEqual([edited.id, parent.id])
   })
 })
 
@@ -511,6 +615,26 @@ describe('MCP tools', () => {
     expect((await call('update_application', { id: fallback.id, confirmation_url: 'not a url' })).isError).toBe(true)
     expect((await call('update_application', { id: fallback.id, approved_at: 'yesterday' })).isError).toBe(true)
     expect((await call('record_application', { ...posting, url: 'https://jobs.lever.co/acme/x', cv_id: 999 })).isError).toBe(true)
+  })
+
+  test('get_cv, list_cvs and get_application read an edited CV as its edited document, each bullet with its source', async () => {
+    withDb((db) => writeProfileFields(db, { fields: PROFILE }))
+    const fallback = (await data('record_application', posting)).application as Record<string, Json>
+    const parent = await data('get_cv', { id: fallback.cv_id })
+    const document = editOf(parent.resume as unknown as ResumeJSON)
+    const edited = withDb((db) => saveCvEdit(db, fallback.cv_id as number, { document, author: 'user' }))
+    await data('update_application', { id: fallback.id, cv_id: edited.id })
+
+    const read = await data('get_cv', { id: edited.id })
+    expect(read.resume).toEqual(document as unknown as Json)
+    expect(read.cv).toMatchObject({ id: edited.id, parent_id: fallback.cv_id, edited_by: 'user' })
+    const bullets = experienceOf(read.resume as unknown as ResumeJSON).entries![0]!
+    expect(bullets.bullet_sources).toEqual([{ kind: 'profile', edited: true }, { kind: 'user' }])
+    expect((await data('get_cv', { id: fallback.cv_id })).resume).toEqual(parent.resume)
+    expect((await data('list_cvs')).cvs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: edited.id, edited_by: 'user' }), expect.objectContaining({ id: fallback.cv_id, edited_by: null }),
+    ]))
+    expect((await data('get_application', { id: fallback.id })).cv).toMatchObject({ id: edited.id, edited_by: 'user' })
   })
 
   test('list_profile_facts gives each fact its current revision id', async () => {

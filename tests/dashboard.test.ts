@@ -264,6 +264,47 @@ test('GET /api/cvs lists the live Current profile first and GET /api/cvs/current
   expect((await get('/api/cvs/currentx')).res.status).toBe(404)
 })
 
+test('POST /api/cvs/:id/edits saves an edit as a new CV with the parent unchanged; uploaded CVs and bad documents are refused', async () => {
+  writeProfileFields(db, { fields: {
+    name: '<your name>', email: 'you@example.com',
+    experience: [{ title: 'Data Engineer', company: 'Acme', location: '', start: '2021', end: 'present', bullets: ['Profile bullet.'] }],
+  } })
+  const current = await get('/api/cvs/current')
+  const document = structuredClone(current.body.resume) as { header: Json; sections: { entries?: { bullets: string[]; bullet_sources?: Json[] }[] }[] }
+  const entry = document.sections[0]!.entries![0]!
+  entry.bullets = ['Added first.', 'Profile bullet, reworded.']
+  entry.bullet_sources = [{ kind: 'user' }, { kind: 'profile', edited: true }]
+  document.header.name = '<your edited name>'
+
+  const path = '/api/cvs/current/edits'
+  expect((await fetch(`${dash.url}${path}`, { method: 'POST', body: JSON.stringify({ document }) })).status).toBe(403)
+  expect((await mutate('POST', path, { document }, { Origin: 'http://evil.example' })).res.status).toBe(403)
+
+  const saved = await mutate('POST', path, { document })
+  expect(saved.res.status).toBe(200)
+  const id = saved.body.id as number
+  expect(saved.body.cv).toMatchObject({ id, kind: 'original', edited_by: 'user' })
+  const parentId = (saved.body.cv as { parent_id: number }).parent_id
+  expect(parentId).toEqual(expect.any(Number))
+  expect((await get(`/api/cvs/${id}`)).body.resume).toEqual(document)
+  expect((await get(`/api/cvs/${parentId}`)).body.resume).toEqual(current.body.resume)
+  const listed = (await get('/api/cvs')).body.cvs as Json[]
+  expect(listed.find((row) => row.id === id)).toMatchObject({ edited_by: 'user', parent_id: parentId })
+
+  const again = await mutate('POST', `/api/cvs/${id}/edits`, { document: { ...document, header: { ...document.header, title: 'Lead' } } })
+  expect(again.body.cv).toMatchObject({ parent_id: id, edited_by: 'user' })
+
+  const uploaded = await mutate('POST', `/api/cvs/uploaded/${'a'.repeat(64)}/edits`, { document })
+  expect(uploaded.res.status).toBe(400)
+  expect(uploaded.body.error).toContain('cannot be edited')
+  expect((await mutate('POST', '/api/cvs/9999/edits', { document })).res.status).toBe(404)
+  expect((await mutate('POST', '/api/cvs/abc/edits', { document })).res.status).toBe(404)
+  const bad = await mutate('POST', path, { document: { ...document, header: { ...document.header, name: ['x'] } } })
+  expect(bad.res.status).toBe(400)
+  expect(bad.body.error).toContain('document.header.name')
+  expect((await mutate('POST', path, {})).res.status).toBe(400)
+})
+
 test('uploaded resumes still in inbox/ are listed as uploaded and served inline by SHA-256; anything else is a 404', async () => {
   const inbox = join(box.workspace, 'inbox')
   mkdirSync(inbox)

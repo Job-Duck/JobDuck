@@ -33,7 +33,11 @@ export interface Entry {
   bullet_sources?: BulletSource[]
 }
 
-export type BulletSource = { kind: 'fact'; fact_id: number; revision: number; project: string } | { kind: 'profile' }
+/** A bullet built from a fact or the profile, `edited` once the user changed its text; `user` for a bullet the user added. */
+export type BulletSource =
+  | { kind: 'fact'; fact_id: number; revision: number; project: string; edited?: true }
+  | { kind: 'profile'; edited?: true }
+  | { kind: 'user' }
 
 export interface SkillGroup {
   label: string

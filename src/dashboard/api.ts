@@ -8,7 +8,9 @@ import {
 import { DuplicateApplicationError, MANUAL_STATUSES, createManualApplication } from '../engine/applications/manual'
 import { listApplicationDocuments } from '../engine/db/application-documents'
 import { BYTES_PER_MIB } from '../engine/common/bytes'
-import { UPLOADED_CV_PREFIX, currentCvView, cvList, cvView, listUploadedResumes } from '../engine/cv/view'
+import { CURRENT_CV_ID, UPLOADED_CV_PREFIX, currentCvView, cvList, cvSummary, cvView, listUploadedResumes } from '../engine/cv/view'
+import { CvDocumentError } from '../engine/cv/document'
+import { CvNotFound, saveCvEdit } from '../engine/db/cvs'
 import { RevisionConflict } from '../engine/common/files'
 import { readStoredPermissions, writePermissions } from '../engine/permissions/permissions'
 import { missingFields } from '../engine/profile/profile-fields'
@@ -596,6 +598,28 @@ function uploadedCvFile(ctx: ApiContext, req: ApiRequest): InlineFile {
   return new InlineFile(resume.absolute_path, resume.type, headerSafeName(resume.name))
 }
 
+const CV_EDITS_PATH = /^\/api\/cvs\/(.+)\/edits$/
+const cvEditSchema = z.object({ document: z.unknown() }).strict()
+
+/** Saves the dashboard's edit of a CV as a new CV, its parent the CV edited; an uploaded resume is a file and cannot be edited. */
+function saveCvEditFromDashboard(ctx: ApiContext, req: ApiRequest) {
+  const target = CV_EDITS_PATH.exec(req.path)?.[1] ?? ''
+  if (target.startsWith(UPLOADED_CV_PREFIX)) {
+    throw new ApiError(HTTP_BAD_REQUEST, 'an uploaded CV is the original file and cannot be edited; edit a saved CV or the Current Profile')
+  }
+  const parentId = target === CURRENT_CV_ID ? CURRENT_CV_ID : /^\d+$/.test(target) ? Number(target) : null
+  if (parentId === null) throw new ApiError(HTTP_NOT_FOUND, `CV ${target} not found`)
+  const { document } = parse(cvEditSchema, req.body ?? {})
+  try {
+    const cv = saveCvEdit(ctx.db, parentId, { document, author: 'user' })
+    return { id: cv.id, cv: cvSummary(cv) }
+  } catch (error) {
+    if (error instanceof CvNotFound) throw new ApiError(HTTP_NOT_FOUND, error.message)
+    if (error instanceof CvDocumentError) throw new ApiError(HTTP_BAD_REQUEST, error.message)
+    throw error
+  }
+}
+
 type Handler = (ctx: ApiContext, req: ApiRequest, id: number) => unknown
 
 const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
@@ -674,6 +698,7 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   { method: 'GET', pattern: /^\/api\/cvs\/current$/, handler: ({ db }) => currentCvView(db) },
   { method: 'GET', pattern: UPLOADED_CV_PATH, handler: (ctx, req) => uploadedCvFile(ctx, req) },
   { method: 'GET', pattern: /^\/api\/cvs\/(\d+)$/, handler: (ctx, _req, id) => requireCvView(ctx, id) },
+  { method: 'POST', pattern: CV_EDITS_PATH, handler: (ctx, req) => saveCvEditFromDashboard(ctx, req) },
   {
     method: 'GET', pattern: /^\/api\/profile-facts$/,
     handler: ({ db }, req) => ({ facts: listFacts(db, parse(factsQuerySchema, queryObject(req.query))) }),

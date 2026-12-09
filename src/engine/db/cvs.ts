@@ -1,3 +1,4 @@
+import { type CvDocument, parseCvDocument } from '../cv/document'
 import { buildResume, type FactText, type ResolvedPart, type ResumeJSON } from '../cv/resume'
 import { PROFILE_BLOCKS, type ProfileBlock } from '../profile/profile-blocks'
 import { type Db, nowIso, one, transaction } from './client'
@@ -11,6 +12,9 @@ export type CvKind = (typeof CV_KINDS)[number]
 
 export const CURRENT_PROFILE_LABEL = 'Current profile'
 
+export const CV_AUTHORS = ['user', 'agent'] as const
+export type CvAuthor = (typeof CV_AUTHORS)[number]
+
 /** The placeholder migration 015 gives an application an older binary saved without a CV, until a real one is bound. */
 export const UNRECORDED_CV_ID = 0
 
@@ -23,6 +27,8 @@ export interface Cv {
   file_path: string | null
   file_sha256: string | null
   created_at: string
+  /** Who wrote the CV's edited document; null when the CV is exactly what its parts build. */
+  edited_by: CvAuthor | null
 }
 
 export interface CvSummary extends Cv {
@@ -64,7 +70,13 @@ export interface CreatedCv {
 export interface CvDetail {
   cv: Cv
   parts: CvPartView[]
+  /** The CV's text: its edited document when it has one, else what its parts build. */
   resume: ResumeJSON
+}
+
+export interface CvEditInput {
+  document: unknown
+  author: CvAuthor
 }
 
 interface FactRevisionRow extends FactText {
@@ -76,13 +88,20 @@ interface FactRevisionRow extends FactText {
 const BULLET_BLOCK = 'experience' satisfies ProfileBlock
 const SKILL_BLOCK = 'skills' satisfies ProfileBlock
 
+const CV_COLUMNS = 'c.*, (SELECT d.author FROM cv_documents d WHERE d.cv_id = c.id) AS edited_by'
+
 export function getCv(db: Db, id: number): Cv | undefined {
-  return one<Cv>(db.prepare('SELECT * FROM cvs WHERE id = ?'), id)
+  return one<Cv>(db.prepare(`SELECT ${CV_COLUMNS} FROM cvs c WHERE c.id = ?`), id)
 }
 
 export function listCvs(db: Db): CvSummary[] {
-  return db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM cv_parts p WHERE p.cv_id = c.id) AS part_count
+  return db.prepare(`SELECT ${CV_COLUMNS}, (SELECT COUNT(*) FROM cv_parts p WHERE p.cv_id = c.id) AS part_count
       FROM cvs c WHERE c.id <> ? ORDER BY c.id DESC`).all(UNRECORDED_CV_ID) as CvSummary[]
+}
+
+function getCvDocument(db: Db, cvId: number): CvDocument | undefined {
+  const row = one<{ document: string }>(db.prepare('SELECT document FROM cv_documents WHERE cv_id = ?'), cvId)
+  return row ? JSON.parse(row.document) as CvDocument : undefined
 }
 
 export function listCvParts(db: Db, cvId: number): CvPart[] {
@@ -118,7 +137,7 @@ export function getCvDetail(db: Db, id: number): CvDetail | undefined {
   const cv = getCv(db, id)
   if (!cv) return undefined
   const parts = listCvParts(db, id).map((part) => resolvePart(db, part))
-  return { cv, parts, resume: buildResume(parts) }
+  return { cv, parts, resume: getCvDocument(db, id) ?? buildResume(parts) }
 }
 
 function toStoredPart(db: Db, ref: CvPartRef, index: number): Omit<CvPart, 'position'> {
@@ -155,8 +174,9 @@ function partKey(part: Omit<CvPart, 'position'>): string {
 
 function findSameCv(db: Db, parts: Omit<CvPart, 'position'>[], fileSha256: string | null): Cv | undefined {
   const wanted = parts.map(partKey).join(',')
-  const candidates = db.prepare(`SELECT c.* FROM cvs c JOIN cv_seals s ON s.cv_id = c.id
+  const candidates = db.prepare(`SELECT c.*, NULL AS edited_by FROM cvs c JOIN cv_seals s ON s.cv_id = c.id
       WHERE c.id <> ? AND c.file_sha256 IS ? AND (SELECT COUNT(*) FROM cv_parts p WHERE p.cv_id = c.id) = ?
+        AND NOT EXISTS (SELECT 1 FROM cv_documents d WHERE d.cv_id = c.id)
       ORDER BY c.id`).all(UNRECORDED_CV_ID, fileSha256, parts.length) as Cv[]
   return candidates.find((cv) => listCvParts(db, cv.id).map(partKey).join(',') === wanted)
 }
@@ -183,15 +203,87 @@ export function createCv(db: Db, input: CreateCvInput): CreatedCv {
     const parts = input.parts.map((ref, index) => toStoredPart(db, ref, index))
     const same = findSameCv(db, parts, input.file?.sha256 ?? null)
     if (same) return { cv: same, reused: true }
-    const cv = one<Cv>(db.prepare(`INSERT INTO cvs (kind, posting_id, parent_id, label, file_path, file_sha256, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        RETURNING *`), input.kind, input.postingId ?? null, input.parentId ?? null, input.label ?? null,
-    input.file?.path ?? null, input.file?.sha256 ?? null, nowIso())
-    if (!cv) throw new Error('saving the CV returned no row')
+    const cv = insertCv(db, input)
     writeParts(db, cv.id, parts)
     return { cv, reused: false }
   })
 }
+
+function insertCv(db: Db, input: Omit<CreateCvInput, 'parts'>): Cv {
+  const row = one<Omit<Cv, 'edited_by'>>(db.prepare(`INSERT INTO cvs (kind, posting_id, parent_id, label, file_path, file_sha256, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      RETURNING *`), input.kind, input.postingId ?? null, input.parentId ?? null, input.label ?? null,
+  input.file?.path ?? null, input.file?.sha256 ?? null, nowIso())
+  if (!row) throw new Error('saving the CV returned no row')
+  return { ...row, edited_by: null }
+}
+
+const factKey = (factId: number, revision: number) => `${factId}#${revision}`
+const ENTRY_SECTIONS_WITH_ROLES = new Set(['experience', 'volunteer', 'teaching'])
+const SKILL_SECTIONS = new Set(['skills', 'technical_skills', 'soft_skills'])
+
+/**
+ * The parent's parts an edited document still uses, in the document's order: contact and summary for the header, then
+ * per section the block it came from and the facts and skills behind it, each part once.
+ */
+function partsUsedBy(parts: CvPartView[], document: CvDocument): Omit<CvPart, 'position'>[] {
+  const stored = (part: CvPartView): Omit<CvPart, 'position'> => ({
+    block: part.block, block_version: part.block_version, fact_revision_id: part.fact_revision_id,
+    skill_revision_id: part.skill_revision_id,
+  })
+  const blockPart = (block: ProfileBlock) => parts.filter((part) => part.block_version !== null && part.block === block)
+  const factParts = new Map(parts.flatMap((part) => ('fact' in part ? [[factKey(part.fact.fact_id, part.fact.revision), part]] : [])))
+  const skillParts = parts.filter((part) => part.skill_revision_id !== null)
+  const used: CvPartView[] = [...blockPart('contact'), ...blockPart('summary')]
+  for (const section of document.sections) {
+    const entries = section.entries ?? []
+    const sources = entries.flatMap((entry) => entry.bullet_sources ?? [])
+    if (ENTRY_SECTIONS_WITH_ROLES.has(section.type) || sources.some((source) => source.kind === 'profile')) {
+      used.push(...blockPart('experience'))
+    }
+    for (const source of sources) {
+      const part = source.kind === 'fact' ? factParts.get(factKey(source.fact_id, source.revision)) : undefined
+      if (part) used.push(part)
+    }
+    if (section.type === 'education') used.push(...blockPart('education'))
+    if (SKILL_SECTIONS.has(section.type)) used.push(...blockPart('skills'), ...skillParts)
+  }
+  return [...new Set(used)].map(stored)
+}
+
+export class CvNotFound extends Error {
+  constructor(readonly id: number | string) {
+    super(`CV ${id} not found`)
+    this.name = 'CvNotFound'
+  }
+}
+
+/**
+ * Saves an edit of a CV as a new sealed CV: its parent is the CV edited (the live Current profile is sealed first through
+ * createCv), its parts are the parent's parts the document still uses, and its append-only document holds the edited
+ * text. The parent and every application bound to it stay as they were.
+ */
+export function saveCvEdit(db: Db, parentId: number | 'current', input: CvEditInput): Cv {
+  if (!(CV_AUTHORS as readonly string[]).includes(input.author)) {
+    throw new Error(`author must be one of ${CV_AUTHORS.join(', ')}, got ${JSON.stringify(input.author)}`)
+  }
+  const document = parseCvDocument(input.document)
+  return transaction(db, () => {
+    const parent = getCvDetail(db, parentId === 'current' ? defaultCvId(db) : parentId)
+    if (!parent) throw new CvNotFound(parentId)
+    const cv = insertCv(db, {
+      kind: parent.cv.kind === 'original' ? 'original' : 'tailored',
+      postingId: parent.cv.posting_id,
+      parentId: parent.cv.id,
+      label: parent.cv.label,
+    })
+    writeParts(db, cv.id, partsUsedBy(parent.parts, document))
+    db.prepare('INSERT INTO cv_documents (cv_id, document, author, created_at) VALUES (?, ?, ?, ?)')
+      .run(cv.id, JSON.stringify(document), input.author, nowIso())
+    return { ...cv, edited_by: input.author }
+  })
+}
+
 
 const sameCompany = (a: string | null, b: string) => a !== null && a.trim().toLowerCase() === b.trim().toLowerCase()
 

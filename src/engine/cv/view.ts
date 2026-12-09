@@ -8,7 +8,7 @@ export const UPLOADED_CV_PREFIX = 'uploaded/'
 
 export const cvSummary = (cv: Cv | CvSummary) => ({
   id: cv.id, kind: cv.kind, label: cv.label, posting_id: cv.posting_id, parent_id: cv.parent_id, file_path: cv.file_path,
-  created_at: cv.created_at, ...('part_count' in cv ? { part_count: cv.part_count } : {}),
+  created_at: cv.created_at, edited_by: cv.edited_by, ...('part_count' in cv ? { part_count: cv.part_count } : {}),
 })
 
 /** The saved CVs, as list_cvs returns them. */
@@ -16,12 +16,12 @@ export const listCvSummaries = (db: Db) => listCvs(db).map(cvSummary)
 
 const currentSummary = (partCount: number) => ({
   id: CURRENT_CV_ID, kind: 'current' as const, label: CURRENT_PROFILE_LABEL, posting_id: null, parent_id: null, file_path: null,
-  created_at: nowIso(), part_count: partCount,
+  created_at: nowIso(), edited_by: null, part_count: partCount,
 })
 
 const uploadedSummary = (resume: UploadedResume) => ({
   id: `${UPLOADED_CV_PREFIX}${resume.sha256}`, kind: 'uploaded' as const, label: resume.name, posting_id: null, parent_id: null,
-  file_path: resume.path, sha256: resume.sha256, created_at: resume.imported_at,
+  file_path: resume.path, sha256: resume.sha256, created_at: resume.imported_at, edited_by: null,
 })
 
 /** The live Current profile CV: never saved, built from the latest blocks and accepted facts each time it is read. */
