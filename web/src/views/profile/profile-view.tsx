@@ -15,18 +15,23 @@ import type { ProfileView as ProfileDoc } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { FactsView } from '@/views/facts/facts-view'
 import { useProfileFacts, type ProfileFacts } from '@/views/facts/use-profile-facts'
+import { SkillsView } from '@/views/skills/skills-view'
+import { useProfileSkills, type ProfileSkills } from '@/views/skills/use-profile-skills'
 import { STILL_NEEDED } from '@/lib/wizard-done'
-import { FACTS_SLUG, neededLinks, PROFILE_FORM_NAME, PROFILE_SECTIONS, type NeededLink, type SectionBody, type SectionGroup, type SectionItem } from '@/views/profile/profile-sections'
+import { FACTS_SLUG, neededLinks, SKILLS_SLUG, PROFILE_FORM_NAME, PROFILE_SECTIONS, type NeededLink, type SectionBody, type SectionGroup, type SectionItem } from '@/views/profile/profile-sections'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
 const sectionDirty = (body: SectionBody, draft: Draft, original: Draft): boolean =>
   body.kind === 'fields' && body.group.fields.some((field) => !same(getPath(draft, field.key), getPath(original, field.key)))
 
+/** How many proposed items wait in each section that has any, by slug. */
+type ProposedCounts = Readonly<Record<string, number>>
+
 interface NavProps {
   groups: SectionGroup[]
   active: string
-  proposed: number
+  proposed: ProposedCounts
   dirty: Set<string>
 }
 
@@ -59,7 +64,7 @@ function SectionLink({ item, active, proposed, dirty, className, dotClassName }:
     >
       {item.label}
       {dirty && <DirtyDot className={dotClassName} />}
-      {item.slug === FACTS_SLUG && proposed > 0 && (
+      {proposed > 0 && (
         <Badge variant="secondary" className="ml-1.5 align-middle tabular-nums">
           {proposed}<span className="sr-only"> proposed</span>
         </Badge>
@@ -80,7 +85,7 @@ function SectionNav({ groups, active, proposed, dirty }: NavProps) {
                 <SectionLink
                   item={item}
                   active={item.slug === active}
-                  proposed={proposed}
+                  proposed={proposed[item.slug] ?? 0}
                   dirty={dirty.has(item.slug)}
                   className="block w-full px-2 py-1.5 text-left"
                   dotClassName="ml-1.5"
@@ -106,7 +111,7 @@ function SectionPills({ groups, active, proposed, dirty }: NavProps) {
                 key={item.slug}
                 item={item}
                 active={item.slug === active}
-                proposed={proposed}
+                proposed={proposed[item.slug] ?? 0}
                 dirty={dirty.has(item.slug)}
                 className="shrink-0 px-2.5 py-1"
                 dotClassName="ml-1"
@@ -183,14 +188,17 @@ interface BodyProps {
   draft: Draft
   onChange: (draft: Draft) => void
   facts: ProfileFacts
+  skills: ProfileSkills
 }
 
-function SectionContent({ body, draft, onChange, facts }: BodyProps) {
+function SectionContent({ body, draft, onChange, facts, skills }: BodyProps) {
   switch (body.kind) {
     case 'fields':
       return <FieldsSection group={body.group} draft={draft} onChange={onChange} />
     case 'facts':
       return <FactsView {...facts} />
+    case 'skills':
+      return <SkillsView {...skills} />
   }
 }
 
@@ -221,12 +229,18 @@ export function ProfileView({ form, active, section }: { form: DocForm<ProfileDo
   }
 
   const facts = useProfileFacts(active, active && current === FACTS_SLUG)
-  const proposed = facts.facts.filter((fact) => fact.status === 'proposed').length
+  const skills = useProfileSkills(active)
+  const proposed: ProposedCounts = {
+    [FACTS_SLUG]: facts.facts.filter((fact) => fact.status === 'proposed').length,
+    [SKILLS_SLUG]: skills.skills.filter((skill) => skill.status === 'proposed').length,
+  }
   const refreshFacts = facts.refresh
+  const refreshSkills = skills.refresh
   const imported = useCallback(() => {
     void load()
     void refreshFacts()
-  }, [load, refreshFacts])
+    void refreshSkills()
+  }, [load, refreshFacts, refreshSkills])
   const pending = usePendingImport(active, imported)
 
   return (
@@ -247,8 +261,8 @@ export function ProfileView({ form, active, section }: { form: DocForm<ProfileDo
             <SectionNav groups={PROFILE_SECTIONS} active={current} proposed={proposed} dirty={dirty} />
             <SectionPills groups={PROFILE_SECTIONS} active={current} proposed={proposed} dirty={dirty} />
             <div id={PROFILE_FORM_ID} className="min-w-0 flex-1 space-y-4">
-              <SectionContent body={item.body} draft={draft} onChange={setDraft} facts={facts} />
-              {item.body.kind !== 'facts' && (
+              <SectionContent body={item.body} draft={draft} onChange={setDraft} facts={facts} skills={skills} />
+              {item.body.kind === 'fields' && (
                 <SaveBar {...form} onSave={() => void form.save()} onDiscard={() => void load()} />
               )}
             </div>

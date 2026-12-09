@@ -1,5 +1,8 @@
-import { type Entry, type FactText, type ResumeHeader, type ResumeJSON, type Section, factBullet } from '../../../src/engine/cv/resume'
+import {
+  type Entry, type FactPart, type ResolvedPart, type ResumeHeader, type ResumeJSON, type Section, type SkillPart, type SkillText, factBullet,
+} from '../../../src/engine/cv/resume'
 import { hashFor } from './routing'
+import { SKILL_LEVEL_LABELS } from './skills'
 
 export type { ResumeJSON, Section } from '../../../src/engine/cv/resume'
 
@@ -16,13 +19,15 @@ export interface CvSummary {
   part_count?: number
 }
 
-export interface CvPartView {
+interface StoredPartRefs {
   position: number
-  block: string
   block_version: number | null
   fact_revision_id: number | null
-  fact?: FactText
+  skill_revision_id: number | null
 }
+
+/** A CV part as GET /api/cvs/:id returns it: its stored references and the content one of them resolves to. */
+export type CvPartView = StoredPartRefs & ResolvedPart
 
 export interface CvFileView {
   path: string
@@ -43,6 +48,10 @@ export interface BulletUsed {
   revisionId: number
   source: string
   text: string
+}
+
+export interface SkillUsed extends SkillText {
+  revisionId: number
 }
 
 const KIND_LABELS: Record<CvKind, string> = { original: 'Original', tailored: 'Tailored', backfilled: 'Backfilled' }
@@ -89,13 +98,22 @@ export const lacksBullets = (section: Pick<Section, 'type'>, entry: Pick<Entry, 
 
 export const printTitle = (resume: ResumeJSON) => (resume.header.name.trim() ? `${resume.header.name.trim()} - Resume` : 'Resume')
 
+const isFactPart = (part: CvPartView): part is CvPartView & FactPart => 'fact' in part
+const isSkillPart = (part: CvPartView): part is CvPartView & SkillPart => 'skill' in part
+
 /** The fact revisions a CV used, in CV order, each with the bullet it became. */
 export function bulletsUsed(parts: CvPartView[]): BulletUsed[] {
-  return parts.flatMap((part) => (part.fact && part.fact_revision_id !== null
-    ? [{
-      revisionId: part.fact_revision_id,
-      source: [part.fact.company ?? 'No company', part.fact.project].filter(Boolean).join(' · '),
-      text: factBullet(part.fact),
-    }]
-    : []))
+  return parts.filter(isFactPart).map((part) => ({
+    revisionId: part.fact_revision_id,
+    source: [part.fact.company ?? 'No company', part.fact.project].filter(Boolean).join(' · '),
+    text: factBullet(part.fact),
+  }))
 }
+
+/** The skill revisions a CV used, in CV order. */
+export function skillsUsed(parts: CvPartView[]): SkillUsed[] {
+  return parts.filter(isSkillPart).map((part) => ({ revisionId: part.skill_revision_id, ...part.skill }))
+}
+
+export const skillUsedSource = (skill: Pick<SkillUsed, 'category' | 'level'>) =>
+  [skill.category, skill.level ? SKILL_LEVEL_LABELS[skill.level] : null].filter(Boolean).join(' · ')

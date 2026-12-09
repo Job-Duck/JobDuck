@@ -12,14 +12,17 @@ import { insertOutcome, listOutcomes } from '../src/engine/db/outcomes'
 import { setFollowUpWait } from '../src/engine/db/follow-ups'
 import { addStage } from '../src/engine/db/interviews'
 import { getFact, saveFacts, updateFact } from '../src/engine/db/profile-facts'
-import { listSkills, proposeSkills } from '../src/engine/db/profile-skills'
+import { listSkills, proposeSkills, updateSkill } from '../src/engine/db/profile-skills'
 import { upsertPosting } from '../src/engine/db/postings'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
 import { permissionsPath } from '../src/engine/common/paths'
 import { createCv } from '../src/engine/db/cvs'
 import { writeProfileFields } from '../src/engine/db/profile-store'
 import { cvView } from '../src/engine/cv/view'
-import { PROFILE_FACTS_HREF, bulletsUsed, contactLine, cvTitle, fileName, lacksBullets, printTitle, sectionTitle } from '../web/src/lib/cvs'
+import {
+  type CvPartView, PROFILE_FACTS_HREF, bulletsUsed, contactLine, cvTitle, fileName, lacksBullets, printTitle, sectionTitle, skillsUsed,
+  skillUsedSource,
+} from '../web/src/lib/cvs'
 import { submissionRows } from '../web/src/lib/submission'
 import { VIEWS, routeFromHash } from '../web/src/lib/routing'
 
@@ -235,14 +238,35 @@ test('the CV renderer helpers name sections, the contact line and the bullets us
   expect(printTitle({ schema_version: '1.0', header: { name: '<your name>', title: '', summary: '', contact: { email: '' } }, sections: [] }))
     .toBe('<your name> - Resume')
   const fact = (company: string | null, project: string, action: string) => ({ company, role: null, project, action, outcome: null, metrics: null })
-  expect(bulletsUsed([
-    { position: 1, block: 'contact', block_version: 1, fact_revision_id: null },
-    { position: 2, block: 'experience', block_version: null, fact_revision_id: 9, fact: fact('Acme', 'Pipelines', 'Built pipelines') },
-    { position: 3, block: 'experience', block_version: null, fact_revision_id: 3, fact: fact(null, 'Side', 'Wrote a tool') },
-  ])).toEqual([
+  const refs = { block_version: null, fact_revision_id: null, skill_revision_id: null }
+  const parts: CvPartView[] = [
+    { ...refs, position: 1, block: 'summary', block_version: 1, version: 1, content: { summary: 'Builds data platforms.' } },
+    { ...refs, position: 2, block: 'experience', fact_revision_id: 9, fact: fact('Acme', 'Pipelines', 'Built pipelines') },
+    { ...refs, position: 3, block: 'experience', fact_revision_id: 3, fact: fact(null, 'Side', 'Wrote a tool') },
+    { ...refs, position: 4, block: 'skills', skill_revision_id: 5, skill: { name: 'PyTorch', category: 'ML & AI', level: 'expert' } },
+    { ...refs, position: 5, block: 'skills', skill_revision_id: 2, skill: { name: 'SQL', category: 'Other', level: null } },
+  ]
+  expect(bulletsUsed(parts)).toEqual([
     { revisionId: 9, source: 'Acme · Pipelines', text: 'Built pipelines.' },
     { revisionId: 3, source: 'No company · Side', text: 'Wrote a tool.' },
   ])
+  const skills = skillsUsed(parts)
+  expect(skills).toEqual([
+    { revisionId: 5, name: 'PyTorch', category: 'ML & AI', level: 'expert' },
+    { revisionId: 2, name: 'SQL', category: 'Other', level: null },
+  ])
+  expect(skills.map(skillUsedSource)).toEqual(['ML & AI · Expert', 'Other'])
+})
+
+test('GET /api/cvs/:id returns skill parts the CV view lists as Skills Used and shows in its Skills section', async () => {
+  const [pytorch] = proposeSkills(db, { target_title: 'Staff ML Engineer', skills: [{ name: 'PyTorch', category: 'ML & AI', market_share: 0.6 }] }).added
+  const accepted = updateSkill(db, pytorch!.id, { status: 'accepted', level: 'proficient' })
+  const { cv } = createCv(db, { kind: 'tailored', parts: [{ skill_revision_id: accepted.revision_id }] })
+  const { body } = await get(`/api/cvs/${cv.id}`)
+  expect(skillsUsed(body.parts as CvPartView[])).toEqual([
+    { revisionId: accepted.revision_id, name: 'PyTorch', category: 'ML & AI', level: 'proficient' },
+  ])
+  expect(body.resume.sections).toEqual([{ type: 'skills', category: 'Skills', groups: [{ label: 'ML & AI', items: 'PyTorch' }] }])
 })
 
 test('an experience entry with no bullets shows No Bullets Yet on screen, linked to the profile facts, never in print', () => {

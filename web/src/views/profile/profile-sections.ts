@@ -1,10 +1,11 @@
 import { FIELD_GROUP, type FieldGroup, type MissingField } from '../../../../src/engine/profile/profile-fields'
-import { fieldId, PROFILE_GROUPS, type Group } from '@/lib/forms'
-import { hashFor } from '@/lib/routing'
+import { fieldId, PROFILE_GROUPS, type Group } from '../../lib/forms'
+import { hashFor } from '../../lib/routing'
 
 export type SectionBody =
   | { kind: 'fields'; group: Group }
   | { kind: 'facts' }
+  | { kind: 'skills' }
 
 export interface SectionItem {
   slug: string
@@ -35,6 +36,7 @@ const PLACEMENT: Readonly<Record<FieldGroup, { nav: NavLabel; slug: string }>> =
 }
 
 export const FACTS_SLUG = 'facts'
+export const SKILLS_SLUG = 'skills'
 export const PROFILE_FORM_NAME = 'profile'
 
 const fieldItems: SectionItem[] = PROFILE_GROUPS.map((group) => ({
@@ -44,13 +46,14 @@ const fieldItems: SectionItem[] = PROFILE_GROUPS.map((group) => ({
 }))
 
 const factsItem: SectionItem = { slug: FACTS_SLUG, label: 'Experience Facts', body: { kind: 'facts' } }
+const skillsItem: SectionItem = { slug: SKILLS_SLUG, label: 'Skills', body: { kind: 'skills' } }
 
 const navOf = (item: SectionItem): NavLabel =>
-  item.body.kind === 'facts' ? NAV_EXPERIENCE : PLACEMENT[item.body.group.title as FieldGroup].nav
+  item.body.kind === 'fields' ? PLACEMENT[item.body.group.title as FieldGroup].nav : NAV_EXPERIENCE
 
 export const PROFILE_SECTIONS: SectionGroup[] = NAV_ORDER.map((label) => ({
   label,
-  items: [...fieldItems, factsItem].filter((item) => navOf(item) === label),
+  items: [...fieldItems, factsItem, skillsItem].filter((item) => navOf(item) === label),
 })).filter((group) => group.items.length > 0)
 
 export interface NeededLink {
