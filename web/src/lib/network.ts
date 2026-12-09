@@ -20,6 +20,7 @@ export const CONTACT_ROLE_LABELS: Readonly<Record<string, string>> = {
   hiring_manager: 'Hiring Manager',
   founder: 'Founder',
   employee: 'Employee',
+  referrer: 'Referrer',
   other: 'Other',
 }
 

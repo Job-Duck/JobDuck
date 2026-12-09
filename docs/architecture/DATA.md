@@ -134,13 +134,15 @@ Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) sect
 
 **The people the agent finds for the search, such as recruiters, hiring managers and founders, are records in the store, like applications. Each keeps its own timeline, and its status moves only by an event.**
 
-`contacts` holds one row per person (migration 019):
+`contacts` holds one row per person (migration 019; 020 adds `referrer`, `degree`, `department` and `team`, keeping every row and id):
 
 | Column | Holds |
 | --- | --- |
 | `name`, `company` | Required |
-| `role` | `recruiter`, `hiring_manager`, `founder`, `employee` or `other` |
+| `role` | `recruiter`, `hiring_manager`, `founder`, `employee`, `referrer` (a peer or alum who can refer the user) or `other` |
 | `title` | The person's job title |
+| `degree` | The connection degree the site shows: 1, 2 or 3, or empty |
+| `department`, `team` | Where the person sits in the company, or empty |
 | `application_id` | The application the person is for, or empty; deleting the application empties it and keeps the contact |
 | `profile_url`, `email` | How the person is reached. Each is unique: the same profile URL, or the same email in any letter case, is one contact |
 | `channel` | `linkedin`, `x` or `email`: the channel the introduction goes or went on |
@@ -165,7 +167,18 @@ Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) sect
 | `reply` | `replied`, unless the contact is already `replied`, `referred`, `meeting` or `declined` |
 | `status_change` | Any status: the user corrects one by hand |
 
+`contact_ties` (migration 020) holds how close each person is to the user, as the agent read it in the user's own signed-in session, one row per tie, deleted with its contact. A tie the page does not show is never recorded. Ties are written only through `record_contact` and `update_contact`, whose list replaces them all.
+
+| Column | Holds |
+| --- | --- |
+| `kind` | `known`, `mutual`, `alumni_school`, `alumni_employer` or `recent_post` |
+| `evidence` | Required, not blank: what the page shows, quoted or summarised |
+| `via` | The mutual's name, the school or the employer, or empty. One tie per contact, kind and `via` |
+
+A contact's warmth is the warmest kind it holds, in the order `known`, `mutual`, `alumni` (either alumni kind), `recent_post`, then `cold` for a contact with no ties. Ranking by warmth sorts by warmth, then by role decision power (`hiring_manager`, `founder`, `recruiter`, `referrer`, `employee`, `other`), then by the latest activity.
+
 - **Example 1.** The agent records a recruiter at Acme. The contact starts as found, with a found event; the user sends the drafted request, and the sent event moves it to requested, keeping from and to.
 - **Example 2.** The agent records the same LinkedIn profile again from another posting. The existing contact comes back, and nothing is recorded twice.
 - **Edge case 1.** The daily send cap is reached. A further sent event on the same local day is refused, and the contact keeps its status.
 - **Edge case 2.** A contact in requested has no reply event after the last sent one for `[network] no_reply_days`. It is listed as due to be marked no reply; the status changes only when the user or the agent sets it.
+- **Edge case 3.** A contact recorded before migration 020 has no ties and reads as `cold` until the agent records one the page shows.

@@ -78,6 +78,8 @@ A mail the agent could not act on at once is kept as an outcome until it is sett
 
 A person found for the search has a status of their own, separate from any application. Each change is kept on the contact's timeline with its old and new status.
 
+A contact's role is `recruiter`, `hiring_manager`, `founder`, `employee`, `referrer` (a peer or alum who can refer the user) or `other`. The role is not a status: it never changes by an event.
+
 | Status | Means | Moved by |
 | --- | --- | --- |
 | `found` | Recorded, nothing drafted yet | `record_contact` |
