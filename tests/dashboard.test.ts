@@ -554,7 +554,7 @@ test('the CVs page edits in place with drag handles and up and down buttons that
   }
   expect(editor.match(/<SortableList /g)).toHaveLength(3)
   expect(read('components', 'resume', 'inline-text.tsx')).toContain('scrollHeight')
-  const view = read('views', 'cvs', 'cvs-view.tsx')
+  const view = ['cvs-view.tsx', 'cv-editing.tsx', 'cv-badges.tsx'].map((file) => read('views', 'cvs', file)).join('\n')
   for (const text of ["'beforeunload'", 'Discard Your Edits?', 'canEditCv(cv.cv)', 'cvEditsPath(id)', '>Edited<', 'Cancel', "'Save'"]) {
     expect(view).toContain(text)
   }
@@ -597,7 +597,7 @@ test('the panel shows the submission fields as read-only rows, the confirmation 
   expect(rows.find((row) => row.label === 'Confirmation Ref')!.value).toBeNull()
   const sheet = readFileSync(join(import.meta.dir, '..', 'web', 'src', 'views', 'applications', 'application-sheet.tsx'), 'utf8')
   expect(sheet).toContain('<SubmissionFields app={app} />')
-  expect(sheet).toContain('<CvSection cvId={app.cv_id} />')
+  expect(sheet).toContain('<CvSection cvId={app.cv_id} postingId={app.posting_id} />')
   expect(sheet).toContain('id="f-note"')
 })
 
