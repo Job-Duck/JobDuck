@@ -78,7 +78,7 @@ function PreviewHeader({ cv, children }: { cv: CvSummary; children?: ReactNode }
         <span className="truncate">{cvTitle(cv)}</span>
         <KindBadges cv={cv} />
       </h2>
-      <div className="flex items-center gap-2">{children}</div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
   )
 }
@@ -113,7 +113,8 @@ function UploadedPreview({ cv }: { cv: CvSummary }) {
 }
 
 interface CvPreviewProps {
-  id: CvId
+  /** The CV as the list has it, so its Base badge follows Mark As Base without reloading the document. */
+  summary: CvSummary
   active: boolean
   running: boolean
   onSaved: (id: number) => void
@@ -154,7 +155,8 @@ function BaseButton({ cv, onChange }: { cv: CvSummary; onChange: (marked: CvId |
   )
 }
 
-function CvPreview({ id, active, running, onSaved, onDirtyChange, onBaseChange, onPolish }: CvPreviewProps) {
+function CvPreview({ summary, active, running, onSaved, onDirtyChange, onBaseChange, onPolish }: CvPreviewProps) {
+  const { id } = summary
   const draft = useCvDraft(id, onSaved)
   const { cv, error, retry } = useCv(id, { live: id === CURRENT_CV_ID && active && draft.draft === null })
   const [paper, setPaper] = usePaper()
@@ -168,7 +170,7 @@ function CvPreview({ id, active, running, onSaved, onDirtyChange, onBaseChange, 
 
   return (
     <div className="min-w-0 space-y-4">
-      <PreviewHeader cv={cv.cv}>
+      <PreviewHeader cv={summary}>
         {draft.draft === null
           ? (
             <>
@@ -176,7 +178,7 @@ function CvPreview({ id, active, running, onSaved, onDirtyChange, onBaseChange, 
               <PrintCvButton resume={cv.resume} paper={paper} />
               {canEditCv(cv.cv) && (
                 <>
-                  <BaseButton cv={cv.cv} onChange={onBaseChange} />
+                  <BaseButton cv={summary} onChange={onBaseChange} />
                   <Button type="button" variant="outline" size="sm" disabled={running} onClick={() => onPolish(id)}>
                     <SparklesIcon data-icon="inline-start" />
                     Polish With Agent
@@ -289,7 +291,7 @@ export function CvsView({ active }: { active: boolean }) {
             : (
               <CvPreview
                 key={chosen.id}
-                id={chosen.id}
+                summary={chosen}
                 active={active}
                 running={running}
                 onSaved={onSaved}
