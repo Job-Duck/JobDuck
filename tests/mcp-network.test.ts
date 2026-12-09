@@ -292,3 +292,61 @@ test('terms_notice_due is true until mark_network_notice_shown is called, then f
   expect((await data('get_network_status')).terms_notice_due).toBe(false)
   expect((await data('mark_network_notice_shown')).shown_at).toBe(first.shown_at)
 })
+
+const setSendMode = (mode: 'approve_each' | 'full_auto') => {
+  const text = readFileSync(permissionsFile(), 'utf8').replace(/^send_mode = .*\n/m, '')
+  writeFileSync(permissionsFile(), text.replace('[network]\n', `[network]\nsend_mode = "${mode}"\n`))
+}
+
+interface NoticeStatus { send_mode: string; terms_notice_due: boolean; terms_notice_kind: string | null }
+
+test('get_network_status reports send_mode and owes the full-auto notice once full auto is turned on', async () => {
+  enableNetwork()
+  expect(await data<NoticeStatus>('get_network_status'))
+    .toMatchObject({ send_mode: 'approve_each', terms_notice_due: true, terms_notice_kind: 'first' })
+  expect(await data('mark_network_notice_shown')).toMatchObject({ kind: 'first', terms_notice_due: false })
+  expect(await data<NoticeStatus>('get_network_status'))
+    .toMatchObject({ send_mode: 'approve_each', terms_notice_due: false, terms_notice_kind: null })
+
+  setSendMode('full_auto')
+  expect(await data<NoticeStatus>('get_network_status'))
+    .toMatchObject({ send_mode: 'full_auto', terms_notice_due: true, terms_notice_kind: 'full_auto' })
+  expect(await data('mark_network_notice_shown')).toMatchObject({ kind: 'full_auto', terms_notice_due: false })
+  expect(await data<NoticeStatus>('get_network_status'))
+    .toMatchObject({ send_mode: 'full_auto', terms_notice_due: false, terms_notice_kind: null })
+
+  setSendMode('approve_each')
+  expect((await data<NoticeStatus>('get_network_status')).terms_notice_due).toBe(false)
+  setSendMode('full_auto')
+  expect((await data<NoticeStatus>('get_network_status')).terms_notice_due).toBe(false)
+})
+
+test('in full auto from the start, one mark_network_notice_shown records both notices', async () => {
+  enableNetwork()
+  setSendMode('full_auto')
+  expect(await data<NoticeStatus>('get_network_status')).toMatchObject({ terms_notice_due: true, terms_notice_kind: 'full_auto' })
+  await data('mark_network_notice_shown')
+  setSendMode('approve_each')
+  expect(await data<NoticeStatus>('get_network_status'))
+    .toMatchObject({ send_mode: 'approve_each', terms_notice_due: false, terms_notice_kind: null })
+})
+
+for (const mode of ['approve_each', 'full_auto'] as const) {
+  test(`in ${mode}, log_contact_event refuses a second sent for the same contact and the daily cap still applies`, async () => {
+    enableNetwork()
+    setSendMode(mode)
+    editPermissions('daily_send_cap = 10', 'daily_send_cap = 2')
+    const first = await person()
+    await data('log_contact_event', { id: first.id, kind: 'sent', body: 'Hi' })
+    expect(await refusal('log_contact_event', { id: first.id, kind: 'sent', body: 'Hi again' })).toContain('one intro per person')
+    const events = (await data<{ contact: { events: EventView[] } }>('get_contact', { id: first.id })).contact.events
+    expect(events.filter((event) => event.kind === 'sent')).toHaveLength(1)
+    await data('log_contact_event', { id: first.id, kind: 'note', body: 'Waiting for a reply' })
+
+    const second = await person()
+    await data('log_contact_event', { id: second.id, kind: 'sent', body: 'Hi' })
+    const third = await person()
+    expect(await refusal('log_contact_event', { id: third.id, kind: 'sent', body: 'Hi' })).toContain('daily send cap reached')
+    expect(await data('get_network_status')).toMatchObject({ send_mode: mode, sent_today: 2, remaining_today: 0 })
+  })
+}

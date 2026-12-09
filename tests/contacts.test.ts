@@ -8,7 +8,7 @@ import { currentVersion, loadMigrations, migrate } from '../src/engine/db/migrat
 import { dbPath } from '../src/engine/common/paths'
 import {
   CONTACT_CHANNELS, CONTACT_EVENT_KINDS, CONTACT_ROLES, CONTACT_STATUSES, contactsForApplication, getContact,
-  listContacts, logContactEvent, markNetworkNoticeShown, networkNoticeShownAt, noReplyDue, recordContact, sentToday, setContactStatus,
+  listContacts, logContactEvent, markNetworkNoticeShown, NETWORK_NOTICE_KINDS, networkNoticeDue, networkNoticeShownAt, noReplyDue, recordContact, sentToday, setContactStatus,
   TIE_KINDS, updateContact, WARMTH_ORDER,
 } from '../src/engine/db/contacts'
 
@@ -222,8 +222,9 @@ test('noReplyDue lists requested contacts with no reply after the set days', () 
   logContactEvent(db, answered.id, { kind: 'sent', occurredAt: daysAgo(20) })
   logContactEvent(db, answered.id, { kind: 'reply', occurredAt: daysAgo(18) })
   const nudged = person()
-  logContactEvent(db, nudged.id, { kind: 'sent', occurredAt: daysAgo(30) })
   logContactEvent(db, nudged.id, { kind: 'sent', occurredAt: daysAgo(2) })
+  db.prepare(`INSERT INTO contact_events (contact_id, kind, occurred_at, created_at) VALUES (?, 'sent', ?, ?)`)
+    .run(nudged.id, daysAgo(30), daysAgo(30))
   person()
   const due = noReplyDue(db, 14, now)
   expect(due.map((contact) => contact.id)).toEqual([stale.id, exact.id])
@@ -255,6 +256,36 @@ test('the network terms notice is unshown until marked, and marking again keeps 
   const first = markNetworkNoticeShown(db)
   expect(networkNoticeShownAt(db)).toBe(first)
   expect(markNetworkNoticeShown(db)).toBe(first)
+})
+
+test('networkNoticeDue owes the first notice, and the full-auto one when full auto is on and it was never given', () => {
+  expect(NETWORK_NOTICE_KINDS).toEqual(['first', 'full_auto'])
+  expect(networkNoticeDue(db, false)).toBe('first')
+  expect(networkNoticeDue(db, true)).toBe('full_auto')
+  markNetworkNoticeShown(db, 'first')
+  expect(networkNoticeDue(db, false)).toBeNull()
+  expect(networkNoticeDue(db, true)).toBe('full_auto')
+  expect(networkNoticeShownAt(db, 'full_auto')).toBeNull()
+  const fullAuto = markNetworkNoticeShown(db, 'full_auto')
+  expect(networkNoticeShownAt(db, 'full_auto')).toBe(fullAuto)
+  expect(networkNoticeDue(db, true)).toBeNull()
+  expect(networkNoticeDue(db, false)).toBeNull()
+})
+
+test('a second sent event for the same contact is refused, one intro per person, and changes nothing', () => {
+  const contact = person()
+  const noon = localNoon()
+  logContactEvent(db, contact.id, { kind: 'sent', body: 'Hi Alex', occurredAt: noon.toISOString(), dailySendCap: 10 })
+  for (const occurredAt of [noon.toISOString(), localNoon(1).toISOString()]) {
+    expect(() => logContactEvent(db, contact.id, { kind: 'sent', body: 'Hi again', occurredAt, dailySendCap: 10 }))
+      .toThrow('one intro per person')
+  }
+  expect(() => logContactEvent(db, contact.id, { kind: 'sent' })).toThrow(`contact ${contact.id} already has a sent intro`)
+  const events = getContact(db, contact.id)!.events
+  expect(events.filter((event) => event.kind === 'sent')).toHaveLength(1)
+  expect(getContact(db, contact.id)!.status).toBe('requested')
+  expect(sentToday(db, noon)).toBe(1)
+  expect(logContactEvent(db, contact.id, { kind: 'reply', body: 'Sure' }).contact.status).toBe('replied')
 })
 
 test('a store at 019 with contacts and events migrates to 020 keeping every row and id', () => {
