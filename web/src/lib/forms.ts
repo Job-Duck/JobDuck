@@ -164,7 +164,7 @@ export const MODULES = [
   ['track', 'Track', 'Keep applications in the local database and this dashboard.'],
   ['apply', 'Apply', 'Fill in and submit applications in your browser. Turns on Find and Track.'],
   ['interview', 'Interview', 'Prepare for interviews on tracked applications.'],
-  ['network', 'Network', 'Find recruiters, hiring managers and founders, and send intros you approve one by one.'],
+  ['network', 'Network', 'Find recruiters, hiring managers and founders, and send intros, by default only after you approve each one.'],
 ] as const
 
 export function withModule(modules: Record<string, boolean>, key: string, on: boolean): Record<string, boolean> {
