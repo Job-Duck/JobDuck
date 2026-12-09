@@ -21,8 +21,9 @@ import { postingPay, safeUrl } from '@/lib/format'
 import {
   type DialogScope, type StatusEntry, groupTimeline, isTimelineGroup, statusRequest, timelineLabel, undoableEntryId,
 } from '@/lib/status-entries'
-import type { ApplicationEvent, ApplicationRow, Stage, StageTypes } from '@/lib/types'
+import type { ApplicationContact, ApplicationEvent, ApplicationRow, Stage, StageTypes } from '@/lib/types'
 import { AddStageForm } from '@/views/applications/add-stage-form'
+import { ApplicationContacts } from '@/views/applications/application-contacts'
 import { JobDescriptionSection } from '@/views/applications/job-description-section'
 import { PAY_FIELDS, type PayKey, PaySection } from '@/views/applications/pay-section'
 import { StageCard } from '@/views/applications/stage-card'
@@ -67,6 +68,7 @@ interface Detail {
   application: ApplicationRow
   events: ApplicationEvent[]
   stages: Stage[]
+  contacts: ApplicationContact[]
 }
 
 interface ApplicationSheetProps {
@@ -341,6 +343,8 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
                 </>
               )}
             </section>
+            <Separator />
+            <ApplicationContacts contacts={detail.contacts} />
             <Separator />
             <PaySection
               values={form}

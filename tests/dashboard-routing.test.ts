@@ -39,8 +39,10 @@ describe('routeFromHash', () => {
     expect(routeFromHash('#profile/')).toEqual({ view: 'profile', section: null })
   })
 
-  test('only Profile has sections', () => {
+  test('only Profile and Network have sections', () => {
     expect(routeFromHash('#settings/experience')).toEqual({ view: 'settings', section: null })
+    expect(routeFromHash('#network/12')).toEqual({ view: 'network', section: '12' })
+    expect(routeFromHash('#network')).toEqual({ view: 'network', section: null })
   })
 
   test('#facts redirects to the Experience facts section of Profile', () => {
@@ -49,7 +51,7 @@ describe('routeFromHash', () => {
   })
 
   test('hashFor round-trips', () => {
-    for (const hash of ['#applications', '#profile', '#profile/cv-files', '#settings', '#welcome']) {
+    for (const hash of ['#applications', '#network', '#network/3', '#profile', '#profile/cv-files', '#settings', '#welcome']) {
       expect(hashFor(routeFromHash(hash))).toBe(hash)
     }
   })

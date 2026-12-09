@@ -20,6 +20,10 @@ import {
 } from '../engine/db/applications'
 import { type Db, transaction } from '../engine/db/client'
 import {
+  CONTACT_CHANNELS, CONTACT_ROLES, CONTACT_STATUSES, type Contact, MAX_CONTACT_LIST_LIMIT, contactsForApplication, getContact,
+  listContacts, setContactStatus,
+} from '../engine/db/contacts'
+import {
   ContactsSchema, INTERVIEW_STAGES, OFFER_STAGES, STAGE_KINDS, STAGE_OUTCOMES, STAGE_TYPES, addStage, deleteStage,
   getStage, listStages, updateStage,
 } from '../engine/db/interviews'
@@ -178,6 +182,18 @@ const factPatchSchema = z.object({
   rationale: factText(RATIONALE_MAX_LENGTH),
   sort_order: z.number().int().optional(),
 }).strict()
+
+const contactsQuerySchema = z.object({
+  status: z.enum(CONTACT_STATUSES).optional(),
+  channel: z.enum(CONTACT_CHANNELS).optional(),
+  role: z.enum(CONTACT_ROLES).optional(),
+  company: z.string().max(LABEL_MAX_LENGTH).optional(),
+  application_id: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_CONTACT_LIST_LIMIT).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+}).strict()
+
+const contactStatusSchema = z.object({ status: z.enum(CONTACT_STATUSES), note: text(NOTE_MAX_LENGTH) }).strict()
 
 const outcomesQuerySchema = z.object({ status: z.enum(OUTCOME_STATUSES).optional() })
 
@@ -459,6 +475,48 @@ function saving<T>(fn: () => T): T {
   }
 }
 
+/** Adds the linked application's company and title, null when it has none or it was deleted. */
+function withApplications<T extends Contact>(db: Db, contacts: T[]) {
+  const names = new Map<number, { company: string; title: string } | null>()
+  const nameOf = (id: number) => {
+    if (!names.has(id)) {
+      const row = getApplicationWithPosting(db, id)
+      names.set(id, row ? { company: row.company, title: row.title } : null)
+    }
+    return names.get(id) ?? null
+  }
+  return contacts.map((contact) => {
+    const name = contact.application_id === null ? null : nameOf(contact.application_id)
+    return { ...contact, application_company: name?.company ?? null, application_title: name?.title ?? null }
+  })
+}
+
+function contactsView(db: Db, query: URLSearchParams) {
+  const filter = parse(contactsQuerySchema, queryObject(query))
+  return {
+    contacts: withApplications(db, listContacts(db, { limit: MAX_CONTACT_LIST_LIMIT, ...filter })),
+    statuses: CONTACT_STATUSES,
+    roles: CONTACT_ROLES,
+    channels: CONTACT_CHANNELS,
+  }
+}
+
+function requireContact(db: Db, id: number) {
+  const contact = getContact(db, id)
+  if (!contact) throw new ApiError(HTTP_NOT_FOUND, `contact ${id} not found`)
+  const [withApplication] = withApplications(db, [contact])
+  return withApplication!
+}
+
+function putContactStatus(db: Db, id: number, body: unknown) {
+  const { status, note } = parse(contactStatusSchema, body ?? {})
+  return transaction(db, () => {
+    requireContact(db, id)
+    setContactStatus(db, id, status, note)
+    return requireContact(db, id)
+  })
+}
+
 const workspaceFor = (ctx: ApiContext) => ctx.workspace ?? workspaceOf(ctx.home)
 
 const withDocuments = (ctx: ApiContext, row: ApplicationWithPosting) =>
@@ -579,6 +637,7 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
     method: 'GET', pattern: /^\/api\/applications\/(\d+)$/,
     handler: (ctx, _req, id) => ({
       application: withDocuments(ctx, requireApplication(ctx.db, id)), events: listEvents(ctx.db, id), stages: listStages(ctx.db, id),
+      contacts: contactsForApplication(ctx.db, id),
     }),
   },
   {
@@ -608,6 +667,9 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   },
   { method: 'PATCH', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => patchFact(db, id, req.body) },
   { method: 'DELETE', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => removeFact(db, id, req.body) },
+  { method: 'GET', pattern: /^\/api\/contacts$/, handler: ({ db }, req) => contactsView(db, req.query) },
+  { method: 'GET', pattern: /^\/api\/contacts\/(\d+)$/, handler: ({ db }, _req, id) => requireContact(db, id) },
+  { method: 'PUT', pattern: /^\/api\/contacts\/(\d+)\/status$/, handler: ({ db }, req, id) => putContactStatus(db, id, req.body) },
   {
     method: 'GET', pattern: /^\/api\/outcomes$/,
     handler: ({ db }, req) => listOutcomes(db, parse(outcomesQuerySchema, queryObject(req.query))).map(withCandidates),

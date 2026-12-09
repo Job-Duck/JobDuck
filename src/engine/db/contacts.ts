@@ -111,6 +111,7 @@ export interface ContactChange {
 
 export interface ListContactsFilter {
   status?: ContactStatus
+  role?: ContactRole
   company?: string
   application_id?: number
   channel?: ContactChannel
@@ -289,6 +290,10 @@ export function listContacts(db: Db, filter: ListContactsFilter = {}): ContactLi
   if (filter.status !== undefined) {
     where.push('c.status = ?')
     params.push(oneOf(CONTACT_STATUSES, filter.status, 'status'))
+  }
+  if (filter.role !== undefined) {
+    where.push('c.role = ?')
+    params.push(oneOf(CONTACT_ROLES, filter.role, 'role'))
   }
   if (filter.channel !== undefined) {
     where.push('c.channel = ?')

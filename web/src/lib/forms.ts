@@ -3,6 +3,7 @@ import {
   type FieldGroup, type FieldOption, type FieldSpec, type FieldStores, type FieldType,
 } from '../../../src/engine/profile/profile-fields'
 import { SENIORITIES } from '../../../src/engine/posting/fields'
+import { DAILY_SEND_CAP_BOUNDS, NO_REPLY_DAYS_BOUNDS } from './network'
 import { setPath } from './paths'
 
 export type Draft = Record<string, unknown>
@@ -163,6 +164,7 @@ export const MODULES = [
   ['track', 'Track', 'Keep applications in the local database and this dashboard.'],
   ['apply', 'Apply', 'Fill in and submit applications in your browser. Turns on Find and Track.'],
   ['interview', 'Interview', 'Prepare for interviews on tracked applications.'],
+  ['network', 'Network', 'Find recruiters, hiring managers and founders, and send intros you approve one by one.'],
 ] as const
 
 export function withModule(modules: Record<string, boolean>, key: string, on: boolean): Record<string, boolean> {
@@ -260,6 +262,15 @@ export const SETTINGS_GROUPS: Group[] = [
       { key: 'schedule.time', label: 'Time Of Day', placeholder: '08:00', help: "24-hour HH:MM in your computer's time. Run jobduck schedule install again after changing it." },
       { key: 'schedule.mode', label: 'What It Does', type: 'select', options: [['find_only', 'Find postings and save a shortlist'], ['apply', 'Apply, within the Applying settings']], help: 'Apply submits on its own only after enough approvals; everything else is saved as pending for you.' },
       { key: 'schedule.host', label: 'Agent', type: 'select', options: [['claude', 'Claude Code'], ['codex', 'Codex CLI'], ['gemini', 'Gemini CLI']], help: 'Empty: the first agent registered in this workspace, else Claude Code.' },
+    ],
+  },
+  {
+    title: 'Networking',
+    help: 'Every message waits for your approval before it is sent.',
+    when: flag('modules.network'),
+    fields: [
+      { key: 'network.daily_send_cap', label: 'Daily Send Cap', type: 'number', ...DAILY_SEND_CAP_BOUNDS, help: 'Most connection requests and first messages sent in one day.' },
+      { key: 'network.no_reply_days', label: 'No Reply After Days', type: 'number', ...NO_REPLY_DAYS_BOUNDS, help: 'Days after a request with no reply before the contact is marked No Reply.' },
     ],
   },
   {

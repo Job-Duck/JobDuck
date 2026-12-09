@@ -225,3 +225,47 @@ export interface ProfileFact {
   created_at: string
   updated_at: string
 }
+
+export interface ContactRow {
+  id: number
+  name: string
+  role: string
+  title: string | null
+  company: string
+  application_id: number | null
+  application_company: string | null
+  application_title: string | null
+  profile_url: string | null
+  email: string | null
+  channel: string | null
+  status: string
+  relevance: string | null
+  created_at: string
+  updated_at: string
+  last_event_at: string | null
+}
+
+export interface ContactEvent {
+  id: number
+  contact_id: number
+  kind: string
+  channel: string | null
+  body: string | null
+  from_status: string | null
+  to_status: string | null
+  occurred_at: string
+  created_at: string
+}
+
+export interface ContactDetail extends Omit<ContactRow, 'last_event_at'> {
+  events: ContactEvent[]
+}
+
+export interface ContactsResponse {
+  contacts: ContactRow[]
+  statuses: string[]
+  roles: string[]
+  channels: string[]
+}
+
+export type ApplicationContact = Omit<ContactRow, 'last_event_at' | 'application_company' | 'application_title'>
