@@ -155,13 +155,17 @@ const roleEntry = (role: ExperienceRole): Entry => ({
   title: role.title, organization: role.company, dates: dateRange(role.start, role.end), location: orNull(role.location), bullets: [],
 })
 
-const factMatchesRole = (fact: FactText, role: ExperienceRole) =>
-  fact.company !== null && same(fact.company, role.company) && (fact.role === null || same(fact.role, role.title))
+type RoleKey = Pick<ExperienceRole, 'company' | 'title'>
+
+/** The role a fact's bullet goes under: the first with the fact's company and, when the fact names one, its role; -1 for none. */
+export const roleIndexOfFact = (fact: Pick<FactText, 'company' | 'role'>, roles: readonly RoleKey[]): number =>
+  roles.findIndex((role) =>
+    fact.company !== null && same(fact.company, role.company) && (fact.role === null || same(fact.role, role.title)))
 
 function experienceSection(roles: ExperienceRole[], facts: FactText[]): Section {
   const entries = roles.map(roleEntry)
   for (const fact of facts) {
-    const index = roles.findIndex((role) => factMatchesRole(fact, role))
+    const index = roleIndexOfFact(fact, roles)
     let entry = index >= 0 ? entries[index] : entries.slice(roles.length)
       .find((extra) => same(extra.organization, fact.company) && same(extra.title, fact.role))
     if (!entry) {

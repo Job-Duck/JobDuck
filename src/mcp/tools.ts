@@ -294,7 +294,10 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'postings_to_read: applications the user added in the dashboard whose posting no agent has read yet, each with '
       + 'application_id, company and title (empty until read), url (null when none) and job_description_path (absolute, '
       + 'null when none); read the PDF with your file tools or open the URL in your browser, then call resolve_posting '
-      + 'with the application_id, the text, and fields proposals for an empty company or title.',
+      + 'with the application_id, the text, and fields proposals for an empty company or title. '
+      + 'roles_without_facts: experience entries ({ company, title, start, end }) no accepted fact is placed under, '
+      + 'matched by company and by role when the fact names one; a CV shows them with no bullets. When [cv] '
+      + 'augment_experience is on or unset, offer once to augment only those roles with the augment skill.',
   }, () => run(() => {
     const status = onboardingStatus(db, home, workspace)
     takeProfileMigrationReport(db)

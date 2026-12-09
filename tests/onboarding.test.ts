@@ -11,6 +11,7 @@ import { handleApi } from '../src/dashboard/api'
 import { createServer } from '../src/mcp/server'
 import { importsPath, markImported, readLedger, scanImports, sha256Of } from '../src/engine/onboarding/ledger'
 import { DASHBOARD_HINT, onboardingStatus, profileEmpty, serverInstructions, workspaceOf } from '../src/engine/onboarding/status'
+import { type FactInput, saveFacts, updateFact } from '../src/engine/db/profile-facts'
 import { BINARY_NAME_ENV } from '../src/engine/common/binary'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 import { writePermissions } from '../src/engine/permissions/permissions'
@@ -164,6 +165,7 @@ describe('onboarding status and server instructions', () => {
       missing_fields: [],
       profile_migration: null,
       postings_to_read: [],
+      roles_without_facts: [],
     })
   })
 
@@ -214,6 +216,45 @@ describe('onboarding status and server instructions', () => {
     put('inbox/resume.pdf', 'resume')
     markImported(box.home, box.workspace, ['inbox/resume.pdf'])
     expect(serverInstructions(onboardingStatus(db, box.home, box.workspace))).toBeUndefined()
+  })
+
+  describe('roles_without_facts', () => {
+    const ROLES = [
+      { title: 'Data Engineer', company: 'Acme', location: 'Remote', start: '2021-03', end: 'present', bullets: [] },
+      { title: 'Analyst', company: 'Acme', location: '', start: '2019-01', end: '2021-02', bullets: [] },
+      { title: 'Analyst', company: 'Initech', location: '', start: '2017-01', end: '2018-12', bullets: ['Imported bullet.'] },
+    ]
+    const fact = (company: string | null, role: string | null): FactInput => ({
+      company, role, project: 'Project', category: 'action', action: 'Did a thing.', basis: 'stated',
+    })
+    const gaps = () => onboardingStatus(db, box.home, box.workspace).roles_without_facts
+
+    beforeEach(() => setProfile({ experience: ROLES }))
+
+    test('lists every role with no accepted fact, with company, title and dates only', () => {
+      expect(gaps()).toEqual([
+        { company: 'Acme', title: 'Data Engineer', start: '2021-03', end: 'present' },
+        { company: 'Acme', title: 'Analyst', start: '2019-01', end: '2021-02' },
+        { company: 'Initech', title: 'Analyst', start: '2017-01', end: '2018-12' },
+      ])
+    })
+
+    test('a fact naming its role covers that role; one naming no role covers the first role at its company, as a CV places it', () => {
+      saveFacts(db, [fact('acme', 'analyst')], { status: 'accepted' })
+      expect(gaps().map((role) => `${role.company} ${role.title}`)).toEqual(['Acme Data Engineer', 'Initech Analyst'])
+      saveFacts(db, [fact('Initech', null)], { status: 'accepted' })
+      expect(gaps().map((role) => `${role.company} ${role.title}`)).toEqual(['Acme Data Engineer'])
+    })
+
+    test('proposed and archived facts, other companies and facts with no company leave a role uncovered', () => {
+      const [archived] = saveFacts(db, [
+        fact('Acme', 'Data Engineer'), fact('Globex', null), fact(null, null), fact('Acme', 'Manager'),
+      ], { status: 'proposed' }).facts
+      updateFact(db, archived!.id, { status: 'archived' })
+      expect(gaps()).toHaveLength(ROLES.length)
+      saveFacts(db, [fact('Globex', null), fact(null, null), fact('Acme', 'Manager')], { status: 'accepted' })
+      expect(gaps()).toHaveLength(ROLES.length)
+    })
   })
 
   test('the workspace of a .jobduck home is its parent folder', () => {
