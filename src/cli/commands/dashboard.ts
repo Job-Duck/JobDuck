@@ -4,7 +4,7 @@ import { dirname } from 'node:path'
 import { onPath } from '../../adapters/common/path-lookup'
 import { TOOL_SERVER_NAME, mcpServer } from '../../adapters/common/tool-server'
 import { streamedCommand } from '../../adapters/headless'
-import type { HostAdapter } from '../../adapters/host-adapter'
+import type { HostAdapter, SessionFiles } from '../../adapters/host-adapter'
 import { allAdapters } from '../../adapters/registry'
 import type { SessionHost } from '../../dashboard/agent'
 import {
@@ -63,6 +63,9 @@ export interface SessionHostOptions {
   adapters?: readonly HostAdapter[]
   command?: string[]
   pathEnv?: string
+  userHome?: string
+  platform?: NodeJS.Platform
+  sessionFiles?: SessionFiles
 }
 
 export function chatSessionHost(options: SessionHostOptions): SessionHost | undefined {
@@ -94,6 +97,17 @@ export function chatSessionHost(options: SessionHostOptions): SessionHost | unde
       return { argv: override ? [...override, ...args] : [binary!, ...args], stdin: built.command.stdin ?? '' }
     },
     readLine: (line) => streamed.readLine(line, TOOL_SERVER_NAME),
+    ...(adapter.resumeCommand
+      ? { resumeCommand: (sessionId: string) => adapter.resumeCommand!(sessionId, options.workspace, options.platform ?? process.platform) }
+      : {}),
+    ...(adapter.listSessions
+      ? {
+        listSessions: (limit: number) => adapter.listSessions!(options.workspace, {
+          limit, ...(options.userHome === undefined ? {} : { userHome: options.userHome }),
+          ...(options.sessionFiles === undefined ? {} : { files: options.sessionFiles }),
+        }),
+      }
+      : {}),
   }
 }
 

@@ -10,9 +10,11 @@ import { userHomeOf } from '../common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../host-adapter'
 import { CLAUDE_BINARY, CLAUDE_BROWSE, claudeHeadless } from './headless'
 import { CLAUDE_MODELS } from './models'
+import { claudeResumeCommand, listClaudeSessions } from './sessions'
 
 export * from './headless'
 export * from './models'
+export * from './sessions'
 
 function claudeMdPointer(ctx: HostContext): FileChange | null {
   const path = join(ctx.workspace, 'CLAUDE.md')
@@ -49,4 +51,6 @@ export const claudeCode: HostAdapter<'claude'> = {
   browse: CLAUDE_BROWSE,
   headless: claudeHeadless,
   whatIsLeft: () => [{ text: BROWSER_SITE_PERMISSION_STEP, atInstall: false }],
+  resumeCommand: claudeResumeCommand,
+  listSessions: listClaudeSessions,
 }

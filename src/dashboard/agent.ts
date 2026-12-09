@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { z } from 'zod'
 import { SKILL_FILE, SKILLS } from '../engine/common/assets'
-import { HTTP_BAD_REQUEST } from '../engine/common/http-status'
+import { HTTP_BAD_REQUEST, HTTP_NOT_FOUND } from '../engine/common/http-status'
 import { skillTools } from '../engine/common/skill-front-matter'
 import { MS_PER_MINUTE, MS_PER_SECOND } from '../engine/common/time'
 import { DraftRole, DraftTarget, FILL_GAPS, MAX_NOTE_LENGTH } from '../engine/db/fact-drafts'
@@ -13,7 +13,12 @@ export type { AugmentRequest, AugmentStart, AugmentTurn } from './augment-prompt
 
 export const AGENT_PATH = '/api/agent'
 export const AUGMENT_PATH = '/api/agent/augment'
+export const AGENT_SESSIONS_PATH = '/api/agent/sessions'
+export const RESUME_COMMAND_PATH = '/api/agent/resume-command'
 export const AUGMENT_SKILL = 'jobduck-augment'
+export const SESSION_PICKER_LIMIT = 20
+export const DASHBOARD_EXPAND_CAP = 10
+export const EXPAND_CAP_MESSAGE = `target expand:N takes N from 1 to ${DASHBOARD_EXPAND_CAP} from the dashboard`
 export const MAX_MESSAGE_CHARS = 8000
 const DEFAULT_AGENT_TIMEOUT_MINUTES = 15
 export const DEFAULT_AGENT_TIMEOUT_MS = DEFAULT_AGENT_TIMEOUT_MINUTES * MS_PER_MINUTE
@@ -59,12 +64,21 @@ export interface SessionCommand {
   stdin: string
 }
 
+export interface HostSessionSummary {
+  id: string
+  title: string
+  entryPoint: string
+  updatedAt: string
+}
+
 export interface SessionHost {
   id: string
   label: string
   isAvailable(): boolean
   command(turn: SessionTurn): SessionCommand
   readLine(line: string): SessionEvent[] | null
+  resumeCommand?(sessionId: string): string
+  listSessions?(limit: number): HostSessionSummary[]
 }
 
 export interface AgentOptions {
@@ -76,6 +90,8 @@ export interface AgentStatus {
   available: boolean
   host: string
   label: string
+  canResume: boolean
+  canListSessions: boolean
 }
 
 export interface Agent {
@@ -83,6 +99,8 @@ export interface Agent {
   status(): AgentStatus
   run(turn: AugmentTurn, emit: (event: AgentEvent) => void, signal: AbortSignal): Promise<void>
   stop(): void
+  resumeCommand(sessionId: unknown): string
+  listSessions(): HostSessionSummary[]
 }
 
 const PREAMBLE = [
@@ -128,6 +146,9 @@ function parseStart(body: Record<string, unknown>): AugmentStart | undefined {
   const parsed = StartSchema.safeParse({ role: body.role, target: body.target, note: body.note, mode: body.mode })
   if (!parsed.success) throw new ApiError(HTTP_BAD_REQUEST, issueText(parsed.error))
   const { role, target, note, mode } = parsed.data
+  if (target !== undefined && target !== FILL_GAPS && Number(target.slice('expand:'.length)) > DASHBOARD_EXPAND_CAP) {
+    throw new ApiError(HTTP_BAD_REQUEST, EXPAND_CAP_MESSAGE)
+  }
   if (mode !== undefined) {
     if (role !== undefined || target !== undefined || note !== undefined) throw new ApiError(HTTP_BAD_REQUEST, 'mode skills takes no role, target or note')
     return { kind: 'skills' }
@@ -159,12 +180,23 @@ export function parseAugmentBody(body: unknown): AugmentRequest {
     request.message = message
   }
   if (!('sessionId' in body)) return request
+  return { ...request, sessionId: checkedSessionId(sessionId) }
+}
+
+function checkedSessionId(sessionId: unknown): string {
   if (typeof sessionId !== 'string' || !UUID.test(sessionId)) throw new ApiError(HTTP_BAD_REQUEST, 'sessionId must be a UUID')
-  return { ...request, sessionId }
+  return sessionId
 }
 
 export function agentStatus(host: SessionHost | undefined): AgentStatus {
-  return host ? { available: host.isAvailable(), host: host.id, label: host.label } : { available: false, host: '', label: '' }
+  if (!host) return { available: false, host: '', label: '', canResume: false, canListSessions: false }
+  return {
+    available: host.isAvailable(),
+    host: host.id,
+    label: host.label,
+    canResume: host.resumeCommand !== undefined,
+    canListSessions: host.listSessions !== undefined,
+  }
 }
 
 const stderrTail = (stderr: string) => {
@@ -324,6 +356,15 @@ export function createAgent(context: { workspace: string; options?: AgentOptions
     run,
     stop: () => {
       for (const abort of running) abort()
+    },
+    resumeCommand: (sessionId) => {
+      const id = checkedSessionId(sessionId)
+      if (!host?.resumeCommand) throw new ApiError(HTTP_NOT_FOUND, `${host?.label ?? 'no agent'} has no resume command`)
+      return host.resumeCommand(id)
+    },
+    listSessions: () => {
+      if (!host?.listSessions) throw new ApiError(HTTP_NOT_FOUND, `${host?.label ?? 'no agent'} cannot list its sessions`)
+      return host.listSessions(SESSION_PICKER_LIMIT)
     },
   }
 }

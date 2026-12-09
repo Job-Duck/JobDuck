@@ -15,7 +15,7 @@ import { dbPath, ensureHome, jobduckHome, permissionsPath } from '../engine/comm
 import type { Db } from '../engine/db/client'
 import { readProfile } from '../engine/db/profile-store'
 import { readStoredPermissions } from '../engine/permissions/permissions'
-import { AGENT_PATH, AUGMENT_PATH, type Agent, type AgentEvent, type AgentOptions, createAgent, parseAugmentBody } from './agent'
+import { AGENT_PATH, AGENT_SESSIONS_PATH, AUGMENT_PATH, RESUME_COMMAND_PATH, type Agent, type AgentEvent, type AgentOptions, createAgent, parseAugmentBody } from './agent'
 import { type AugmentContext, augmentPrompt } from './augment-prompt'
 import { ApiError, BODY_LIMITS, InlineFile, errorBody, handleApi } from './api'
 import { type LaunchExec, launchDetached } from './reveal'
@@ -177,11 +177,16 @@ async function streamAugment(req: IncomingMessage, res: ServerResponse, agent: A
   }
 }
 
+const AGENT_PATHS = new Set([AGENT_PATH, AUGMENT_PATH, AGENT_SESSIONS_PATH, RESUME_COMMAND_PATH])
+
 function handleAgent(
-  req: IncomingMessage, res: ServerResponse, method: string, path: string, agent: Agent, context: () => AugmentContext,
+  req: IncomingMessage, res: ServerResponse, method: string, url: URL, agent: Agent, context: () => AugmentContext,
 ): Promise<void> | void {
-  if (path === AGENT_PATH) return method === 'GET' ? sendJson(res, HTTP_OK, agent.status()) : methodNotAllowed(res)
-  return method === 'POST' ? streamAugment(req, res, agent, context) : methodNotAllowed(res)
+  if (url.pathname === AUGMENT_PATH) return method === 'POST' ? streamAugment(req, res, agent, context) : methodNotAllowed(res)
+  if (method !== 'GET') return methodNotAllowed(res)
+  if (url.pathname === AGENT_SESSIONS_PATH) return sendJson(res, HTTP_OK, { sessions: agent.listSessions() })
+  if (url.pathname === RESUME_COMMAND_PATH) return sendJson(res, HTTP_OK, { command: agent.resumeCommand(url.searchParams.get('sessionId')) })
+  return sendJson(res, HTTP_OK, agent.status())
 }
 
 export function openBrowser(url: string, onError: () => void = () => undefined): void {
@@ -230,7 +235,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
         const requestOrigin = req.headers.origin
         if (requestOrigin !== undefined && !allowedOrigins.has(requestOrigin)) return sendJson(res, HTTP_FORBIDDEN, { error: 'cross-origin request refused' })
       }
-      if (url.pathname === AGENT_PATH || url.pathname === AUGMENT_PATH) return await handleAgent(req, res, method, url.pathname, agent, () => augmentContext(db, home))
+      if (AGENT_PATHS.has(url.pathname)) return await handleAgent(req, res, method, url, agent, () => augmentContext(db, home))
       const limit = BODY_LIMITS[url.pathname] ?? MAX_BODY_BYTES
       const body = MUTATIONS.has(method) ? parseJson(await readBody(req, limit)) : undefined
       const result = handleApi(

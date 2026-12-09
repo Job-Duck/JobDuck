@@ -123,6 +123,29 @@ export interface UserStep {
   atInstall: boolean
 }
 
+export type SessionEntryPoint = 'terminal' | 'desktop' | 'dashboard' | 'other'
+
+export interface HostSession {
+  id: string
+  title: string
+  entryPoint: SessionEntryPoint
+  updatedAt: string
+}
+
+/** Read-only access to the host's session files; listSessions reads through nothing else. */
+export interface SessionFiles {
+  realpath(path: string): string
+  list(dir: string): string[]
+  mtimeMs(path: string): number | null
+  readHead(path: string, maxBytes: number): string
+}
+
+export interface SessionListOptions {
+  limit?: number
+  userHome?: string
+  files?: SessionFiles
+}
+
 export interface HostAdapter<Id extends string = string> {
   id: Id
   label: string
@@ -133,4 +156,8 @@ export interface HostAdapter<Id extends string = string> {
   browse: BrowseCapability | null
   headless: HeadlessRun
   whatIsLeft(ctx: HostContext): UserStep[]
+  /** The one-line shell command that reopens a session interactively in the workspace, quoted for the platform's shell. */
+  resumeCommand?(sessionId: string, workspace: string, platform?: NodeJS.Platform): string
+  /** The host's recent sessions for the workspace, newest first; reads only file metadata and each file's head. */
+  listSessions?(workspace: string, options?: SessionListOptions): HostSession[]
 }

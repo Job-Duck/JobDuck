@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
+import { CLAUDE_PROJECTS_DIR, claudeProjectFolder, claudeResumeCommand } from '../src/adapters/claude-code'
 import { type SessionHostOptions, chatSessionHost } from '../src/cli/commands/dashboard'
 import {
-  AUGMENT_SKILL, CHAT_RESULT_TOOLS, MAX_MESSAGE_CHARS, NO_SESSION_HOST_MESSAGE, type AgentEvent, type SessionHost, agentStatus,
+  AUGMENT_SKILL, CHAT_RESULT_TOOLS, DASHBOARD_EXPAND_CAP, EXPAND_CAP_MESSAGE, MAX_MESSAGE_CHARS, NO_SESSION_HOST_MESSAGE, type AgentEvent, type SessionHost, agentStatus,
   augmentSystemPrompt, augmentTools, augmentTurn, chatEvents, createAgent, parseAugmentBody,
 } from '../src/dashboard/agent'
 import { ApiError } from '../src/dashboard/api'
@@ -222,7 +223,7 @@ test('parseAugmentBody accepts a message and an optional UUID sessionId', () => 
 })
 
 test('agentStatus is available with a configured command or claude on PATH', () => {
-  expect(agentStatus(sessionHost({ pathEnv: '' }))).toEqual({ available: false, host: 'claude', label: 'Claude Code' })
+  expect(agentStatus(sessionHost({ pathEnv: '' }))).toEqual({ available: false, host: 'claude', label: 'Claude Code', canResume: true, canListSessions: true })
   expect(agentStatus(sessionHost({ command: fake(), pathEnv: '' })).available).toBe(true)
   const bin = join(box.root, 'bin')
   mkdirSync(bin)
@@ -240,16 +241,16 @@ test('with no adapter providing a streamed run there is no session host', () => 
 })
 
 test('without a session host the chat reports unavailable and a turn emits an error', async () => {
-  expect(agentStatus(undefined)).toEqual({ available: false, host: '', label: '' })
+  expect(agentStatus(undefined)).toEqual({ available: false, host: '', label: '', canResume: false, canListSessions: false })
   const agent = createAgent({ workspace: box.workspace })
-  expect(agent.status()).toEqual({ available: false, host: '', label: '' })
+  expect(agent.status()).toEqual({ available: false, host: '', label: '', canResume: false, canListSessions: false })
   const events: AgentEvent[] = []
   await agent.run({ message: 'hi' }, (event) => events.push(event), new AbortController().signal)
   expect(events).toEqual([{ type: 'error', message: NO_SESSION_HOST_MESSAGE }])
   expect(agent.busy).toBe(false)
 
   dash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined })
-  expect(await (await fetch(`${dash.url}/api/agent`)).json()).toEqual({ available: false, host: '', label: '' })
+  expect(await (await fetch(`${dash.url}/api/agent`)).json()).toEqual({ available: false, host: '', label: '', canResume: false, canListSessions: false })
   const res = await post({ message: 'hi' })
   expect(res.status).toBe(200)
   expect(await collect(res)).toEqual([{ type: 'error', message: NO_SESSION_HOST_MESSAGE }])
@@ -260,7 +261,7 @@ test('GET /api/agent reports the agent', async () => {
   await start({ command: fake() })
   const res = await fetch(`${dash!.url}/api/agent`)
   expect(res.status).toBe(200)
-  expect(await res.json()).toEqual({ available: true, host: 'claude', label: 'Claude Code' })
+  expect(await res.json()).toEqual({ available: true, host: 'claude', label: 'Claude Code', canResume: true, canListSessions: true })
   expect((await fetch(`${dash!.url}/api/agent/augment`)).status).toBe(405)
 })
 
@@ -515,4 +516,79 @@ test('POST /api/agent/augment with mode skills runs the Skills part template', a
   expect(events.at(-1)!.type).toBe('done')
   expect(records()[0]!.stdin).toBe(SKILLS_PROMPT)
   expect(readBack((db) => listSkills(db, { status: 'proposed' })).map((skill) => skill.name)).toEqual(['Apache Spark', 'dbt'])
+})
+
+test('parseAugmentBody caps Expand To N at the dashboard cap of 10', () => {
+  expect(parseAugmentBody({ role: ROLE, target: `expand:${DASHBOARD_EXPAND_CAP}` }).start).toMatchObject({ target: 'expand:10' })
+  expect(() => parseAugmentBody({ role: ROLE, target: 'expand:11' })).toThrow(EXPAND_CAP_MESSAGE)
+  expect(() => parseAugmentBody({ role: ROLE, target: 'expand:100' })).toThrow(EXPAND_CAP_MESSAGE)
+})
+
+test('POST /api/agent/augment refuses Expand To 11 without spawning', async () => {
+  seedHome()
+  await start({ command: fake() })
+  const res = await post({ role: ROLE, target: 'expand:11' })
+  expect(res.status).toBe(400)
+  expect(((await res.json()) as { error: string }).error).toBe(EXPAND_CAP_MESSAGE)
+  await Bun.sleep(100)
+  expect(existsSync(out)).toBe(false)
+})
+
+const PICKED_SESSION_ID = 'abcdef01-2345-4678-89ab-cdef01234567'
+
+function sessionFixture(id: string, text: string, entrypoint: string, at: Date): void {
+  const folder = join(box.userHome, CLAUDE_PROJECTS_DIR, claudeProjectFolder(realpathSync(box.workspace)))
+  mkdirSync(folder, { recursive: true })
+  const path = join(folder, `${id}.jsonl`)
+  writeFileSync(path, `${JSON.stringify({ type: 'user', message: { role: 'user', content: text }, entrypoint })}\n`)
+  utimesSync(path, at, at)
+}
+
+const startWithSessions = async () => {
+  const agent = { host: sessionHost({ command: fake(), userHome: box.userHome, platform: 'linux' }) }
+  dash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined, agent })
+  return dash
+}
+
+test('GET /api/agent/sessions lists the host sessions for the workspace from the injected user home', async () => {
+  sessionFixture(PICKED_SESSION_ID, 'Augment my Acme role', 'cli', new Date('2026-12-01T10:00:00Z'))
+  sessionFixture(OTHER_SESSION_ID, 'Find data jobs', 'claude-desktop', new Date('2026-12-02T10:00:00Z'))
+  await startWithSessions()
+  const res = await fetch(`${dash!.url}/api/agent/sessions`)
+  expect(res.status).toBe(200)
+  expect(await res.json()).toEqual({
+    sessions: [
+      { id: OTHER_SESSION_ID, title: 'Find data jobs', entryPoint: 'desktop', updatedAt: '2026-12-02T10:00:00.000Z' },
+      { id: PICKED_SESSION_ID, title: 'Augment my Acme role', entryPoint: 'terminal', updatedAt: '2026-12-01T10:00:00.000Z' },
+    ],
+  })
+  const refused = await fetch(`${dash!.url}/api/agent/sessions`, { method: 'POST', headers: { 'X-JobDuck-Dashboard': '1' } })
+  expect(refused.status).toBe(405)
+})
+
+test('GET /api/agent/resume-command returns the server-built command for a valid session id only', async () => {
+  await startWithSessions()
+  const res = await fetch(`${dash!.url}/api/agent/resume-command?sessionId=${PICKED_SESSION_ID}`)
+  expect(res.status).toBe(200)
+  expect(await res.json()).toEqual({ command: claudeResumeCommand(PICKED_SESSION_ID, box.workspace, 'linux') })
+  for (const query of ['', '?sessionId=', '?sessionId=not-a-uuid', '?sessionId=x%3Bls']) {
+    expect((await fetch(`${dash!.url}/api/agent/resume-command${query}`)).status).toBe(400)
+  }
+})
+
+test('a picked session id is resumed with --resume on the next turn', async () => {
+  await startWithSessions()
+  const events = await collect(await post({ message: 'Carry on', sessionId: PICKED_SESSION_ID }))
+  expect(events.at(-1)).toMatchObject({ type: 'done', sessionId: PICKED_SESSION_ID })
+  const { args } = records()[0]!
+  expect(args.slice(args.indexOf('--resume'), args.indexOf('--resume') + 2)).toEqual(['--resume', PICKED_SESSION_ID])
+})
+
+test('the session routes answer 404 when the host has no resume command or session list', async () => {
+  const full = sessionHost({ command: fake() })
+  const host: SessionHost = { id: full.id, label: full.label, isAvailable: full.isAvailable, command: full.command, readLine: full.readLine }
+  dash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined, agent: { host } })
+  expect(await (await fetch(`${dash.url}/api/agent`)).json()).toMatchObject({ canResume: false, canListSessions: false })
+  expect((await fetch(`${dash.url}/api/agent/sessions`)).status).toBe(404)
+  expect((await fetch(`${dash.url}/api/agent/resume-command?sessionId=${PICKED_SESSION_ID}`)).status).toBe(404)
 })
