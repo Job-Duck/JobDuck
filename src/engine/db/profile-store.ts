@@ -2,6 +2,7 @@ import { RevisionConflict, parseOrExplain, revisionOf } from '../common/files'
 import { PROFILE_SPECS, Profile, ProfileUpdate, storedFieldSchema } from '../profile/profile'
 import { fieldValue } from '../profile/profile-fields'
 import { type Db, nowIso, transaction } from './client'
+import { type BlockVersion, recordBlockVersions } from './profile-block-versions'
 
 export const PROFILE_KEY_PREFIX = 'profile.'
 
@@ -96,6 +97,13 @@ export function writeProfileFields(db: Db, { fields, revision }: ProfileWrite): 
     const changes = parseOrExplain(ProfileUpdate, fields, PROFILE_ERROR_PREFIX)
     const merged = parseOrExplain(Profile, mergeGroups(answeredProfile(db), changes), PROFILE_ERROR_PREFIX)
     for (const key of changedFieldKeys(changes)) putSetting(db, rowKey(key), JSON.stringify(fieldValue(merged, key)))
-    return readProfile(db)
+    const stored = readProfile(db)
+    recordBlockVersions(db, stored.profile)
+    return stored
   })
+}
+
+/** Saves a version of every block whose stored content has no matching latest version yet. */
+export function ensureBlockVersions(db: Db): BlockVersion[] {
+  return recordBlockVersions(db, readProfile(db).profile)
 }

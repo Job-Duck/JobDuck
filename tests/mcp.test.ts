@@ -401,7 +401,7 @@ test('list_applications joins postings and filters', async () => {
   expect(acme).toEqual({
     id: a.id, status: 'applied', pending_reason: null, title: 'Staff Engineer', company: 'Acme Corp', location: null,
     url: application.url, applied_at: a.applied_at, closed_at: null, updated_at: a.updated_at, note: null,
-    match_score: null, salary_asked: null, salary_asked_currency: null,
+    match_score: null, salary_asked: null, salary_asked_currency: null, cv_id: a.cv_id,
   })
   const pending = await data('list_applications', { status: 'pending' })
   expect(pending.applications.map((row: Json) => row.id)).toEqual([b.id])

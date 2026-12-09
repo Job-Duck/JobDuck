@@ -1,0 +1,219 @@
+import { buildResume, type FactText, type ResolvedPart, type ResumeJSON } from '../cv/resume'
+import { PROFILE_BLOCKS, type ProfileBlock } from '../profile/profile-blocks'
+import { type Db, nowIso, one, transaction } from './client'
+import { getBlockVersion, latestBlockVersion } from './profile-block-versions'
+import { ensureBlockVersions, readProfile } from './profile-store'
+
+export const CV_KINDS = ['original', 'tailored', 'backfilled'] as const
+export type CvKind = (typeof CV_KINDS)[number]
+
+export const CURRENT_PROFILE_LABEL = 'Current profile'
+
+export interface Cv {
+  id: number
+  kind: CvKind
+  posting_id: number | null
+  parent_id: number | null
+  label: string | null
+  file_path: string | null
+  file_sha256: string | null
+  created_at: string
+}
+
+export interface CvSummary extends Cv {
+  part_count: number
+}
+
+/** A part as a caller names it: a block at a version (the latest when omitted), or a fact revision. */
+export type CvPartRef = { block: ProfileBlock; version?: number } | { fact_revision_id: number }
+
+export interface CvPart {
+  position: number
+  block: ProfileBlock
+  block_version: number | null
+  fact_revision_id: number | null
+}
+
+export type CvPartView = CvPart & ResolvedPart
+
+export interface CvFile {
+  path: string
+  sha256: string
+}
+
+export interface CreateCvInput {
+  kind: CvKind
+  postingId?: number | null
+  parentId?: number | null
+  label?: string | null
+  file?: CvFile | null
+  parts: CvPartRef[]
+}
+
+export interface CreatedCv {
+  cv: Cv
+  reused: boolean
+}
+
+export interface CvDetail {
+  cv: Cv
+  parts: CvPartView[]
+  resume: ResumeJSON
+}
+
+interface FactRevisionRow extends FactText {
+  id: number
+  fact_id: number
+  revision: number
+}
+
+const BULLET_BLOCK = 'experience' satisfies ProfileBlock
+
+export function getCv(db: Db, id: number): Cv | undefined {
+  return one<Cv>(db.prepare('SELECT * FROM cvs WHERE id = ?'), id)
+}
+
+export function listCvs(db: Db): CvSummary[] {
+  return db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM cv_parts p WHERE p.cv_id = c.id) AS part_count
+      FROM cvs c ORDER BY c.id DESC`).all() as CvSummary[]
+}
+
+export function listCvParts(db: Db, cvId: number): CvPart[] {
+  return db.prepare(`SELECT position, block, block_version, fact_revision_id FROM cv_parts
+      WHERE cv_id = ? ORDER BY position`).all(cvId) as CvPart[]
+}
+
+const getFactRevision = (db: Db, id: number) =>
+  one<FactRevisionRow>(db.prepare(`SELECT id, fact_id, revision, company, role, project, action, outcome, metrics
+      FROM profile_fact_revisions WHERE id = ?`), id)
+
+function resolvePart(db: Db, part: CvPart): CvPartView {
+  if (part.fact_revision_id !== null) {
+    const revision = getFactRevision(db, part.fact_revision_id)
+    if (!revision) throw new Error(`fact revision ${part.fact_revision_id} not found`)
+    const { company, role, project, action, outcome, metrics } = revision
+    return { ...part, block: BULLET_BLOCK, fact: { company, role, project, action, outcome, metrics } } as CvPartView
+  }
+  const version = getBlockVersion(db, part.block, part.block_version ?? 0)
+  if (!version) throw new Error(`${part.block} version ${part.block_version} not found`)
+  return { ...part, version: version.version, content: version.content } as CvPartView
+}
+
+export function getCvDetail(db: Db, id: number): CvDetail | undefined {
+  const cv = getCv(db, id)
+  if (!cv) return undefined
+  const parts = listCvParts(db, id).map((part) => resolvePart(db, part))
+  return { cv, parts, resume: buildResume(parts) }
+}
+
+function toStoredPart(db: Db, ref: CvPartRef, index: number): Omit<CvPart, 'position'> {
+  const label = `parts[${index}]`
+  if ('fact_revision_id' in ref) {
+    if (!getFactRevision(db, ref.fact_revision_id)) throw new Error(`${label}: fact revision ${ref.fact_revision_id} not found`)
+    return { block: BULLET_BLOCK, block_version: null, fact_revision_id: ref.fact_revision_id }
+  }
+  if (!(PROFILE_BLOCKS as readonly string[]).includes(ref.block)) {
+    throw new Error(`${label}: block must be one of ${PROFILE_BLOCKS.join(', ')}, got ${JSON.stringify(ref.block)}`)
+  }
+  const version = ref.version === undefined ? latestBlockVersion(db, ref.block) : getBlockVersion(db, ref.block, ref.version)
+  if (!version) {
+    throw new Error(ref.version === undefined
+      ? `${label}: the ${ref.block} block has no saved version yet; fill it in the profile first`
+      : `${label}: ${ref.block} version ${ref.version} not found`)
+  }
+  return { block: ref.block, block_version: version.version, fact_revision_id: null }
+}
+
+const partKey = (part: Omit<CvPart, 'position'>) =>
+  part.fact_revision_id === null ? `${part.block}@${part.block_version}` : `fact#${part.fact_revision_id}`
+
+function findSameCv(db: Db, parts: Omit<CvPart, 'position'>[], fileSha256: string | null): Cv | undefined {
+  const wanted = parts.map(partKey).join(',')
+  const candidates = db.prepare(`SELECT c.* FROM cvs c JOIN cv_seals s ON s.cv_id = c.id
+      WHERE c.file_sha256 IS ? AND (SELECT COUNT(*) FROM cv_parts p WHERE p.cv_id = c.id) = ?
+      ORDER BY c.id`).all(fileSha256, parts.length) as Cv[]
+  return candidates.find((cv) => listCvParts(db, cv.id).map(partKey).join(',') === wanted)
+}
+
+function writeParts(db: Db, cvId: number, parts: Omit<CvPart, 'position'>[]): void {
+  const insert = db.prepare(`INSERT INTO cv_parts (cv_id, position, block, block_version, fact_revision_id)
+      VALUES (?, ?, ?, ?, ?)`)
+  parts.forEach((part, index) => insert.run(cvId, index + 1, part.block, part.block_version, part.fact_revision_id))
+  db.prepare('INSERT INTO cv_seals (cv_id, sealed_at) VALUES (?, ?)').run(cvId, nowIso())
+}
+
+/**
+ * Saves a CV as ordered references to block versions and fact revisions, sealed in the same transaction so its parts
+ * never change. The same parts with the same file reuse the CV already saved.
+ */
+export function createCv(db: Db, input: CreateCvInput): CreatedCv {
+  if (!(CV_KINDS as readonly string[]).includes(input.kind)) {
+    throw new Error(`kind must be one of ${CV_KINDS.join(', ')}, got ${JSON.stringify(input.kind)}`)
+  }
+  return transaction(db, () => {
+    const parts = input.parts.map((ref, index) => toStoredPart(db, ref, index))
+    const same = findSameCv(db, parts, input.file?.sha256 ?? null)
+    if (same) return { cv: same, reused: true }
+    if (input.parentId != null && !getCv(db, input.parentId)) throw new Error(`parent CV ${input.parentId} not found`)
+    const cv = one<Cv>(db.prepare(`INSERT INTO cvs (kind, posting_id, parent_id, label, file_path, file_sha256, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        RETURNING *`), input.kind, input.postingId ?? null, input.parentId ?? null, input.label ?? null,
+    input.file?.path ?? null, input.file?.sha256 ?? null, nowIso())
+    if (!cv) throw new Error('saving the CV returned no row')
+    writeParts(db, cv.id, parts)
+    return { cv, reused: false }
+  })
+}
+
+const sameCompany = (a: string | null, b: string) => a !== null && a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/** The latest revision of every accepted fact, grouped by company in the profile's experience order. */
+function acceptedFactParts(db: Db): CvPartRef[] {
+  const companies = readProfile(db).profile.experience.map((role) => role.company)
+  const facts = db.prepare(`SELECT r.id, r.company FROM profile_facts f
+      JOIN profile_fact_revisions r ON r.fact_id = f.id
+        AND r.revision = (SELECT MAX(revision) FROM profile_fact_revisions WHERE fact_id = f.id)
+      WHERE f.status = 'accepted'
+      ORDER BY f.company, f.project, f.sort_order, f.id`).all() as { id: number; company: string | null }[]
+  const rank = (company: string | null) => {
+    const index = companies.findIndex((name) => sameCompany(company, name))
+    return index === -1 ? companies.length : index
+  }
+  return facts.map((fact, order) => ({ fact, order }))
+    .sort((a, b) => rank(a.fact.company) - rank(b.fact.company) || a.order - b.order)
+    .map(({ fact }) => ({ fact_revision_id: fact.id }))
+}
+
+/** The latest version of every saved block, with accepted facts right after experience when asked for. */
+function currentProfileParts(db: Db, withFacts: boolean): CvPartRef[] {
+  ensureBlockVersions(db)
+  return PROFILE_BLOCKS.flatMap((block): CvPartRef[] => {
+    const latest = latestBlockVersion(db, block)
+    const own: CvPartRef[] = latest ? [{ block, version: latest.version }] : []
+    return block === BULLET_BLOCK && withFacts ? [...own, ...acceptedFactParts(db)] : own
+  })
+}
+
+/** The CV an application gets when none is named: the newest original, else a new original from the current blocks. */
+export function defaultCvId(db: Db): number {
+  return transaction(db, () => {
+    const original = one<{ id: number }>(db.prepare("SELECT id FROM cvs WHERE kind = 'original' ORDER BY id DESC LIMIT 1"))
+    if (original) return original.id
+    return createCv(db, { kind: 'original', label: CURRENT_PROFILE_LABEL, parts: currentProfileParts(db, false) }).cv.id
+  })
+}
+
+/**
+ * Brings the CV store up to date on open: saves a version of each changed block, then gives every unsealed CV (the
+ * one migration 014 made for existing applications) its parts from the current blocks and accepted facts, and seals it.
+ */
+export function syncCvStore(db: Db): void {
+  transaction(db, () => {
+    const unsealed = db.prepare(`SELECT c.id FROM cvs c LEFT JOIN cv_seals s ON s.cv_id = c.id
+        WHERE s.cv_id IS NULL ORDER BY c.id`).all() as { id: number }[]
+    const parts = currentProfileParts(db, true)
+    if (unsealed.length === 0) return
+    const stored = parts.map((ref, index) => toStoredPart(db, ref, index))
+    for (const { id } of unsealed) writeParts(db, id, stored)
+  })
+}

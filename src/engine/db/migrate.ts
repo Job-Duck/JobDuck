@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { MIGRATIONS } from '../common/assets'
 import { BACKUPS_DIR, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from '../common/paths'
 import { type Db, nowIso, one, transaction } from './client'
+import { syncCvStore } from './cvs'
 
 export interface Migration {
   version: number
@@ -122,7 +123,20 @@ export function snapshotStore(db: Db, from: number, to: number): string | undefi
   return snapshot
 }
 
+const CV_STORE_TABLE = 'cv_seals'
+
+function syncCvStoreWhenPresent(db: Db): void {
+  const present = one(db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?"), CV_STORE_TABLE) !== undefined
+  if (present) syncCvStore(db)
+}
+
 export function migrate(db: Db, migrations = loadMigrations()): number[] {
+  const applied = applyPending(db, migrations)
+  syncCvStoreWhenPresent(db)
+  return applied
+}
+
+function applyPending(db: Db, migrations: Migration[]): number[] {
   ensureMigrationsTable(db)
   refuseMismatch(db, migrations)
   fillMissingNames(db, migrations)
