@@ -45,7 +45,7 @@ describe('migration 016', () => {
     const before = db.prepare('SELECT * FROM cv_parts ORDER BY cv_id, position').all() as Record<string, unknown>[]
     const triggersBefore = cvPartTriggers(db)
     expect(triggersBefore).toHaveLength(3)
-    expect(migrate(db)).toEqual([16, 17, 18, 22])
+    expect(migrate(db)).toEqual([16, 17, 18, 22, 23])
     expect(db.prepare('SELECT * FROM cv_parts ORDER BY cv_id, position').all())
       .toEqual(before.map((row) => ({ ...row, skill_revision_id: null })))
     expect(cvPartTriggers(db)).toEqual(triggersBefore)
