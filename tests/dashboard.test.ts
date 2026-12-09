@@ -15,6 +15,9 @@ import { getFact, saveFacts, updateFact } from '../src/engine/db/profile-facts'
 import { upsertPosting } from '../src/engine/db/postings'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
 import { permissionsPath } from '../src/engine/common/paths'
+import { createCv } from '../src/engine/db/cvs'
+import { writeProfileFields } from '../src/engine/db/profile-store'
+import { cvView } from '../src/engine/cv/view'
 
 let box: Sandbox
 let db: Db
@@ -177,6 +180,44 @@ test('the applications list and detail return match_score and the salary asked, 
   expect(salaryAskedText(140000, 'EUR')).toBe(`${(140000).toLocaleString()} EUR`)
   expect(salaryAskedText(0, null)).toBe('0')
   expect(salaryAskedText(null, 'EUR')).toBeNull()
+})
+
+test('GET /api/cvs lists the CVs and GET /api/cvs/:id returns what get_cv returns; the application carries its CV and submission fields', async () => {
+  writeProfileFields(db, { fields: {
+    name: '<your name>', email: 'you@example.com', skills: ['SQL'],
+    experience: [{ title: 'Data Engineer', company: 'Acme', location: 'Remote', start: '2021', end: 'present', bullets: [] }],
+  } })
+  const [fact] = saveFacts(db, [{
+    company: 'Acme', role: null, project: 'Pipelines', category: 'action', action: 'Built pipelines', outcome: null,
+    metrics: null, basis: 'stated', sort_order: 1,
+  }]).facts
+  const { cv } = createCv(db, {
+    kind: 'tailored', label: 'Acme AI Engineer',
+    parts: [{ block: 'contact' }, { block: 'experience' }, { fact_revision_id: fact!.revision_id }, { block: 'skills' }],
+  })
+  updateApplicationFields(db, ids.acme, {
+    cv_id: cv.id, applied_via: 'greenhouse', approval: 'confirm_each: as filled', approved_at: '2026-12-01',
+    confirmation_url: 'https://jobs.example.com/thanks', confirmation_ref: 'REF-1',
+  })
+
+  const list = await get('/api/cvs')
+  expect(list.res.status).toBe(200)
+  expect((list.body.cvs as Json[]).find((row) => row.id === cv.id)).toMatchObject({ kind: 'tailored', label: 'Acme AI Engineer', part_count: 4 })
+
+  const one = await get(`/api/cvs/${cv.id}`)
+  expect(one.res.status).toBe(200)
+  expect(one.body).toEqual(JSON.parse(JSON.stringify(cvView(db, box.workspace, cv.id))))
+  const resume = one.body.resume as { header: { name: string }; sections: { type: string; entries?: { bullets: string[] }[] }[] }
+  expect(resume.header.name).toBe('<your name>')
+  expect(resume.sections.find((section) => section.type === 'experience')!.entries![0]!.bullets).toEqual(['Built pipelines.'])
+  expect((await get('/api/cvs/9999')).res.status).toBe(404)
+
+  const submitted = {
+    cv_id: cv.id, applied_via: 'greenhouse', approval: 'confirm_each: as filled', approved_at: '2026-12-01',
+    confirmation_url: 'https://jobs.example.com/thanks', confirmation_ref: 'REF-1',
+  }
+  expect((await get(`/api/applications/${ids.acme}`)).body.application).toMatchObject(submitted)
+  expect((await get('/api/applications')).body as unknown as Json[]).toContainEqual(expect.objectContaining({ id: ids.acme, ...submitted }))
 })
 
 test('GET /api/postings pages past 500 with a total and rejects out-of-range limit and offset with 400', async () => {

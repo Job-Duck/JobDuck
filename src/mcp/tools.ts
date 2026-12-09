@@ -38,8 +38,9 @@ import { applicationDocuments } from '../engine/applications/documents'
 import { permissionsPath } from '../engine/common/paths'
 import { type LookupLike, MAX_BODY_BYTES } from '../engine/posting/fetch'
 import { htmlToText } from '../engine/posting/html'
-import { CV_KINDS, createCv, getCvDetail, listCvs, type Cv, type CvSummary } from '../engine/db/cvs'
-import { cvFileView, workspaceCvFile } from '../engine/cv/file'
+import { CV_KINDS, createCv, getCvDetail } from '../engine/db/cvs'
+import { workspaceCvFile } from '../engine/cv/file'
+import { cvSummary, cvView, listCvSummaries } from '../engine/cv/view'
 import { PROFILE_BLOCKS } from '../engine/profile/profile-blocks'
 import { resolutionView, resolveForPosting, withFullDescription } from './resolution'
 
@@ -233,11 +234,6 @@ const CvPartInput = z.union([
   }).strict(),
   z.object({ fact_revision_id: Id.describe('revision_id of a fact, from list_profile_facts') }).strict(),
 ])
-
-const cvSummary = (cv: Cv | CvSummary) => ({
-  id: cv.id, kind: cv.kind, label: cv.label, posting_id: cv.posting_id, parent_id: cv.parent_id, file_path: cv.file_path,
-  created_at: cv.created_at, ...('part_count' in cv ? { part_count: cv.part_count } : {}),
-})
 
 const applicationPatch = {
   ...askedFields,
@@ -770,18 +766,14 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     inputSchema: { id: Id },
     annotations: { readOnlyHint: true },
   }, ({ id }) => run(() => {
-    const detail = getCvDetail(db, id)
-    if (!detail) throw new Error(`CV ${id} not found`)
-    const { cv } = detail
-    const file = cv.file_path === null || cv.file_sha256 === null
-      ? null
-      : cvFileView(workspace, { path: cv.file_path, sha256: cv.file_sha256 })
-    return { cv: cvSummary(cv), parts: detail.parts, resume: detail.resume, file }
+    const view = cvView(db, workspace, id)
+    if (!view) throw new Error(`CV ${id} not found`)
+    return view
   }))
 
   server.registerTool('list_cvs', {
     description: 'List saved CVs, newest first: id, kind (original, tailored or backfilled), label, posting_id, '
       + 'parent_id, file_path, created_at and part_count.',
     annotations: { readOnlyHint: true },
-  }, () => run(() => ({ cvs: listCvs(db).map(cvSummary) })))
+  }, () => run(() => ({ cvs: listCvSummaries(db) })))
 }

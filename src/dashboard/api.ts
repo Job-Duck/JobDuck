@@ -8,6 +8,7 @@ import {
 import { DuplicateApplicationError, MANUAL_STATUSES, createManualApplication } from '../engine/applications/manual'
 import { listApplicationDocuments } from '../engine/db/application-documents'
 import { BYTES_PER_MIB } from '../engine/common/bytes'
+import { cvView, listCvSummaries } from '../engine/cv/view'
 import { RevisionConflict } from '../engine/common/files'
 import { readStoredPermissions, writePermissions } from '../engine/permissions/permissions'
 import { missingFields } from '../engine/profile/profile-fields'
@@ -528,6 +529,12 @@ function revealJobDescription(ctx: ApiContext, id: number) {
   return { ok: true, path }
 }
 
+function requireCvView(ctx: ApiContext, id: number) {
+  const view = cvView(ctx.db, ctx.workspace ?? workspaceOf(ctx.home), id)
+  if (!view) throw new ApiError(HTTP_NOT_FOUND, `CV ${id} not found`)
+  return view
+}
+
 type Handler = (ctx: ApiContext, req: ApiRequest, id: number) => unknown
 
 const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
@@ -602,6 +609,8 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
     method: 'DELETE', pattern: /^\/api\/applications\/(\d+)$/,
     handler: ({ db }, req, id) => deleteApplication(db, id, req.body),
   },
+  { method: 'GET', pattern: /^\/api\/cvs$/, handler: ({ db }) => ({ cvs: listCvSummaries(db) }) },
+  { method: 'GET', pattern: /^\/api\/cvs\/(\d+)$/, handler: (ctx, _req, id) => requireCvView(ctx, id) },
   {
     method: 'GET', pattern: /^\/api\/profile-facts$/,
     handler: ({ db }, req) => ({ facts: listFacts(db, parse(factsQuerySchema, queryObject(req.query))) }),
