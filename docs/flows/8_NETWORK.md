@@ -53,7 +53,8 @@ The list is ranked warmest first and, within the same warmth, by who decides on 
 **Each intro is written for its reader from their own profile, their recorded ties, the posting and the user's accepted facts, and opens with the warmest tie the page showed. No template, no two alike, nothing invented or overstated.**
 
 - **Example.** The manager spoke about data pipelines; an accepted fact says the user halved a pipeline's run time. The note names both in four sentences.
-- **Example.** The manager is 2nd degree through a named mutual the user knows (a 1st-degree connection with a real message history). Even when the user asked for a draft to the manager, the agent first asks whether to go through the mutual, and drafts nothing to the manager until the user answers. On a yes it drafts a short note to the mutual instead.
+- **Example.** The manager is 2nd degree through a named mutual. Before any draft to the manager, even one the user asked for, the agent checks the first three named mutuals: a stored known tie, else the mutual's message thread with the user. This mutual is a 1st-degree connection with a real message history, so the user knows them. The agent first asks whether to go through the mutual, and drafts nothing to the manager until the user answers. On a yes it drafts a short note to the mutual instead.
+- **Edge case.** A direct draft to the manager was already logged when the user picks the mutual route. The agent logs a note on the manager saying the direct draft is superseded and not to be sent, and no send mode sends to a contact whose latest note says so.
 - **Edge case.** The mutual is a 1st-degree connection with no message history. The user does not know them, so the agent offers no intro through them and drafts to the person directly, opening with the mutual tie.
 - **Edge case.** The mutual is recorded as a contact. Their own profile and its ties go on that contact; being the mutual is why they matter, never a mutual tie on them.
 - **Edge case.** Two drafts read alike. One is rewritten before either is shown.
@@ -68,6 +69,7 @@ The list is ranked warmest first and, within the same warmth, by who decides on 
 | `approve_each`, the user edits the text | Shows the new text and asks again |
 | `full_auto`, a drafted intro | Sends it without asking, logs it as sent |
 | The person already has a sent message, the agent's or the user's | Sends nothing more to them |
+| The person's latest note says "do not send" (a direct draft superseded by an intro through a mutual) | Sends nothing to them, in either mode |
 | The daily cap is reached | Stops and says the rest can go tomorrow |
 | A CAPTCHA, a sign-in wall or a site warning | Stops the run and hands it to the user |
 | A send is refused | Says so and never retries it |

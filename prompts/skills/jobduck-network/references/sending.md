@@ -14,6 +14,7 @@ Read this for step 5 of the network skill. Every send is one message to one pers
 2. In `approve_each`, show the person's name, the channel and the exact text, and ask: "Send this to <name> on <channel>?" Wait for a clear yes for that message. In `full_auto`, say in one line whom you are sending to and on which channel, and go on.
 3. When the text changes after you showed or logged it (the user's edit, a cut to fit a limit, a fixed typo), it is a new draft: log it again, and in `approve_each` show it and ask again. An OK never carries over to another text, another person or a later message.
 4. Send nothing to a person whose timeline (`get_contact`) already has a `sent` event, yours or the user's: one intro per person, and the user carries the conversation after it.
+5. Send nothing to a person whose latest `note` event says "do not send", such as a direct draft superseded by an intro request through a mutual, in `approve_each` and `full_auto` alike: in `approve_each` do not offer it for an OK, and in `full_auto` skip it. Only a newer `drafted` event, logged after the user asks for a fresh draft to that person, makes them sendable again.
 
 ## The send
 

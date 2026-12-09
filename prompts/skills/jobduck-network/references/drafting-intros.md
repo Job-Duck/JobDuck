@@ -32,10 +32,22 @@ Say only what the tie's evidence shows. A mutual connection is someone you both 
 
 Offer this route only through a mutual the user knows: someone who is a contact with a `known` tie (`list_contacts`, `get_contact`), or whose own page shows them 1st degree with a message history of a real conversation. A mutual with no `known` tie and no such history is a stranger to the user too: offer no intro through them, and draft to the person directly, opening with the mutual tie.
 
-For a 2nd-degree person with a `mutual` tie whose `via` names a known mutual, ask the user before drafting to the person, even when the user asked for that draft: "You and <name> share a mutual connection, <mutual>, whom you know. Ask <mutual> to introduce you first, or write to <name> directly?" Log no `drafted` to the person until the user answers: a direct draft left over could later be sent alongside the mutual's note.
+### Check the mutuals before any draft
+
+Before logging any draft to a 2nd-degree person, check whether the user knows a mutual their page names. This check is required even when the user asked for a draft to the person directly: whether a mutual is known depends on what you have read, so read it first. For each of the first three mutuals the page names, in the order shown:
+
+1. Look for a stored `known` tie: `list_contacts` with the `company` or a name match, then `get_contact` on a match.
+2. Without one, open that mutual's message thread with the user in the host's browser tool, in the user's signed-in session. A 1st-degree mutual whose thread shows a real conversation is known; record them as [finding-people.md](finding-people.md) says under "Recording the mutual", with that `known` tie.
+
+Stop at the first known mutual. When none of the three is known, draft to the person directly, opening with the mutual tie.
+
+### Ask the user
+
+When a mutual is known, ask before drafting to the person: "You and <name> share a mutual connection, <mutual>, whom you know. Ask <mutual> to introduce you first, or write to <name> directly?" Log no `drafted` to the person until the user answers: a direct draft left over could later be sent alongside the mutual's note.
 
 - On a yes, find the mutual's own contact with `list_contacts`, or record them as [finding-people.md](finding-people.md) says under "Recording the mutual": their own profile, `profile_url`, and only the ties their own page shows.
 - Draft a short note to the mutual under the same rules as any intro: two to four sentences naming the person, the role and why the user would like an introduction, with one plain ask they can say no to. No forwardable blurb they did not ask for. Draft nothing to the person.
+- When a direct draft to the person was already logged (a slip), log `kind: "note"` on the person: "direct draft superseded by an intro request through <mutual>; do not send". Step 5 sends nothing to a contact whose latest note says "do not send" ([sending.md](sending.md)).
 - It is sent like any other intro (step 5): it counts toward the cap, and it is the one message to the mutual.
 - On a no, draft to the person directly, opening with the mutual tie.
 
