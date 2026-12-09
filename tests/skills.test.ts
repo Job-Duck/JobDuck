@@ -250,7 +250,7 @@ test('the spec check fails a references/ link that is missing or more than one l
 
 test.each(SKILLS)('%s cites only tools the MCP server exposes', (name) => {
   const cited = [...readWithReferences(name).matchAll(/`([a-z]+_[a-z_]+)`/g)].map((m) => m[1]!)
-    .filter((word) => /^(get|search|find|record|update|list)_/.test(word))
+    .filter((word) => /^(get|search|find|record|update|list|create)_/.test(word))
   for (const tool of cited) expect(TOOL_NAMES as readonly string[]).toContain(tool)
 })
 
@@ -312,11 +312,56 @@ test('apply checks the page for a confirmation before the gate and before Submit
   const gate = text.slice(text.indexOf('### 6. Approval gate'), text.indexOf('### 7. Record'))
   const record = text.slice(text.indexOf('### 7. Record'), text.indexOf('### 8. Report'))
   expect(gate).toContain('check the open page for a submission confirmation')
-  expect(gate).toContain('`Approval: already submitted`')
+  expect(gate).toContain('`approval` `<autonomy>: already submitted` and `confirmation_url` the confirmation page URL')
   expect(gate).toContain('immediately before every Submit click')
   expect(gate).toContain('A missing Submit button alone is not proof')
-  expect(gate).toContain('`Approval: already submitted` does not count')
-  expect(record).toContain('Confirmation: <confirmation page URL>')
+  expect(gate).toContain('`already submitted` does not count')
+  expect(record).toContain('`confirmation_url` (the confirmation page URL, whenever the browser lands on one)')
+})
+
+test('apply records the CV and how it was submitted in their fields, never in the note', () => {
+  const text = readWithReferences('apply')
+  const cv = text.slice(text.indexOf('### 4. CV and documents'), text.indexOf('### 5. Fill the form'))
+  const gate = text.slice(text.indexOf('### 6. Approval gate'), text.indexOf('### 7. Record'))
+  const record = text.slice(text.indexOf('### 7. Record'), text.indexOf('### 8. Report'))
+  expect(cv).toContain("A tailored CV: the id the cv skill's `create_cv` returned")
+  expect(cv).toContain('the `list_cvs` entry whose `file_path` is that file')
+  expect(cv).toContain('`create_cv` with `kind: "original"`')
+  for (const field of ['cv_id', 'applied_via', 'approval', 'approved_at', 'confirmation_url', 'confirmation_ref']) {
+    expect(record).toContain(`\`${field}\``)
+  }
+  expect(record).toContain('`update_application` with step 3\'s `id`, step 4\'s `cv_id`')
+  expect(record).toContain('never the ATS, CV, approval or confirmation, which live in their fields')
+  expect(record).not.toMatch(/Applied via <ATS>|CV: <file|Confirmation: </)
+  expect(text).not.toMatch(/`Confirmation:|`Approval: (auto|corrected|already submitted)`/)
+  expect(gate).toContain('count applied applications whose `approval` ends in `: as filled`')
+  expect(gate).toContain('`get_application` on each')
+})
+
+test('cv records the CV it saved with create_cv, from the exact block and fact revision parts', () => {
+  const text = read('cv')
+  const record = text.slice(text.indexOf('8. **Record the CV.**'), text.indexOf('## Examples'))
+  for (const phrase of ['`create_cv`', '`{ fact_revision_id }`', '`revision_id`', 'in the order the bullets appear', '`kind: "tailored"`', '`posting_id`', '`file_path`', 'Record the returned `cv.id`']) {
+    expect(record).toContain(phrase)
+  }
+})
+
+test('setup saves an imported resume as an original CV with its file', () => {
+  const text = read('setup')
+  const intake = text.slice(text.indexOf('### Step 2: Profile intake'), text.indexOf('### Missing fields'))
+  expect(intake).toContain('call `create_cv` with `kind: "original"`')
+  expect(intake).toContain('`file_path` the uploaded file relative to the workspace')
+  expect(intake.indexOf('`create_cv`')).toBeLessThan(intake.indexOf('Call `mark_imported`'))
+})
+
+test('interview prepares from the CV the application was submitted with, never the current profile', () => {
+  const text = readWithReferences('interview')
+  const inputs = text.slice(text.indexOf('## Inputs'), text.indexOf('## Steps'))
+  expect(inputs).toContain("`get_cv` with the application's `cv_id`")
+  expect(inputs).toContain('the only source of facts and stories')
+  expect(inputs).toContain('Never prepare from the current profile')
+  expect(inputs).toContain("`get_profile` only for step 6's write")
+  expect(text).not.toContain('a story from the profile')
 })
 
 test('apply moves to the next form after each submit and never waits on a stop', () => {

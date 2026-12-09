@@ -61,8 +61,9 @@ To import, for each file in `pending_imports` or in `inbox/` the user pointed at
 2. Copy facts exactly: titles, employers, dates, numbers and degree names as written, because every CV and application later repeats them. When two sources disagree (dates, titles, degree names), list each conflict and ask which is right before writing.
 3. Mark anything you inferred rather than read as `(inferred, confirm)`.
 4. Show a short summary of what you will write, then call `update_profile` with those `fields` and the `revision` from `get_profile`. Merge lists such as `experience` with what the profile already holds first (see Gotchas).
-5. Call `mark_imported` with the paths of the files you imported, so no agent imports them again.
-6. Tell the user what changed and to review and correct it in `jobduck dashboard --view profile`, then ask the Missing fields below.
+5. For a resume or CV file (not a LinkedIn PDF or export), once `update_profile` has written it and when `modules.cv` is true: call `create_cv` with `kind: "original"`, `label` `Original resume`, `file_path` the uploaded file relative to the workspace (e.g. `inbox/resume.pdf`) and `parts` `{ block: "contact" }`, `{ block: "summary" }`, `{ block: "experience" }`, `{ block: "education" }`, `{ block: "skills" }`. Applications that upload this resume bind to that CV; with the cv module off, `record_application` binds them to one it saves itself.
+6. Call `mark_imported` with the paths of the files you imported, so no agent imports them again.
+7. Tell the user what changed and to review and correct it in `jobduck dashboard --view profile`, then ask the Missing fields below.
 
 The user can back up or hand-edit the whole profile as JSON with `jobduck profile export [--out <file>]` and `jobduck profile import <file>`.
 
@@ -82,7 +83,7 @@ Read [references/modules.md](references/modules.md) and run its section for each
 
 ## Examples
 
-**The user dropped a resume and opened the agent.** `get_onboarding_status` lists `inbox/resume.pdf` under `pending_imports`. Without asking, read it, extract the fields, show a short summary, write it with `update_profile` and the current `revision`, call `mark_imported` with `inbox/resume.pdf`, then ask the `missing_fields` labels in one message.
+**The user dropped a resume and opened the agent.** `get_onboarding_status` lists `inbox/resume.pdf` under `pending_imports`. Without asking, read it, extract the fields, show a short summary, write it with `update_profile` and the current `revision`, save it with `create_cv` (`kind: "original"`, `file_path` `inbox/resume.pdf`), call `mark_imported` with `inbox/resume.pdf`, then ask the `missing_fields` labels in one message.
 
 **"Set up Job Duck" in a fresh workspace.** Run `jobduck upgrade --check`, confirm the workspace layout, start the wizard with `jobduck dashboard --background --view welcome --workspace <workspace>` and tell the user what to fill in there. When they come back, read what the wizard saved, import `inbox/`, ask the missing fields, point them to the Settings tab, and finish with `jobduck doctor --workspace <workspace>`.
 
