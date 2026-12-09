@@ -153,19 +153,26 @@ describe('settings apply fields', () => {
 describe('settings salary fields', () => {
   const salary = SETTINGS_GROUPS.find((group) => group.title === 'Salary Questions')!
   const shown = (mode: string) => visibleFields(salary, { modules: { apply: true }, apply: { salary_mode: mode } }).map((f) => f.key)
-  const amounts = ['apply.salary_floor', 'apply.salary_fixed_total', 'apply.salary_fixed_base']
+  const amounts = ['apply.salary_fixed_total', 'apply.salary_fixed_base']
 
-  test('match_scaled is listed first with its label in the options\' case', () => {
+  test('salary_mode offers match_scaled first, then leave_blank and fixed, matching the schema', () => {
     const field = salary.fields.find((f) => f.key === 'apply.salary_mode')
-    expect(field?.options?.[0]).toEqual(['match_scaled', 'Scale within the posted range by my match score'])
+    expect(field?.options).toEqual([
+      ['match_scaled', 'Scale within the posted range by my match score'],
+      ['leave_blank', 'Leave blank; ask me when required'],
+      ['fixed', 'Fixed numbers'],
+    ])
     expect(field?.options?.map(([value]) => value).sort()).toEqual([...ApplyManifest.shape.salary_mode.unwrap().options].sort())
   })
 
-  test('match_scaled hides Never Below and the fixed amounts', () => {
+  test('no field reads the removed salary_floor', () => {
+    expect(salary.fields.map((f) => f.key)).not.toContain('apply.salary_floor')
+  })
+
+  test('Total Compensation and Base Salary show only for fixed', () => {
     expect(shown('match_scaled').filter((key) => amounts.includes(key))).toEqual([])
     expect(shown('leave_blank').filter((key) => amounts.includes(key))).toEqual([])
-    expect(shown('posting_range_upper')).toEqual(expect.arrayContaining(['apply.salary_floor', 'apply.salary_fixed_total']))
-    expect(shown('fixed')).toEqual(expect.arrayContaining(['apply.salary_fixed_total', 'apply.salary_fixed_base']))
+    expect(shown('fixed')).toEqual(expect.arrayContaining(amounts))
   })
 })
 

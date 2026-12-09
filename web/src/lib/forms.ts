@@ -179,6 +179,7 @@ const flag = (path: string) => (draft: Draft) => {
 const applyOn = flag('modules.apply')
 const applyValue = (draft: Draft, key: string) => (draft.apply as Draft | undefined)?.[key]
 const selfIdOn = (draft: Draft) => applyValue(draft, 'eeo') === 'from_profile'
+const salaryFixed = (draft: Draft) => applyValue(draft, 'salary_mode') === 'fixed'
 const selfIdOptions = (questionId: string): Choice[] => (questionFor('US', questionId)?.choices ?? [])
   .map(({ value, label }) => [value, label] as const)
 
@@ -230,10 +231,9 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     tab: 'applying',
     when: applyOn,
     fields: [
-      { key: 'apply.salary_mode', label: 'How To Answer', type: 'select', options: [['match_scaled', 'Scale within the posted range by my match score'], ['leave_blank', 'Leave blank; ask me when required'], ['posting_range_upper', "Upper part of the posting's range"], ['fixed', 'Fixed numbers']] },
-      { key: 'apply.salary_floor', label: 'Never Below', type: 'number', step: 1000, when: (d) => applyValue(d, 'salary_mode') === 'posting_range_upper' },
-      { key: 'apply.salary_fixed_total', label: 'Total Compensation', type: 'number', step: 1000, when: (d) => ['posting_range_upper', 'fixed'].includes(applyValue(d, 'salary_mode') as string) },
-      { key: 'apply.salary_fixed_base', label: 'Base Salary', type: 'number', step: 1000, when: (d) => applyValue(d, 'salary_mode') === 'fixed' },
+      { key: 'apply.salary_mode', label: 'How To Answer', type: 'select', options: [['match_scaled', 'Scale within the posted range by my match score'], ['leave_blank', 'Leave blank; ask me when required'], ['fixed', 'Fixed numbers']] },
+      { key: 'apply.salary_fixed_total', label: 'Total Compensation', type: 'number', step: SALARY_STEP, when: salaryFixed },
+      { key: 'apply.salary_fixed_base', label: 'Base Salary', type: 'number', step: SALARY_STEP, when: salaryFixed },
     ],
   },
   {

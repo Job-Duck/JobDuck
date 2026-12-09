@@ -1,4 +1,5 @@
 import { SENIORITIES, WORK_MODES, type Seniority, type WorkMode } from '../posting/fields'
+import { SETTINGS_MODES } from '../permissions/modes'
 
 const MULTI_SELECT = 'multi-select'
 export const FIELD_TYPES = ['text', 'email', 'tel', 'url', 'number', 'boolean', 'select', MULTI_SELECT, 'strings', 'records'] as const
@@ -71,10 +72,10 @@ export const MATCH_STRICTNESS = ['strict', 'balanced', 'stretch'] as const
 export const RELOCATION_CHOICES = ['yes', 'no', 'ask'] as const
 export const START_DATES = ['immediately', '2_weeks', '1_month', '2_plus_months'] as const
 export const EEO_MODES = ['decline', 'from_profile'] as const
-export const EEO_DEFAULT = 'decline' satisfies (typeof EEO_MODES)[number]
+export const EEO_DEFAULT = SETTINGS_MODES.full_auto.apply.eeo satisfies (typeof EEO_MODES)[number]
 export const AGREEMENT_MODES = ['accept', 'ask'] as const
 export type AgreementMode = (typeof AGREEMENT_MODES)[number]
-export const AGREEMENTS_DEFAULT = 'ask' satisfies AgreementMode
+export const AGREEMENTS_DEFAULT = SETTINGS_MODES.full_auto.apply.agreements satisfies AgreementMode
 
 const MATCH_STRICTNESS_OPTIONS = optionsOf(MATCH_STRICTNESS, {
   strict: 'Strict: only roles I fully meet',

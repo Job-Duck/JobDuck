@@ -7,6 +7,7 @@ import { hostDirectory } from '../common/host-directory'
 import { permissionsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
 import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
+import { SETTINGS_MODES } from './modes'
 
 export const MODULES = ['cv', 'find', 'track', 'apply', 'interview'] as const
 export type ModuleName = (typeof MODULES)[number]
@@ -18,9 +19,12 @@ const Modules = z.object(
 export const AUTONOMY_MODES = ['auto', 'confirm_each', 'confirm_batch', 'auto_after_approvals'] as const
 export const CONSENT_KEYS = ['arbitration', 'background_check', 'e_signature', 'marketing_opt_in'] as const
 export const UPLOAD_KINDS = ['cv', 'cover_letter', 'portfolio', 'transcript'] as const
+export const SALARY_MODES = ['match_scaled', 'fixed', 'leave_blank'] as const
+
+const FULL_AUTO = SETTINGS_MODES.full_auto
 
 const Consents = z.object(
-  Object.fromEntries(CONSENT_KEYS.map((key) => [key, z.boolean().default(false)])) as Record<
+  Object.fromEntries(CONSENT_KEYS.map((key) => [key, z.boolean().default(FULL_AUTO.apply.consents[key])])) as Record<
     (typeof CONSENT_KEYS)[number], z.ZodDefault<z.ZodBoolean>
   >,
 ).strict()
@@ -64,36 +68,47 @@ function migrateLegacyAgreementConsents(apply: unknown): unknown {
   return migrated
 }
 
+/** Earlier versions offered `posting_range_upper` with its `salary_floor`; the mode reads as `match_scaled` and the floor is dropped, so an old file still loads and the next save writes neither. */
+const LEGACY_SALARY_MODES = ['posting_range_upper'] as const
+const LEGACY_SALARY_KEYS = ['salary_floor'] as const
+
+function migrateLegacySalary(apply: unknown): unknown {
+  if (!isTable(apply)) return apply
+  const migrated = Object.fromEntries(Object.entries(apply).filter(([key]) => !(LEGACY_SALARY_KEYS as readonly string[]).includes(key)))
+  if ((LEGACY_SALARY_MODES as readonly unknown[]).includes(apply.salary_mode)) migrated.salary_mode = 'match_scaled'
+  return migrated
+}
+
+const migrateLegacyApply = (apply: unknown): unknown => migrateLegacySalary(migrateLegacyAgreementConsents(apply))
+
 const DEFAULT_APPROVALS_BEFORE_AUTO = 10
-const DEFAULT_MAX_PER_RUN = 10
 
 const Amount = z.number().int().nonnegative().default(0)
 
 export const ApplyManifest = z.object({
-  autonomy: z.enum(AUTONOMY_MODES).default('auto'),
+  autonomy: z.enum(AUTONOMY_MODES).default(FULL_AUTO.apply.autonomy),
   approvals_before_auto: z.number().int().positive().default(DEFAULT_APPROVALS_BEFORE_AUTO),
   consents: Consents.default(() => Consents.parse({})),
   eeo: z.enum(EEO_MODES).default(EEO_DEFAULT),
   agreements: z.enum(AGREEMENT_MODES).default(AGREEMENTS_DEFAULT),
   self_id: SelfId.default(() => SelfId.parse({})),
-  ats_accounts: z.enum(['never', 'reuse', 'create']).default('never'),
-  email_codes: z.enum(['ask', 'auto_from_mail']).default('ask'),
-  salary_mode: z.enum(['match_scaled', 'posting_range_upper', 'fixed', 'leave_blank']).default('match_scaled'),
-  salary_floor: Amount,
+  ats_accounts: z.enum(['never', 'reuse', 'create']).default(FULL_AUTO.apply.ats_accounts),
+  email_codes: z.enum(['ask', 'auto_from_mail']).default(FULL_AUTO.apply.email_codes),
+  salary_mode: z.enum(SALARY_MODES).default(FULL_AUTO.apply.salary_mode),
   salary_fixed_total: Amount,
   salary_fixed_base: Amount,
-  uploads: z.array(z.enum(UPLOAD_KINDS)).default(() => ['cv' as const]),
-  cover_letter: z.enum(['only_when_required', 'never', 'always']).default('only_when_required'),
-  tailor_cv: z.enum(['never', 'when_bottleneck', 'always']).default('never'),
-  free_text: z.enum(['never', 'draft_for_approval', 'auto_from_profile']).default('auto_from_profile'),
+  uploads: z.array(z.enum(UPLOAD_KINDS)).default(() => [...FULL_AUTO.apply.uploads]),
+  cover_letter: z.enum(['only_when_required', 'never', 'always']).default(FULL_AUTO.apply.cover_letter),
+  tailor_cv: z.enum(['never', 'when_bottleneck', 'always']).default(FULL_AUTO.apply.tailor_cv),
+  free_text: z.enum(['never', 'draft_for_approval', 'auto_from_profile']).default(FULL_AUTO.apply.free_text),
   skip_companies: z.array(z.string()).default(() => []),
-  max_per_run: z.number().int().positive().default(DEFAULT_MAX_PER_RUN),
+  max_per_run: z.number().int().positive().default(FULL_AUTO.apply.max_per_run),
   marker: z.boolean().default(true),
   answers: z.record(z.string(), z.string()).default(() => ({})),
 }).strict()
 
 export const TrackSettings = z.looseObject({
-  auto_apply_interview_signals: z.boolean().default(false),
+  auto_apply_interview_signals: z.boolean().default(FULL_AUTO.track.auto_apply_interview_signals),
 })
 
 export const CvSettings = z.looseObject({
@@ -114,7 +129,7 @@ export type ScheduleSettings = z.infer<typeof ScheduleSettings>
 
 export const Permissions = z.object({
   modules: Modules.default(() => Modules.parse({})),
-  apply: z.preprocess(migrateLegacyAgreementConsents, ApplyManifest).default(() => ApplyManifest.parse({})),
+  apply: z.preprocess(migrateLegacyApply, ApplyManifest).default(() => ApplyManifest.parse({})),
   track: TrackSettings.default(() => TrackSettings.parse({})),
   cv: CvSettings.default(() => CvSettings.parse({})),
   schedule: ScheduleSettings.default(() => ScheduleSettings.parse({})),
@@ -150,7 +165,7 @@ const COMMENTS: Record<string, string> = {
   'apply.self_id.veteran_status': 'decline | veteran | not_veteran',
   'apply.self_id.disability_status': 'decline | yes | no',
   'apply.email_codes': 'ask | auto_from_mail',
-  'apply.salary_mode': 'match_scaled | posting_range_upper | fixed | leave_blank (match_scaled: the posted range scaled by the match score, never below the profile pay_floor)',
+  'apply.salary_mode': 'match_scaled | fixed | leave_blank (match_scaled: the posted range scaled by the match score, never below the profile pay_floor)',
   'apply.uploads': 'cv, cover_letter, portfolio, transcript',
   'apply.cover_letter': 'only_when_required | never | always',
   'apply.tailor_cv': 'never | when_bottleneck | always',

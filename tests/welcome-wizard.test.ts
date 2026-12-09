@@ -3,7 +3,7 @@ import { SENIORITIES } from '../src/engine/posting/fields'
 import { SENIORITY } from '../web/src/lib/forms'
 import { currencyFor, FALLBACK_CURRENCY, LOCATION_LIMIT, targetCountries, LOCATIONS, searchLocations } from '../web/src/lib/locations'
 import { inferTrack, levelsFor, pruneToTrack, SENIORITY_LABELS, toggleLevel, TRACKS } from '../web/src/lib/seniority'
-import { APPLICANT_QUESTIONNAIRES, EEO_DEFAULT, fieldValue, missingFields, PROFILE_FIELDS, questionnaireFor } from '../src/engine/profile/profile-fields'
+import { APPLICANT_QUESTIONNAIRES, fieldValue, missingFields, PROFILE_FIELDS, questionnaireFor } from '../src/engine/profile/profile-fields'
 import { Permissions as PermissionsSchema } from '../src/engine/permissions/permissions'
 import { ProfileUpdate } from '../src/engine/profile/profile'
 import { setPath } from '../web/src/lib/paths'
@@ -253,16 +253,16 @@ describe('Application Basics', () => {
 
   test('a veteran or not-veteran answer also turns on answering EEO questions from the profile', () => {
     for (const status of ['veteran', 'not_veteran']) {
-      const current = withAnswer(storesWith({}, { eeo: EEO_DEFAULT }), question('protected_veteran'), status)
+      const current = withAnswer(storesWith({}, { eeo: 'decline' }), question('protected_veteran'), status)
       expect(current.permissions).toMatchObject({ apply: { eeo: 'from_profile', self_id: { veteran_status: status } } })
       expect(answerOf(current, question('protected_veteran'))).toBe(status)
     }
   })
 
   test('declining leaves the EEO policy as it is and changes no profile field', () => {
-    const initial = storesWith({}, { eeo: EEO_DEFAULT })
+    const initial = storesWith({}, { eeo: 'decline' })
     const current = withAnswer(initial, question('protected_veteran'), 'decline')
-    expect(current.permissions).toMatchObject({ apply: { eeo: EEO_DEFAULT, self_id: { veteran_status: 'decline' } } })
+    expect(current.permissions).toMatchObject({ apply: { eeo: 'decline', self_id: { veteran_status: 'decline' } } })
     expect(permissionsChanged(initial, current)).toBe(true)
     expect(changes(current)).toEqual({})
   })
@@ -328,9 +328,9 @@ describe('Application Basics', () => {
   test('each self-identification answer saves a stable id under apply.self_id and turns on answering from settings', () => {
     for (const [id, key] of Object.entries(SELF_ID)) {
       for (const choice of question(id).choices) {
-        const current = withAnswer(storesWith({}, { eeo: EEO_DEFAULT }), question(id), choice.value)
+        const current = withAnswer(storesWith({}, { eeo: 'decline' }), question(id), choice.value)
         expect(fieldValue(current.permissions, `apply.self_id.${key}`)).toBe(choice.value)
-        expect(fieldValue(current.permissions, 'apply.eeo')).toBe(choice.value === 'decline' ? EEO_DEFAULT : 'from_profile')
+        expect(fieldValue(current.permissions, 'apply.eeo')).toBe(choice.value === 'decline' ? 'decline' : 'from_profile')
         expect(answerOf(current, question(id))).toBe(choice.value)
         expect(PermissionsSchema.parse(current.permissions).apply.self_id[key]).toBe(choice.value as never)
         expect(changes(current)).toEqual({})
@@ -498,16 +498,16 @@ describe('Application Basics save conflict', () => {
 })
 
 describe('Common Questions', () => {
-  test('answers are prefilled from the profile and the stored agreements policy, which defaults to ask', () => {
+  test('answers are prefilled from the profile and the stored agreements policy, which defaults to accept', () => {
     const fields = {
       start_date: '2_weeks', non_compete: false, location: 'Springfield, US', postal_code: '00000', languages: ['English'],
       preferred_name: 'Robin', pronouns: 'they/them', sponsorship_required: true,
     }
-    expect(commonAnswersOf(fields, { modules: {}, apply: { agreements: 'accept' } })).toEqual({
-      ...fields, sponsorship_required_future: undefined, agreements: 'accept',
+    expect(commonAnswersOf(fields, { modules: {}, apply: { agreements: 'ask' } })).toEqual({
+      ...fields, sponsorship_required_future: undefined, agreements: 'ask',
     })
     expect(commonAnswersOf({}, NO_PERMISSIONS)).toMatchObject({
-      start_date: undefined, non_compete: undefined, location: '', postal_code: '', languages: [], agreements: 'ask',
+      start_date: undefined, non_compete: undefined, location: '', postal_code: '', languages: [], agreements: 'accept',
     })
   })
 
@@ -564,11 +564,11 @@ describe('Common Questions', () => {
   test('standard agreements offer accept or ask each time, and only a change is written to the permissions', () => {
     expect(AGREEMENT_CHOICES).toEqual([['accept', 'Your Agent Accepts Them'], ['ask', 'Ask Me Each Time']])
     const permissions = PermissionsSchema.parse({})
-    expect(agreementsChanged(commonAnswers({ agreements: 'ask' }), permissions)).toBe(false)
-    expect(agreementsChanged(commonAnswers({ agreements: 'accept' }), permissions)).toBe(true)
-    const next = withAgreements(permissions, 'accept')
-    expect(PermissionsSchema.parse(next).apply.agreements).toBe('accept')
-    expect(permissions.apply.agreements).toBe('ask')
+    expect(agreementsChanged(commonAnswers({ agreements: 'accept' }), permissions)).toBe(false)
+    expect(agreementsChanged(commonAnswers({ agreements: 'ask' }), permissions)).toBe(true)
+    const next = withAgreements(permissions, 'ask')
+    expect(PermissionsSchema.parse(next).apply.agreements).toBe('ask')
+    expect(permissions.apply.agreements).toBe('accept')
   })
 
   test('the step copy is Title Case', () => {

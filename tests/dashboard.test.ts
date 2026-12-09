@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
@@ -14,6 +14,7 @@ import { addStage } from '../src/engine/db/interviews'
 import { getFact, saveFacts, updateFact } from '../src/engine/db/profile-facts'
 import { upsertPosting } from '../src/engine/db/postings'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
+import { permissionsPath } from '../src/engine/common/paths'
 
 let box: Sandbox
 let db: Db
@@ -401,6 +402,7 @@ test('outcomes queue: list, match and dismiss', async () => {
 })
 
 test('an interview outcome: match holds it, confirm needs the dashboard header and records the round', async () => {
+  writeFileSync(permissionsPath(box.home), '[track]\nauto_apply_interview_signals = false\n')
   const signal = insertOutcome(db, {
     message_id: 'i1', kind: 'interview_invite', company: 'Acme', received_at: '2026-10-01T00:00:00.000Z',
     status: 'needs_match', scheduled_at: '2026-10-08',

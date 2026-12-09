@@ -4,7 +4,7 @@ Every key in `.jobduck/permissions.toml`: which modules are on, how far the agen
 
 Planned (issue: Make the first-time setup comprehensive): the keys that describe the user, such as pay figures, standing answers, self-identification answers and companies to skip, move from this file into the [profile](PROFILE_FIELDS.md). This page lists the file as it will be.
 
-An unknown key, or a value outside the ones listed, is an error that `jobduck doctor` names. Every default is the strictest choice.
+An unknown key, or a value outside the ones listed, is an error that `jobduck doctor` names. Every module starts off; once on, the `[apply]` and `[track]` defaults are the Full Auto mode (section 10).
 
 ## 1. `[modules]`
 
@@ -25,23 +25,24 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 | --- | --- | --- |
 | `autonomy` | `auto` | `auto`: the agent submits with no approval. `confirm_each`: the user approves every application. `confirm_batch`: the user approves a list once. `auto_after_approvals`: the agent submits alone after enough approved ones |
 | `approvals_before_auto` | `10` | How many approved applications `auto_after_approvals` waits for |
-| `max_per_run` | `10` | The cap on applications in one run |
-| `ats_accounts` | `never` | `never`, `reuse` an account the user already has, `create` one |
-| `email_codes` | `ask` | `ask` the user for a code sent by mail, or `auto_from_mail`: read it through the mail connector |
+| `max_per_run` | `50` | The cap on applications in one run |
+| `ats_accounts` | `reuse` | `never`, `reuse` an account the user already has, `create` one |
+| `email_codes` | `auto_from_mail` | `ask` the user for a code sent by mail, or `auto_from_mail`: read it through the mail connector |
 | `free_text` | `auto_from_profile` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
-| `cover_letter` | `never` | `never`, `when_required`, `always` |
-| `tailor_cv` | `never` | `never`, `when_required`, `always` |
-| `agreements` | `ask` | The one setting for the privacy policy, data processing and terms boxes. `accept`: the agent accepts these standard application agreements, or `ask` the user each time. Set in the setup wizard's Common Questions step |
-| `eeo` | `decline` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
-| `salary_mode` | `match_scaled` | How a pay question is answered. `match_scaled`: inside the posted range by the application's `match_score`, `low + (high − low) × match_score / 100` rounded to the nearest 1,000 (90% on 200k–250k gives 245k); a single posted number as is; the profile's `pay_floor` when nothing is posted; never below `pay_floor`; in the posting's currency and period, converted at 2,080 hours a year. `posting_range_upper`: the upper part of the posted range, never below `salary_floor`. `fixed`: `salary_fixed_total` or `salary_fixed_base`. `leave_blank`: blank when optional, ask when required. A home with no `salary_mode` reads `match_scaled`; a file that sets one keeps it. Whatever number is entered is stored as the application's `salary_asked` |
+| `cover_letter` | `only_when_required` | `only_when_required`, `never`, `always` |
+| `tailor_cv` | `when_bottleneck` | `never`, `when_bottleneck`: only when the stock CV hides a must-have, `always` |
+| `uploads` | `["cv", "cover_letter"]` | Any of `cv`, `cover_letter`, `portfolio`, `transcript` |
+| `agreements` | `accept` | The one setting for the privacy policy, data processing and terms boxes. `accept`: the agent accepts these standard application agreements, or `ask` the user each time. Set in the setup wizard's Common Questions step |
+| `eeo` | `from_profile` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
+| `salary_mode` | `match_scaled` | How a pay question is answered. `match_scaled`: inside the posted range by the application's `match_score`, `low + (high − low) × match_score / 100` rounded to the nearest 1,000 (90% on 200k–250k gives 245k); a single posted number as is; the profile's `pay_floor` when nothing is posted; never below `pay_floor`; in the posting's currency and period, converted at 2,080 hours a year. `fixed`: `salary_fixed_total` or `salary_fixed_base`. `leave_blank`: blank when optional, ask when required. A home with no `salary_mode` reads `match_scaled`; a file that sets one keeps it. An older file's `posting_range_upper` reads as `match_scaled`, and its `salary_floor` is ignored and dropped on the next write: the profile's `pay_floor` is the floor. Whatever number is entered is stored as the application's `salary_asked` |
 | `marker` | `false` | Whether the application's id may be pasted into a free-text field |
 
-- **Example.** `ats_accounts = "never"`: a posting that needs a new account is held as saved, with that reason.
+- **Example.** `ats_accounts = "never"` (Hands-On): a posting that needs a new account is held as saved, with that reason.
 - **Edge case.** `autonomy = "auto_after_approvals"` and nine approved so far. The tenth still asks.
 
 ## 3. `[apply.consents]`
 
-**Each legal consent beyond the standard agreements is its own key, `false` until the user allows it by name.** The privacy policy, data processing and terms boxes are not here: `agreements` (section 2) is the one setting for them. An older file's `privacy_policy` and `terms` keys still read: both `true` with no `agreements` reads as `agreements = "accept"`, and the next write drops them.
+**Each legal consent beyond the standard agreements is its own key.** Each defaults to `true`, as in Full Auto; `false` makes the agent stop and ask. The privacy policy, data processing and terms boxes are not here: `agreements` (section 2) is the one setting for them. An older file's `privacy_policy` and `terms` keys still read: both `true` with no `agreements` reads as `agreements = "accept"`, and the next write drops them.
 
 | Key | Allows the agent to tick |
 | --- | --- |
@@ -71,6 +72,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 
 | Key | Default | Values |
 | --- | --- | --- |
+| `auto_apply_interview_signals` | `true` | Record matched interview, assessment and offer emails without asking; `false` leaves each waiting on the Applications tab |
 | `mail` | `ask` | What the agent does with matched mail: `off`, `ask` before each change, or `auto` for receipts and plain rejections |
 | `interview_signals` | `ask` | `ask` before recording an interview, an assessment or an offer from mail, or `auto` |
 | `follow_up_wait_days` | `5` | Working days with no reply before a follow-up is due |
@@ -117,3 +119,30 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 
 - **Example.** `host = "claude"`: commands that need the host use the Claude Code adapter.
 - **Edge case.** `host` names a host with no adapter in this build. Every command that needs the host says so and names the hosts it has.
+
+## 10. Modes
+
+**A mode is a preset over the `[apply]` and `[track]` settings below.** Picking one in Settings → General writes its values into the draft, and the Save bar saves them. No mode key is stored: the dashboard shows the mode whose every value matches, else Custom. A new home starts as Full Auto. The modes are `SETTINGS_MODES` in `src/engine/permissions/modes.ts`.
+
+| Setting | Full Auto | Balanced | Hands-On |
+| --- | --- | --- | --- |
+| `apply.autonomy` | `auto` | `auto_after_approvals`, with `approvals_before_auto = 10` | `confirm_each` |
+| `apply.max_per_run` | `50` | `25` | `10` |
+| `apply.ats_accounts` | `reuse` | `reuse` | `never` |
+| `apply.email_codes` | `auto_from_mail` | `auto_from_mail` | `ask` |
+| `apply.salary_mode` | `match_scaled` | `match_scaled` | `leave_blank` |
+| `apply.free_text` | `auto_from_profile` | `auto_from_profile` | `draft_for_approval` |
+| `apply.cover_letter` | `only_when_required` | `only_when_required` | `only_when_required` |
+| `apply.tailor_cv` | `when_bottleneck` | `when_bottleneck` | `always` |
+| `apply.uploads` | `["cv", "cover_letter"]` | `["cv", "cover_letter"]` | `["cv"]` |
+| `apply.agreements` | `accept` | `accept` | `ask` |
+| `apply.consents.background_check`, `e_signature` | `true` | `true` | `false` |
+| `apply.consents.arbitration` | `true` | `false` | `false` |
+| `apply.consents.marketing_opt_in` | `true` | `false` | `false` |
+| `apply.eeo` | `from_profile` | `decline` | `decline` |
+| `track.auto_apply_interview_signals` | `true` | `true` | `false` |
+
+No mode touches `skip_companies`, `[apply.answers]`, `[apply.self_id]`, `marker`, `[schedule]`, `[cv]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
+
+- **Example.** A Balanced home sets `max_per_run = 30`. The dashboard shows Custom until a mode is picked again.
+- **Edge case.** `uploads = ["cover_letter", "cv"]` still matches Full Auto: the order of uploads does not count.

@@ -514,14 +514,16 @@ test("apply attaches files with the host's file-upload tool, a hidden file input
   expect(upload).toContain('only when the host has no file-upload tool, or after two failed tries')
 })
 
-test('apply derives relocation from the targets and office willingness from work_modes, and maps each Common Questions field', () => {
+test('apply answers relocation from the relocation profile fields and office willingness from work_modes, and maps each Common Questions field', () => {
   const apply = read('apply')
   const fill = reference('apply', 'form-questions.md')
   const relocation = fill.split('\n').find((line) => line.startsWith('- Relocation'))!
-  expect(relocation).toContain('derived, never asked')
-  expect(relocation).toContain('targeted `locations` or `countries` and outside that home metro → yes')
-  expect(relocation).toContain('remote, or inside the home metro')
-  expect(fill).not.toContain('relocation → `relocation`')
+  expect(relocation).toContain("from the profile's `relocation` with `relocation_locations`")
+  expect(relocation).toContain('remote, or inside the home metro of `location` → not applicable')
+  expect(relocation).toContain('`relocation` `yes` → yes when `relocation_locations` is empty (anywhere) or names the posting\'s place, else no')
+  expect(relocation).toContain('`no` → no')
+  expect(relocation).toContain('`ask` → a stop to ask the user')
+  expect(relocation).not.toContain('derived')
   expect(fill).toContain('Willing to work in an office: yes when `work_modes` includes `hybrid` or `onsite`')
   for (const mapping of [
     'non-compete or non-solicitation agreement → `non_compete`', 'zip or postal code → `postal_code`', 'languages → `languages`',
@@ -529,6 +531,10 @@ test('apply derives relocation from the targets and office willingness from work
   ]) expect(fill).toContain(mapping)
   const inputs = apply.slice(apply.indexOf('## Inputs'), apply.indexOf('## Steps'))
   for (const key of ['non_compete', 'postal_code', 'languages', 'preferred_name', 'pronouns', 'agreements']) expect(inputs).toContain(`\`${key}\``)
+})
+
+test('no skill names the removed posting_range_upper salary mode or salary_floor', () => {
+  for (const name of SKILLS) expect(readWithReferences(name)).not.toMatch(/posting_range_upper|salary_floor/)
 })
 
 test('apply accepts standard agreements only under agreements = "accept" and always stops on an attestation', () => {
@@ -545,6 +551,7 @@ test('setup no longer asks non_compete in [apply.answers] nor relocation', () =>
   const answers = setup.split('\n').find((line) => line.includes('**Recurring answers** `[apply.answers]`'))!
   expect(answers).not.toContain('`non_compete`')
   expect(answers).toContain('Relocation is never asked')
+  expect(answers).toContain('the apply skill answers a form\'s relocation question from them')
   const wizard = setup.slice(setup.indexOf('### Step 1'), setup.indexOf('### Step 2'))
   expect(wizard).not.toContain('relocation')
 })

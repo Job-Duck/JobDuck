@@ -1,36 +1,36 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ZodError } from 'zod'
 import { type Sandbox, sandbox } from './helpers'
 import {
-  ApplyManifest, MODULES, type Permissions, isModuleEnabled, loadPermissions, parsePermissions, readStoredPermissions, serializePermissions,
+  ApplyManifest, MODULES, Permissions, isModuleEnabled, loadPermissions, parsePermissions, readStoredPermissions, serializePermissions,
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
+import { currentMode, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode } from '../src/engine/permissions/modes'
 import { Profile } from '../src/engine/profile/profile'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 
-const SAFE_APPLY: Permissions['apply'] = {
+const DEFAULT_APPLY: Permissions['apply'] = {
   autonomy: 'auto',
   approvals_before_auto: 10,
   consents: {
-    arbitration: false, background_check: false, e_signature: false, marketing_opt_in: false,
+    arbitration: true, background_check: true, e_signature: true, marketing_opt_in: true,
   },
-  eeo: 'decline',
-  agreements: 'ask',
+  eeo: 'from_profile',
+  agreements: 'accept',
   self_id: { gender: 'decline', race: 'decline', veteran_status: 'decline', disability_status: 'decline' },
-  ats_accounts: 'never',
-  email_codes: 'ask',
+  ats_accounts: 'reuse',
+  email_codes: 'auto_from_mail',
   salary_mode: 'match_scaled',
-  salary_floor: 0,
   salary_fixed_total: 0,
   salary_fixed_base: 0,
-  uploads: ['cv'],
+  uploads: ['cv', 'cover_letter'],
   cover_letter: 'only_when_required',
-  tailor_cv: 'never',
+  tailor_cv: 'when_bottleneck',
   free_text: 'auto_from_profile',
   skip_companies: [],
-  max_per_run: 10,
+  max_per_run: 50,
   marker: true,
   answers: {},
 }
@@ -53,19 +53,19 @@ test('ensureHome keeps existing files', () => {
   expect(readFileSync(permissionsPath(), 'utf8')).toBe('[modules]\ntrack = true\n')
 })
 
-test('permissions template parses with every module off and safe defaults', () => {
+test('permissions template parses with every module off and the Full Auto defaults', () => {
   ensureHome()
   const permissions = loadPermissions()
   for (const name of MODULES) expect(permissions.modules[name]).toBe(false)
-  expect(permissions.apply).toEqual(SAFE_APPLY)
-  expect(permissions.track).toEqual({ auto_apply_interview_signals: false })
+  expect(permissions.apply).toEqual(DEFAULT_APPLY)
+  expect(permissions.track).toEqual({ auto_apply_interview_signals: true })
   expect(permissions.cv).toEqual({ page_limit: 2 })
   expect(permissions.schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only' })
 })
 
-test('an empty permissions file gets the same safe defaults', () => {
-  expect(parsePermissions('').apply).toEqual(SAFE_APPLY)
-  expect(parsePermissions('[apply]\n').apply).toEqual(SAFE_APPLY)
+test('an empty permissions file gets the same Full Auto defaults', () => {
+  expect(parsePermissions('').apply).toEqual(DEFAULT_APPLY)
+  expect(parsePermissions('[apply]\n').apply).toEqual(DEFAULT_APPLY)
 })
 
 test('isModuleEnabled reflects edits', () => {
@@ -81,16 +81,16 @@ test('apply manifest accepts the final schema', () => {
     '[modules]', 'apply = true',
     '[apply]', 'autonomy = "auto_after_approvals"', 'approvals_before_auto = 5', 'salary_mode = "fixed"',
     'salary_fixed_total = 150000', 'uploads = ["cv", "portfolio"]', 'skip_companies = ["Acme"]', 'marker = false',
-    '[apply.consents]', 'background_check = true',
+    '[apply.consents]', 'background_check = false',
     '[apply.answers]', 'non_compete = "No"',
   ].join('\n'))
   expect(ok.apply.autonomy).toBe('auto_after_approvals')
   expect(ok.apply.approvals_before_auto).toBe(5)
-  expect(ok.apply.consents).toEqual({ ...SAFE_APPLY.consents, background_check: true })
+  expect(ok.apply.consents).toEqual({ ...DEFAULT_APPLY.consents, background_check: false })
   expect(ok.apply.uploads).toEqual(['cv', 'portfolio'])
   expect(ok.apply.answers).toEqual({ non_compete: 'No' })
   expect(ok.apply.marker).toBe(false)
-  expect(ok.apply.tailor_cv).toBe('never')
+  expect(ok.apply.tailor_cv).toBe('when_bottleneck')
 })
 
 test('apply manifest rejects unknown keys and bad values', () => {
@@ -155,24 +155,24 @@ test('agreements is the one setting for the privacy policy and terms boxes, so [
 })
 
 test('a file whose legacy privacy_policy and terms consents are both true and has no agreements reads as agreements = "accept"', () => {
-  const permissions = parsePermissions('[apply.consents]\nprivacy_policy = true\nterms = true\narbitration = true\n')
+  const permissions = parsePermissions('[apply.consents]\nprivacy_policy = true\nterms = true\narbitration = false\n')
   expect(permissions.apply.agreements).toBe('accept')
-  expect(permissions.apply.consents).toEqual({ ...SAFE_APPLY.consents, arbitration: true })
+  expect(permissions.apply.consents).toEqual({ ...DEFAULT_APPLY.consents, arbitration: false })
 })
 
 test('any other legacy privacy_policy and terms combination is dropped without changing agreements', () => {
   for (const [text, agreements] of [
-    ['[apply.consents]\nprivacy_policy = true\n', 'ask'],
-    ['[apply.consents]\nterms = true\n', 'ask'],
-    ['[apply.consents]\nprivacy_policy = true\nterms = false\n', 'ask'],
-    ['[apply.consents]\nprivacy_policy = false\nterms = false\n', 'ask'],
-    ['[apply.consents]\nprivacy_policy = "yes"\nterms = 1\n', 'ask'],
+    ['[apply]\nagreements = "ask"\n[apply.consents]\nprivacy_policy = true\n', 'ask'],
+    ['[apply]\nagreements = "ask"\n[apply.consents]\nterms = true\n', 'ask'],
+    ['[apply.consents]\nprivacy_policy = true\nterms = false\n', DEFAULT_APPLY.agreements],
+    ['[apply.consents]\nprivacy_policy = false\nterms = false\n', DEFAULT_APPLY.agreements],
+    ['[apply]\nagreements = "ask"\n[apply.consents]\nprivacy_policy = "yes"\nterms = 1\n', 'ask'],
     ['[apply]\nagreements = "ask"\n[apply.consents]\nprivacy_policy = true\nterms = true\n', 'ask'],
     ['[apply]\nagreements = "accept"\n[apply.consents]\nprivacy_policy = false\nterms = false\n', 'accept'],
   ] as const) {
     const permissions = parsePermissions(text)
     expect(permissions.apply.agreements).toBe(agreements)
-    expect(permissions.apply.consents).toEqual(SAFE_APPLY.consents)
+    expect(permissions.apply.consents).toEqual(DEFAULT_APPLY.consents)
   }
 })
 
@@ -200,7 +200,7 @@ test('the template and the schema agree on every self_id answer and default', ()
 test('a home with no salary_mode reads match_scaled and keeps a mode set in its file', () => {
   expect(ApplyManifest.parse({}).salary_mode).toBe('match_scaled')
   expect(parsePermissions('[apply]\n').apply.salary_mode).toBe('match_scaled')
-  for (const mode of ['leave_blank', 'posting_range_upper', 'fixed', 'match_scaled'] as const) {
+  for (const mode of ['leave_blank', 'fixed', 'match_scaled'] as const) {
     expect(parsePermissions(`[apply]\nsalary_mode = "${mode}"\n`).apply.salary_mode).toBe(mode)
   }
   const template = parsePermissions(readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8'))
@@ -208,17 +208,94 @@ test('a home with no salary_mode reads match_scaled and keeps a mode set in its 
   expect(serializePermissions(template)).toContain('salary_mode = "match_scaled"')
 })
 
-test('email_codes defaults to ask', () => {
-  expect(ApplyManifest.parse({}).email_codes).toBe('ask')
-  expect(parsePermissions('[apply]\n').apply.email_codes).toBe('ask')
+test('a file with the removed posting_range_upper reads as match_scaled', () => {
+  expect(parsePermissions('[apply]\nsalary_mode = "posting_range_upper"\n').apply.salary_mode).toBe('match_scaled')
+  expect(() => ApplyManifest.parse({ salary_mode: 'posting_range_upper' })).toThrow()
 })
 
-test('email_codes = "auto_from_mail" round-trips through serializePermissions with its comment', () => {
-  const permissions = parsePermissions('[apply]\nemail_codes = "auto_from_mail"\n')
-  expect(permissions.apply.email_codes).toBe('auto_from_mail')
+test('an old salary_floor still loads, is ignored, and the next write drops it and writes match_scaled', () => {
+  ensureHome()
+  writeFileSync(permissionsPath(), '[apply]\nsalary_mode = "posting_range_upper"\nsalary_floor = 150000\nsalary_fixed_total = 200000\n')
+  const stored = readStoredPermissions()
+  expect(stored.permissions.apply).not.toHaveProperty('salary_floor')
+  expect(stored.permissions.apply.salary_fixed_total).toBe(200000)
+  writePermissions(stored.permissions, stored.revision)
+  const text = readFileSync(permissionsPath(), 'utf8')
+  expect(text).not.toMatch(/salary_floor|posting_range_upper/)
+  expect(text).toMatch(/^salary_mode = "match_scaled"/m)
+})
+
+test('the template has no posting_range_upper or salary_floor', () => {
+  const text = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  expect(text).not.toMatch(/salary_floor|posting_range_upper/)
+})
+
+describe('settings modes', () => {
+  test('a new home starts as Full Auto, from the schema and from the template', () => {
+    expect(currentMode(Permissions.parse({}))).toBe('full_auto')
+    expect(currentMode(parsePermissions(readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')))).toBe('full_auto')
+  })
+
+  test('the presets cap applications per run at 50, 25 and 10', () => {
+    expect(SETTINGS_MODE_IDS.map((id) => SETTINGS_MODES[id].apply.max_per_run)).toEqual([50, 25, 10])
+  })
+
+  test('the presets hold the decided values', () => {
+    expect(SETTINGS_MODES.balanced.apply).toMatchObject({
+      autonomy: 'auto_after_approvals', approvals_before_auto: 10, ats_accounts: 'reuse', email_codes: 'auto_from_mail', eeo: 'decline',
+      consents: { background_check: true, e_signature: true, arbitration: false, marketing_opt_in: false },
+    })
+    expect(SETTINGS_MODES.hands_on).toEqual({
+      apply: {
+        autonomy: 'confirm_each', max_per_run: 10, ats_accounts: 'never', email_codes: 'ask', salary_mode: 'leave_blank',
+        free_text: 'draft_for_approval', cover_letter: 'only_when_required', tailor_cv: 'always', uploads: ['cv'], agreements: 'ask',
+        consents: { background_check: false, e_signature: false, arbitration: false, marketing_opt_in: false }, eeo: 'decline',
+      },
+      track: { auto_apply_interview_signals: false },
+    })
+  })
+
+  test('every preset parses and reads back as itself', () => {
+    for (const id of SETTINGS_MODE_IDS) {
+      const settings = Permissions.parse(withMode(Permissions.parse({}), id))
+      expect(currentMode(settings)).toBe(id)
+    }
+  })
+
+  test('a preset leaves settings outside the mode alone', () => {
+    const base = parsePermissions('[modules]\napply = true\n[apply]\nskip_companies = ["Acme"]\nmarker = false\n[cv]\npage_limit = 1\n')
+    const handsOn = withMode(base, 'hands_on')
+    expect(handsOn.modules.apply).toBe(true)
+    expect(handsOn.apply.skip_companies).toEqual(['Acme'])
+    expect(handsOn.apply.marker).toBe(false)
+    expect(handsOn.cv.page_limit).toBe(1)
+    expect(base.apply.max_per_run).toBe(50)
+  })
+
+  test('upload order does not change the mode', () => {
+    expect(currentMode(parsePermissions('[apply]\nuploads = ["cover_letter", "cv"]\n'))).toBe('full_auto')
+  })
+
+  test('one setting off every preset reads as custom', () => {
+    expect(currentMode(parsePermissions('[apply]\nmax_per_run = 30\n'))).toBe('custom')
+    expect(currentMode(withMode(parsePermissions('[track]\nauto_apply_interview_signals = false\n'), 'balanced'))).toBe('balanced')
+    expect(currentMode(parsePermissions('[track]\nauto_apply_interview_signals = false\n'))).toBe('custom')
+    expect(currentMode({})).toBe('custom')
+    expect(currentMode(null)).toBe('custom')
+  })
+})
+
+test('email_codes defaults to auto_from_mail, as in Full Auto', () => {
+  expect(ApplyManifest.parse({}).email_codes).toBe('auto_from_mail')
+  expect(parsePermissions('[apply]\n').apply.email_codes).toBe('auto_from_mail')
+})
+
+test('email_codes = "ask" round-trips through serializePermissions with its comment', () => {
+  const permissions = parsePermissions('[apply]\nemail_codes = "ask"\n')
+  expect(permissions.apply.email_codes).toBe('ask')
   const text = serializePermissions(permissions)
-  expect(text).toContain('email_codes = "auto_from_mail"  # ask | auto_from_mail\n')
-  expect(parsePermissions(text).apply.email_codes).toBe('auto_from_mail')
+  expect(text).toContain('email_codes = "ask"  # ask | auto_from_mail\n')
+  expect(parsePermissions(text).apply.email_codes).toBe('ask')
 })
 
 test('email_codes rejects an unknown value', () => {
@@ -226,43 +303,43 @@ test('email_codes rejects an unknown value', () => {
   expect(() => parsePermissions('[apply]\nemail_codes = "auto"\n')).toThrow()
 })
 
-test('agreements defaults to ask, accepts accept, rejects anything else, and round-trips with its comment', () => {
-  expect(parsePermissions('[apply]\n').apply.agreements).toBe('ask')
-  const permissions = parsePermissions('[apply]\nagreements = "accept"\n')
-  expect(permissions.apply.agreements).toBe('accept')
+test('agreements defaults to accept, accepts ask, rejects anything else, and round-trips with its comment', () => {
+  expect(parsePermissions('[apply]\n').apply.agreements).toBe('accept')
+  const permissions = parsePermissions('[apply]\nagreements = "ask"\n')
+  expect(permissions.apply.agreements).toBe('ask')
   const text = serializePermissions(permissions)
-  expect(text).toMatch(/^agreements = "accept" {2}# accept \| ask \(accept: the agent accepts the standard application agreements: privacy policy, data processing and terms boxes\)/m)
-  expect(parsePermissions(text).apply.agreements).toBe('accept')
+  expect(text).toMatch(/^agreements = "ask" {2}# accept \| ask \(accept: the agent accepts the standard application agreements: privacy policy, data processing and terms boxes\)/m)
+  expect(parsePermissions(text).apply.agreements).toBe('ask')
   expect(() => parsePermissions('[apply]\nagreements = "always"\n')).toThrow()
 })
 
-test('the template documents agreements = "ask" with its options', () => {
+test('the template documents agreements = "accept" with its options', () => {
   const text = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
-  expect(text).toMatch(/^agreements = "ask" +# accept \| ask/m)
+  expect(text).toMatch(/^agreements = "accept" +# accept \| ask/m)
 })
 
-test('the template documents email_codes = "ask" with its options', () => {
+test('the template documents email_codes = "auto_from_mail" with its options', () => {
   const text = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
-  expect(text).toMatch(/^email_codes = "ask" +# ask \| auto_from_mail$/m)
+  expect(text).toMatch(/^email_codes = "auto_from_mail" +# ask \| auto_from_mail$/m)
 })
 
-test('auto_apply_interview_signals defaults to false, parses true and keeps its comment through serializePermissions', () => {
-  expect(parsePermissions('').track.auto_apply_interview_signals).toBe(false)
-  const permissions = parsePermissions('[track]\nauto_apply_interview_signals = true\n')
-  expect(permissions.track.auto_apply_interview_signals).toBe(true)
+test('auto_apply_interview_signals defaults to true, parses false and keeps its comment through serializePermissions', () => {
+  expect(parsePermissions('').track.auto_apply_interview_signals).toBe(true)
+  const permissions = parsePermissions('[track]\nauto_apply_interview_signals = false\n')
+  expect(permissions.track.auto_apply_interview_signals).toBe(false)
   const text = serializePermissions(permissions)
-  expect(text).toMatch(/^auto_apply_interview_signals = true {2}# record matched interview/m)
-  expect(parsePermissions(text).track.auto_apply_interview_signals).toBe(true)
+  expect(text).toMatch(/^auto_apply_interview_signals = false {2}# record matched interview/m)
+  expect(parsePermissions(text).track.auto_apply_interview_signals).toBe(false)
   expect(() => parsePermissions('[track]\nauto_apply_interview_signals = "yes"\n')).toThrow()
   const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
-  expect(template).toMatch(/^auto_apply_interview_signals = false +# record matched interview/m)
+  expect(template).toMatch(/^auto_apply_interview_signals = true +# record matched interview/m)
 })
 
 const REMOVED_TRACK_KEYS = [...['url', 'token'].map((part) => `sync_${part}`), `auto_sync_${'minutes'}`]
 
 test('the removed Apps Script keys are not in the declared [track] schema', () => {
   for (const key of REMOVED_TRACK_KEYS) expect(Object.keys(TrackSettings.shape)).not.toContain(key)
-  expect(parsePermissions('').track).toEqual({ auto_apply_interview_signals: false })
+  expect(parsePermissions('').track).toEqual({ auto_apply_interview_signals: true })
 })
 
 test('a file still holding old keys under [track] parses, and an unknown [track] key survives a write round-trip', () => {

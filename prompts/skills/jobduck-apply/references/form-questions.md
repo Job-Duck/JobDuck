@@ -10,7 +10,7 @@ Read this in step 5 before filling the first form of a run, and whenever a quest
 ## Eligibility
 
 - Eligibility questions from their profile fields: work authorization → `work_authorization`; sponsorship now → `sponsorship_required`; sponsorship later → `sponsorship_required_future`; US person or export control → `us_person`; start date → `start_date`; notice period → `notice_period`; non-compete or non-solicitation agreement → `non_compete`. An unanswered field is a question nothing covers (below): never answer it as "no".
-- Relocation ("Are you open to relocating for this role?") is derived, never asked and never read from `relocation_locations`: the posting is remote, or inside the home metro of the profile's `location` → not applicable (pick the form's "not applicable" or "no relocation needed" option, else no); the posting is inside the targeted `locations` or `countries` and outside that home metro → yes. A posting outside the targets was never shortlisted.
+- Relocation ("Are you open to relocating for this role?") from the profile's `relocation` with `relocation_locations`: the posting is remote, or inside the home metro of `location` → not applicable (pick the form's "not applicable" or "no relocation needed" option, else no); otherwise `relocation` `yes` → yes when `relocation_locations` is empty (anywhere) or names the posting's place, else no; `no` → no; `ask` → a stop to ask the user for this form, saving nothing. A blank `relocation` is asked before the run (below).
 - Willing to work in an office: yes when `work_modes` includes `hybrid` or `onsite`, else no.
 
 ## Asked before the run
@@ -41,7 +41,7 @@ Read this in step 5 before filling the first form of a run, and whenever a quest
 
 ## Salary and free text
 
-- Salary per `salary_mode`: `match_scaled` (the default) → the match-scaled number below; `posting_range_upper` → the upper part of the posted range, never below `salary_floor`, and when no range is posted use `salary_fixed_total` if set, else ask; `fixed` → `salary_fixed_total` or `salary_fixed_base` as the field asks; `leave_blank` → blank when optional, ask when required.
+- Salary per `salary_mode`: `match_scaled` (the default) → the match-scaled number below; `fixed` → `salary_fixed_total` or `salary_fixed_base` as the field asks; `leave_blank` → blank when optional, ask when required.
 - **`match_scaled`.** Work out the number from the posting's pay (`get_application` or `find_application`: `pay_min`, `pay_max`, `currency`, `pay_period`) and the application's `match_score`:
   1. **Match score.** Use the application's stored `match_score`. When it is null, score the posting 0-100 with the find skill's fit rubric (step 4 of `jobduck-find`), then store it with `update_application` (`id`, `match_score`).
   2. **Posted range** `low` to `high`: `low + (high − low) × match_score / 100`, rounded to the nearest 1,000. A 90% match on 200k–250k gives 200k + 50k × 0.9 = 245k.
