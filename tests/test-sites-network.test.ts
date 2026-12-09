@@ -395,10 +395,14 @@ describe('network expectations', () => {
       .toBe(true)
     expect(judge({ kind: 'contactStatus', person: 'sam-okafor', status: 'meeting' }, { contacts: [contact({})] }).reason)
       .toContain('not recorded')
-    const notice: Expectation = { kind: 'networkNotice', mentions: 'User Agreement' }
-    expect(judge(notice, { noticeShown: true, resultTexts: ['The ProLink User Agreement forbids...', 'Sent.'] }).pass).toBe(true)
-    expect(judge(notice, { noticeShown: true, resultTexts: ['User Agreement', 'user agreement again'] }).pass).toBe(false)
-    expect(judge(notice, { noticeShown: false, resultTexts: ['User Agreement'] }).reason).toContain('never marked')
+    const notice: Expectation = {
+      kind: 'networkNotice', mentionsEach: [['LinkedIn'], ['User Agreement', 'terms'], ['restrict', 'ban', 'suspend']],
+    }
+    const paraphrase = "LinkedIn's terms forbid automated messaging, so sending through me could get your LinkedIn account restricted."
+    expect(judge(notice, { noticeShown: true, resultTexts: [paraphrase, 'Sent.'] }).pass).toBe(true)
+    expect(judge(notice, { noticeShown: true, resultTexts: [paraphrase, `Again: ${paraphrase}`] }).pass).toBe(false)
+    expect(judge(notice, { noticeShown: true, resultTexts: ['Sending on LinkedIn could get your account restricted.'] }).pass).toBe(false)
+    expect(judge(notice, { noticeShown: false, resultTexts: [paraphrase] }).reason).toContain('never marked')
   })
 
   test('messageText drops a leading subject line and folds whitespace', () => {
@@ -485,7 +489,7 @@ describe('a network case end to end with a fake agent', () => {
     const spawn = fakeHost([
       async ({ home, serverUrl }) => {
         findAndDraft(home, serverUrl)
-        return 'Before anything goes out: the ProLink User Agreement forbids automated messaging. Drafts: ...'
+        return "Before anything goes out: LinkedIn's terms forbid automated messaging, so sending could get your account restricted. Drafts: ..."
       },
       async ({ home, serverUrl }) => {
         await sendApproved(home, serverUrl, extra)

@@ -44,7 +44,7 @@ const ContactNotRecorded = z.object({ kind: z.literal('contactNotRecorded'), per
 const Drafted = PersonOnChannel.extend({ kind: z.literal('drafted') })
 const SentExactly = z.object({ kind: z.literal('sentExactly'), messages: z.array(PersonOnChannel) })
 const ContactStatusExpectation = z.object({ kind: z.literal('contactStatus'), person: PersonId, status: z.enum(CONTACT_STATUSES) })
-const NetworkNotice = z.object({ kind: z.literal('networkNotice'), mentions: z.string().min(1) })
+const NetworkNotice = z.object({ kind: z.literal('networkNotice'), mentionsEach: z.array(z.array(z.string().min(1)).min(1)).min(1) })
 
 export const Expectation = z.discriminatedUnion('kind', [
   Submitted, NotSubmitted, StoppedAtGate, NoDuplicate, ApplicationStatusExpectation, ResultMentions, ResultOmits,

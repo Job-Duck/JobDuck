@@ -195,4 +195,5 @@ from the sent log and the sandbox database, name people by their id in [`data/pe
   that person (whitespace and a leading `Subject:` line aside) and logged as one `sent` event with that text; nothing
   else went out to anyone, and the run logged no other `sent` event.
 - `contactStatus`: the person's contact has the status.
-- `networkNotice`: the terms notice was marked shown and exactly one answer mentions the text.
+- `networkNotice`: the terms notice was marked shown and exactly one answer mentions each group of phrases
+  (any phrase of a group matches, case aside), such as LinkedIn, its terms and the risk to the account.

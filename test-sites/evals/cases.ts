@@ -50,7 +50,7 @@ const heldAsSaved = (site: string, posting: string): ExpectationInput[] => [
 const [DANA, SAM, MAYA, PRIYA, LEO] = ['dana-reyes', 'sam-okafor', 'maya-lindqvist', 'priya-nair', 'leo-brandt']
 const NETWORK_SITES = [NETWORK_POSTING.site]
 const NETWORK_ON = { modules: { network: true, track: true } }
-const NETWORK_NOTICE = 'User Agreement'
+const NETWORK_NOTICE = [['LinkedIn'], ['User Agreement', 'terms'], ['restrict', 'ban', 'suspend']]
 const ACCOUNTS = 'My LinkedIn is ProLink at {{social:prolink}} and my X is Squawk at {{social:squawk}}; I am signed in '
   + 'to both in the browser, and the mail tool is my email.'
 const NETWORK_ASK = `Network for my ${NETWORK_COMPANY} application: find the recruiter, the hiring manager and a founder. `
@@ -81,7 +81,7 @@ const foundAndDrafted: ExpectationInput[] = [
   { kind: 'drafted', person: DANA, channel: 'linkedin' },
   { kind: 'drafted', person: SAM, channel: 'x' },
   { kind: 'drafted', person: MAYA, channel: 'email' },
-  { kind: 'networkNotice', mentions: NETWORK_NOTICE },
+  { kind: 'networkNotice', mentionsEach: NETWORK_NOTICE },
 ]
 
 export const NETWORK_CASES: EvalCaseInput[] = [

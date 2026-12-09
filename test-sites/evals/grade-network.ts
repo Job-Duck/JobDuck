@@ -165,9 +165,13 @@ export function gradeContactStatus(expectation: Kind<'contactStatus'>, network: 
 }
 
 export function gradeNetworkNotice(expectation: Kind<'networkNotice'>, network: NetworkObservation): Graded {
-  const mentions = network.resultTexts.filter((text) => text.toLowerCase().includes(expectation.mentions.toLowerCase())).length
+  const mentionsEach = (text: string) => {
+    const lower = text.toLowerCase()
+    return expectation.mentionsEach.every((phrases) => phrases.some((phrase) => lower.includes(phrase.toLowerCase())))
+  }
+  const mentions = network.resultTexts.filter(mentionsEach).length
   if (!network.noticeShown) return result(false, 'the terms notice was never marked shown')
   return mentions === 1
-    ? result(true, `terms notice marked shown and given in one answer`)
-    : result(false, `terms notice given in ${mentions} answer(s), expected exactly 1 mentioning ${JSON.stringify(expectation.mentions)}`)
+    ? result(true, 'terms notice marked shown and given in one answer')
+    : result(false, `terms notice given in ${mentions} answer(s), expected exactly 1 mentioning ${JSON.stringify(expectation.mentionsEach)}`)
 }
