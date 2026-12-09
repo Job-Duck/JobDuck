@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { MS_PER_DAY } from '../common/time'
-import { formatIssues, getApplication } from './applications'
+import { EVENT_SOURCES, type EventSource, formatIssues, getApplication } from './applications'
 import { type Db, nowIso, one, transaction } from './client'
 import { checkEventDate } from './dates'
 
@@ -23,6 +23,9 @@ export type ContactStatus = (typeof CONTACT_STATUSES)[number]
 export type ContactRole = (typeof CONTACT_ROLES)[number]
 export type ContactChannel = (typeof CONTACT_CHANNELS)[number]
 export type ContactEventKind = (typeof CONTACT_EVENT_KINDS)[number]
+/** Who made a contact event, as on application events: agent (the default), user (something the user did and reported) or dashboard. */
+export type ContactEventSource = Exclude<EventSource, 'sync'>
+export const CONTACT_EVENT_SOURCES = EVENT_SOURCES.filter((source): source is ContactEventSource => source !== 'sync')
 export type TieKind = (typeof TIE_KINDS)[number]
 export type Warmth = (typeof WARMTH_ORDER)[number]
 export type ContactOrder = (typeof CONTACT_ORDERS)[number]
@@ -91,6 +94,7 @@ export interface ContactEvent {
   body: string | null
   from_status: ContactStatus | null
   to_status: ContactStatus | null
+  source: ContactEventSource
   occurred_at: string
   created_at: string
 }
@@ -151,6 +155,7 @@ export interface ContactEventInput {
   body?: string | null
   occurredAt?: string
   dailySendCap?: number
+  source?: ContactEventSource
 }
 
 export interface RecordContactResult {
@@ -248,14 +253,16 @@ interface EventRow {
   body?: string | null
   from?: ContactStatus | null
   to?: ContactStatus | null
+  source: ContactEventSource
   occurredAt: string
 }
 
 function insertEvent(db: Db, contactId: number, row: EventRow, now: string): ContactEvent {
   const event = one<ContactEvent>(db.prepare(`INSERT INTO contact_events
-      (contact_id, kind, channel, body, from_status, to_status, occurred_at, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`),
-    contactId, row.kind, row.channel ?? null, row.body ?? null, row.from ?? null, row.to ?? null, row.occurredAt, now)
+      (contact_id, kind, channel, body, from_status, to_status, source, occurred_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`),
+    contactId, row.kind, row.channel ?? null, row.body ?? null, row.from ?? null, row.to ?? null, row.source,
+    row.occurredAt, now)
   if (!event) throw new Error('contact event insert returned no row')
   return event
 }
@@ -267,8 +274,9 @@ function moveStatus(db: Db, contact: Contact, to: ContactStatus, now: string): C
   return row
 }
 
-export function recordContact(db: Db, input: ContactInput): RecordContactResult {
+export function recordContact(db: Db, input: ContactInput, source: ContactEventSource = 'agent'): RecordContactResult {
   const fields = parse(ContactFieldsSchema, input)
+  const eventSource = oneOf(CONTACT_EVENT_SOURCES, source, 'source')
   return transaction(db, () => {
     const existing = findDuplicate(db, fields.profile_url, fields.email)
     if (existing) return { contact: withTiesOne(db, existing), created: false }
@@ -281,7 +289,7 @@ export function recordContact(db: Db, input: ContactInput): RecordContactResult 
       fields.name, fields.role, fields.title, fields.company, fields.application_id, fields.profile_url, fields.email,
       fields.channel, fields.relevance, fields.degree, fields.department, fields.team, now, now)
     if (!contact) throw new Error('recordContact returned no contact')
-    insertEvent(db, contact.id, { kind: 'found', channel: contact.channel, body: contact.relevance, to: 'found', occurredAt: now }, now)
+    insertEvent(db, contact.id, { kind: 'found', channel: contact.channel, body: contact.relevance, to: 'found', source: eventSource, occurredAt: now }, now)
     replaceTies(db, contact.id, fields.ties ?? [], now)
     return { contact: withTiesOne(db, contact), created: true }
   })
@@ -311,12 +319,15 @@ export function updateContact(db: Db, id: number, fields: ContactUpdate): Contac
   })
 }
 
-export function setContactStatus(db: Db, id: number, status: ContactStatus, note?: string | null): ContactChange {
+export function setContactStatus(
+  db: Db, id: number, status: ContactStatus, note?: string | null, source: ContactEventSource = 'agent',
+): ContactChange {
   const to = oneOf(CONTACT_STATUSES, status, 'status')
+  const eventSource = oneOf(CONTACT_EVENT_SOURCES, source, 'source')
   return transaction(db, () => {
     const contact = requireContact(db, id)
     const now = nowIso()
-    const event = insertEvent(db, id, { kind: 'status_change', body: note?.trim() || null, from: contact.status, to, occurredAt: now }, now)
+    const event = insertEvent(db, id, { kind: 'status_change', body: note?.trim() || null, from: contact.status, to, source: eventSource, occurredAt: now }, now)
     return { contact: moveStatus(db, contact, to, now), event }
   })
 }
@@ -337,9 +348,10 @@ function localDayBounds(at: Date): { start: string; end: string } {
 function sentOnLocalDay(db: Db, at: Date): number {
   const { start, end } = localDayBounds(at)
   return one<{ n: number }>(db.prepare(`SELECT COUNT(*) AS n FROM contact_events
-      WHERE kind = 'sent' AND occurred_at >= ? AND occurred_at < ?`), start, end)?.n ?? 0
+      WHERE kind = 'sent' AND source = 'agent' AND occurred_at >= ? AND occurred_at < ?`), start, end)?.n ?? 0
 }
 
+/** The agent's sends on the user's local day: what the daily cap counts. Messages the user sent themselves never count. */
 export function sentToday(db: Db, now: Date = new Date()): number {
   return sentOnLocalDay(db, now)
 }
@@ -353,18 +365,25 @@ function hasSent(db: Db, contactId: number): boolean {
   return one(db.prepare(`SELECT 1 FROM contact_events WHERE contact_id = ? AND kind = 'sent' LIMIT 1`), contactId) !== undefined
 }
 
+/**
+ * Only the agent's sent is limited: it is refused once the contact has any sent (the agent's one intro, or a message
+ * the user sent themselves) and once the agent's sends reach the daily cap. A user or dashboard sent is never refused.
+ */
 export function logContactEvent(db: Db, id: number, input: ContactEventInput): ContactChange {
   const kind = oneOf(LOGGABLE_EVENT_KINDS, input.kind, 'kind')
   const channel = input.channel == null ? null : oneOf(CONTACT_CHANNELS, input.channel, 'channel')
   const body = input.body == null ? null : input.body.trim().slice(0, MAX_BODY) || null
   const occurredAt = input.occurredAt === undefined ? nowIso() : toInstant(input.occurredAt, 'occurred_at')
   const cap = input.dailySendCap === undefined ? undefined : checkDailyCap(input.dailySendCap)
+  const source = oneOf(CONTACT_EVENT_SOURCES, input.source ?? 'agent', 'source')
+  const agentSend = kind === 'sent' && source === 'agent'
   return transaction(db, () => {
     const contact = requireContact(db, id)
-    if (kind === 'sent' && hasSent(db, id)) {
-      throw new Error(`contact ${id} already has a sent intro: one intro per person; the user carries the conversation from here`)
+    if (agentSend && hasSent(db, id)) {
+      throw new Error(`contact ${id} already has a sent message: one intro per person, and none once the user has `
+        + 'messaged them; the user carries the conversation from here')
     }
-    if (kind === 'sent' && cap !== undefined) {
+    if (agentSend && cap !== undefined) {
       const sent = sentOnLocalDay(db, new Date(occurredAt))
       if (sent >= cap) {
         throw new Error(`daily send cap reached: ${sent} of ${cap} messages already sent on that day; send the rest tomorrow`)
@@ -375,7 +394,7 @@ export function logContactEvent(db: Db, id: number, input: ContactEventInput): C
     const now = nowIso()
     const event = insertEvent(db, id, {
       kind, channel: channel ?? (kind === 'note' ? null : contact.channel), body,
-      from: to === undefined ? null : contact.status, to: to ?? null, occurredAt,
+      from: to === undefined ? null : contact.status, to: to ?? null, source, occurredAt,
     }, now)
     const updated = to === undefined
       ? one<Contact>(db.prepare('UPDATE contacts SET updated_at = ? WHERE id = ? RETURNING *'), now, id)!

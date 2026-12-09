@@ -7,7 +7,7 @@ import { upsertPosting } from '../src/engine/db/postings'
 import { currentVersion, loadMigrations, migrate } from '../src/engine/db/migrate'
 import { dbPath } from '../src/engine/common/paths'
 import {
-  CONTACT_CHANNELS, CONTACT_EVENT_KINDS, CONTACT_ROLES, CONTACT_STATUSES, contactsForApplication, getContact,
+  CONTACT_CHANNELS, CONTACT_EVENT_KINDS, CONTACT_EVENT_SOURCES, CONTACT_ROLES, CONTACT_STATUSES, contactsForApplication, getContact,
   listContacts, logContactEvent, markNetworkNoticeShown, NETWORK_NOTICE_KINDS, networkNoticeDue, networkNoticeShownAt, noReplyDue, recordContact, sentToday, setContactStatus,
   TIE_KINDS, updateContact, WARMTH_ORDER,
 } from '../src/engine/db/contacts'
@@ -280,7 +280,7 @@ test('a second sent event for the same contact is refused, one intro per person,
     expect(() => logContactEvent(db, contact.id, { kind: 'sent', body: 'Hi again', occurredAt, dailySendCap: 10 }))
       .toThrow('one intro per person')
   }
-  expect(() => logContactEvent(db, contact.id, { kind: 'sent' })).toThrow(`contact ${contact.id} already has a sent intro`)
+  expect(() => logContactEvent(db, contact.id, { kind: 'sent' })).toThrow(`contact ${contact.id} already has a sent message`)
   const events = getContact(db, contact.id)!.events
   expect(events.filter((event) => event.kind === 'sent')).toHaveLength(1)
   expect(getContact(db, contact.id)!.status).toBe('requested')
@@ -310,11 +310,12 @@ test('a store at 019 with contacts and events migrates to 020 keeping every row 
   const before = db.prepare('SELECT * FROM contacts ORDER BY id').all() as Record<string, unknown>[]
   const events = db.prepare('SELECT * FROM contact_events ORDER BY id').all()
 
-  expect(migrate(db)).toEqual([20])
-  expect(currentVersion(db)).toBe(20)
+  expect(migrate(db)).toEqual([20, 21])
+  expect(currentVersion(db)).toBe(21)
   expect(db.prepare('SELECT * FROM contacts ORDER BY id').all())
     .toEqual(before.map((row) => ({ ...row, degree: null, department: null, team: null })))
-  expect(db.prepare('SELECT * FROM contact_events ORDER BY id').all()).toEqual(events)
+  expect(db.prepare('SELECT * FROM contact_events ORDER BY id').all())
+    .toEqual(events.map((row) => ({ ...(row as Record<string, unknown>), source: 'agent' })))
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
   expect(getContact(db, 7)).toMatchObject({ ties: [], warmth: 'cold', events: [{ id: 3 }] })
   expect(recordContact(db, { name: 'Sam E.', company: 'Globex', email: 'SAM@example.com' })).toMatchObject({ created: false, contact: { id: 9 } })
@@ -408,4 +409,83 @@ test('deleting a contact deletes its ties', () => {
   const contact = person({ ties: [{ kind: 'known', evidence: '1st-degree connection' }] })
   db.prepare('DELETE FROM contacts WHERE id = ?').run(contact.id)
   expect(db.prepare('SELECT COUNT(*) AS n FROM contact_ties').get()).toEqual({ n: 0 })
+})
+
+test('a store at 020 migrates to 021 with every existing contact event reading source agent', () => {
+  db.close()
+  box.cleanup()
+  box = sandbox()
+  mkdirSync(box.home, { recursive: true })
+  db = openDb(dbPath(box.home))
+  migrate(db, loadMigrations().filter((m) => m.version <= 20))
+  const now = '2026-01-02T03:04:05.000Z'
+  db.prepare(`INSERT INTO contacts (id, name, company, created_at, updated_at) VALUES (7, 'Alex Example', 'Acme', ?, ?)`)
+    .run(now, now)
+  db.prepare(`INSERT INTO contact_events (id, contact_id, kind, to_status, occurred_at, created_at)
+    VALUES (3, 7, 'found', 'found', ?, ?), (4, 7, 'sent', 'requested', ?, ?)`).run(now, now, now, now)
+  const before = db.prepare('SELECT * FROM contact_events ORDER BY id').all() as Record<string, unknown>[]
+
+  expect(migrate(db)).toEqual([21])
+  expect(db.prepare('SELECT * FROM contact_events ORDER BY id').all())
+    .toEqual(before.map((row) => ({ ...row, source: 'agent' })))
+  expect(getContact(db, 7)!.events.map((event) => event.source)).toEqual(['agent', 'agent'])
+})
+
+test('contact events store agent, user or dashboard and refuse any other source', () => {
+  expect(CONTACT_EVENT_SOURCES).toEqual(['agent', 'dashboard', 'user'])
+  const byAgent = person()
+  const byUser = recordContact(db, { name: 'Sam Example', company: 'Acme', email: 'sam@example.com' }, 'user').contact
+  setContactStatus(db, byUser.id, 'connected', 'met at a meetup', 'user')
+  setContactStatus(db, byAgent.id, 'declined', null, 'dashboard')
+  logContactEvent(db, byAgent.id, { kind: 'note', body: 'moved by the user', source: 'dashboard' })
+  expect(getContact(db, byAgent.id)!.events.map((event) => [event.kind, event.source]))
+    .toEqual([['found', 'agent'], ['status_change', 'dashboard'], ['note', 'dashboard']])
+  expect(getContact(db, byUser.id)!.events.map((event) => [event.kind, event.source]))
+    .toEqual([['found', 'user'], ['status_change', 'user']])
+  for (const source of ['sync', 'robot']) {
+    expect(() => logContactEvent(db, byAgent.id, { kind: 'note', source: source as never })).toThrow('source must be one of')
+    expect(() => setContactStatus(db, byAgent.id, 'found', null, source as never)).toThrow('source must be one of')
+    expect(() => recordContact(db, { name: 'Pat', company: 'Acme' }, source as never)).toThrow('source must be one of')
+  }
+  const now = new Date().toISOString()
+  expect(() => db.prepare(`INSERT INTO contact_events (contact_id, kind, source, occurred_at, created_at)
+    VALUES (?, 'note', 'robot', ?, ?)`).run(byAgent.id, now, now)).toThrow()
+})
+
+test('with the daily cap reached by agent sends, a user or dashboard sent is still logged and never counts', () => {
+  const [first, second, mine, theirs, next] = [person(), person(), person(), person(), person()]
+  const at = localNoon().toISOString()
+  logContactEvent(db, first.id, { kind: 'sent', occurredAt: at, dailySendCap: 2 })
+  logContactEvent(db, second.id, { kind: 'sent', occurredAt: at, dailySendCap: 2 })
+  expect(logContactEvent(db, mine.id, { kind: 'sent', occurredAt: at, dailySendCap: 2, source: 'user' }))
+    .toMatchObject({ contact: { status: 'requested' }, event: { kind: 'sent', source: 'user' } })
+  expect(logContactEvent(db, theirs.id, { kind: 'sent', occurredAt: at, dailySendCap: 0, source: 'dashboard' }).event.source)
+    .toBe('dashboard')
+  expect(sentToday(db, localNoon())).toBe(2)
+  expect(() => logContactEvent(db, next.id, { kind: 'sent', occurredAt: at, dailySendCap: 2 })).toThrow('daily send cap reached: 2 of 2')
+  expect(logContactEvent(db, next.id, { kind: 'sent', occurredAt: at, dailySendCap: 3 }).event.source).toBe('agent')
+})
+
+test('an agent sent is refused after any earlier sent; a user or dashboard sent never is', () => {
+  const userFirst = person()
+  logContactEvent(db, userFirst.id, { kind: 'sent', body: 'Hi from me', source: 'user' })
+  expect(() => logContactEvent(db, userFirst.id, { kind: 'sent', body: 'Hi', dailySendCap: 10 })).toThrow('one intro per person')
+
+  const agentFirst = person()
+  logContactEvent(db, agentFirst.id, { kind: 'sent', body: 'Hi', dailySendCap: 10 })
+  expect(logContactEvent(db, agentFirst.id, { kind: 'sent', body: 'Following up', source: 'user', dailySendCap: 0 }).event.source)
+    .toBe('user')
+  expect(logContactEvent(db, agentFirst.id, { kind: 'sent', body: 'Again', source: 'dashboard' }).event.source).toBe('dashboard')
+  expect(getContact(db, agentFirst.id)!.events.filter((event) => event.kind === 'sent').map((event) => event.source))
+    .toEqual(['agent', 'user', 'dashboard'])
+})
+
+test('noReplyDue counts from the latest sent of any source', () => {
+  const now = localNoon()
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString()
+  const contact = person()
+  logContactEvent(db, contact.id, { kind: 'sent', occurredAt: daysAgo(20) })
+  logContactEvent(db, contact.id, { kind: 'sent', occurredAt: daysAgo(2), source: 'user' })
+  expect(noReplyDue(db, 14, now)).toEqual([])
+  expect(noReplyDue(db, 1, now)).toMatchObject([{ id: contact.id, last_sent_at: daysAgo(2) }])
 })
