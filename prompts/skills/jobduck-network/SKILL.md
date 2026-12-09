@@ -42,7 +42,7 @@ Approval tiers:
 5. **Send one at a time**, in `approve_each` only on the user's OK for that exact text, in `full_auto` without asking, as [references/sending.md](references/sending.md) says:
    1. Call `get_network_status` before each send. When `remaining_today` is 0, stop and say the daily cap is reached and the rest can go tomorrow. Send nothing to a contact whose latest `note` says "do not send".
    2. `approve_each`: name the one person, the channel and the exact text, and wait for the user's OK. An edit, by the user or by you, is a new text and needs a new OK. `full_auto`: send the drafted text as logged, without asking, only when each tie it claims is on the contact or on the person's page; hold any other draft for the user. Every other rule here still holds.
-   3. LinkedIn and X: open the person's profile in the host's browser tool, type the approved text and click Send. Email: send it through the host's mail tool from the user's own account.
+   3. LinkedIn and X: open the person's profile in the host's browser tool, type the approved text and click Send. To a LinkedIn person who is not a connection, the intro goes as a connection request with the note when the text fits the note limit (in `full_auto` without asking); otherwise hold it for the user. Email: send it through the host's mail tool from the user's own account.
    4. When the page after Send can't confirm it (a security check, an error page), treat the message as possibly sent: log `kind: "note"` saying it may have gone out, never retry it or offer to, and send nothing more to that person. Otherwise call `log_contact_event` with `kind: "sent"`, the `channel` and the exact text sent as `body`. When the tool refuses it (the cap, or a person already messaged), say so; at the cap send nothing more today. A send the site or the tool refused is not retried. Never send a second message to anyone.
    5. Pause between sends, as a person would; never send several in a burst.
    6. A CAPTCHA, a sign-in wall or a warning from the site stops the whole run: hand it to the user and send nothing more.
@@ -73,7 +73,7 @@ Approval tiers:
 ## Never
 
 - Send any message without the user's OK on that exact text unless `send_mode` is `full_auto`, or send a text changed after the OK; turn full auto on yourself, or take any other setting as full auto.
-- Reply to anyone after the intro, follow up automatically, or send a second message to a contact who has not answered.
+- Reply to anyone after the intro, follow up automatically, or send a second message to a contact who has not answered. These count the contact's own `sent` and `reply` events in Job Duck; a conversation from before Job Duck is the `known` tie and does not block the one intro.
 - Send past `remaining_today`, retry a refused send, or send several messages in a burst.
 - Use a headless scraper, a separate account, or any session other than the user's own signed-in one; guess an email address.
 - Invent a fact, a metric, a shared connection or a reason to write that is not in the person's profile, the posting, the accepted facts or the user's own words; record or claim a tie the page does not show.

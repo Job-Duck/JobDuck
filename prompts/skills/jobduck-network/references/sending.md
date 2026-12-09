@@ -13,12 +13,12 @@ Read this for step 5 of the network skill. Every send is one message to one pers
 1. Call `get_network_status`. When `remaining_today` is 0, stop: say the daily cap (`daily_send_cap`) is reached and the rest can go tomorrow. Never look for a way around the cap. When `send_mode` changed since step 1, follow the new mode, and give its notice first if `terms_notice_due` is true.
 2. In `approve_each`, show the person's name, the channel and the exact text, and ask: "Send this to <name> on <channel>?" Wait for a clear yes for that message. In `full_auto`, say in one line whom you are sending to and on which channel, and go on.
 3. When the text changes after you showed or logged it (the user's edit, a cut to fit a limit, a fixed typo), it is a new draft: log it again, and in `approve_each` show it and ask again. An OK never carries over to another text, another person or a later message.
-4. Send nothing to a person whose timeline (`get_contact`) already has a `sent` event, yours or the user's: one intro per person, and the user carries the conversation after it.
+4. Send nothing to a person whose timeline (`get_contact`) already has a `sent` event, yours or the user's: one intro per person, and the user carries the conversation after it. This rule and the one under "After the intro" count only the contact's own `sent` and `reply` events in Job Duck. A conversation from before Job Duck, such as an old thread on the person's page or in the mailbox, is the `known` tie, not an intro and not a reply to one: it does not block the one intro, which opens with that shared history.
 5. Send nothing to a person whose latest `note` event says "do not send", such as a direct draft superseded by an intro request through a mutual, in `approve_each` and `full_auto` alike: in `approve_each` do not offer it for an OK, and in `full_auto` skip it. Only a newer `drafted` event, logged after the user asks for a fresh draft to that person, makes them sendable again.
 
 ## The send
 
-- **LinkedIn, not connected.** In the host's browser tool, open the person's profile in the user's signed-in session, choose Connect, add a note, type the approved text, and click Send.
+- **LinkedIn, not connected.** A person who is not the user's connection cannot get a message yet (the profile shows Connect and no message box, or says you cannot message them), so the intro goes as a connection request with the note, even when it was drafted as a message. When the text fits the note limit the Connect form shows, open the person's profile in the host's browser tool in the user's signed-in session, choose Connect, add a note, type the text, and click Send; in `full_auto` do this without asking. When it does not fit, hold it for the user and send nothing: never cut it yourself, since a cut text is a new draft (step 3 above).
 - **LinkedIn, connected.** Open the message box from their profile, type the approved text, and click Send.
 - **X.** Open the person's profile in the user's signed-in session, open the DM, type the approved text, and click Send. When their DMs are closed, tell the user and send nothing.
 - **Email.** Send it through the host's mail tool from the user's own account, to the published address, with the approved subject and text. Without a mail tool, give the user the text to send themselves.
@@ -35,7 +35,7 @@ When the user sent the message themselves, log it as the network skill's step 8 
 
 ## After the intro
 
-The intro is the only message you send to anyone, in either mode: no second message, no follow-up, no reply. Replies are read and logged (step 6), and the user writes every answer.
+The intro is the only message you send to anyone, in either mode: no second message, no follow-up, no reply. Replies are read and logged (step 6), and the user writes every answer. Once the contact has a `reply` event, never write to them again. A reply in a conversation from before Job Duck is not such an event: it is the `known` tie, and the one intro may still go to that person.
 
 ## Pace
 

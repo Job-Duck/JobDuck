@@ -69,6 +69,10 @@ The list is ranked warmest first and, within the same warmth, by who decides on 
 | `approve_each`, the user edits the text | Shows the new text and asks again |
 | `full_auto`, a drafted intro | Sends it without asking, logs it as sent |
 | The person already has a sent message, the agent's or the user's | Sends nothing more to them |
+| The person replied to a message logged in Job Duck | Never writes to them again |
+| A known contact whose only conversation with the user is from before Job Duck | Sends the one intro, opening with that shared history: the old thread is the known tie, not a reply to an intro |
+| A LinkedIn person who is not a connection, the intro fits the connection note limit | Sends it as a connection request with the note (in `full_auto` without asking) |
+| A LinkedIn person who is not a connection, the intro is over the note limit | Holds it for the user, never cuts it itself |
 | The person's latest note says "do not send" (a direct draft superseded by an intro through a mutual) | Sends nothing to them, in either mode |
 | The daily cap is reached | Stops and says the rest can go tomorrow |
 | A CAPTCHA, a sign-in wall or a site warning | Stops the run and hands it to the user |
