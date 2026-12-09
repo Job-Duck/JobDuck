@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  AUGMENT_PATH as SERVER_AUGMENT_PATH, augmentTools, MAX_MESSAGE_CHARS as SERVER_MAX, parseAugmentBody, SKILLS_MODE,
+  AGENT_SESSIONS_PATH as SERVER_AGENT_SESSIONS_PATH, AUGMENT_PATH as SERVER_AUGMENT_PATH, RESUME_COMMAND_PATH as SERVER_RESUME_COMMAND_PATH,
+  augmentTools, MAX_MESSAGE_CHARS as SERVER_MAX, parseAugmentBody, SKILLS_MODE,
   type AgentEvent as ServerAgentEvent,
 } from '../src/dashboard/agent'
 import { ApiError } from '../web/src/lib/api'
 import {
+  AGENT_SESSIONS_PATH,
   AUGMENT_PATH,
   BUSY_MESSAGE,
   COPY_PROMPT,
@@ -18,9 +20,12 @@ import {
   chatStorageKey,
   createSseParser,
   draftsHref,
+  entryPointLabel,
   initialChat,
   parseSseFrames,
+  RESUME_COMMAND_PATH,
   restoreChat,
+  resumeCommandPath,
   roleScope,
   startLabel,
   streamAugment,
@@ -40,6 +45,7 @@ export type ServerEventsFit = Assert<ServerAgentEvent extends AgentEvent ? true 
 export type WebEventsFit = Assert<AgentEvent extends ServerAgentEvent ? true : false>
 
 const SESSION = '123e4567-e89b-12d3-a456-426614174000'
+const PICKED = 'abcdef01-2345-4678-89ab-cdef01234567'
 const encoder = new TextEncoder()
 const frame = (event: unknown) => `data: ${JSON.stringify(event)}\n\n`
 
@@ -396,6 +402,47 @@ describe('chat store', () => {
     await store.send('Go')
     store.fieldSaved(1, 'work_authorization')
     expect(lastAgent(createChatStore(FACTS_CHAT_SCOPE, { storage }).getState()).cards).toEqual([{ kind: 'field', ...FIELD_RESULT, saved: true }])
+  })
+
+  test('opening a host session binds it to this scope only, survives a refresh, and the next message resumes it', async () => {
+    const storage = memoryStorage()
+    const picked = { id: PICKED, title: 'Augment my Acme role' }
+    const facts = createChatStore(FACTS_CHAT_SCOPE, { storage, fetchImpl: scriptedFetch(ANSWER) })
+    await facts.send('Earlier turn')
+    facts.openSession(picked)
+    expect(facts.getState()).toEqual({ messages: [], sessionId: PICKED, running: false, opened: picked })
+    expect(createChatStore('role:Acme|Engineer', { storage }).getState()).toEqual(initialChat)
+
+    const { fetch, calls } = fakeFetch(() => sseResponse([]))
+    const restored = createChatStore(FACTS_CHAT_SCOPE, { storage, fetchImpl: fetch })
+    expect(restored.getState().opened).toEqual(picked)
+    await restored.send('Carry on')
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ message: 'Carry on', sessionId: PICKED })
+
+    restored.reset()
+    expect(restored.getState()).toEqual(initialChat)
+    expect(storage.items.has(chatStorageKey(FACTS_CHAT_SCOPE))).toBe(false)
+  })
+
+  test('a session cannot be opened while a turn runs', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const store = createChatStore(FACTS_CHAT_SCOPE, { storage: memoryStorage(), fetchImpl: scriptedFetch(ANSWER, gate) })
+    const turn = store.send('Augment my Acme role')
+    store.openSession({ id: PICKED, title: 'Other' })
+    expect(store.getState().opened).toBeNull()
+    release()
+    await turn
+    expect(store.getState().sessionId).toBe(SESSION)
+  })
+
+  test('entry points read as Title Case badges and the resume command comes from a server path', () => {
+    expect(['terminal', 'desktop', 'dashboard', 'other', 'vscode'].map(entryPointLabel)).toEqual(['Terminal', 'Desktop', 'Dashboard', 'Other', 'Other'])
+    expect(resumeCommandPath(PICKED)).toBe(`/api/agent/resume-command?sessionId=${PICKED}`)
+    expect(RESUME_COMMAND_PATH).toBe(SERVER_RESUME_COMMAND_PATH)
+    expect(AGENT_SESSIONS_PATH).toBe(SERVER_AGENT_SESSIONS_PATH)
   })
 
   test('stop aborts the turn and keeps what streamed', async () => {

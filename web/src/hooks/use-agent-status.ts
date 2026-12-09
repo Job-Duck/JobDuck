@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AGENT_STATUS_PATH, type AgentStatus } from '@/lib/agent-chat'
 import { fetchJSON } from '@/lib/api'
 
-const UNAVAILABLE: AgentStatus = { available: false, host: '', label: '' }
+const UNAVAILABLE: AgentStatus = { available: false, host: '', label: '', canResume: false, canListSessions: false }
 
 /** The dashboard chat's agent, or null while it loads. */
 export function useAgentStatus(): AgentStatus | null {

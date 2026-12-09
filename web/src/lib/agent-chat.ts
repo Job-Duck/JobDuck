@@ -20,6 +20,33 @@ export interface AgentStatus {
   available: boolean
   host: string
   label: string
+  canResume: boolean
+  canListSessions: boolean
+}
+
+export const AGENT_SESSIONS_PATH = '/api/agent/sessions'
+export const RESUME_COMMAND_PATH = '/api/agent/resume-command'
+export const resumeCommandPath = (sessionId: string) => `${RESUME_COMMAND_PATH}?sessionId=${encodeURIComponent(sessionId)}`
+
+export type SessionEntryPoint = 'terminal' | 'desktop' | 'dashboard' | 'other'
+
+export interface HostSession {
+  id: string
+  title: string
+  entryPoint: SessionEntryPoint
+  updatedAt: string
+}
+
+export const ENTRY_POINT_LABELS: Record<SessionEntryPoint, string> = {
+  terminal: 'Terminal', desktop: 'Desktop', dashboard: 'Dashboard', other: 'Other',
+}
+
+export const entryPointLabel = (entryPoint: string) => ENTRY_POINT_LABELS[entryPoint as SessionEntryPoint] ?? ENTRY_POINT_LABELS.other
+
+/** A host session the user picked for this chat scope; its earlier turns live in the host, not in this transcript. */
+export interface OpenedSession {
+  id: string
+  title: string
 }
 
 export interface RoleRef {
@@ -256,6 +283,7 @@ export interface ChatState {
   messages: ChatMessage[]
   sessionId: string | null
   running: boolean
+  opened: OpenedSession | null
 }
 
 export type ChatAction =
@@ -265,9 +293,10 @@ export type ChatAction =
   | { type: 'stopped' }
   | { type: 'end' }
   | { type: 'reset' }
+  | { type: 'open-session'; session: OpenedSession }
   | { type: 'field-saved'; message: number; key: string }
 
-export const initialChat: ChatState = { messages: [], sessionId: null, running: false }
+export const initialChat: ChatState = { messages: [], sessionId: null, running: false, opened: null }
 
 const agentMessage = (): AgentMessage => ({
   role: 'agent', text: '', tools: [], cards: [], denials: [], isError: false, error: null, stopped: false, pending: true, afterTool: false,
@@ -325,6 +354,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return state.running ? { ...updateAgent(state, (message) => ({ ...message, pending: false })), running: false } : state
     case 'reset':
       return initialChat
+    case 'open-session':
+      return state.running ? state : { ...initialChat, sessionId: action.session.id, opened: action.session }
     case 'field-saved':
       return {
         ...state,
@@ -370,7 +401,15 @@ export function restoreChat(saved: string | null): ChatState {
     if (!isRecord(value) || !Array.isArray(value.messages)) return initialChat
     const messages = value.messages.map(restoredMessage)
     if (messages.some((message) => message === null)) return initialChat
-    return { messages: messages as ChatMessage[], sessionId: typeof value.sessionId === 'string' ? value.sessionId : null, running: false }
+    const opened = isRecord(value.opened) && typeof value.opened.id === 'string' && typeof value.opened.title === 'string'
+      ? { id: value.opened.id, title: value.opened.title }
+      : null
+    return {
+      messages: messages as ChatMessage[],
+      sessionId: typeof value.sessionId === 'string' ? value.sessionId : null,
+      running: false,
+      opened,
+    }
   } catch {
     return initialChat
   }

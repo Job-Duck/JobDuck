@@ -45,9 +45,9 @@ export const openDraftSetsPath = `${FACT_DRAFTS_PATH}?status=open`
 
 export const expandTarget = (count: number) => `expand:${count}`
 
-/** Bullets an Expand run aims for: five more than the role has, at most ten, and always at least one more. */
+/** Bullets an Expand run aims for: five more than the role has, capped at ten. */
 export function defaultExpandCount(current: number): number {
-  return Math.max(current + 1, Math.min(EXPAND_CAP, current + EXPAND_STEP))
+  return Math.min(EXPAND_CAP, current + EXPAND_STEP)
 }
 
 export function targetLabel(target: string): string {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { FILL_GAPS as SERVER_FILL_GAPS, MAX_DRAFTS_PER_SET as SERVER_MAX_DRAFTS, MAX_NOTE_LENGTH } from '../src/engine/db/fact-drafts'
+import { DASHBOARD_EXPAND_CAP } from '../src/dashboard/agent'
 import {
   EXPAND_CAP,
   FILL_GAPS,
@@ -24,13 +25,14 @@ describe('fact drafts web helpers', () => {
     expect(MAX_NOTE_CHARS).toBe(MAX_NOTE_LENGTH)
   })
 
-  test('Expand defaults to five more bullets, capped at ten, and always at least one more', () => {
+  test('Expand defaults to five more bullets, capped at ten', () => {
     expect(defaultExpandCount(0)).toBe(5)
     expect(defaultExpandCount(3)).toBe(8)
     expect(defaultExpandCount(5)).toBe(EXPAND_CAP)
     expect(defaultExpandCount(9)).toBe(EXPAND_CAP)
-    expect(defaultExpandCount(10)).toBe(11)
-    expect(defaultExpandCount(14)).toBe(15)
+    expect(defaultExpandCount(10)).toBe(EXPAND_CAP)
+    expect(defaultExpandCount(14)).toBe(EXPAND_CAP)
+    expect(EXPAND_CAP).toBe(DASHBOARD_EXPAND_CAP)
   })
 
   test('targets read in Title Case', () => {

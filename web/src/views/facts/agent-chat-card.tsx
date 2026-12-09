@@ -16,9 +16,11 @@ import {
   type AgentMessage,
   type AgentStatus,
   type ChatMessage,
+  type OpenedSession,
 } from '@/lib/agent-chat'
 import { cn } from '@/lib/utils'
 import { DraftsLink, FieldRequest } from '@/views/facts/chat-cards'
+import { ContinueInTerminalButton, OpenSessionButton } from '@/views/facts/session-actions'
 
 const STICK_PX = 48
 
@@ -70,11 +72,12 @@ function AgentReply({ message, onFieldSaved }: { message: AgentMessage; onFieldS
 
 interface TranscriptProps {
   messages: ChatMessage[]
+  opened: OpenedSession | null
   running: boolean
   onFieldSaved: (message: number, key: string) => void
 }
 
-function Transcript({ messages, running, onFieldSaved }: TranscriptProps) {
+function Transcript({ messages, opened, running, onFieldSaved }: TranscriptProps) {
   const ref = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
 
@@ -98,6 +101,11 @@ function Transcript({ messages, running, onFieldSaved }: TranscriptProps) {
       onScroll={onScroll}
       className="flex max-h-96 flex-col gap-3 overflow-y-auto overscroll-contain rounded-lg border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
+      {opened && (
+        <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
+          Continuing <span className="font-medium text-foreground">{opened.title}</span>. Its earlier turns live in that session and are not shown here.
+        </p>
+      )}
       {messages.map((message, index) => message.role === 'user' ? (
         <p key={index} className="max-w-[90%] self-end rounded-lg bg-primary px-3 py-2 text-sm break-words whitespace-pre-wrap text-primary-foreground">
           <span className="sr-only">You: </span>
@@ -155,9 +163,17 @@ function Chat({ status, scope, placeholder = 'Augment my profile…', onDone, on
     onProfileSaved()
   }
 
+  const openSession = (session: OpenedSession) => {
+    store.openSession(session)
+    setDraft('')
+    input.current?.focus()
+  }
+
   return (
     <div className="flex flex-col gap-3">
-      {state.messages.length > 0 && <Transcript messages={state.messages} running={state.running} onFieldSaved={fieldSaved} />}
+      {(state.messages.length > 0 || state.opened) && (
+        <Transcript messages={state.messages} opened={state.opened} running={state.running} onFieldSaved={fieldSaved} />
+      )}
       <form onSubmit={submit} className="flex flex-col gap-2">
         <label htmlFor={inputId} className="sr-only">Message to {status.label}</label>
         <Textarea
@@ -185,10 +201,12 @@ function Chat({ status, scope, placeholder = 'Augment my profile…', onDone, on
               Send
             </Button>
           )}
-          <Button type="button" variant="ghost" size="sm" disabled={state.running || state.messages.length === 0} onClick={reset}>
+          <Button type="button" variant="ghost" size="sm" disabled={state.running || (state.messages.length === 0 && !state.opened)} onClick={reset}>
             <MessageSquarePlusIcon data-icon="inline-start" aria-hidden="true" />
             New Chat
           </Button>
+          {status.canListSessions && <OpenSessionButton label={status.label} disabled={state.running} onOpen={openSession} />}
+          {status.canResume && state.sessionId && !state.running && <ContinueInTerminalButton sessionId={state.sessionId} />}
           <CopyPromptButton prompt={COPY_PROMPT} />
           <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">Enter to send, Shift+Enter for a new line</span>
         </div>

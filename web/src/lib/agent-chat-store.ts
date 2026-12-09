@@ -9,6 +9,7 @@ import {
   type ChatAction,
   type ChatState,
   type FetchLike,
+  type OpenedSession,
 } from './agent-chat'
 
 export interface ChatStorage {
@@ -25,6 +26,7 @@ export interface ChatStore {
   stop(): void
   reset(): void
   fieldSaved(message: number, key: string): void
+  openSession(session: OpenedSession): void
 }
 
 export interface ChatStoreOptions {
@@ -60,7 +62,7 @@ export function createChatStore(scope: string, options: ChatStoreOptions = {}): 
     const next = chatReducer(state, action)
     if (next === state) return
     state = next
-    if (storage) quietly(() => (state.messages.length === 0 ? storage.removeItem(key) : storage.setItem(key, JSON.stringify(state))))
+    if (storage) quietly(() => (state.messages.length === 0 && state.sessionId === null ? storage.removeItem(key) : storage.setItem(key, JSON.stringify(state))))
     for (const listener of listeners) listener()
   }
 
@@ -104,6 +106,7 @@ export function createChatStore(scope: string, options: ChatStoreOptions = {}): 
       dispatch({ type: 'reset' })
     },
     fieldSaved: (message, field) => dispatch({ type: 'field-saved', message, key: field }),
+    openSession: (session) => dispatch({ type: 'open-session', session }),
   }
 }
 

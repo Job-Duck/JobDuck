@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useAgentChat } from '@/hooks/use-agent-chat'
 import { type AugmentStart, type ChatState, draftsHref, roleScope } from '@/lib/agent-chat'
 import {
-  EXPAND_CAP, FILL_GAPS, MAX_DRAFTS_PER_SET, MAX_NOTE_CHARS, type ExperienceRole, defaultExpandCount, expandTarget, isRoleFact,
+  EXPAND_CAP, FILL_GAPS, MAX_NOTE_CHARS, type ExperienceRole, defaultExpandCount, expandTarget, isRoleFact,
 } from '@/lib/fact-drafts'
 import type { AgentStatus } from '@/lib/agent-chat'
 import type { ProfileFact } from '@/lib/types'
@@ -40,7 +40,7 @@ function AugmentDialog({ role, current, open, onOpenChange, onStart }: AugmentDi
   const formId = useId()
 
   const parsed = Number(count)
-  const countValid = Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_DRAFTS_PER_SET
+  const countValid = Number.isInteger(parsed) && parsed >= 1 && parsed <= EXPAND_CAP
   const valid = kind === 'fill' || countValid
 
   const start = () => {
@@ -73,7 +73,7 @@ function AugmentDialog({ role, current, open, onOpenChange, onStart }: AugmentDi
                   type="number"
                   inputMode="numeric"
                   min={1}
-                  max={MAX_DRAFTS_PER_SET}
+                  max={EXPAND_CAP}
                   className="h-7 w-16"
                   value={count}
                   aria-invalid={kind === 'expand' && !countValid}
@@ -89,10 +89,7 @@ function AugmentDialog({ role, current, open, onOpenChange, onStart }: AugmentDi
             </Label>
           </RadioGroup>
           {kind === 'expand' && !countValid && (
-            <p className="text-xs text-destructive">Pick from 1 to {MAX_DRAFTS_PER_SET} bullets.</p>
-          )}
-          {kind === 'expand' && countValid && parsed > EXPAND_CAP && (
-            <p className="text-xs text-muted-foreground">More than {EXPAND_CAP} bullets is a lot for one role; your CV picks the strongest.</p>
+            <p className="text-xs text-destructive">Pick from 1 to {EXPAND_CAP} bullets.</p>
           )}
           <div className="grid gap-1.5">
             <Label htmlFor={`${formId}-note`}>Note (Optional)</Label>
