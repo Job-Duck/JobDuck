@@ -413,6 +413,8 @@ describe('CV Tailoring tab', () => {
       order_rules: [{ ...newOrderRule(), title_keywords: keywordsFromText('scientist, research') }],
       augment_experience: false,
       augment_skills: true,
+      augment_model: 'sonnet',
+      augment_effort: 'medium' as const,
     }
     expect(Permissions.parse({ cv }).cv).toEqual(cv)
   })
