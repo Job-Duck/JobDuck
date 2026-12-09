@@ -9,7 +9,7 @@ import { contextBinary, mcpServer, toolServerName } from '../common/tool-server'
 import { userHomeOf } from '../common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../host-adapter'
 import { CLAUDE_BINARY, CLAUDE_BROWSE, claudeHeadless } from './headless'
-import { CLAUDE_MODELS } from './models'
+import { CLAUDE_EFFORTS, CLAUDE_MODEL_CHOICES, CLAUDE_MODELS } from './models'
 import { claudeResumeCommand, listClaudeSessions } from './sessions'
 
 export * from './headless'
@@ -47,6 +47,8 @@ export const claudeCode: HostAdapter<'claude'> = {
     unregister: (ctx) => unregisterJsonMcpServer(mcpJson(ctx), toolServerName(contextBinary(ctx)), ctx.dryRun),
   },
   models: CLAUDE_MODELS,
+  modelChoices: CLAUDE_MODEL_CHOICES,
+  efforts: CLAUDE_EFFORTS,
   capabilities: ['browse', 'mail', 'headless', 'ask'],
   browse: CLAUDE_BROWSE,
   headless: claudeHeadless,

@@ -16,7 +16,7 @@ import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 
 const DEFAULT_CV: Permissions['cv'] = {
   page_limit: 2, section_order_mode: 'agent', section_order: ['summary', 'experience', 'education', 'skills', 'projects'], order_rules: [],
-  augment_experience: true, augment_skills: true,
+  augment_experience: true, augment_skills: true, augment_model: '', augment_effort: '',
 }
 
 const DEFAULT_APPLY: Permissions['apply'] = {
@@ -545,6 +545,24 @@ describe('[cv] CV Tailoring', () => {
       { key: 'cv.augment_experience', value: 'no', default: true },
       { key: 'cv.augment_skills', value: 0, default: true },
     ])
+  })
+
+  test('augment_model and augment_effort round-trip through the writer and the lenient read', () => {
+    ensureHome()
+    const stored = readStoredPermissions()
+    writePermissions({ ...stored.permissions, cv: { ...stored.permissions.cv, augment_model: 'fable', augment_effort: 'high' } }, stored.revision)
+    const text = readFileSync(permissionsPath(), 'utf8')
+    expect(text).toMatch(/^augment_model = "fable"/m)
+    expect(text).toMatch(/^augment_effort = "high" +# low \| medium \| high \| xhigh \| max/m)
+    const read = readPermissions(text)
+    expect(read.warnings).toEqual([])
+    expect(read.permissions.cv).toMatchObject({ augment_model: 'fable', augment_effort: 'high' })
+  })
+
+  test('an unknown augment_effort reads as blank with a warning, never failing the file', () => {
+    const read = readPermissions('[cv]\naugment_model = "opus"\naugment_effort = "turbo"\npage_limit = 1\n')
+    expect(read.permissions.cv).toMatchObject({ augment_model: 'opus', augment_effort: '', page_limit: 1 })
+    expect(read.warnings).toEqual([{ key: 'cv.augment_effort', value: 'turbo', default: '' }])
   })
 
   test('the template documents every [cv] key and reads as the defaults', () => {

@@ -53,6 +53,8 @@ section_order_mode = "agent"        # agent | rules (agent: the cv skill picks t
 section_order = ["summary", "experience", "education", "skills", "projects"]
 augment_experience = true           # the augment skill breaks each role into facts a CV picks its bullets from
 augment_skills = true               # the augment skill researches the target titles' postings and proposes skills for you to confirm
+augment_model = ""                  # the model the dashboard's augment runs use, as your agent names it (e.g. opus); blank: the augment skill's large tier
+augment_effort = ""                 # low | medium | high | xhigh | max, or blank for your agent's default
 # [[cv.order_rules]]
 # title_keywords = ["scientist", "research"]
 # order = ["summary", "education", "experience", "projects", "skills"]

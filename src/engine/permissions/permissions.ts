@@ -129,6 +129,8 @@ const CvOrderRule = z.object({
   order: CvSectionOrder,
 }).strict()
 
+export const AUGMENT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
 export const CvSettings = z.looseObject({
   page_limit: z.number().int().min(CV_PAGE_LIMITS[0]).max(CV_PAGE_LIMITS.at(-1)!).default(2),
   section_order_mode: z.enum(CV_SECTION_ORDER_MODES).default('agent'),
@@ -136,6 +138,8 @@ export const CvSettings = z.looseObject({
   order_rules: z.array(CvOrderRule).default(() => []),
   augment_experience: z.boolean().default(true),
   augment_skills: z.boolean().default(true),
+  augment_model: z.string().trim().default(''),
+  augment_effort: z.enum([...AUGMENT_EFFORTS, '']).default(''),
 })
 
 export type CvSettings = z.infer<typeof CvSettings>
@@ -239,6 +243,8 @@ const COMMENTS: Record<string, string> = {
   'cv.page_limit': 'the most pages a CV may have: 1 | 2 | 3',
   'cv.section_order_mode': 'agent | rules (agent: the cv skill picks the order per posting; rules: the first [[cv.order_rules]] whose title_keywords match the posting title, else section_order)',
   'cv.section_order': 'summary, experience, education, skills, projects, each once',
+  'cv.augment_model': 'the model the dashboard augment runs use, as your agent names it (e.g. opus); blank: the augment skill\'s large tier',
+  'cv.augment_effort': `${AUGMENT_EFFORTS.join(' | ')}, or blank for the agent's default`,
   'find.job_sites': 'job board hosts the find skill searches beside freehire; remove one to switch it off',
   'track.auto_apply_interview_signals': 'record matched interview, assessment and offer emails without asking to confirm',
   'schedule.enabled': 'set by jobduck schedule install / remove; false pauses scheduled runs',

@@ -20,6 +20,12 @@ export interface FileChange {
 export type ModelTier = 'small' | 'medium' | 'large'
 export type ModelTiers = Readonly<Record<ModelTier, string>>
 
+/** A model the user may pick for a run: the value the host's command takes, and the name the dashboard shows. */
+export interface ModelChoice {
+  value: string
+  label: string
+}
+
 export type Capability = 'browse' | 'mail' | 'headless' | 'ask'
 
 export interface HeadlessRequest {
@@ -40,6 +46,10 @@ export type HeadlessField = keyof HeadlessRequest
 
 export interface StreamedRequest extends HeadlessRequest {
   modelTier?: ModelTier
+  /** One of the adapter's modelChoices values; wins over modelTier. */
+  model?: string
+  /** One of the adapter's efforts. */
+  effort?: string
   builtInTools?: readonly string[]
   neverAsk?: boolean
   promptOnStdin?: boolean
@@ -154,6 +164,10 @@ export interface HostAdapter<Id extends string = string> {
   detect(ctx: HostContext): boolean
   install: HostInstall
   models: ModelTiers | null
+  /** The models a user may pick for a streamed run; absent when the host offers no choice. */
+  modelChoices?: readonly ModelChoice[]
+  /** The reasoning effort levels a user may pick for a streamed run; absent when the host offers no choice. */
+  efforts?: readonly string[]
   capabilities: readonly Capability[]
   browse: BrowseCapability | null
   headless: HeadlessRun

@@ -95,8 +95,12 @@ The dashboard writes these from Settings, **CV Tailoring**. The cv skill reads t
 | `[[cv.order_rules]]` | none | Each rule has `title_keywords`, a non-empty list of words, and `order`, a list shaped like `section_order` |
 | `augment_experience` | `true` | The augment skill's Experience part, which breaks each role into facts a CV picks its bullets from |
 | `augment_skills` | `true` | The augment skill's Skills part, which researches the target titles' postings and proposes skills; `propose_skills` refuses while it is `false` |
+| `augment_model` | `""` | The model the dashboard's augment runs (a role's **Augment** and **Augment Skills**) use, one of the agent's own choices (for Claude Code `fable`, `opus`, `sonnet` or `haiku`); blank: the augment skill's `large` tier |
+| `augment_effort` | `""` | The reasoning effort of those runs: `low`, `medium`, `high`, `xhigh` or `max`; blank: the agent's default |
 
-The two `augment_` keys sit under **Profile Augmentation** on the CV Tailoring tab, and apply only while the `cv` module is on. A value that is not a boolean reads as `true`, with a warning. Only skills the user accepts on **Profile**, **Skills** (or in chat) reach a CV.
+The `augment_experience` and `augment_skills` keys sit under **Profile Augmentation** on the CV Tailoring tab, and apply only while the `cv` module is on. A value that is not a boolean reads as `true`, with a warning. Only skills the user accepts on **Profile**, **Skills** (or in chat) reach a CV.
+
+The dashboard writes `augment_model` and `augment_effort` itself: the **Model** and **Effort** picked when a role's Augment or Augment Skills chat starts become the new defaults, and every message in that chat keeps the chat's pick. The dashboard refuses a value the agent does not offer; an effort this version does not know reads as blank, with a warning.
 
 A rule matches when the posting title contains one of its `title_keywords`, ignoring case. The first matching rule wins. The `create_cv` parts follow the chosen order, so a saved CV keeps it.
 

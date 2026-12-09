@@ -21,6 +21,7 @@ export const CLAUDE_FLAGS = {
   endOfOptions: '--',
   includePartialMessages: '--include-partial-messages',
   model: '--model',
+  effort: '--effort',
   permissionMode: '--permission-mode',
   tools: '--tools',
 } as const
@@ -138,14 +139,20 @@ export function readClaudeResult(stdout: string): HeadlessResult {
 }
 
 const STREAMED_FIELDS: readonly StreamedField[] = [
-  'prompt', 'promptOnStdin', 'timeoutMs', 'modelTier', 'neverAsk', 'isolateSettings', 'toolServers', 'builtInTools', 'allowedTools',
+  'prompt', 'promptOnStdin', 'timeoutMs', 'modelTier', 'model', 'effort', 'neverAsk', 'isolateSettings', 'toolServers', 'builtInTools', 'allowedTools',
   'systemNote', 'resumeSessionId',
 ]
+
+function modelOptions(request: StreamedRequest): string[] {
+  if (request.model !== undefined) return [CLAUDE_FLAGS.model, request.model]
+  return request.modelTier === undefined ? [] : [CLAUDE_FLAGS.model, CLAUDE_MODELS[request.modelTier]]
+}
 
 function streamedOptions(request: StreamedRequest): string[] {
   return [
     CLAUDE_FLAGS.outputFormat, CLAUDE_STREAM_OUTPUT, CLAUDE_FLAGS.verbose, CLAUDE_FLAGS.includePartialMessages,
-    ...(request.modelTier === undefined ? [] : [CLAUDE_FLAGS.model, CLAUDE_MODELS[request.modelTier]]),
+    ...modelOptions(request),
+    ...(request.effort === undefined ? [] : [CLAUDE_FLAGS.effort, request.effort]),
     ...(request.neverAsk ? [CLAUDE_FLAGS.permissionMode, CLAUDE_NEVER_ASK_MODE] : []),
     ...(request.isolateSettings ? [CLAUDE_FLAGS.settingSources, CLAUDE_ISOLATED_SETTING_SOURCES] : []),
     ...(request.toolServers === undefined
