@@ -71,12 +71,15 @@ export interface PostingToRead {
   job_description_path: string | null
 }
 
-/** Live applications whose manual posting no agent has read yet, oldest first. */
+/** Live applications on a manual posting no agent has read yet or whose company or title is still empty, oldest first. */
 export function postingsToRead(db: Db, workspace: string): PostingToRead[] {
   const rows = db.prepare(`SELECT a.id, COALESCE(a.company_override, p.company) AS company,
       COALESCE(a.title_override, p.title) AS title, p.url
     FROM applications a JOIN postings p ON p.id = a.posting_id
-    WHERE a.deleted_at IS NULL AND p.source = 'manual' AND p.resolved_at IS NULL
+    WHERE a.deleted_at IS NULL AND p.source = 'manual'
+      AND (p.resolved_at IS NULL
+        OR TRIM(COALESCE(a.company_override, p.company)) = ''
+        OR TRIM(COALESCE(a.title_override, p.title)) = '')
     ORDER BY a.id`).all() as { id: number; company: string; title: string; url: string | null }[]
   return rows.map((row) => ({
     application_id: row.id,

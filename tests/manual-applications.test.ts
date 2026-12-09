@@ -247,6 +247,10 @@ describe('postings to read', () => {
     const withUrl = createManualApplication(db, { company: 'Globex', title: 'Analyst', url: 'https://globex.example.com/jobs/2', status: 'saved' })
     const resolved = createManualApplication(db, { company: 'Initech', title: 'Designer', status: 'saved' })
     db.prepare('UPDATE postings SET resolved_at = ? WHERE id = ?').run('2026-12-01T00:00:00.000Z', resolved.posting_id)
+    const untitled = createManualApplication(db, { company: 'Hanso', title: '', status: 'saved' })
+    db.prepare('UPDATE postings SET resolved_at = ? WHERE id = ?').run('2026-12-01T00:00:00.000Z', untitled.posting_id)
+    const unnamed = createManualApplication(db, { company: '', title: 'Pilot', status: 'saved' })
+    db.prepare('UPDATE postings SET resolved_at = ? WHERE id = ?').run('2026-12-01T00:00:00.000Z', unnamed.posting_id)
     const deleted = createManualApplication(db, { company: 'Umbrella', title: 'Chemist', status: 'saved' })
     softDeleteApplication(db, deleted.id)
     upsertPosting(db, { source: 'freehire', url: 'https://hooli.example.com/jobs/3', title: 'Engineer', company: 'Hooli' })
@@ -254,6 +258,8 @@ describe('postings to read', () => {
     const expected = [
       { application_id: withPdf.id, company: 'Acme', title: 'Engineer', url: null, job_description_path: document.absolute_path },
       { application_id: withUrl.id, company: 'Globex', title: 'Analyst', url: 'https://globex.example.com/jobs/2', job_description_path: null },
+      { application_id: untitled.id, company: 'Hanso', title: '', url: null, job_description_path: null },
+      { application_id: unnamed.id, company: '', title: 'Pilot', url: null, job_description_path: null },
     ]
     expect(postingsToRead(db, box.workspace)).toEqual(expected)
     const status = onboardingStatus(db, box.home, box.workspace)

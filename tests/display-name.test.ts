@@ -34,9 +34,9 @@ describe('displayName', () => {
     expect(applicationName(application({ company: 'Acme', title: 'Engineer' })).unread).toBe(false)
   })
 
-  test('a posting read without a company or title loses the badge but is still never blank or null', () => {
+  test('a resolved posting without a company or title keeps the badge and is still never blank or null', () => {
     const name = displayName({ company: null, title: '  ', url: null, documentName: null, resolvedAt: '2026-12-08T00:00:00Z' })
-    expect(name).toEqual({ company: UNKNOWN_COMPANY, title: UNTITLED_ROLE, unread: false })
+    expect(name).toEqual({ company: UNKNOWN_COMPANY, title: UNTITLED_ROLE, unread: true })
     for (const value of [name.company, name.title]) {
       expect(value.trim()).not.toBe('')
       expect(value).not.toContain('null')
