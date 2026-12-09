@@ -27,8 +27,8 @@ export function progressSegments(step: number, skipped: readonly number[]): Prog
     if (skipped.includes(index)) return []
     const state = stateOf(index, step)
     const className = [
-      'block h-0.5 rounded-full transition-all duration-500',
-      state === 'upcoming' ? 'w-10 bg-border' : 'w-14 bg-foreground',
+      'block h-0.5 w-14 rounded-full transition-all duration-500',
+      state === 'upcoming' ? 'bg-muted-foreground/30' : 'bg-foreground',
       ...(state === 'current' ? [RAISED_SEGMENT] : []),
     ].join(' ')
     return [{ name, index, state, className }]

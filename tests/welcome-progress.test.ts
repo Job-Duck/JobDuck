@@ -12,13 +12,21 @@ describe('wizard progress bar', () => {
     })
   })
 
-  test('finished and current are dark and wide, upcoming light and narrow', () => {
+  test('finished and current are dark, upcoming a lighter visible grey', () => {
     const segments = progressSegments(2, [])
     expect(segments.map((segment) => segment.state)).toEqual(['finished', 'finished', 'current', 'upcoming', 'upcoming', 'upcoming', 'upcoming'])
     for (const segment of segments) {
+      const classes = segment.className.split(/\s+/)
       const dark = segment.state !== 'upcoming'
-      expect(segment.className.includes('bg-foreground')).toBe(dark)
-      expect(segment.className.includes(dark ? 'w-14' : 'w-10')).toBe(true)
+      expect(classes.includes('bg-foreground')).toBe(dark)
+      expect(classes.includes('bg-muted-foreground/30')).toBe(!dark)
+      expect(classes).not.toContain('bg-border')
+    }
+  })
+
+  test('every segment has the same width', () => {
+    for (const step of [0, 3, 6]) {
+      for (const segment of progressSegments(step, [])) expect(segment.className.split(/\s+/)).toContain('w-14')
     }
   })
 
