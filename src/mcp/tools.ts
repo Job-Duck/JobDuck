@@ -29,6 +29,7 @@ import {
 import {
   DEFAULT_POSTED_WITHIN_DAYS, DEFAULT_SEARCH_RESULTS, type FetchLike, MAX_OFFSET, MAX_SEARCH_RESULTS, searchJobs,
 } from '../engine/sources/freehire/client'
+import { urlKey } from '../engine/posting/url-key'
 import { toPostingInput } from '../engine/sources/freehire/map'
 import { markImported } from '../engine/onboarding/ledger'
 import { onboardingStatus } from '../engine/onboarding/status'
@@ -278,7 +279,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   server.registerTool('search_jobs', {
     description: 'Search freehire.me job postings (relevance order by default), save them locally, and report which are '
-      + 'already known or applied to. next_offset is the offset to page on from, or null when no rows are left. '
+      + 'already known or applied to. next_offset is the offset to page on from, or null when no rows are left. skipped counts rows with no usable posting URL, which are not saved. '
       + 'work_mode leaves out postings with no stated work mode.',
     inputSchema: {
       q: z.string().optional(),
@@ -298,8 +299,10 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     },
   }, (args) => run(async () => {
     const result = await searchJobs(args, { fetch: deps.fetch, sleep: deps.sleep })
-    const jobs = transaction(db, () => result.jobs.map((job) => {
-      const input = toPostingInput(job)
+    const savable = result.jobs.map((job) => ({ job, input: toPostingInput(job) }))
+      .filter(({ input }) => urlKey(input.url) !== null)
+    const skipped = result.jobs.length - savable.length
+    const jobs = transaction(db, () => savable.map(({ job, input }) => {
       const known = findPostingByUrl(db, input.url) !== undefined
       const posting = upsertPosting(db, input)
       const application = getLiveApplicationForPosting(db, posting.id)
@@ -324,7 +327,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         application_status: application?.status ?? null,
       }
     }))
-    return { total: result.total, offset: args.offset, next_offset: result.next_offset, returned: jobs.length, jobs }
+    return { total: result.total, offset: args.offset, next_offset: result.next_offset, returned: jobs.length, skipped, jobs }
   }))
 
   server.registerTool('find_application', {

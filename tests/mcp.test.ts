@@ -256,6 +256,23 @@ test('search_jobs upserts postings and reports known and application_status', as
   expect(tooMany.isError).toBe(true)
 })
 
+test('search_jobs saves apply_url-only rows, skips rows with no URL and does not fail', async () => {
+  const template = fixtureJobs[0]!
+  const rows = [
+    { ...template, external_id: 'acme:good', url: 'https://example.com/jobs/good', apply_url: null },
+    { ...template, external_id: 'acme:apply', url: '', apply_url: 'https://freehire.me/api/v1/go/acme-apply?src=web' },
+    { ...template, external_id: 'acme:none', url: '', apply_url: '' },
+  ]
+  searchHandler = () => Response.json({ data: rows, meta: { total: 3, offset: 0, limit: 50, returned: 3 } })
+  const result = await data('search_jobs', { q: 'engineer' })
+  expect(result).toMatchObject({ returned: 2, skipped: 1 })
+  expect(result.jobs.map((job: Json) => job.url))
+    .toEqual(['https://example.com/jobs/good', 'https://freehire.me/api/v1/go/acme-apply'])
+  inspect((db) => {
+    expect(db.prepare('SELECT COUNT(*) AS n FROM postings').get()).toEqual({ n: 2 })
+  })
+})
+
 test('search_jobs sends sort only when not relevance and rejects a bad offset', async () => {
   await data('search_jobs', { q: 'engineer', sort: 'posted_at' })
   expect(new URL(requests[0]!).searchParams.get('sort')).toBe('posted_at')
