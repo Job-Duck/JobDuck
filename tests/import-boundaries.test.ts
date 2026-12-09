@@ -127,13 +127,13 @@ describe('cli/', () => {
 })
 
 describe('web/', () => {
-  test('names exactly the two engine schema files it may import', () => {
-    expect([...WEB_SCHEMA_IMPORTS].sort()).toEqual(['src/engine/posting/fields', 'src/engine/profile/profile-fields'])
+  test('names exactly the three engine schema files it may import', () => {
+    expect([...WEB_SCHEMA_IMPORTS].sort()).toEqual(['src/engine/permissions/modes', 'src/engine/posting/fields', 'src/engine/profile/profile-fields'])
   })
   for (const schema of WEB_SCHEMA_IMPORTS) {
     test(`allows ${schema}`, () => expectAllowed('web/src/lib/sample.ts', `../../../${schema}`))
   }
-  for (const specifier of ['../../../src/engine/db/client', '../../../src/engine/posting/fields-extra', '../../../src/dashboard/server', '../../../src']) {
+  for (const specifier of ['../../../src/engine/db/client', '../../../src/engine/posting/fields-extra', '../../../src/engine/permissions/permissions', '../../../src/dashboard/server', '../../../src']) {
     test(`refuses ${specifier}`, () => expectRefused('web/src/lib/sample.ts', specifier))
   }
   test('refuses src/ from a deeper file', () => expectRefused('web/src/views/profile/sample.tsx', '../../../../src/engine/db/client'))

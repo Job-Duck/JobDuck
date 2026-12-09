@@ -8,6 +8,9 @@ import {
 } from '../web/src/lib/forms'
 import * as forms from '../web/src/lib/forms'
 import * as wizard from '../web/src/lib/wizard'
+import { changedSettingLabels, currentMode, MODE_CHOICES, modeChoices, withSettingsMode } from '../web/src/lib/settings-modes'
+import { Permissions } from '../src/engine/permissions/permissions'
+import { SETTINGS_MODES } from '../src/engine/permissions/modes'
 import { ApplyManifest, SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/engine/permissions/permissions'
 import { EEO_MODES, EEO_OPTIONS, MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/engine/profile/profile-fields'
 
@@ -173,6 +176,55 @@ describe('settings salary fields', () => {
     expect(shown('match_scaled').filter((key) => amounts.includes(key))).toEqual([])
     expect(shown('leave_blank').filter((key) => amounts.includes(key))).toEqual([])
     expect(shown('fixed')).toEqual(expect.arrayContaining(amounts))
+  })
+})
+
+describe('settings mode picker', () => {
+  const saved = () => Permissions.parse({ modules: { apply: true }, apply: { skip_companies: ['Acme'] } }) as unknown as Record<string, unknown>
+
+  test('offers Full Auto, Balanced and Hands-On with one line each, in Title Case', () => {
+    expect(MODE_CHOICES.map((choice) => choice.title)).toEqual(['Full Auto', 'Balanced', 'Hands-On', 'Custom'])
+    for (const choice of MODE_CHOICES) {
+      expect(titleCased(choice.title)).toBe(true)
+      expect(choice.description).not.toContain('\n')
+      expect(choice.description.length).toBeGreaterThan(0)
+    }
+  })
+
+  test('a new home shows Full Auto and no Custom option', () => {
+    expect(currentMode(saved())).toBe('full_auto')
+    expect(modeChoices(saved()).map((choice) => choice.value)).toEqual(['full_auto', 'balanced', 'hands_on'])
+  })
+
+  test('picking a mode fills the draft with its preset and leaves other settings alone', () => {
+    const draft = withSettingsMode(saved(), 'hands_on')
+    expect(currentMode(draft)).toBe('hands_on')
+    expect(draft).toMatchObject({ apply: SETTINGS_MODES.hands_on.apply, track: SETTINGS_MODES.hands_on.track })
+    expect(draft).toMatchObject({ modules: { apply: true }, apply: { skip_companies: ['Acme'], marker: true } })
+    expect(currentMode(withSettingsMode(draft, 'balanced'))).toBe('balanced')
+  })
+
+  test('picking Custom or an unknown value changes nothing', () => {
+    const draft = saved()
+    expect(withSettingsMode(draft, 'custom')).toBe(draft)
+    expect(withSettingsMode(draft, 'turbo')).toBe(draft)
+  })
+
+  test('a draft that matches no preset shows Custom as an option', () => {
+    const draft = withField(saved(), { key: 'apply.max_per_run', label: 'Most Applications Per Run' }, 30)
+    expect(currentMode(draft)).toBe('custom')
+    expect(modeChoices(draft).map((choice) => choice.value)).toContain('custom')
+  })
+
+  test('the fields a mode changed are named as changed', () => {
+    const original = saved()
+    expect(changedSettingLabels(original, original)).toEqual([])
+    const changed = changedSettingLabels(withSettingsMode(original, 'balanced'), original)
+    expect(changed).toEqual(expect.arrayContaining([
+      'Before Submitting', 'Most Applications Per Run', 'Demographic Questions', 'Arbitration Agreements', 'Marketing Emails',
+    ]))
+    expect(changed).not.toContain('Job-Site Accounts')
+    expect(changed).not.toContain('Companies Never To Apply To')
   })
 })
 
