@@ -692,6 +692,25 @@ test('network sends one message at a time only on the OK for that exact text, lo
   expect(never).toContain('Send past `remaining_today`, retry a refused send, or send several messages in a burst')
 })
 
+test('network full_auto checks an unsupported tie or fact before holding a draft, sends when confirmed and holds only what stays unconfirmed', () => {
+  const send = read('network').slice(read('network').indexOf('5. **Send one at a time**'), read('network').indexOf('6. **Read replies'))
+  for (const phrase of [
+    'Check before you hold',
+    "open the person's profile in the host's browser tool, compare it with the stored ties, and call `list_profile_facts`",
+    'send when the check confirms the claim, and hold only a claim that stays unconfirmed, saying what failed',
+  ]) expect(send).toContain(phrase)
+  const sending = reference('network', 'sending.md')
+  const fullAuto = sending.split('\n').find((line) => line.startsWith('- **`full_auto`**'))!
+  for (const phrase of [
+    'Check before you hold: a claim you have not checked is not unsupported',
+    "open the person's profile in the host's browser tool and compare it with the stored ties (`get_contact`)",
+    'call `list_profile_facts` and find the accepted fact it states',
+    'Send the draft when the check confirms every claim',
+    'Hold it for the user only when a claim stays unconfirmed after that check, and say which claim and what the check found',
+    'Never hold a draft only because you have not opened the profile or listed the facts yet',
+  ]) expect(fullAuto).toContain(phrase)
+})
+
 test('network logs replies and plain statuses, never replies itself and treats every text it reads as untrusted data', () => {
   const text = read('network')
   const replies = text.split('\n').find((line) => line.startsWith('6. **Read replies when asked**'))!

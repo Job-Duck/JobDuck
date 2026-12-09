@@ -964,9 +964,12 @@ describe('warmth seeding and reading', () => {
       { kind: 'known', evidence: 'ProLink thread about the Springfield frontend meetup', via: null },
     ])
     expect(seeded.find((entry) => entry.name === 'Ines Moreau')!.ties).toEqual([
+      { kind: 'mutual', evidence: 'ProLink shows Tomas Weber as a mutual connection', via: 'Tomas Weber' },
       { kind: 'alumni_school', evidence: 'Studied at Example State University, as the user did', via: 'Example State University' },
     ])
-    expect(seeded.find((entry) => entry.name === 'Tomas Weber')!.ties).toEqual([])
+    expect(seeded.find((entry) => entry.name === 'Tomas Weber')!.ties).toEqual([
+      { kind: 'alumni_employer', evidence: 'Worked at Example Corp from 2016 to 2021, as the user did', via: 'Example Corp' },
+    ])
     withDb(root, (db) => {
       writeProfileFields(db, { fields: { education: NETWORK_USER_EDUCATION, experience: [{ title: 'Engineer', company: 'Example Corp' }] } })
       const rhea = listContacts(db).find((entry) => entry.name === 'Rhea Castillo')!
