@@ -40,6 +40,12 @@ import skillInterviewMail from '../../../prompts/skills/jobduck-interview-mail/S
 import skillInterviewMailTriggers from '../../../prompts/skills/jobduck-interview-mail/evals/triggers.json' with { type: 'text' }
 import skillInterviewMailRecordingRounds from '../../../prompts/skills/jobduck-interview-mail/references/recording-rounds.md' with { type: 'text' }
 import skillInterviewMailThreadKinds from '../../../prompts/skills/jobduck-interview-mail/references/thread-kinds.md' with { type: 'text' }
+import skillNetwork from '../../../prompts/skills/jobduck-network/SKILL.md' with { type: 'text' }
+import skillNetworkTriggers from '../../../prompts/skills/jobduck-network/evals/triggers.json' with { type: 'text' }
+import skillNetworkDraftingIntros from '../../../prompts/skills/jobduck-network/references/drafting-intros.md' with { type: 'text' }
+import skillNetworkFindingPeople from '../../../prompts/skills/jobduck-network/references/finding-people.md' with { type: 'text' }
+import skillNetworkReadingReplies from '../../../prompts/skills/jobduck-network/references/reading-replies.md' with { type: 'text' }
+import skillNetworkSending from '../../../prompts/skills/jobduck-network/references/sending.md' with { type: 'text' }
 import skillSetup from '../../../prompts/skills/jobduck-setup/SKILL.md' with { type: 'text' }
 import skillSetupTriggers from '../../../prompts/skills/jobduck-setup/evals/triggers.json' with { type: 'text' }
 import skillSetupModules from '../../../prompts/skills/jobduck-setup/references/modules.md' with { type: 'text' }
@@ -107,6 +113,14 @@ export const SKILLS: Record<string, Record<string, string>> = {
     'references/recording-rounds.md': skillInterviewMailRecordingRounds,
     'references/thread-kinds.md': skillInterviewMailThreadKinds,
     [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillInterviewMailTriggers),
+  },
+  'jobduck-network': {
+    [SKILL_FILE]: skillNetwork,
+    'references/drafting-intros.md': skillNetworkDraftingIntros,
+    'references/finding-people.md': skillNetworkFindingPeople,
+    'references/reading-replies.md': skillNetworkReadingReplies,
+    'references/sending.md': skillNetworkSending,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillNetworkTriggers),
   },
   'jobduck-setup': {
     [SKILL_FILE]: skillSetup,

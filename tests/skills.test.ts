@@ -12,7 +12,7 @@ import { DOCUMENT_KINDS } from '../src/engine/db/application-documents'
 
 const skillsDir = () => join(import.meta.dir, '..', 'prompts', 'skills')
 
-const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'setup', 'sort-mail', 'track']
+const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'network', 'setup', 'sort-mail', 'track']
 const folderOf = (name: string) => `jobduck-${name}`
 const read = (name: string) => readFileSync(join(skillsDir(), folderOf(name), 'SKILL.md'), 'utf8')
 const readWithReferences = (name: string) => {
@@ -73,7 +73,7 @@ let box: Sandbox
 beforeEach(() => { box = sandbox() })
 afterEach(() => box.cleanup())
 
-test('the package ships exactly the ten skills', () => {
+test('the package ships exactly the eleven skills', () => {
   expect(skillNames()).toEqual(SKILLS.map(folderOf))
 })
 
