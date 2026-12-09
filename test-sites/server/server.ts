@@ -1,6 +1,7 @@
 import { DEFAULT_TEST_SITES_PORT } from '../../scripts/lib/dev-ports'
 import { HTTP_INTERNAL_SERVER_ERROR, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND } from '../../src/engine/common/http-status'
 import type { SubmissionStore } from '../engine/store'
+import { MAIL_API, SOCIAL_API, type SocialWorld, handleSocialApi, handleSocialPage } from '../social'
 import type { Account, Applicant, FlowSpec, Posting, SiteConfig } from '../engine/types'
 import { type ApiContext, handleGlobalApi, handleSiteApi } from './api'
 import { createApplicationBook } from './applications'
@@ -19,6 +20,7 @@ export interface TestSitesServerOptions {
   accounts: Account[]
   store: SubmissionStore
   publicDir: string
+  social?: SocialWorld
   port?: number
   now?: () => number
 }
@@ -39,10 +41,15 @@ function seedAccounts(store: SubmissionStore, accounts: Account[]): void {
 
 const API_SEGMENT = 'api'
 
-async function route(ctx: ApiContext, publicDir: string, request: Request): Promise<Response> {
+async function route(ctx: ApiContext, publicDir: string, request: Request, social: SocialWorld | undefined): Promise<Response> {
   const segments = new URL(request.url).pathname.split('/').filter((segment) => segment !== '')
   const [first, second, ...rest] = segments
+  if (social && first === API_SEGMENT && (second === SOCIAL_API || second === MAIL_API)) {
+    return handleSocialApi(social, request, segments.slice(1))
+  }
   if (first === API_SEGMENT) return handleGlobalApi(ctx, request, segments.slice(1))
+  const socialSite = first === undefined ? undefined : social?.site(first)
+  if (social && socialSite) return handleSocialPage(social, request, socialSite, segments.slice(1))
   const site = first === undefined ? undefined : ctx.sites.get(first)
   if (second === API_SEGMENT) {
     if (!site) return jsonError(HTTP_NOT_FOUND, `no site ${first}`)
@@ -72,7 +79,7 @@ export function createTestSitesServer(options: TestSitesServerOptions): TestSite
     port: options.port ?? DEFAULT_TEST_SITES_PORT,
     async fetch(request) {
       try {
-        return await route(ctx, options.publicDir, request)
+        return await route(ctx, options.publicDir, request, options.social)
       } catch (error) {
         if (error instanceof RequestError) return jsonError(error.status, error.message, error.details)
         return jsonError(HTTP_INTERNAL_SERVER_ERROR, error instanceof Error ? error.message : String(error))

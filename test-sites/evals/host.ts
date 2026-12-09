@@ -9,11 +9,15 @@ export interface HostLimits {
   maxBudgetUsd: number
 }
 
+/** Tools of servers besides jobduck's that a case's mcp.json adds, by server name. */
+export type ExtraToolServers = Readonly<Record<string, readonly string[]>>
+
 export interface HostInvocation extends HostLimits {
   prompt: string
   mcpConfigPath: string
   browser?: string
   resumeSessionId?: string
+  extraToolServers?: ExtraToolServers
 }
 
 export type TurnResult = HeadlessResult
@@ -31,15 +35,18 @@ export const EVAL_CAPABILITIES = ['headless', 'browse'] as const
 const STRUCTURED_RESULT: HeadlessField = 'structuredResult'
 const ALLOWED_TOOLS: HeadlessField = 'allowedTools'
 
-export function allowedTools(adapter: HostAdapter, browser: string | undefined): string[] | undefined {
+export function allowedTools(
+  adapter: HostAdapter, browser: string | undefined, extraToolServers: ExtraToolServers = {},
+): string[] | undefined {
   const names = adapter.headless.toolNames
   if (names === null) return undefined
   const browserTools = adapter.browse?.options.find((option) => option.id === browser)?.tools ?? []
-  return [...TOOL_NAMES.map((tool) => names.toolServer(MCP_SERVER_NAME, tool)), ...browserTools, ...names.files]
+  const extra = Object.entries(extraToolServers).flatMap(([server, tools]) => tools.map((tool) => names.toolServer(server, tool)))
+  return [...TOOL_NAMES.map((tool) => names.toolServer(MCP_SERVER_NAME, tool)), ...extra, ...browserTools, ...names.files]
 }
 
 export function evalRequest(adapter: HostAdapter, invocation: HostInvocation): HeadlessRequest {
-  const tools = allowedTools(adapter, invocation.browser)
+  const tools = allowedTools(adapter, invocation.browser, invocation.extraToolServers)
   return {
     prompt: invocation.prompt,
     structuredResult: true,
@@ -97,6 +104,8 @@ export interface ConversationOptions extends HostLimits {
   hostEnv?: Record<string, string>
   unsetEnv?: string[]
   budget?: TotalBudget
+  extraToolServers?: ExtraToolServers
+  beforeTurn?: (index: number) => void
 }
 
 export interface Conversation {
@@ -112,7 +121,8 @@ function hostProcessEnv(options: ConversationOptions): Record<string, string | u
 
 export async function runConversation(options: ConversationOptions): Promise<Conversation> {
   const turns: TurnResult[] = []
-  for (const prompt of options.turns) {
+  for (const [index, prompt] of options.turns.entries()) {
+    options.beforeTurn?.(index)
     const callBudgetUsd = options.budget ? options.budget.callCapUsd(options.maxBudgetUsd) : options.maxBudgetUsd
     if (callBudgetUsd <= 0) return { turns, stoppedByBudget: true }
     const previous = turns.at(-1)
@@ -120,6 +130,7 @@ export async function runConversation(options: ConversationOptions): Promise<Con
       prompt, mcpConfigPath: options.mcpConfigPath, maxTurns: options.maxTurns, maxBudgetUsd: callBudgetUsd,
       ...(options.browser === undefined ? {} : { browser: options.browser }),
       ...(previous ? { resumeSessionId: previous.sessionId } : {}),
+      ...(options.extraToolServers ? { extraToolServers: options.extraToolServers } : {}),
     })
     const output = await options.spawn(argv, { cwd: options.workspace, env: hostProcessEnv(options) })
     if (output.stdout.trim() === '') {

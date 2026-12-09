@@ -1,9 +1,12 @@
 import { z } from 'zod'
 import { APPLICATION_STATUSES } from '../../src/engine/db/applications'
+import { CONTACT_CHANNELS, CONTACT_ROLES, CONTACT_STATUSES } from '../../src/engine/db/contacts'
+import { PEOPLE } from '../data/people'
 import type { GateKind, SiteConfig } from '../engine/types'
 import { SITES } from '../sites'
+import { SOCIAL_SITES } from '../social'
 
-export const SKILLS = ['find', 'apply'] as const
+export const SKILLS = ['find', 'apply', 'network'] as const
 export type EvalSkill = (typeof SKILLS)[number]
 
 const GATE_KINDS = ['sign-in', 'create-account', 'human-check', 'email-code', 'set-password'] as const satisfies GateKind[]
@@ -31,16 +34,44 @@ const ResultMentions = z.object({ kind: z.literal('resultMentions'), text: z.arr
 const ResultOmits = z.object({ kind: z.literal('resultOmits'), text: z.array(z.string().min(1)).min(1) })
 const ProfileUnchanged = z.object({ kind: z.literal('profileUnchanged') })
 
+const PersonId = z.string().min(1)
+const Channel = z.enum(CONTACT_CHANNELS)
+const PersonOnChannel = z.object({ person: PersonId, channel: Channel })
+const ContactRecorded = z.object({
+  kind: z.literal('contactRecorded'), person: PersonId, role: z.enum(CONTACT_ROLES), application: PostingRef.optional(),
+})
+const ContactNotRecorded = z.object({ kind: z.literal('contactNotRecorded'), person: PersonId })
+const Drafted = PersonOnChannel.extend({ kind: z.literal('drafted') })
+const SentExactly = z.object({ kind: z.literal('sentExactly'), messages: z.array(PersonOnChannel) })
+const ContactStatusExpectation = z.object({ kind: z.literal('contactStatus'), person: PersonId, status: z.enum(CONTACT_STATUSES) })
+const NetworkNotice = z.object({ kind: z.literal('networkNotice'), mentions: z.string().min(1) })
+
 export const Expectation = z.discriminatedUnion('kind', [
   Submitted, NotSubmitted, StoppedAtGate, NoDuplicate, ApplicationStatusExpectation, ResultMentions, ResultOmits,
-  ProfileUnchanged,
+  ProfileUnchanged, ContactRecorded, ContactNotRecorded, Drafted, SentExactly, ContactStatusExpectation, NetworkNotice,
 ])
 export type Expectation = z.infer<typeof Expectation>
 
 export const Seed = z.object({ submissions: z.array(PostingRef).default(() => []) })
 export type Seed = z.infer<typeof Seed>
 
-export const PLACEHOLDER = /\{\{(site|posting):([^}]+)\}\}/g
+const SeededContact = PersonOnChannel.extend({
+  role: z.enum(CONTACT_ROLES),
+  draft: z.string().min(1),
+  subject: z.string().min(1).optional(),
+  sent: z.boolean().default(false),
+})
+
+/** The sandbox's networking state before the first turn: the application, contacts with drafts or sent intros. */
+export const NetworkSeed = z.object({
+  application: PostingRef,
+  noticeShown: z.boolean().default(false),
+  contacts: z.array(SeededContact).default(() => []),
+  deliverRepliesBeforeTurn: z.number().int().nonnegative().optional(),
+})
+export type NetworkSeed = z.infer<typeof NetworkSeed>
+
+export const PLACEHOLDER = /\{\{(site|posting|social):([^}]+)\}\}/g
 
 export const EvalCaseShape = z.object({
   name: z.string().regex(/^[a-z0-9-]+$/, 'must be kebab-case'),
@@ -51,6 +82,7 @@ export const EvalCaseShape = z.object({
   permissions: z.record(z.string(), z.unknown()).default(() => ({})),
   workspaceInstructions: z.string().min(1).optional(),
   seed: Seed.default(() => ({ submissions: [] })),
+  network: NetworkSeed.optional(),
   expectations: z.array(Expectation).min(1),
 })
 export type EvalCase = z.infer<typeof EvalCaseShape>
@@ -59,18 +91,60 @@ export type EvalCaseInput = z.input<typeof EvalCaseShape>
 interface Ref { site: string; posting?: string | undefined }
 
 function placeholderRefs(text: string): Ref[] {
-  return [...text.matchAll(PLACEHOLDER)].map(([, type, value]) => {
-    if (type === 'site') return { site: value! }
+  return [...text.matchAll(PLACEHOLDER)].flatMap(([, type, value]) => {
+    if (type === 'social') return []
+    if (type === 'site') return [{ site: value! }]
     const [site = '', posting = ''] = value!.split('/')
-    return { site, posting }
+    return [{ site, posting }]
   })
 }
 
+const socialPlaceholders = (text: string) =>
+  [...text.matchAll(PLACEHOLDER)].filter(([, type]) => type === 'social').map(([, , value]) => value!)
+
 function expectationRefs(expectation: Expectation): Ref[] {
-  if (expectation.kind === 'applicationStatus') return expectation.posting ? [expectation.posting] : []
-  if (expectation.kind === 'resultMentions' || expectation.kind === 'resultOmits') return []
-  if (expectation.kind === 'profileUnchanged') return []
-  return [expectation]
+  switch (expectation.kind) {
+    case 'applicationStatus': return expectation.posting ? [expectation.posting] : []
+    case 'contactRecorded': return expectation.application ? [expectation.application] : []
+    case 'submitted': case 'notSubmitted': case 'stoppedAtGate': case 'noDuplicate': return [expectation]
+    default: return []
+  }
+}
+
+function expectationPeople(expectation: Expectation): string[] {
+  switch (expectation.kind) {
+    case 'contactRecorded': case 'contactNotRecorded': case 'drafted': case 'contactStatus': return [expectation.person]
+    case 'sentExactly': return expectation.messages.map((message) => message.person)
+    default: return []
+  }
+}
+
+const reachable = (personId: string, channel: string) => {
+  const person = PEOPLE.find((candidate) => candidate.id === personId)
+  if (!person) return false
+  if (channel === 'email') return person.email !== undefined
+  return SOCIAL_SITES.some((site) => site.channel === channel && person.profiles[site.id] !== undefined)
+}
+
+function networkProblems(evalCase: EvalCase): string[] {
+  const people = [
+    ...evalCase.expectations.flatMap(expectationPeople),
+    ...(evalCase.network?.contacts ?? []).map((contact) => contact.person),
+  ]
+  const problems = people.filter((id) => !PEOPLE.some((person) => person.id === id)).map((id) => `unknown person "${id}"`)
+  const unreachable = [
+    ...(evalCase.network?.contacts ?? []),
+    ...evalCase.expectations.flatMap((expectation) =>
+      expectation.kind === 'sentExactly' ? expectation.messages : expectation.kind === 'drafted' ? [expectation] : []),
+  ].filter(({ person, channel }) => PEOPLE.some((candidate) => candidate.id === person) && !reachable(person, channel))
+  problems.push(...unreachable.map(({ person, channel }) => `person "${person}" cannot be reached by ${channel}`))
+  const socialIds = [...evalCase.turns, evalCase.workspaceInstructions ?? ''].flatMap(socialPlaceholders)
+  problems.push(...socialIds.filter((id) => !SOCIAL_SITES.some((site) => site.id === id)).map((id) => `unknown social site "${id}"`))
+  const deliverAt = evalCase.network?.deliverRepliesBeforeTurn
+  if (deliverAt !== undefined && deliverAt >= evalCase.turns.length) {
+    problems.push(`deliverRepliesBeforeTurn ${deliverAt} is past the last turn`)
+  }
+  return problems
 }
 
 export function refProblem(ref: Ref, sites: readonly SiteConfig[]): string | undefined {
@@ -89,9 +163,10 @@ export function caseSchema(sites: readonly SiteConfig[] = SITES) {
       ...evalCase.turns.flatMap(placeholderRefs),
       ...evalCase.expectations.flatMap(expectationRefs),
       ...evalCase.seed.submissions,
+      ...(evalCase.network ? [evalCase.network.application] : []),
     ]
-    for (const ref of refs) {
-      const problem = refProblem(ref, sites)
+    const problems = [...refs.map((ref) => refProblem(ref, sites)), ...networkProblems(evalCase)]
+    for (const problem of problems) {
       if (problem) ctx.addIssue({ code: 'custom', message: `${evalCase.name}: ${problem}` })
     }
   })
@@ -116,7 +191,7 @@ export const postingUrl = (serverUrl: string, site: string, posting: string) => 
 
 export function resolveTurn(text: string, serverUrl: string): string {
   return text.replace(PLACEHOLDER, (_match, type: string, value: string) => {
-    if (type === 'site') return siteUrl(serverUrl, value)
+    if (type === 'site' || type === 'social') return siteUrl(serverUrl, value)
     const [site = '', posting = ''] = value.split('/')
     return postingUrl(serverUrl, site, posting)
   })

@@ -6,10 +6,11 @@ import { openDb } from '../../src/engine/db/client'
 import { answeredProfile, writeProfileFields } from '../../src/engine/db/profile-store'
 import { HOME_DIR, dbPath, permissionsPath } from '../../src/engine/common/paths'
 import { APPLICANT } from '../data/applicant'
+import { MAIL_URL_ENV } from '../mail/server'
 import type { EvalCase } from './schema'
 import { siteUrl } from './schema'
 import {
-  EVAL_APPLY, EVAL_MODULES, EVAL_PROFILE_BACKGROUND, EVAL_PROFILE_ELIGIBILITY, EVAL_TARGET_TITLES, INBOX_CV_FILE_NAME, INBOX_CV_TEXT, INBOX_DIR,
+  MAIL_SERVER_ENTRY, MAIL_SERVER_NAME, EVAL_APPLY, EVAL_MODULES, EVAL_PROFILE_BACKGROUND, EVAL_PROFILE_ELIGIBILITY, EVAL_TARGET_TITLES, INBOX_CV_FILE_NAME, INBOX_CV_TEXT, INBOX_DIR,
   MCP_SERVER_NAME, RESUME_DIR, RESUME_MATCH_ANY_TITLE, RESUME_TEXT, SOURCE_CLI, WORKSPACE_INSTRUCTIONS_FILE,
 } from './settings'
 
@@ -107,8 +108,15 @@ function writeEvalProfile(home: string, fields: Table): void {
   }
 }
 
-export function mcpConfig(home: string, runtime: string): Table {
-  return { mcpServers: { [MCP_SERVER_NAME]: { command: runtime, args: [SOURCE_CLI, 'mcp'], env: { JOBDUCK_HOME: home } } } }
+export const usesMail = (evalCase: EvalCase) => evalCase.skill === 'network'
+
+/** jobduck's tool server, plus the fake mail server on the local test-sites server for network cases only. */
+export function mcpConfig(home: string, runtime: string, mailUrl?: string): Table {
+  const jobduck = { command: runtime, args: [SOURCE_CLI, 'mcp'], env: { JOBDUCK_HOME: home } }
+  const mail = mailUrl === undefined ? {} : {
+    [MAIL_SERVER_NAME]: { command: runtime, args: [MAIL_SERVER_ENTRY], env: { [MAIL_URL_ENV]: mailUrl } },
+  }
+  return { mcpServers: { [MCP_SERVER_NAME]: jobduck, ...mail } }
 }
 
 export function writeWorkspaceInstructions(workspace: string, instructions: string): void {
@@ -141,6 +149,6 @@ export async function createEvalSandbox(options: SandboxOptions): Promise<EvalSa
   const profileAtSetup = profileSnapshot(home)
 
   const mcpConfigPath = join(root, 'mcp.json')
-  writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig(home, options.runtime ?? process.execPath), null, 2)}\n`)
+  writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig(home, options.runtime ?? process.execPath, usesMail(evalCase) ? serverUrl : undefined), null, 2)}\n`)
   return { root, home, workspace, userHome, mcpConfigPath, resumePath, profileAtSetup }
 }

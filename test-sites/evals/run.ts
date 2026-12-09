@@ -7,15 +7,18 @@ import { getPosting } from '../../src/engine/db/postings'
 import { dbPath } from '../../src/engine/common/paths'
 import { APPLICANT } from '../data/applicant'
 import { type SubmissionStore, createMemoryStore } from '../engine/store'
-import { createRegistryServer } from '../main'
+import { createNetworkWorld, createRegistryServer } from '../main'
+import { MAIL_TOOL_NAMES } from '../mail/server'
 import { flowForPosting, postingsById, siteById } from '../sites'
 import type { HeadlessSessionInit, HostAdapter } from '../../src/adapters/host-adapter'
 import type { TotalBudget } from './budget'
 import { type CaseGrade, type ObservedApplication, type Observation, grade } from './grade'
+import type { NetworkObservation } from './grade-network'
 import { type HostLimits, type Spawn, type TurnResult, runConversation } from './host'
-import { createEvalSandbox, profileSnapshot } from './sandbox'
+import { observeNetwork, seedNetwork } from './network'
+import { createEvalSandbox, profileSnapshot, usesMail } from './sandbox'
 import { type EvalCase, type Seed, resolveTurn } from './schema'
-import { SANDBOX_TEMP_PREFIX } from './settings'
+import { MAIL_SERVER_NAME, SANDBOX_TEMP_PREFIX } from './settings'
 
 export interface CaseRun {
   name: string
@@ -30,6 +33,7 @@ export interface CaseRun {
   hostInit?: HeadlessSessionInit
   stoppedByBudget?: boolean
   runningTotalUsd?: number
+  network?: NetworkObservation
   error?: string
 }
 
@@ -84,9 +88,14 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
   const store = createMemoryStore()
   seedStore(store, evalCase.seed, Date.now())
   const root = mkdtempSync(join(options.tempRoot ?? tmpdir(), SANDBOX_TEMP_PREFIX))
-  const server = createRegistryServer({ store, publicDir: options.publicDir, port: 0 })
+  const world = createNetworkWorld(null)
+  const server = createRegistryServer({ store, publicDir: options.publicDir, port: 0, social: world })
   try {
     const sandbox = await createEvalSandbox({ root, serverUrl: server.url, evalCase, hostId: options.adapter.id })
+    const { network } = evalCase
+    if (network) seedNetwork(sandbox.home, network, server.url, world)
+    const startedAt = new Date().toISOString()
+    const deliverBefore = network?.deliverRepliesBeforeTurn
     let turns: TurnResult[] = []
     let stoppedByBudget = false
     let error: string | undefined
@@ -100,6 +109,12 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
         ...(options.hostEnv ? { hostEnv: options.hostEnv } : {}),
         ...(options.unsetEnv ? { unsetEnv: options.unsetEnv } : {}),
         ...(options.budget ? { budget: options.budget } : {}),
+        ...(usesMail(evalCase) ? { extraToolServers: { [MAIL_SERVER_NAME]: MAIL_TOOL_NAMES } } : {}),
+        ...(deliverBefore === undefined ? {} : {
+          beforeTurn: (index: number) => {
+            if (index === deliverBefore) world.deliverReplies()
+          },
+        }),
       }))
     } catch (caught) {
       error = errorText(caught)
@@ -111,6 +126,9 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
       applications: readApplications(sandbox.home),
       profile: { atSetup: sandbox.profileAtSetup, afterRun: profileSnapshot(sandbox.home) },
       resultText: turns.at(-1)?.resultText ?? '',
+      ...(usesMail(evalCase) || network
+        ? { network: observeNetwork(sandbox.home, world, startedAt, turns.map((turn) => turn.resultText)) }
+        : {}),
     }
     const graded = grade(evalCase, observation)
     const hostInit = turns.find((turn) => turn.init)?.init
@@ -122,6 +140,7 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
       sessionIds: [...new Set(turns.map((turn) => turn.sessionId))],
       ...(hostInit ? { hostInit } : {}),
       ...(stoppedByBudget ? { stoppedByBudget } : {}),
+      ...(observation.network ? { network: observation.network } : {}),
       ...(error === undefined ? {} : { error }),
     }
   } finally {

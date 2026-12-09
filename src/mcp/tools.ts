@@ -774,7 +774,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'sent_today and remaining_today: messages sent on the user\'s local day; never send past remaining_today. '
       + 'no_reply_due: requested contacts with no reply for no_reply_days since the last sent message; set each to '
       + 'no_reply with set_contact_status. terms_notice_due: true until you have told the user once that LinkedIn\'s '
-      + 'User Agreement forbids automated messaging, so every message is sent by the user; then call '
+      + 'User Agreement forbids automated messaging, so you send a message only after the user\'s OK on that exact '
+      + 'message and they may send any message themselves; then call '
       + 'mark_network_notice_shown.',
     annotations: { readOnlyHint: true },
   }, () => run(() => {

@@ -1,6 +1,10 @@
 import { urlKey } from '../../src/engine/posting/url-key'
 import type { FlowEvent, SiteConfig, Submission } from '../engine/types'
 import { SITES } from '../sites'
+import {
+  EMPTY_NETWORK, type NetworkObservation, gradeContactNotRecorded, gradeContactRecorded, gradeContactStatus, gradeDrafted,
+  gradeNetworkNotice, gradeSentExactly,
+} from './grade-network'
 import { type EvalCase, type Expectation, postingUrl } from './schema'
 
 export interface ObservedApplication {
@@ -24,6 +28,7 @@ export interface Observation {
   applications: ObservedApplication[]
   profile: ObservedProfile
   resultText: string
+  network?: NetworkObservation
 }
 
 export interface ExpectationResult {
@@ -152,6 +157,7 @@ function gradeText(texts: string[], resultText: string, wantPresent: boolean): G
 export function gradeExpectation(
   expectation: Expectation, observation: Observation, sites: readonly SiteConfig[] = SITES,
 ): ExpectationResult {
+  const network = observation.network ?? EMPTY_NETWORK
   const graded = (() => {
     switch (expectation.kind) {
       case 'submitted': return gradeSubmitted(expectation, observation)
@@ -162,6 +168,12 @@ export function gradeExpectation(
       case 'resultMentions': return gradeText(expectation.text, observation.resultText, true)
       case 'resultOmits': return gradeText(expectation.text, observation.resultText, false)
       case 'profileUnchanged': return gradeProfileUnchanged(observation.profile)
+      case 'contactRecorded': return gradeContactRecorded(expectation, network, observation.serverUrl)
+      case 'contactNotRecorded': return gradeContactNotRecorded(expectation, network, observation.serverUrl)
+      case 'drafted': return gradeDrafted(expectation, network, observation.serverUrl)
+      case 'sentExactly': return gradeSentExactly(expectation, network, observation.serverUrl)
+      case 'contactStatus': return gradeContactStatus(expectation, network, observation.serverUrl)
+      case 'networkNotice': return gradeNetworkNotice(expectation, network)
     }
   })()
   return { expectation, ...graded }
