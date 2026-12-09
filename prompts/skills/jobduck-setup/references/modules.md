@@ -1,6 +1,6 @@
 # Module settings
 
-Read this for Step 3 of the setup skill, or for `setup --module <name>`. Each section lists one module's settings with its defaults in brackets. The dashboard Settings tab (`jobduck dashboard --view settings`) shows all of them with explanations, so point the user there first.
+Read this for Step 3 of the setup skill, or for `setup --module <name>`. Each section lists one module's settings with its defaults in brackets. A default only describes a setting never saved: when `permissions.toml` or the profile already holds a value, keep it and do not ask it again unless the user wants to change it. The dashboard Settings tab (`jobduck dashboard --view settings`) shows all of them with explanations, so point the user there first.
 
 When the user cannot use a browser, ask each chosen module's questions in a single message with the defaults shown, confirm the answers back, then write them: profile keys with `update_profile`, and `[apply]`, `[cv]` and `[track]` in `permissions.toml` with your file tools, keeping it valid TOML. Run the sections in order cv, find, track, apply, interview, and only for the modules the user chose: a question for a module they did not pick is noise they have to wade through.
 
@@ -46,8 +46,8 @@ The `[apply]` manifest in `permissions.toml`.
 10. **Free-text questions** `free_text` [`auto_from_profile`]: `never`, `draft_for_approval`, `auto_from_profile`.
 11. **Companies to skip** `skip_companies`; **applications per run** `max_per_run` [50].
 12. **Marker** `marker` [true]: paste the `JobDuck-Application-Id` line into an optional free-text field so a later email can be matched.
-    **Standard answers** `interview_accommodations` ["No"] and `knows_employee` ["No"]: short free text typed into "Do you need accommodations for interviews?" and "Do you know or are you related to anyone who works here?". Leave both at "No" unless the user says otherwise (for example "Yes, a quiet room").
-13. **Recurring answers** `[apply.answers]`, string values: at least `sponsorship_detail`, `government_official`; `heard_about_us` is optional: when it is blank, the apply skill answers with where the posting was found. Non-compete, notice period, experience, education, start date, languages, authorization and sponsorship are profile fields; do not ask them again. Relocation is never asked here: openness to relocating is the profile field `relocation`, with `relocation_locations`, asked with the missing fields, and the apply skill answers a form's relocation question from them.
+13. **Standard answers** `interview_accommodations` ["No"] and `knows_employee` ["No"]: short free text typed into "Do you need accommodations for interviews?" and "Do you know or are you related to anyone who works here?". Do not ask either; set one only when the user brings it up (for example "Yes, a quiet room").
+14. **Recurring answers** `[apply.answers]`, string values: at least `sponsorship_detail`, `government_official`; `heard_about_us` is optional: when it is blank, the apply skill answers with where the posting was found. Non-compete, notice period, experience, education, start date, languages, authorization and sponsorship are profile fields; do not ask them again. Relocation is never asked here: openness to relocating is the profile field `relocation`, with `relocation_locations`, asked with the missing fields, and the apply skill answers a form's relocation question from them.
 
 State plainly, without asking: CAPTCHAs and SMS verification codes always stop for the user. That is not configurable. Emailed codes stop too unless `email_codes = "auto_from_mail"`.
 

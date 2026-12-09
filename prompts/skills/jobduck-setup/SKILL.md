@@ -16,7 +16,8 @@ Get the profile and settings filled in with as little typing in chat as possible
 - First run after `jobduck init`, or whenever `get_permissions` shows a needed module switched off.
 - "Import my resume" / "import my LinkedIn": run Step 2 only.
 - `get_onboarding_status` lists `pending_imports` (at session start, or the server's instructions say so): run Step 2 for them only, without asking.
-- `setup --module <name>`: run exactly that module's section in [references/modules.md](references/modules.md), current values as defaults.
+- `setup --module <name>`: run exactly that module's section in [references/modules.md](references/modules.md), asking only what is still unset or what the user wants to change.
+- Setup again on a profile that is already filled in: run Step 1. Every answer already saved is kept.
 
 ## Inputs
 
@@ -36,6 +37,7 @@ Get the profile and settings filled in with as little typing in chat as possible
 ### Step 1: Setup wizard in the browser
 
 1. Run `jobduck dashboard --background --view welcome --workspace <workspace>`. It reuses the running dashboard or starts one in the background, opens the browser on the setup wizard and prints its URL. Tell the user, in one message, to finish the wizard there: drop a resume (it lands in `inbox/`; or skip it and say "import my LinkedIn" afterwards), answer the five Career DNA questions, set target titles, locations, seniority and minimum pay, pick modules, and answer the Common Questions (start date, non-compete, where they live, languages, standard agreements). They need not come back to say they are done: any agent opened in this folder afterwards imports what they uploaded on its own. If they return to this session, go on.
+   When `get_onboarding_status` shows `profile_empty` false, this is a re-run: say instead that every step opens on the answers they already saved, no resume is needed, and Continue keeps each answer as it is, so they change only what they want to.
 2. Call `get_profile` and `get_permissions` to see what the wizard saved. If `interview` is on without `track`, say that recording outcomes needs `track` and let the user choose.
 3. Go on with Step 2 to import the files now in `inbox/`.
 
@@ -66,7 +68,7 @@ The user can back up or hand-edit the whole profile as JSON with `jobduck profil
 
 ### Missing fields
 
-Call `get_profile` again and ask every entry of `missing_fields` in one message, never one by one: its `label`, its `options` as the choices and its `help` as the hint. Write the answers with `update_profile`, except keys starting with `apply.`, which live in `permissions.toml` (`apply.eeo` → `[apply] eeo`) and go there with your file tools. A `boolean` with no default (such as `sponsorship_required` or `us_person`) is written only from the user's explicit answer; never assume `false`. `citizenship` is a list of ISO codes (`["US"]`, `["CA", "FR"]` for a dual citizen): ask it even when the resume suggests one, never infer it from where the user lives or worked. A field the user skips stays blank, and the skills that read it say so. When `missing_fields` is empty, ask nothing.
+Call `get_profile` again and ask every entry of `missing_fields` in one message, never one by one: its `label`, its `options` as the choices and its `help` as the hint. Write the answers with `update_profile`, except keys starting with `apply.`, which live in `permissions.toml` (`apply.eeo` → `[apply] eeo`) and go there with your file tools. A `boolean` with no default (such as `sponsorship_required` or `us_person`) is written only from the user's explicit answer; never assume `false`. `citizenship` is a list of ISO codes (`["US"]`, `["CA", "FR"]` for a dual citizen): ask it even when the resume suggests one, never infer it from where the user lives or worked. A field the user skips stays blank, and the skills that read it say so. When `missing_fields` is empty, ask nothing. Never ask a field the profile or `permissions.toml` already answers.
 
 ### Step 3: Module settings
 
@@ -97,7 +99,8 @@ Read [references/modules.md](references/modules.md) and run its section for each
 
 ## Never
 
-- Ask the basics one question at a time in chat, or ask anything a document in `inbox/` or the profile already answers.
+- Ask the basics one question at a time in chat, or ask anything a document in `inbox/`, the profile or `permissions.toml` already answers, on a re-run too.
+- Reset a saved setting, module or answer to its default because setup ran again.
 - Ask a question for a module the user did not choose, or the same thing twice in one run.
 - Invent, round or upgrade a fact; write a value the user did not give or confirm.
 - Sign in to LinkedIn or any site for the user, or read anyone's profile but theirs.

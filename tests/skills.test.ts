@@ -594,6 +594,19 @@ test('setup no longer asks non_compete in [apply.answers] nor relocation', () =>
   expect(wizard).not.toContain('relocation')
 })
 
+test('setup never re-asks an answered field, and a re-run opens the wizard and keeps the saved answers', () => {
+  const setup = readWithReferences('setup')
+  const never = setup.slice(setup.indexOf('## Never'))
+  expect(never).toContain('the profile or `permissions.toml` already answers, on a re-run too')
+  expect(never).toContain('Reset a saved setting, module or answer to its default because setup ran again')
+  const when = setup.slice(setup.indexOf('## When'), setup.indexOf('## Inputs'))
+  expect(when).toContain('Setup again on a profile that is already filled in: run Step 1. Every answer already saved is kept.')
+  const wizard = setup.slice(setup.indexOf('### Step 1'), setup.indexOf('### Step 2'))
+  expect(wizard).toContain('every step opens on the answers they already saved')
+  expect(setup).toContain('when `permissions.toml` or the profile already holds a value, keep it and do not ask it again')
+  expect(setup).toContain('Never ask a field the profile or `permissions.toml` already answers.')
+})
+
 test('setup derives years_experience from the imported work history', () => {
   const setup = readWithReferences('setup')
   const intake = setup.slice(setup.indexOf('### Step 2'), setup.indexOf('### Missing fields'))
