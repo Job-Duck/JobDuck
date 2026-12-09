@@ -31,7 +31,7 @@ const MIN_DESCRIPTION = 41
 const MAX_DESCRIPTION = 1024
 const MAX_COMPATIBILITY = 500
 const MAX_SKILL_LINES = 500
-const METADATA_KEYS = ['modules', 'model', 'effort']
+const METADATA_KEYS = ['modules', 'tools', 'model', 'effort']
 
 function skillProblems(folder: string, files: Record<string, string>): string[] {
   const text = files['SKILL.md']
@@ -249,6 +249,23 @@ test('the spec check fails a references/ link that is missing or more than one l
   for (const target of ['references/missing.md', 'references/deep/guide.md', '../jobduck-apply/SKILL.md']) {
     expect(skillProblems('jobduck-cv', linked(target))).toEqual([`link ${target} does not resolve to a references/ file`])
   }
+})
+
+const declaredTools = (name: string) => (skillFrontMatter(read(name)).metadata.tools ?? '').split(' ').filter(Boolean)
+const calledTools = (text: string) => TOOL_NAMES.filter((tool) => new RegExp(`\\b${tool}\\b`).test(text))
+
+test.each(SKILLS)('%s declares in metadata.tools exactly the registered tools its text calls', (name) => {
+  const declared = declaredTools(name)
+  expect(declared.length).toBeGreaterThan(0)
+  expect(new Set(declared).size).toBe(declared.length)
+  expect(declared.filter((tool) => !(TOOL_NAMES as readonly string[]).includes(tool))).toEqual([])
+  const body = readWithReferences(name).replace(/^---\n[\s\S]*?\n---\n/, '')
+  expect(calledTools(body).filter((tool) => !declared.includes(tool))).toEqual([])
+})
+
+test('the tools check fails a skill that calls a tool it does not declare', () => {
+  const body = `${read('sort-mail')}\nThen call \`list_profile_facts\`.\n`.replace(/^---\n[\s\S]*?\n---\n/, '')
+  expect(calledTools(body).filter((tool) => !declaredTools('sort-mail').includes(tool))).toEqual(['list_profile_facts'])
 })
 
 test.each(SKILLS)('%s cites only tools the MCP server exposes', (name) => {

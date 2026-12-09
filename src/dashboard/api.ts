@@ -26,7 +26,11 @@ import {
 } from '../engine/db/interviews'
 import { followUpsDue } from '../engine/db/follow-ups'
 import {
-  FACT_BASES, FACT_CATEGORIES, FACT_CONFIDENCES, FACT_STATUSES, MAX_TAG_LENGTH, MAX_TAGS, SlugConflict, deleteFact,
+  DRAFT_SET_STATUSES, DraftNotFound, DraftSetClosed, commitDraftSet, deleteDraft, discardDraftSet, getDraftSet, listDraftSets,
+  reorderDrafts, updateDraft,
+} from '../engine/db/fact-drafts'
+import {
+  FACT_BASES, FACT_CATEGORIES, FACT_CONTENT_COLUMNS, FACT_CONFIDENCES, FACT_STATUSES, MAX_TAG_LENGTH, MAX_TAGS, SlugConflict, deleteFact,
   getFact, listFacts, updateFact,
 } from '../engine/db/profile-facts'
 import {
@@ -183,6 +187,13 @@ const factPatchSchema = z.object({
   rationale: factText(RATIONALE_MAX_LENGTH),
   sort_order: z.number().int().optional(),
 }).strict()
+
+const draftSetsQuerySchema = z.object({ status: z.enum(DRAFT_SET_STATUSES).optional() })
+const draftPatchSchema = factPatchSchema
+  .pick(Object.fromEntries(FACT_CONTENT_COLUMNS.map((column) => [column, true])) as Record<(typeof FACT_CONTENT_COLUMNS)[number], true>)
+  .extend({ selected: z.boolean().optional() })
+  .strict()
+const draftOrderSchema = z.object({ ids: z.array(z.number().int().positive()) }).strict()
 
 const skillsQuerySchema = z.object({ status: z.enum(SKILL_STATUSES).optional() })
 const skillPatchSchema = SkillPatchSchema.extend(versioned).strict()
@@ -477,6 +488,24 @@ function saving<T>(fn: () => T): T {
   }
 }
 
+function drafting<T>(fn: () => T): T {
+  return saving(() => {
+    try {
+      return fn()
+    } catch (error) {
+      if (error instanceof DraftNotFound) throw new ApiError(HTTP_NOT_FOUND, error.message)
+      if (error instanceof DraftSetClosed) throw new ApiError(HTTP_CONFLICT, error.message)
+      throw error
+    }
+  })
+}
+
+function requireDraftSet(db: Db, id: number) {
+  const set = getDraftSet(db, id)
+  if (!set) throw new ApiError(HTTP_NOT_FOUND, `draft set ${id} not found`)
+  return set
+}
+
 const workspaceFor = (ctx: ApiContext) => ctx.workspace ?? workspaceOf(ctx.home)
 
 const withDocuments = (ctx: ApiContext, row: ApplicationWithPosting) =>
@@ -634,6 +663,28 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   },
   { method: 'PATCH', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => patchFact(db, id, req.body) },
   { method: 'DELETE', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => removeFact(db, id, req.body) },
+  {
+    method: 'GET', pattern: /^\/api\/fact-drafts$/,
+    handler: ({ db }, req) => ({ sets: listDraftSets(db, parse(draftSetsQuerySchema, queryObject(req.query))) }),
+  },
+  { method: 'GET', pattern: /^\/api\/fact-drafts\/(\d+)$/, handler: ({ db }, _req, id) => ({ set: requireDraftSet(db, id) }) },
+  {
+    method: 'PATCH', pattern: /^\/api\/fact-drafts\/drafts\/(\d+)$/,
+    handler: ({ db }, req, id) => ({ draft: drafting(() => updateDraft(db, id, parse(draftPatchSchema, req.body ?? {}))) }),
+  },
+  {
+    method: 'DELETE', pattern: /^\/api\/fact-drafts\/drafts\/(\d+)$/,
+    handler: ({ db }, _req, id) => ({ deleted: drafting(() => deleteDraft(db, id)) }),
+  },
+  {
+    method: 'POST', pattern: /^\/api\/fact-drafts\/(\d+)\/reorder$/,
+    handler: ({ db }, req, id) => ({ set: drafting(() => reorderDrafts(db, id, parse(draftOrderSchema, req.body ?? {}).ids)) }),
+  },
+  { method: 'POST', pattern: /^\/api\/fact-drafts\/(\d+)\/commit$/, handler: ({ db }, _req, id) => drafting(() => commitDraftSet(db, id)) },
+  {
+    method: 'POST', pattern: /^\/api\/fact-drafts\/(\d+)\/discard$/,
+    handler: ({ db }, _req, id) => ({ set: drafting(() => discardDraftSet(db, id)) }),
+  },
   {
     method: 'GET', pattern: /^\/api\/skills$/,
     handler: ({ db }, req) => ({ skills: listSkills(db, parse(skillsQuerySchema, queryObject(req.query))) }),

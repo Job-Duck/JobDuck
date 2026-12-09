@@ -4,6 +4,7 @@ description: Handles the thank-you notes and post-interview follow-ups that are 
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "interview track"
+  tools: "get_permissions find_application get_application update_interview list_follow_ups_due record_follow_up set_follow_up_wait list_profile_facts"
   model: medium
 ---
 

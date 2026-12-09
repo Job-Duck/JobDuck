@@ -4,6 +4,7 @@ description: Finds job postings that fit the user. Searches freehire.me with sea
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "find"
+  tools: "get_profile update_profile get_permissions search_jobs find_application record_application resolve_posting list_applications update_application mark_imported"
   model: medium
 ---
 

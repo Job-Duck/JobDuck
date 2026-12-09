@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { describeFallback, MODULES, readStoredPermissions } from '../engine/permissions/permissions'
-import { missingFields } from '../engine/profile/profile-fields'
+import { missingFields, PROFILE_FIELDS } from '../engine/profile/profile-fields'
 import {
   APPLICATION_STATUSES, countAppliedToday, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
   APPLICATIONS_LIST_DEFAULT_LIMIT, APPLICATIONS_LIST_MAX_LIMIT, getLiveApplicationForPosting, getPostingDescription,
@@ -20,11 +20,14 @@ import {
   FOLLOW_UP_KINDS, followUpsDue, GHOSTED_AFTER_FOLLOW_UPS, MAX_FOLLOW_UP_WAIT, MIN_FOLLOW_UP_WAIT, recordFollowUp,
   setFollowUpWait,
 } from '../engine/db/follow-ups'
+import {
+  DRAFT_SET_STATUSES, DraftRole, DraftTarget, getDraftSet, listDraftSets, MAX_DRAFTS_PER_SET, openDraftSet, saveDrafts,
+} from '../engine/db/fact-drafts'
 import { takeProfileMigrationReport } from '../engine/db/profile-migration'
 import { changedFieldKeys, readProfile, writeProfileFields } from '../engine/db/profile-store'
 import { findPostingByUrl, getPosting, type Posting, postingFields, updatePosting, upsertPosting } from '../engine/db/postings'
 import {
-  deleteFact, FACT_BASES, FACT_CATEGORIES, FACT_CONFIDENCES, FACT_STATUSES, listFacts, MAX_TAG_LENGTH, MAX_TAGS, saveFacts,
+  deleteFact, FACT_BASES, FACT_CATEGORIES, FACT_CONFIDENCES, FACT_CONTENT_COLUMNS, FACT_STATUSES, listFacts, MAX_TAG_LENGTH, MAX_TAGS, saveFacts,
   updateFact,
 } from '../engine/db/profile-facts'
 import {
@@ -64,6 +67,7 @@ export const TOOL_NAMES = [
   'record_interview', 'update_interview', 'delete_interview',
   'list_follow_ups_due', 'record_follow_up', 'set_follow_up_wait',
   'list_profile_facts', 'save_profile_facts', 'update_profile_fact', 'delete_profile_fact',
+  'save_fact_drafts', 'list_fact_drafts', 'request_profile_field',
   'list_profile_skills', 'propose_skills', 'update_profile_skill',
   'create_cv', 'get_cv', 'list_cvs',
   'get_onboarding_status', 'mark_imported',
@@ -213,6 +217,13 @@ const factFields = {
 }
 const factPatch = Object.fromEntries(Object.entries(factFields).map(([key, schema]) => [key, schema.optional()])) as
   { [K in keyof typeof factFields]: z.ZodOptional<(typeof factFields)[K]> }
+
+const draftFields = {
+  ...Object.fromEntries(FACT_CONTENT_COLUMNS.map((column) => [column, factFields[column]])) as
+    Pick<typeof factFields, (typeof FACT_CONTENT_COLUMNS)[number]>,
+  selected: z.boolean().optional().describe('ticked to become a fact on Save; default true'),
+}
+const MAX_FIELD_REASON_LENGTH = 500
 
 const askedFields = {
   match_score: z.number().int().min(0).max(MATCH_SCORE_MAX).nullable().optional()
@@ -758,6 +769,64 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }, ({ id }) => run(() => {
     requireCv()
     return { deleted: deleteFact(db, id) }
+  }))
+
+  server.registerTool('save_fact_drafts', {
+    description: 'Write experience fact drafts for one role into a draft set the user reviews on the dashboard Review '
+      + 'Drafts panel, where they edit, reorder, untick or remove drafts and save the ticked ones as accepted facts '
+      + '(requires the cv module). Without set_id it opens a new set for role, with target (fill_gaps, or expand:N for N '
+      + 'bullets in total) and the user\'s note; with set_id it writes into that open set, whose role must match, and '
+      + 'target and note are ignored. mode append (default) adds the drafts after the set\'s drafts in the given order; '
+      + 'replace swaps them all. Each draft has a fact\'s content fields; company and role come from the set. Inferred '
+      + 'drafts need confidence and a rationale of at most 25 words. Nothing is written when any draft is invalid. '
+      + 'Returns set_id and the set with its drafts.',
+    inputSchema: {
+      set_id: Id.optional().describe('an open set from an earlier save_fact_drafts or list_fact_drafts'),
+      role: DraftRole.describe('the experience entry: company and title as get_profile shows them, and its optional index'),
+      target: DraftTarget.optional().describe('fill_gaps (default) or expand:N'),
+      note: z.string().optional().describe('the user\'s note for this run'),
+      mode: z.enum(['append', 'replace']).optional(),
+      drafts: z.array(z.object(draftFields)).min(1).max(MAX_DRAFTS_PER_SET),
+    },
+  }, ({ set_id: setId, role, target, note, mode, drafts }) => run(() => {
+    requireCv()
+    return transaction(db, () => {
+      const set = setId === undefined ? openDraftSet(db, { role, target, note, source: 'agent' }) : getDraftSet(db, setId)
+      if (!set) throw new Error(`draft set ${setId} not found`)
+      const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+      if (!same(set.company, role.company) || !same(set.title, role.title)) {
+        throw new Error(`draft set ${set.id} is for ${set.title} at ${set.company}, not ${role.title} at ${role.company}`)
+      }
+      const saved = saveDrafts(db, set.id, drafts, { mode })
+      return { set_id: saved.id, set: saved }
+    })
+  }))
+
+  server.registerTool('list_fact_drafts', {
+    description: 'List fact draft sets, newest first, each with its role (company, title, experience_index), target, note, '
+      + 'status (open, saved or discarded), source (dashboard or agent) and its drafts in order (requires the cv module). '
+      + 'Filter: status.',
+    inputSchema: { status: z.enum(DRAFT_SET_STATUSES).optional() },
+    annotations: { readOnlyHint: true },
+  }, (filter) => run(() => {
+    requireCv()
+    return { sets: listDraftSets(db, filter) }
+  }))
+
+  server.registerTool('request_profile_field', {
+    description: 'Ask the user for one profile field the work needs, such as a blank required answer from missing_fields. '
+      + 'key must be a profile field key (as missing_fields names it); returns { key, label, reason }. The dashboard chat '
+      + 'shows that field\'s own form control with Save; in a terminal, ask the user for it by its label in one message. '
+      + 'Writes nothing: the user saves the answer, or you write it with update_profile once they give it.',
+    inputSchema: {
+      key: z.string().describe('a profile field key, e.g. work_authorization'),
+      reason: z.string().trim().min(1).max(MAX_FIELD_REASON_LENGTH).describe('one sentence: why the work needs it now'),
+    },
+    annotations: { readOnlyHint: true },
+  }, ({ key, reason }) => run(() => {
+    const field = PROFILE_FIELDS.find((candidate) => candidate.key === key)
+    if (!field) throw new Error(`${key} is not a profile field; use a key from missing_fields or get_profile`)
+    return { key, label: field.label, reason }
   }))
 
   server.registerTool('list_profile_skills', {

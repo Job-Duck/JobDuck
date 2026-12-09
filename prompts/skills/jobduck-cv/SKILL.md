@@ -4,6 +4,7 @@ description: Writes or tailors the user's CV as markdown strictly from their Job
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "cv"
+  tools: "get_profile get_permissions record_application get_application update_application list_profile_facts list_profile_skills create_cv get_onboarding_status"
   model: large
   effort: high
 ---

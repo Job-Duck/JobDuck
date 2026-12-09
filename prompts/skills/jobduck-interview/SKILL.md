@@ -4,6 +4,7 @@ description: Prepares the user for one real interview on a tracked application a
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "interview track"
+  tools: "get_profile update_profile get_permissions find_application update_status list_applications get_application update_application record_interview update_interview get_cv"
   model: large
 ---
 

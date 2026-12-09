@@ -4,6 +4,7 @@ description: Sorts the user's job mail with a small model, when they ask. Labels
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "track"
+  tools: "get_permissions"
   model: small
 ---
 

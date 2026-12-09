@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { AUGMENT_PATH as SERVER_AUGMENT_PATH, AUGMENT_TOOLS, MAX_MESSAGE_CHARS as SERVER_MAX, type AgentEvent as ServerAgentEvent } from '../src/dashboard/agent'
+import { AUGMENT_PATH as SERVER_AUGMENT_PATH, augmentTools, MAX_MESSAGE_CHARS as SERVER_MAX, type AgentEvent as ServerAgentEvent } from '../src/dashboard/agent'
 import { ApiError } from '../web/src/lib/api'
 import {
   AUGMENT_PATH,
@@ -152,8 +152,9 @@ describe('transcript reducer', () => {
     expect(chatReducer(done, { type: 'reset' })).toEqual(initialChat)
   })
 
-  test('tool label map covers every augment tool and falls back to Title Case', () => {
-    for (const tool of AUGMENT_TOOLS) expect(TOOL_LABELS[tool]).toBeString()
+  test('every augment tool gets a label, from the map or in Title Case', () => {
+    for (const tool of augmentTools()) expect(toolLabel(tool)).toBe(TOOL_LABELS[tool] ?? toolLabel(tool.replaceAll('_', ' ')))
+    for (const tool of augmentTools()) expect(toolLabel(tool)).not.toBe('Unknown Tool')
     expect(toolLabel('save_profile_facts')).toBe('Saved Proposed Facts')
     expect(toolLabel('mcp__jobduck__get_profile')).toBe('Read Profile')
     expect(toolLabel('web_fetch')).toBe('Web Fetch')

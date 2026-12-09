@@ -4,6 +4,7 @@ description: Reads the user's interview mail through the host's mail tool when t
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "interview track"
+  tools: "get_permissions find_application update_status list_applications get_application record_interview update_interview"
   model: medium
 ---
 

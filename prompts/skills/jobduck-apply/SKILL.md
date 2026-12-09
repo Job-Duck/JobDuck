@@ -4,6 +4,7 @@ description: Applies to jobs for the user end to end. Takes the find shortlist o
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "apply find track"
+  tools: "get_profile update_profile get_permissions search_jobs find_application record_application resolve_posting update_status list_applications get_application update_application list_profile_facts save_profile_facts list_profile_skills propose_skills create_cv list_cvs"
   model: medium
 ---
 

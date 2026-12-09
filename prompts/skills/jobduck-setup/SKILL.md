@@ -4,6 +4,7 @@ description: Sets up or changes Job Duck. Opens the dashboard setup wizard, impo
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "cv find track apply interview"
+  tools: "get_profile update_profile get_permissions record_application update_status create_cv get_onboarding_status mark_imported"
   model: medium
 ---
 

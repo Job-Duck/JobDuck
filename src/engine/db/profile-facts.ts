@@ -68,7 +68,7 @@ export class SlugConflict extends Error {
 }
 
 export type FactInput = z.input<typeof FactSchema>
-type ValidFact = z.output<typeof FactSchema>
+export type ValidFact = z.output<typeof FactSchema>
 export type FactPatch = Partial<FactInput> & { status?: FactStatus }
 
 export interface ProfileFact {
@@ -114,7 +114,7 @@ export interface SaveResult {
 const COLUMNS = ['slug', 'company', 'role', 'project', 'category', 'action', 'outcome', 'metrics', 'skills', 'tools',
   'basis', 'confidence', 'rationale', 'sort_order'] as const
 
-function parseTags(value: string | null): string[] {
+export function parseTags(value: string | null): string[] {
   if (value === null) return []
   try {
     const parsed: unknown = JSON.parse(value)
@@ -129,7 +129,7 @@ const toFact = (row: FactRow): ProfileFact => ({ ...row, skills: parseTags(row.s
 const values = (fact: ValidFact) =>
   COLUMNS.map((column) => (column === 'skills' || column === 'tools' ? JSON.stringify(fact[column]) : fact[column]))
 
-function validate(input: FactInput, label: string): ValidFact {
+export function validateFact(input: FactInput, label: string): ValidFact {
   const parsed = FactSchema.safeParse(input)
   if (!parsed.success) throw new Error(`${label}: ${formatIssues(parsed.error)}`)
   return parsed.data
@@ -203,7 +203,7 @@ export function listFacts(db: Db, filter: FactFilter = {}): ProfileFact[] {
 
 export function saveFacts(db: Db, facts: FactInput[], options: { status?: FactStatus } = {}): SaveResult {
   const status = checkStatus(options.status ?? 'proposed')
-  const valid = facts.map((fact, index) => validate(fact, `facts[${index}]`))
+  const valid = facts.map((fact, index) => validateFact(fact, `facts[${index}]`))
   return transaction(db, () => {
     const saved: ProfileFact[] = []
     let inserted = 0
@@ -240,7 +240,7 @@ export function updateFact(db: Db, id: number, patch: FactPatch): ProfileFact {
       return toFact(row)
     }
     const existing = toFact(current)
-    const fact = validate({ ...Object.fromEntries(COLUMNS.map((column) => [column, existing[column]])), ...changes } as FactInput,
+    const fact = validateFact({ ...Object.fromEntries(COLUMNS.map((column) => [column, existing[column]])), ...changes } as FactInput,
       `fact ${id}`)
     if (fact.slug !== null) {
       const owner = findBySlug(db, fact.slug)
@@ -259,4 +259,16 @@ export function deleteFact(db: Db, id: number): ProfileFact {
     db.prepare('DELETE FROM profile_facts WHERE id = ?').run(id)
     return toFact(current)
   })
+}
+
+/** The text of a fact without its role: what a draft holds, the set holding the role. */
+export const FACT_CONTENT_COLUMNS = REVISED_COLUMNS.filter(
+  (column): column is Exclude<(typeof REVISED_COLUMNS)[number], 'company' | 'role'> => column !== 'company' && column !== 'role',
+)
+
+/** The sort_order after every fact of one role (company and role, case-insensitive), so new facts land after them. */
+export function nextFactSortOrder(db: Db, company: string, role: string): number {
+  const row = one<{ next: number }>(db.prepare(`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM profile_facts
+      WHERE company = ? COLLATE NOCASE AND role = ? COLLATE NOCASE`), company, role)
+  return row?.next ?? 0
 }

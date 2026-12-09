@@ -4,6 +4,7 @@ description: Shows and updates the user's tracked job applications in the local 
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "track"
+  tools: "get_permissions find_application record_application resolve_posting update_status list_applications get_application list_follow_ups_due"
   model: small
 ---
 
