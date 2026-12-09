@@ -20,7 +20,7 @@ import { upsertPosting } from '../src/engine/db/postings'
 import { buildResume, type ResolvedPart, type ResumeJSON, roleIndexOfFact } from '../src/engine/cv/resume'
 import { CURRENT_CV_ID, currentCvView, cvView } from '../src/engine/cv/view'
 import { createServer, type JobduckServer } from '../src/mcp/server'
-import { AUGMENT_SKILLS_DISABLED, CV_DISABLED } from '../src/mcp/tools'
+import { AUGMENT_SKILLS_DISABLED, CV_DISABLED, TOOL_NAMES } from '../src/mcp/tools'
 
 const PROFILE = {
   name: '<your name>',
@@ -826,5 +826,61 @@ describe('MCP tools', () => {
       expect(result.content[0]!.text).toBe(CV_DISABLED)
     }
     expect(((await data('list_profile_skills')).skills as SkillView[]).map((skill) => skill.status)).toEqual(['proposed'])
+  })
+
+  test('get_base_cv and list_cvs report the Base CV; get_base_cv is null without one', async () => {
+    withDb((db) => writeProfileFields(db, { fields: PROFILE }))
+    expect(await data('get_base_cv')).toEqual({ cv: null })
+    const base = withDb((db) => setBaseCv(db, 'current'))
+    const read = await data('get_base_cv')
+    expect(read.cv).toMatchObject({ id: base.id, is_base: true, approved_at: null })
+    expect(read.resume).toEqual((await data('get_cv', { id: base.id })).resume)
+    expect(read.approval_required).toBe(false)
+    expect((await data('list_cvs')).cvs).toEqual([expect.objectContaining({ id: base.id, is_base: true, approved_at: null })])
+  })
+
+  test('edit_cv saves a tailored agent CV from the base that needs approval; only the dashboard approves it', async () => {
+    withDb((db) => writeProfileFields(db, { fields: PROFILE }))
+    await data('save_profile_facts', { facts: [fact(2), fact(4)].map((item) => ({ ...item, status: 'accepted' })) })
+    const recorded = await data('record_application', { ...posting, status: 'saved' })
+    const postingId = (recorded.application as Record<string, Json>).posting_id as number
+    const base = withDb((db) => setBaseCv(db, 'current'))
+    const document = (await data('get_base_cv')).resume as unknown as ResumeJSON
+    const acme = experienceOf(document).entries![0]!
+    acme.bullets.reverse()
+    acme.bullet_sources!.reverse()
+    document.header.summary = 'Engineer who ships data systems for Acme.'
+
+    const saved = await data('edit_cv', { id: base.id, document, label: 'Acme Staff Engineer', posting_id: postingId })
+    const cv = saved.cv as Record<string, Json>
+    expect(cv).toMatchObject({ kind: 'tailored', posting_id: postingId, parent_id: base.id, edited_by: 'agent', label: 'Acme Staff Engineer', is_base: false, approved_at: null })
+    expect(saved.resume).toEqual(document as unknown as Json)
+    expect((await data('get_cv', { id: cv.id })).approval_required).toBe(true)
+    expect(TOOL_NAMES.filter((name) => name.includes('approve'))).toEqual([])
+
+    const approval = withDb((db) => approveCv(db, cv.id as number))
+    const approved = await data('get_cv', { id: cv.id })
+    expect(approved.cv).toMatchObject({ approved_at: approval.approved_at })
+    expect(approved.approval_required).toBe(false)
+
+    const again = await data('edit_cv', { id: cv.id as number, document })
+    expect((await data('get_cv', { id: (again.cv as Record<string, Json>).id })).approval_required).toBe(true)
+    editPermissions('approve_tailored_cv = true', 'approve_tailored_cv = false')
+    expect((await data('get_cv', { id: (again.cv as Record<string, Json>).id })).approval_required).toBe(false)
+  })
+
+  test('edit_cv refuses a bullet without a fact or profile source and needs the cv module', async () => {
+    withDb((db) => writeProfileFields(db, { fields: PROFILE }))
+    const base = withDb((db) => setBaseCv(db, 'current'))
+    const document = (await data('get_base_cv')).resume as unknown as ResumeJSON
+    experienceOf(document).entries![0]!.bullets.push('Grew revenue 10x.')
+    experienceOf(document).entries![0]!.bullet_sources!.push({ kind: 'user' })
+    const refused = await call('edit_cv', { id: base.id, document })
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0]!.text).toContain('without a fact or profile source')
+    editPermissions('cv = true', 'cv = false')
+    const off = await call('edit_cv', { id: base.id, document: (await data('get_base_cv')).resume })
+    expect(off.content[0]!.text).toBe(CV_DISABLED)
+    expect((await data('list_cvs')).cvs).toEqual([expect.objectContaining({ id: base.id })])
   })
 })

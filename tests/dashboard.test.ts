@@ -308,6 +308,54 @@ test('POST /api/cvs/:id/edits saves an edit as a new CV with the parent unchange
   expect((await mutate('POST', path, {})).res.status).toBe(400)
 })
 
+test('PUT and DELETE /api/cvs/base mark and clear the Base CV; the Current Profile is sealed first, an uploaded CV is refused', async () => {
+  writeProfileFields(db, { fields: { name: '<your name>', email: 'you@example.com', summary: 'Engineer.' } })
+  const path = '/api/cvs/base'
+  expect((await fetch(`${dash.url}${path}`, { method: 'PUT', body: JSON.stringify({ id: 'current' }) })).status).toBe(403)
+  expect((await mutate('PUT', path, { id: 'current' }, { Origin: 'http://evil.example' })).res.status).toBe(403)
+
+  const current = await mutate('PUT', path, { id: 'current' })
+  expect(current.res.status).toBe(200)
+  const sealed = current.body.cv as Json
+  expect(typeof sealed.id).toBe('number')
+  expect(sealed).toMatchObject({ kind: 'original', is_base: true })
+  const listed = (await get('/api/cvs')).body.cvs as Json[]
+  expect(listed.find((row) => row.id === sealed.id)).toMatchObject({ is_base: true, approved_at: null })
+  expect(listed.find((row) => row.id === 'current')).toMatchObject({ is_base: false })
+
+  const { cv: other } = createCv(db, { kind: 'original', label: 'Short', parts: [{ block: 'contact' }] })
+  expect((await mutate('PUT', path, { id: other.id })).body.cv).toMatchObject({ id: other.id, is_base: true })
+  expect((await get(`/api/cvs/${sealed.id}`)).body.cv).toMatchObject({ is_base: false })
+
+  const uploaded = await mutate('PUT', path, { id: `uploaded/${'a'.repeat(64)}` })
+  expect(uploaded.res.status).toBe(400)
+  expect(uploaded.body.error).toContain('uploaded CV')
+  expect((await mutate('PUT', path, { id: 9999 })).res.status).toBe(404)
+  expect((await mutate('PUT', path, { id: 'abc' })).res.status).toBe(404)
+  expect((await mutate('PUT', path, {})).res.status).toBe(400)
+
+  expect((await fetch(`${dash.url}${path}`, { method: 'DELETE' })).status).toBe(403)
+  expect((await mutate('DELETE', path)).body).toEqual({ cv: null })
+  expect(((await get('/api/cvs')).body.cvs as Json[]).some((row) => row.is_base === true)).toBe(false)
+})
+
+test('POST /api/cvs/:id/approve records an approval once, with the posting, only with the dashboard headers', async () => {
+  const posting = upsertPosting(db, { source: 'manual', url: 'https://example.com/jobs/approve', title: 'T', company: 'Acme' })
+  writeProfileFields(db, { fields: { name: '<your name>', email: 'you@example.com' } })
+  const { cv } = createCv(db, { kind: 'tailored', postingId: posting.id, parts: [{ block: 'contact' }] })
+  const path = `/api/cvs/${cv.id}/approve`
+  expect((await fetch(`${dash.url}${path}`, { method: 'POST' })).status).toBe(403)
+  expect((await mutate('POST', path, undefined, { Origin: 'http://evil.example' })).res.status).toBe(403)
+  expect((await get(`/api/cvs/${cv.id}`)).body.cv).toMatchObject({ approved_at: null })
+
+  const approved = await mutate('POST', path)
+  expect(approved.res.status).toBe(200)
+  expect(approved.body.approval).toEqual({ cv_id: cv.id, posting_id: posting.id, approved_at: expect.any(String) })
+  expect((await mutate('POST', path)).body).toEqual(approved.body)
+  expect((await get(`/api/cvs/${cv.id}`)).body.cv).toMatchObject({ approved_at: (approved.body.approval as Json).approved_at })
+  expect((await mutate('POST', '/api/cvs/9999/approve')).res.status).toBe(404)
+})
+
 test('uploaded resumes still in inbox/ are listed as uploaded and served inline by SHA-256; anything else is a 404', async () => {
   const inbox = join(box.workspace, 'inbox')
   mkdirSync(inbox)
