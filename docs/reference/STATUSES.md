@@ -73,3 +73,24 @@ A mail the agent could not act on at once is kept as an outcome until it is sett
 
 - **Example.** A rejection that names only a company with two open applications is `needs_match`.
 - **Edge case.** A dismissed outcome is kept, so the same mail is not asked about again.
+
+## 5. Contact statuses
+
+A person found for the search has a status of their own, separate from any application. Each change is kept on the contact's timeline with its old and new status.
+
+| Status | Means | Moved by |
+| --- | --- | --- |
+| `found` | Recorded, nothing drafted yet | `record_contact` |
+| `drafted` | A message is drafted for the user to approve | A `drafted` event, from `found` |
+| `requested` | The user sent a connection request or first message | A `sent` event, from `found` or `drafted` |
+| `connected` | The person accepted the connection request | A `connected` event, from `found`, `drafted`, `requested` or `no_reply` |
+| `replied` | The person answered | A `reply` event, from `found`, `drafted`, `requested`, `connected` or `no_reply` |
+| `referred` | The person referred the user or offered to | `set_contact_status`, from the reply |
+| `meeting` | A call or meeting is agreed | `set_contact_status`, from the reply |
+| `declined` | The person said no | `set_contact_status`, from the reply |
+| `no_reply` | No answer `[network] no_reply_days` after the last sent message | `set_contact_status`, once `get_network_status` lists the contact |
+
+`set_contact_status` sets any status, for the user's correction too. An event from a status it does not list is kept on the timeline and leaves the status as it is.
+
+- **Example.** An intro is logged as `sent`, then the person answers with a referral: `requested`, then `replied` from the `reply` event, then `referred` by `set_contact_status`.
+- **Edge case.** A reply arrives after the contact was set to `declined`: the reply is on the timeline and the status stays `declined`.

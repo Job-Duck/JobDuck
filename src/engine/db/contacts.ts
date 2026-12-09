@@ -337,3 +337,16 @@ export function noReplyDue(db: Db, days: number, now: Date = new Date()): NoRepl
           WHERE r.contact_id = c.id AND r.kind = 'reply' AND r.occurred_at >= s.last_sent)
       ORDER BY s.last_sent, c.id`).all(cutoff) as NoReplyContact[]
 }
+
+export const NETWORK_NOTICE_KEY = 'network_terms_notice_shown_at'
+
+export function networkNoticeShownAt(db: Db): string | null {
+  return one<{ value: string }>(db.prepare('SELECT value FROM settings WHERE key = ?'), NETWORK_NOTICE_KEY)?.value ?? null
+}
+
+export function markNetworkNoticeShown(db: Db): string {
+  const now = nowIso()
+  db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING')
+    .run(NETWORK_NOTICE_KEY, now, now)
+  return networkNoticeShownAt(db) ?? now
+}

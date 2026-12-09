@@ -5,7 +5,7 @@ import { createApplication } from '../src/engine/db/applications'
 import { upsertPosting } from '../src/engine/db/postings'
 import {
   CONTACT_CHANNELS, CONTACT_EVENT_KINDS, CONTACT_ROLES, CONTACT_STATUSES, contactsForApplication, getContact,
-  listContacts, logContactEvent, noReplyDue, recordContact, sentToday, setContactStatus, updateContact,
+  listContacts, logContactEvent, markNetworkNoticeShown, networkNoticeShownAt, noReplyDue, recordContact, sentToday, setContactStatus, updateContact,
 } from '../src/engine/db/contacts'
 
 let box: Sandbox
@@ -244,4 +244,11 @@ test('listContacts filters, pages and carries the latest event time', () => {
   expect(() => listContacts(db, { limit: 0 })).toThrow('limit must be')
   expect(() => listContacts(db, { status: 'nope' as never })).toThrow('status must be one of')
   expect(getContact(db, 9999)).toBeUndefined()
+})
+
+test('the network terms notice is unshown until marked, and marking again keeps the first time', () => {
+  expect(networkNoticeShownAt(db)).toBeNull()
+  const first = markNetworkNoticeShown(db)
+  expect(networkNoticeShownAt(db)).toBe(first)
+  expect(markNetworkNoticeShown(db)).toBe(first)
 })

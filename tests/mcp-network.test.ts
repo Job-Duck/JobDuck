@@ -1,0 +1,238 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { type Sandbox, sandbox } from './helpers'
+import { dbPath } from '../src/engine/common/paths'
+import { createApplication } from '../src/engine/db/applications'
+import { openDb } from '../src/engine/db/client'
+import { upsertPosting } from '../src/engine/db/postings'
+import { createServer, type JobduckServer } from '../src/mcp/server'
+import { NETWORK_DISABLED } from '../src/mcp/tools'
+
+let box: Sandbox
+let jobduck: JobduckServer
+let client: Client
+let seq = 0
+
+beforeEach(async () => {
+  box = sandbox()
+  const refuse = async (input: string): Promise<never> => {
+    throw new Error(`unexpected network call ${input}`)
+  }
+  jobduck = createServer({ home: box.home, fetch: refuse, lookup: refuse, sleep: async () => {} })
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+  client = new Client({ name: 'jobduck-test', version: '0.0.0' })
+  await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
+})
+
+afterEach(async () => {
+  await client.close()
+  await jobduck.close()
+  box.cleanup()
+})
+
+interface ToolResult { isError?: boolean; content: { type: string; text: string }[] }
+
+interface ContactView {
+  id: number
+  status: string
+  channel: string | null
+  application_id: number | null
+}
+
+interface EventView {
+  kind: string
+  channel: string | null
+  body: string | null
+  from_status: string | null
+  to_status: string | null
+}
+
+async function call(name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
+  return (await client.callTool({ name, arguments: args })) as ToolResult
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function data<T = any>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  const result = await call(name, args)
+  if (result.isError) throw new Error(`${name} failed: ${result.content[0]?.text}`)
+  return JSON.parse(result.content[0]!.text) as T
+}
+
+async function refusal(name: string, args: Record<string, unknown> = {}): Promise<string> {
+  const result = await call(name, args)
+  expect(result.isError).toBe(true)
+  return result.content[0]!.text
+}
+
+const permissionsFile = () => join(box.home, 'permissions.toml')
+
+const editPermissions = (from: string, to: string) => {
+  const text = readFileSync(permissionsFile(), 'utf8')
+  expect(text).toContain(from)
+  writeFileSync(permissionsFile(), text.replace(from, to))
+}
+
+const enableNetwork = () => editPermissions('network = false', 'network = true')
+
+const application = () => {
+  seq += 1
+  const db = openDb(dbPath(box.home))
+  try {
+    const posting = upsertPosting(db, {
+      source: 'manual', url: `https://jobs.example.com/${seq}`, title: 'Engineer', company: 'Acme',
+    })
+    return createApplication(db, { postingId: posting.id, status: 'applied' })
+  } finally {
+    db.close()
+  }
+}
+
+const person = async (overrides: Record<string, unknown> = {}) => {
+  seq += 1
+  return (await data<{ contact: ContactView; created: boolean }>('record_contact', {
+    name: 'Alex Example', company: 'Acme', role: 'recruiter', channel: 'linkedin',
+    profile_url: `https://www.linkedin.com/in/example-${seq}`, relevance: 'Hires platform engineers', ...overrides,
+  })).contact
+}
+
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+
+test('every networking tool refuses while the network module is off and works once it is on', async () => {
+  const attempts: [string, Record<string, unknown>][] = [
+    ['record_contact', { name: 'Alex Example', company: 'Acme' }],
+    ['update_contact', { id: 1, title: 'Recruiter' }],
+    ['set_contact_status', { id: 1, status: 'meeting' }],
+    ['log_contact_event', { id: 1, kind: 'note', body: 'Met at a meetup' }],
+    ['list_contacts', {}],
+    ['get_contact', { id: 1 }],
+    ['get_network_status', {}],
+    ['mark_network_notice_shown', {}],
+  ]
+  for (const [name, args] of attempts) expect(await refusal(name, args)).toBe(NETWORK_DISABLED)
+
+  enableNetwork()
+  for (const [name, args] of attempts) {
+    const result = await call(name, args)
+    expect(result.isError, `${name}: ${result.content[0]?.text}`).toBeFalsy()
+  }
+})
+
+test('an agent records a contact for an application, logs an intro and a reply, and reads the whole timeline', async () => {
+  enableNetwork()
+  const app = application()
+  const recorded = await data<{ contact: ContactView; created: boolean }>('record_contact', {
+    name: 'Alex Example', company: 'Acme', role: 'hiring_manager', title: 'Engineering Manager',
+    application_id: app.id, profile_url: 'https://www.linkedin.com/in/alex-example', channel: 'linkedin',
+    relevance: 'Leads the team the posting hires for',
+  })
+  expect(recorded.created).toBe(true)
+  expect(recorded.contact).toMatchObject({ status: 'found', application_id: app.id, channel: 'linkedin' })
+  const id = recorded.contact.id
+
+  const again = await data<{ contact: ContactView; created: boolean }>('record_contact', {
+    name: 'Alex E.', company: 'Acme', profile_url: 'https://www.linkedin.com/in/alex-example',
+  })
+  expect(again).toMatchObject({ created: false, contact: { id } })
+
+  expect((await data('log_contact_event', { id, kind: 'drafted', body: 'Hi Alex, ...' })).contact.status).toBe('drafted')
+  const sent = await data('log_contact_event', { id, kind: 'sent', channel: 'email', body: 'Hi Alex, ...' })
+  expect(sent.contact.status).toBe('requested')
+  expect(sent.event).toMatchObject({ kind: 'sent', channel: 'email' })
+  const reply = await data('log_contact_event', { id, kind: 'reply', body: 'Happy to refer you.' })
+  expect(reply.contact.status).toBe('replied')
+  expect(reply.event.channel).toBe('linkedin')
+
+  const updated = await data('update_contact', { id, title: null, email: 'alex@example.com' })
+  expect(updated.contact).toMatchObject({ title: null, email: 'alex@example.com', status: 'replied' })
+
+  const referred = await data('set_contact_status', { id, status: 'referred', note: 'Offered a referral' })
+  expect(referred.contact.status).toBe('referred')
+  expect(referred.event).toMatchObject({ kind: 'status_change', from_status: 'replied', to_status: 'referred' })
+
+  const { contact } = await data<{ contact: ContactView & { events: EventView[] } }>('get_contact', { id })
+  expect(contact.status).toBe('referred')
+  expect(contact.events.map((event) => [event.kind, event.channel, event.to_status])).toEqual([
+    ['found', 'linkedin', 'found'],
+    ['drafted', 'linkedin', 'drafted'],
+    ['sent', 'email', 'requested'],
+    ['reply', 'linkedin', 'replied'],
+    ['status_change', null, 'referred'],
+  ])
+  expect(contact.events[3]!.body).toBe('Happy to refer you.')
+
+  const listed = await data<{ contacts: ContactView[] }>('list_contacts', { application_id: app.id })
+  expect(listed.contacts.map((row) => row.id)).toEqual([id])
+  expect((await data('list_contacts', { status: 'found' })).contacts).toEqual([])
+})
+
+test('set_contact_status sets meeting, declined and no_reply', async () => {
+  enableNetwork()
+  for (const status of ['meeting', 'declined', 'no_reply']) {
+    const contact = await person()
+    expect((await data('set_contact_status', { id: contact.id, status })).contact.status).toBe(status)
+  }
+})
+
+test('networking tools surface data-layer errors as isError results', async () => {
+  enableNetwork()
+  expect(await refusal('get_contact', { id: 999 })).toBe('contact 999 not found')
+  expect(await refusal('record_contact', { name: 'Alex Example', company: 'Acme', application_id: 999 }))
+    .toBe('application 999 not found')
+  expect(await refusal('log_contact_event', { id: 999, kind: 'note' })).toBe('contact 999 not found')
+  expect(await refusal('set_contact_status', { id: 1, status: 'friends' })).toContain('status')
+  expect(await refusal('record_contact', { name: 'Alex Example', company: 'Acme', email: 'not-an-email' }))
+    .toContain('email is invalid')
+})
+
+test('log_contact_event refuses a sent past the daily cap, and get_network_status counts what is left', async () => {
+  enableNetwork()
+  editPermissions('daily_send_cap = 10', 'daily_send_cap = 2')
+  const status = await data('get_network_status')
+  expect(status).toMatchObject({ daily_send_cap: 2, sent_today: 0, remaining_today: 2, no_reply_days: 14 })
+
+  for (let n = 0; n < 2; n += 1) {
+    const contact = await person()
+    await data('log_contact_event', { id: contact.id, kind: 'sent', body: 'Hi' })
+  }
+  expect(await data('get_network_status')).toMatchObject({ sent_today: 2, remaining_today: 0 })
+
+  const third = await person()
+  expect(await refusal('log_contact_event', { id: third.id, kind: 'sent', body: 'Hi' })).toContain('daily send cap reached')
+  expect((await data('get_contact', { id: third.id })).contact.status).toBe('found')
+  expect((await data('get_network_status')).sent_today).toBe(2)
+
+  await data('log_contact_event', { id: third.id, kind: 'drafted', body: 'Hi' })
+  await data('log_contact_event', { id: third.id, kind: 'note', body: 'Send tomorrow' })
+})
+
+test('get_network_status lists requested contacts with no reply after no_reply_days', async () => {
+  enableNetwork()
+  editPermissions('no_reply_days = 14', 'no_reply_days = 7')
+  const silent = await person()
+  await data('log_contact_event', { id: silent.id, kind: 'sent', occurred_at: daysAgo(8) })
+  const answered = await person()
+  await data('log_contact_event', { id: answered.id, kind: 'sent', occurred_at: daysAgo(9) })
+  await data('log_contact_event', { id: answered.id, kind: 'reply', body: 'Thanks', occurred_at: daysAgo(2) })
+  const recent = await person()
+  await data('log_contact_event', { id: recent.id, kind: 'sent', occurred_at: daysAgo(3) })
+
+  const status = await data<{ no_reply_days: number; no_reply_due: ContactView[]; sent_today: number }>('get_network_status')
+  expect(status.no_reply_days).toBe(7)
+  expect(status.sent_today).toBe(0)
+  expect(status.no_reply_due.map((contact) => contact.id)).toEqual([silent.id])
+
+  await data('set_contact_status', { id: silent.id, status: 'no_reply' })
+  expect((await data('get_network_status')).no_reply_due).toEqual([])
+})
+
+test('terms_notice_due is true until mark_network_notice_shown is called, then false', async () => {
+  enableNetwork()
+  expect((await data('get_network_status')).terms_notice_due).toBe(true)
+  const first = await data<{ shown_at: string; terms_notice_due: boolean }>('mark_network_notice_shown')
+  expect(first.terms_notice_due).toBe(false)
+  expect((await data('get_network_status')).terms_notice_due).toBe(false)
+  expect((await data('mark_network_notice_shown')).shown_at).toBe(first.shown_at)
+})

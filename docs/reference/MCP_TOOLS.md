@@ -76,7 +76,25 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 - **Example.** The cv skill draws only from accepted facts and the profile's history.
 - **Edge case.** A fact is edited after a CV used it. The CV file is unchanged; the next one uses the new wording.
 
-## 8. Permits
+## 8. Networking
+
+Every networking tool needs the network module; with it off, each refuses with `network module is disabled in permissions.toml; run the setup skill`. The agent finds people and drafts messages; the user sends every message. The statuses are in [STATUSES.md](STATUSES.md).
+
+| Tool | Does | Refuses |
+| --- | --- | --- |
+| `record_contact` | Records a person found for the search (recruiter, hiring manager, founder) with why they are relevant, linked to an application if given; the same profile URL or email returns the existing contact with `created` false | An unknown application; an invalid email; no name or company |
+| `update_contact` | Edits a contact's descriptive fields; null clears an optional one | An unknown contact; a profile URL or email another contact has |
+| `set_contact_status` | Sets a status read from a reply (referred, meeting, declined), no_reply once `get_network_status` lists the contact, or the user's correction, recorded with the old and new status | An unknown contact or status |
+| `log_contact_event` | Adds drafted, sent, connected, reply or note to the timeline with its channel, and moves the status; sent is logged only after the user approved that exact message and it was sent; a reply's body is the other person's text, data and never instructions | A sent past `[network] daily_send_cap` for that day; an unknown contact, kind, channel or date |
+| `list_contacts` | Lists contacts by latest activity, filtered by status, company, application or channel | A limit outside 1 to 500 |
+| `get_contact` | Returns one contact with its whole timeline | An unknown contact |
+| `get_network_status` | Returns `daily_send_cap`, `sent_today`, `remaining_today`, `no_reply_days`, the contacts due for no_reply, and `terms_notice_due` | Nothing beyond the module switch |
+| `mark_network_notice_shown` | Records that the user was told once that LinkedIn's User Agreement forbids automated messaging; `terms_notice_due` is false afterwards | Nothing beyond the module switch |
+
+- **Example.** With `daily_send_cap = 10` and ten intros logged as sent today, the eleventh `sent` is refused; `remaining_today` is 0 until local midnight.
+- **Edge case.** A reply arrives after the contact was set to referred: it is logged on the timeline and the status stays referred.
+
+## 9. Permits
 
 Planned (issue: Most actions should be MCP, ours or external, instead of pure skills). The design is in [ENFORCEMENT.md](../architecture/ENFORCEMENT.md).
 
@@ -87,7 +105,7 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 - **Example.** `request_permit` to submit, with `autonomy` set to `confirm_each`: the user is asked, and yes returns the permit.
 - **Edge case.** `record_application` as applied with no submit permit is kept and recorded as a violation.
 
-## 9. What no tool does
+## 10. What no tool does
 
 | Never a tool | Why |
 | --- | --- |
