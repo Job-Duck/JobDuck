@@ -68,7 +68,10 @@ export const DEFAULT_CONTACT_ORDER = 'recent'
 export const contactsPathFor = (order: string) =>
   order === DEFAULT_CONTACT_ORDER ? CONTACTS_PATH : `${CONTACTS_PATH}?order=${encodeURIComponent(order)}`
 
-export const contactDegreeLabel = (degree: number | null) => {
+const MAX_CONTACT_DEGREE = 3
+export const CONTACT_DEGREES = [1, 2, MAX_CONTACT_DEGREE] as const
+
+export const contactDegreeLabel =(degree: number | null) => {
   if (degree === null) return ''
   return `${degree}${({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[degree] ?? 'th'}`
 }
@@ -130,4 +133,130 @@ export function contactIdFromSection(section: string | null): number | null {
   if (section === null || !/^\d+$/.test(section)) return null
   const id = Number(section)
   return id > 0 ? id : null
+}
+
+export const CONTACT_SOURCE_LABELS: Readonly<Record<string, string>> = {
+  agent: 'Agent',
+  user: 'You',
+  dashboard: 'You',
+}
+
+export const contactSourceLabel = labelFrom(CONTACT_SOURCE_LABELS)
+
+export const CONTACT_ENTRY_KINDS = ['sent', 'reply', 'connected', 'note'] as const
+export type ContactEntryKind = (typeof CONTACT_ENTRY_KINDS)[number]
+
+export const contactEventsPath = (id: number) => `${CONTACTS_PATH}/${id}/events`
+
+export interface ContactDraft {
+  name: string
+  company: string
+  role: string
+  title: string
+  channel: string
+  profile_url: string
+  email: string
+  department: string
+  team: string
+  degree: string
+  application_id: string
+  note: string
+}
+
+export const DEFAULT_CONTACT_ROLE = 'other'
+export const NO_VALUE = ''
+
+export const emptyContactDraft = (): ContactDraft => ({
+  name: '', company: '', role: DEFAULT_CONTACT_ROLE, title: '', channel: NO_VALUE, profile_url: '', email: '', department: '',
+  team: '', degree: NO_VALUE, application_id: NO_VALUE, note: '',
+})
+
+interface ContactDetails {
+  name: string
+  company: string
+  role: string
+  title: string | null
+  channel: string | null
+  profile_url: string | null
+  email: string | null
+  department: string | null
+  team: string | null
+  degree: number | null
+  application_id: number | null
+}
+
+const fromNullable = (value: string | number | null) => (value === null ? NO_VALUE : String(value))
+
+export const contactDraftFrom = (contact: ContactDetails): ContactDraft => ({
+  name: contact.name,
+  company: contact.company,
+  role: contact.role,
+  title: fromNullable(contact.title),
+  channel: fromNullable(contact.channel),
+  profile_url: fromNullable(contact.profile_url),
+  email: fromNullable(contact.email),
+  department: fromNullable(contact.department),
+  team: fromNullable(contact.team),
+  degree: fromNullable(contact.degree),
+  application_id: fromNullable(contact.application_id),
+  note: '',
+})
+
+export function contactDraftProblem(draft: ContactDraft): string | null {
+  if (draft.name.trim() === '') return 'Add the name.'
+  if (draft.company.trim() === '') return 'Add the company.'
+  return null
+}
+
+const optionalText = (value: string) => (value.trim() === '' ? null : value.trim())
+const optionalNumber = (value: string) => (value === NO_VALUE ? null : Number(value))
+
+export interface ContactEntryDraft {
+  kind: ContactEntryKind
+  channel: string
+  body: string
+  occurredAt: string
+}
+
+export const emptyEntryDraft = (channel: string | null): ContactEntryDraft =>
+  ({ kind: 'sent', channel: channel ?? NO_VALUE, body: '', occurredAt: '' })
+
+/** The POST /api/contacts/:id/events body; a blank time means now, a local time is sent as its instant. */
+export const contactEntryBody = (draft: ContactEntryDraft) => ({
+  kind: draft.kind,
+  channel: draft.kind === 'note' ? null : optionalText(draft.channel),
+  body: optionalText(draft.body),
+  ...(draft.occurredAt === '' ? {} : { occurred_at: new Date(draft.occurredAt).toISOString() }),
+})
+
+/** The POST /api/contacts body: the fields a new contact takes, with its first note. */
+export const newContactBody = (draft: ContactDraft) => ({
+  name: draft.name.trim(),
+  company: draft.company.trim(),
+  role: draft.role,
+  channel: optionalText(draft.channel),
+  profile_url: optionalText(draft.profile_url),
+  email: optionalText(draft.email),
+  application_id: optionalNumber(draft.application_id),
+  note: optionalText(draft.note),
+})
+
+/** The PATCH /api/contacts/:id body: every descriptive field, a blank one cleared to null. */
+export const contactPatchBody = (draft: ContactDraft) => ({
+  name: draft.name.trim(),
+  company: draft.company.trim(),
+  role: draft.role,
+  title: optionalText(draft.title),
+  channel: optionalText(draft.channel),
+  profile_url: optionalText(draft.profile_url),
+  email: optionalText(draft.email),
+  department: optionalText(draft.department),
+  team: optionalText(draft.team),
+  degree: optionalNumber(draft.degree),
+  application_id: optionalNumber(draft.application_id),
+})
+
+export function existingContactId(data: unknown): number | null {
+  const id = (data as { existing_contact_id?: unknown } | null)?.existing_contact_id
+  return typeof id === 'number' ? id : null
 }

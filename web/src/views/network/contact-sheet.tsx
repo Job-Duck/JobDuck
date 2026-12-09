@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react'
-import { ExternalLinkIcon } from 'lucide-react'
+import { ExternalLinkIcon, PencilIcon } from 'lucide-react'
 import { ContactStatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -14,6 +14,8 @@ import {
   CONTACTS_PATH, contactChannelLabel, contactDegreeLabel, contactRoleLabel, contactStatusLabel, contactWarmthLabel, tieKindLabel,
 } from '@/lib/network'
 import type { ContactDetail, ContactTie } from '@/lib/types'
+import { ContactDetailsForm } from '@/views/network/contact-details-form'
+import { ContactEntryForm } from '@/views/network/contact-entry-form'
 import { ContactTimeline } from '@/views/network/contact-timeline'
 import { FilterSelect } from '@/views/network/filter-select'
 
@@ -24,6 +26,8 @@ const fetchContact = (id: number) => fetchJSON<ContactDetail>(`${CONTACTS_PATH}/
 interface ContactSheetProps {
   id: number | null
   statuses: string[]
+  roles: string[]
+  channels: string[]
   onClose: () => void
   onChanged: () => Promise<void>
 }
@@ -54,12 +58,13 @@ function ContactTies({ ties }: { ties: ContactTie[] }) {
   )
 }
 
-export function ContactSheet({ id, statuses, onClose, onChanged }: ContactSheetProps) {
+export function ContactSheet({ id, statuses, roles, channels, onClose, onChanged }: ContactSheetProps) {
   const flash = useFlash()
   const [detail, setDetail] = useState<ContactDetail | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [resetFor, setResetFor] = useState(id)
 
   if (resetFor !== id) {
@@ -67,8 +72,8 @@ export function ContactSheet({ id, statuses, onClose, onChanged }: ContactSheetP
     setDetail(null)
     setDraft(null)
     setNote('')
+    setEditing(false)
   }
-
 
   useEffect(() => {
     if (id === null) return
@@ -103,6 +108,12 @@ export function ContactSheet({ id, statuses, onClose, onChanged }: ContactSheetP
     }
   }
 
+  const saved = async (next: ContactDetail) => {
+    setDetail(next)
+    setEditing(false)
+    await onChanged()
+  }
+
   const statusItems = statuses.map((value) => ({ value, label: contactStatusLabel(value) }))
   const application = contact && contact.application_id !== null
     ? [contact.application_company, contact.application_title].filter(Boolean).join(' — ')
@@ -132,19 +143,42 @@ export function ContactSheet({ id, statuses, onClose, onChanged }: ContactSheetP
         </SheetHeader>
         {contact && (
           <div className="space-y-5 px-4 pb-6">
-            <dl className="space-y-2">
-              <Detail label="Title">{contact.title ?? '—'}</Detail>
-              <Detail label="Warmth">{contactWarmthLabel(contact.warmth)}</Detail>
-              {contact.degree !== null && <Detail label="Degree">{contactDegreeLabel(contact.degree)}</Detail>}
-              {contact.department && <Detail label="Department">{contact.department}</Detail>}
-              {contact.team && <Detail label="Team">{contact.team}</Detail>}
-              <Detail label="Email">{contact.email ?? '—'}</Detail>
-              <Detail label="Channel">{contact.channel ? contactChannelLabel(contact.channel) : '—'}</Detail>
-              <Detail label="Application">{application || '—'}</Detail>
-              <Detail label="Relevance">
-                <span className="whitespace-pre-wrap">{contact.relevance ?? '—'}</span>
-              </Detail>
-            </dl>
+            <section className="space-y-3" aria-labelledby="contact-details">
+              <div className="flex items-center justify-between gap-2">
+                <h3 id="contact-details" className="text-sm font-medium">Details</h3>
+                {!editing && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => setEditing(true)}>
+                    <PencilIcon data-icon="inline-start" aria-hidden />
+                    Edit Details
+                  </Button>
+                )}
+              </div>
+              {editing
+                ? (
+                  <ContactDetailsForm
+                    contact={contact}
+                    roles={roles}
+                    channels={channels}
+                    onSaved={saved}
+                    onCancel={() => setEditing(false)}
+                  />
+                )
+                : (
+                  <dl className="space-y-2">
+                    <Detail label="Title">{contact.title ?? '—'}</Detail>
+                    <Detail label="Warmth">{contactWarmthLabel(contact.warmth)}</Detail>
+                    {contact.degree !== null && <Detail label="Degree">{contactDegreeLabel(contact.degree)}</Detail>}
+                    {contact.department && <Detail label="Department">{contact.department}</Detail>}
+                    {contact.team && <Detail label="Team">{contact.team}</Detail>}
+                    <Detail label="Email">{contact.email ?? '—'}</Detail>
+                    <Detail label="Channel">{contact.channel ? contactChannelLabel(contact.channel) : '—'}</Detail>
+                    <Detail label="Application">{application || '—'}</Detail>
+                    <Detail label="Relevance">
+                      <span className="whitespace-pre-wrap">{contact.relevance ?? '—'}</span>
+                    </Detail>
+                  </dl>
+                )}
+            </section>
             <Separator />
             <section className="space-y-3" aria-labelledby="contact-ties">
               <h3 id="contact-ties" className="text-sm font-medium">Ties</h3>
@@ -171,6 +205,11 @@ export function ContactSheet({ id, statuses, onClose, onChanged }: ContactSheetP
               <Button type="button" size="sm" disabled={!changed || saving} onClick={() => void save()}>
                 Save Status
               </Button>
+            </section>
+            <Separator />
+            <section className="space-y-3" aria-labelledby="contact-entry">
+              <h3 id="contact-entry" className="text-sm font-medium">Add Entry</h3>
+              <ContactEntryForm key={contact.id} contact={contact} channels={channels} onSaved={saved} />
             </section>
             <Separator />
             <section className="space-y-3" aria-labelledby="contact-timeline">

@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useRef, useState } from 'react'
-import { AlertCircleIcon, SearchIcon, UsersIcon, XCircleIcon } from 'lucide-react'
+import { AlertCircleIcon, PlusIcon, SearchIcon, UsersIcon, XCircleIcon } from 'lucide-react'
 import { Pager } from '@/components/pager'
 import { ContactStatusBadge } from '@/components/status-badge'
 import { Badge } from '@/components/ui/badge'
@@ -17,6 +17,7 @@ import {
   contactSection, contactStatusLabel, contactWarmthLabel, contactsPathFor, filterContacts, statusCounts,
 } from '@/lib/network'
 import type { ContactRow, ContactsResponse, PermissionsView } from '@/lib/types'
+import { AddContactDialog } from '@/views/network/add-contact-dialog'
 import { ContactSheet } from '@/views/network/contact-sheet'
 import { FilterSelect } from '@/views/network/filter-select'
 
@@ -71,6 +72,7 @@ export function NetworkView({ active, section }: NetworkViewProps) {
   const [search, setSearch] = useState('')
   const [offset, setOffset] = useState(0)
   const [order, setOrder] = useState(DEFAULT_CONTACT_ORDER)
+  const [adding, setAdding] = useState(false)
   const latestRequest = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -100,6 +102,16 @@ export function NetworkView({ active, section }: NetworkViewProps) {
   const selected = active ? contactIdFromSection(section) : null
   const open = (id: number) => go('network', contactSection(id))
   const close = useCallback(() => go('network'), [])
+
+  const added = async (id: number) => {
+    setAdding(false)
+    await refresh()
+    open(id)
+  }
+  const openExisting = (id: number) => {
+    setAdding(false)
+    open(id)
+  }
 
   const contacts = data?.contacts ?? []
   const statuses = data?.statuses ?? []
@@ -142,7 +154,7 @@ export function NetworkView({ active, section }: NetworkViewProps) {
         </EmptyState>
       ) : (
         <EmptyState>
-          <p>No contacts yet. Ask your agent to network for an application, and the people it finds show up here.</p>
+          <p>No contacts yet. Ask your agent to network for an application, or add someone you know with Add Contact.</p>
         </EmptyState>
       )
     }
@@ -202,9 +214,15 @@ export function NetworkView({ active, section }: NetworkViewProps) {
 
   return (
     <div className="flex flex-col gap-6 animate-in fade-in duration-500">
-      <p className="text-sm text-muted-foreground">
-        Recruiters, hiring managers and founders your agent found, with every message and reply, and how warm each one is.
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Recruiters, hiring managers and founders your agent found or you added, with every message and reply, and how warm each one is.
+        </p>
+        <Button type="button" onClick={() => setAdding(true)} disabled={!data}>
+          <PlusIcon data-icon="inline-start" aria-hidden />
+          Add Contact
+        </Button>
+      </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <FilterSelect label="Status" items={statusItems} value={status} onChange={filterBy(setStatus)} />
@@ -248,7 +266,22 @@ export function NetworkView({ active, section }: NetworkViewProps) {
 
       {content()}
 
-      <ContactSheet id={selected} statuses={statuses} onClose={close} onChanged={refresh} />
+      <ContactSheet
+        id={selected}
+        statuses={statuses}
+        roles={data?.roles ?? []}
+        channels={data?.channels ?? []}
+        onClose={close}
+        onChanged={refresh}
+      />
+      <AddContactDialog
+        open={adding}
+        roles={data?.roles ?? []}
+        channels={data?.channels ?? []}
+        onClose={() => setAdding(false)}
+        onAdded={added}
+        onOpenExisting={openExisting}
+      />
     </div>
   )
 }

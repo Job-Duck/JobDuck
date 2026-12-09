@@ -267,6 +267,7 @@ export interface ContactEvent {
   body: string | null
   from_status: string | null
   to_status: string | null
+  source: string
   occurred_at: string
   created_at: string
 }
@@ -283,6 +284,11 @@ export interface ContactsResponse {
   orders: string[]
   warmths: string[]
   tie_kinds: string[]
+}
+
+export interface CreatedContact {
+  id: number
+  contact: ContactDetail
 }
 
 export type ApplicationContact = Omit<ContactRow, 'last_event_at' | 'application_company' | 'application_title' | 'ties' | 'warmth'>

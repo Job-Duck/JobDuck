@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
-import { handleApi } from '../src/dashboard/api'
+import { DASHBOARD_CONTACT_EVENT_KINDS, handleApi } from '../src/dashboard/api'
 import { type Dashboard, DASHBOARD_VIEWS, startDashboard } from '../src/dashboard/server'
 import type { Db } from '../src/engine/db/client'
 import { createApplication, updateApplicationFields } from '../src/engine/db/applications'
 import { upsertPosting } from '../src/engine/db/postings'
 import {
-  CONTACT_CHANNELS, CONTACT_EVENT_KINDS, CONTACT_ORDERS, CONTACT_ROLES, CONTACT_STATUSES, TIE_KINDS, WARMTH_ORDER,
-  logContactEvent, recordContact,
+  CONTACT_CHANNELS, CONTACT_DEGREES, CONTACT_EVENT_KINDS, CONTACT_EVENT_SOURCES, CONTACT_ORDERS, CONTACT_ROLES, CONTACT_STATUSES,
+  LOGGABLE_EVENT_KINDS, TIE_KINDS, WARMTH_ORDER, logContactEvent, recordContact,
 } from '../src/engine/db/contacts'
 import {
   MAX_DAILY_SEND_CAP, MAX_NO_REPLY_DAYS, MIN_DAILY_SEND_CAP, MIN_NO_REPLY_DAYS, NETWORK_SEND_MODES, readStoredPermissions,
@@ -20,7 +20,9 @@ import {
   CONTACT_CHANNEL_LABELS, CONTACT_EVENT_LABELS, CONTACT_ORDER_LABELS, CONTACT_ROLE_LABELS, CONTACT_STATUS_LABELS,
   CONTACT_WARMTH_LABELS, CONTACTS_PATH, DAILY_SEND_CAP_BOUNDS, DEFAULT_CONTACT_ORDER, NO_REPLY_DAYS_BOUNDS, TIE_KIND_LABELS,
   WARMTH_ORDER as WEB_WARMTH_ORDER, contactDegreeLabel, contactIdFromSection, contactSection, contactStatusLabel,
-  contactsPathFor, filterContacts, statusCounts,
+  contactsPathFor, filterContacts, statusCounts, CONTACT_DEGREES as WEB_CONTACT_DEGREES, CONTACT_ENTRY_KINDS, CONTACT_SOURCE_LABELS,
+  contactDraftFrom, contactDraftProblem, contactEntryBody, contactEventsPath, contactPatchBody, contactSourceLabel, emptyContactDraft,
+  emptyEntryDraft, existingContactId, newContactBody,
 } from '../web/src/lib/network'
 import { readFileSync } from 'node:fs'
 import { VIEWS, hashFor, routeFromHash } from '../web/src/lib/routing'
@@ -155,12 +157,12 @@ describe('GET /api/contacts/:id', () => {
 })
 
 describe('PUT /api/contacts/:id/status', () => {
-  test('moves the status and records it as a status_change event, with the network module off', () => {
+  test('moves the status and records it as a status_change event from the dashboard, with the network module off', () => {
     const { status, body } = call('PUT', `/api/contacts/${ids.ben}/status`, { status: 'meeting', note: 'Call booked for Friday' })
     expect(status).toBe(200)
     expect(body.status).toBe('meeting')
     expect(body.events.at(-1)).toMatchObject({
-      kind: 'status_change', from_status: 'requested', to_status: 'meeting', body: 'Call booked for Friday',
+      kind: 'status_change', from_status: 'requested', to_status: 'meeting', body: 'Call booked for Friday', source: 'dashboard',
     })
     expect(call('GET', '/api/contacts', undefined, 'status=meeting').body.contacts.map((contact: Json) => contact.id)).toEqual([ids.ben])
   })
@@ -175,6 +177,131 @@ describe('PUT /api/contacts/:id/status', () => {
   test('works with the network module on', () => {
     setNetwork(true)
     expect(call('PUT', `/api/contacts/${ids.cai}/status`, { status: 'connected' }).body.status).toBe('connected')
+  })
+})
+
+const lastEvent = (id: number) => call('GET', `/api/contacts/${id}`).body.events.at(-1)
+
+describe('POST /api/contacts', () => {
+  test('creates a contact with source dashboard and logs its note, with the network module off', () => {
+    const { status, body } = call('POST', '/api/contacts', {
+      name: 'Fay Example', company: 'Gamma', role: 'referrer', channel: 'email', email: 'fay@example.com',
+      application_id: ids.app, note: 'Met at a meetup',
+    })
+    expect(status).toBe(200)
+    expect(body.contact).toMatchObject({
+      id: body.id, name: 'Fay Example', company: 'Gamma', role: 'referrer', channel: 'email', email: 'fay@example.com',
+      application_id: ids.app, application_company: 'Acme', status: 'found',
+    })
+    expect(body.contact.events.map((event: Json) => [event.kind, event.source, event.body])).toEqual([
+      ['found', 'dashboard', null], ['note', 'dashboard', 'Met at a meetup'],
+    ])
+  })
+
+  test('takes the minimum fields and defaults the role to other', () => {
+    const { status, body } = call('POST', '/api/contacts', { name: 'Gus Example', company: 'Delta' })
+    expect(status).toBe(200)
+    expect(body.contact).toMatchObject({ role: 'other', channel: null, profile_url: null, email: null, application_id: null })
+    expect(body.contact.events).toHaveLength(1)
+  })
+
+  test('refuses a duplicate profile_url or email with 409 and the existing id, and saves nothing', () => {
+    const before = call('GET', '/api/contacts').body.contacts.length
+    const dupe = call('POST', '/api/contacts', { name: 'Ana Again', company: 'Acme', profile_url: 'https://www.linkedin.com/in/ana-example' })
+    expect(dupe.status).toBe(409)
+    expect(dupe.body).toMatchObject({ existing_contact_id: ids.ana })
+    expect(dupe.body.error).toMatch(/already has that profile_url or email/)
+    expect(call('POST', '/api/contacts', { name: 'Ben Again', company: 'Acme', email: 'BEN@example.com', note: 'x' }).body)
+      .toMatchObject({ existing_contact_id: ids.ben })
+    expect(call('GET', '/api/contacts').body.contacts.length).toBe(before)
+  })
+
+  test('refuses a missing or blank field, a bad value, an unknown key and a missing application with a 4xx', () => {
+    const post = (body: unknown) => call('POST', '/api/contacts', body)
+    expect(post({ company: 'Acme' }).status).toBe(400)
+    const blank = post({ name: '  ', company: 'Acme' })
+    expect(blank.status).toBe(400)
+    expect(blank.body.error).toMatch(/name is required/)
+    expect(post({ name: 'X', company: 'Acme', role: 'ceo' }).status).toBe(400)
+    expect(post({ name: 'X', company: 'Acme', channel: 'fax' }).status).toBe(400)
+    const email = post({ name: 'X', company: 'Acme', email: 'not-an-email' })
+    expect(email.status).toBe(400)
+    expect(email.body.error).toMatch(/email is invalid/)
+    expect(post({ name: 'X', company: 'Acme', ties: [] }).status).toBe(400)
+    const missing = post({ name: 'X', company: 'Acme', application_id: 9999 })
+    expect(missing.status).toBe(400)
+    expect(missing.body.error).toMatch(/application 9999 not found/)
+  })
+})
+
+describe('PATCH /api/contacts/:id', () => {
+  test('edits the descriptive fields, clears one with null and keeps the ties and status', () => {
+    const { status, body } = call('PATCH', `/api/contacts/${ids.dee}`, {
+      name: 'Dee Sample', role: 'hiring_manager', title: 'Engineering Manager', company: 'Beta Labs Inc', application_id: ids.app,
+      profile_url: 'https://www.linkedin.com/in/dee-sample', email: 'dee@example.com', channel: 'email', degree: 1,
+      department: null, team: 'Infra',
+    })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({
+      name: 'Dee Sample', role: 'hiring_manager', title: 'Engineering Manager', company: 'Beta Labs Inc', application_id: ids.app,
+      application_company: 'Acme', profile_url: 'https://www.linkedin.com/in/dee-sample', email: 'dee@example.com', channel: 'email',
+      degree: 1, department: null, team: 'Infra', status: 'found', warmth: 'mutual',
+    })
+    expect(body.ties).toHaveLength(2)
+    expect(call('PATCH', `/api/contacts/${ids.dee}`, { application_id: null }).body.application_id).toBeNull()
+  })
+
+  test('refuses another contact\'s profile_url or email, ties, relevance, a bad value and a missing contact', () => {
+    const dupe = call('PATCH', `/api/contacts/${ids.cai}`, { email: 'ben@example.com' })
+    expect(dupe.status).toBe(400)
+    expect(dupe.body.error).toMatch(new RegExp(`contact ${ids.ben} already has that profile_url or email`))
+    expect(call('PATCH', `/api/contacts/${ids.cai}`, { ties: [] }).status).toBe(400)
+    expect(call('PATCH', `/api/contacts/${ids.cai}`, { relevance: 'x' }).status).toBe(400)
+    expect(call('PATCH', `/api/contacts/${ids.cai}`, { status: 'meeting' }).status).toBe(400)
+    expect(call('PATCH', `/api/contacts/${ids.cai}`, { degree: 4 }).body.error).toMatch(/degree must be one of/)
+    expect(call('PATCH', `/api/contacts/${ids.cai}`, { name: '' }).status).toBe(400)
+    expect(call('PATCH', '/api/contacts/9999', { name: 'X' }).status).toBe(404)
+    expect(call('GET', `/api/contacts/${ids.cai}`).body).toMatchObject({ name: 'Cai Example', email: null, degree: null })
+  })
+})
+
+describe('POST /api/contacts/:id/events', () => {
+  test('logs sent, reply, connected and note with source dashboard, moving the status as the agent\'s would', () => {
+    const post = (body: unknown) => call('POST', `/api/contacts/${ids.cai}/events`, body)
+    const sent = post({ kind: 'sent', body: 'Hi Cai' })
+    expect(sent.status).toBe(200)
+    expect(sent.body.status).toBe('requested')
+    expect(sent.body.events.at(-1)).toMatchObject({ kind: 'sent', source: 'dashboard', channel: 'x', body: 'Hi Cai', to_status: 'requested' })
+    expect(post({ kind: 'connected' }).body.status).toBe('connected')
+    const reply = post({ kind: 'reply', body: 'Sure, let us talk', channel: 'email', occurred_at: '2026-12-01T10:00:00Z' })
+    expect(reply.body.status).toBe('replied')
+    expect(reply.body.events.find((event: Json) => event.kind === 'reply'))
+      .toMatchObject({ source: 'dashboard', channel: 'email', occurred_at: '2026-12-01T10:00:00.000Z' })
+    expect(post({ kind: 'note', body: 'Prefers mornings' }).body.events.at(-1)).toMatchObject({ kind: 'note', source: 'dashboard', channel: null })
+    expect(call('GET', `/api/contacts/${ids.cai}`).body.events.filter((event: Json) => event.kind !== 'found')
+      .every((event: Json) => event.source === 'dashboard')).toBe(true)
+  })
+
+  test('a dashboard sent is logged past the agent\'s daily cap and on a contact that already has a sent', () => {
+    setNetwork(true, { daily_send_cap: 1 })
+    expect(() => logContactEvent(db, ids.cai, { kind: 'sent', dailySendCap: 1 })).toThrow(/daily send cap reached/)
+    const first = call('POST', `/api/contacts/${ids.cai}/events`, { kind: 'sent', body: 'Hi Cai' })
+    expect(first.status).toBe(200)
+    expect(first.body.events.at(-1)).toMatchObject({ kind: 'sent', source: 'dashboard' })
+    const again = call('POST', `/api/contacts/${ids.ana}/events`, { kind: 'sent', body: 'Following up' })
+    expect(again.status).toBe(200)
+    expect(lastEvent(ids.ana)).toMatchObject({ kind: 'sent', source: 'dashboard', body: 'Following up' })
+  })
+
+  test('refuses a kind the dashboard does not log, a bad date or channel, an unknown key and a missing contact', () => {
+    const post = (body: unknown, id = ids.cai) => call('POST', `/api/contacts/${id}/events`, body)
+    expect(post({ kind: 'drafted', body: 'x' }).status).toBe(400)
+    expect(post({ kind: 'status_change' }).status).toBe(400)
+    expect(post({ kind: 'note', body: 'x', occurred_at: 'yesterday' }).body.error).toMatch(/occurred_at must be an ISO date/)
+    expect(post({ kind: 'sent', channel: 'fax' }).status).toBe(400)
+    expect(post({ kind: 'note', body: 'x', source: 'agent' }).status).toBe(400)
+    expect(post({ kind: 'note', body: 'x' }, 9999).status).toBe(404)
+    expect(call('GET', `/api/contacts/${ids.cai}`).body.events).toHaveLength(1)
   })
 })
 
@@ -199,6 +326,27 @@ describe('the HTTP server', () => {
     expect(((await (await fetch(`${dash.url}/api/contacts`)).json()) as Json).contacts.length).toBe(4)
     expect((await fetch(`${dash.url}/api/contacts?order=warmth`, { headers: { Host: 'evil.example.com' } })).status).toBe(403)
   })
+
+  const send = (method: string, path: string, body: unknown, headers: Record<string, string>) => fetch(`${dash.url}${path}`, {
+    method, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+  })
+  const guarded: [string, string, () => unknown][] = [
+    ['POST', '/api/contacts', () => ({ name: 'Hal Example', company: 'Epsilon' })],
+    ['PATCH', '/api/contacts/:cai', () => ({ title: 'Founder' })],
+    ['POST', '/api/contacts/:cai/events', () => ({ kind: 'note', body: 'Met at a meetup' })],
+  ]
+  for (const [method, template, body] of guarded) {
+    test(`${method} ${template} needs the dashboard header and a same-origin Origin`, async () => {
+      const path = template.replace(':cai', String(ids.cai))
+      const contactsBefore = call('GET', '/api/contacts').body.contacts.length
+      const eventsBefore = call('GET', `/api/contacts/${ids.cai}`).body
+      expect((await send(method, path, body(), {})).status).toBe(403)
+      expect((await send(method, path, body(), { 'X-JobDuck-Dashboard': '1', Origin: 'http://evil.example.com' })).status).toBe(403)
+      expect(call('GET', '/api/contacts').body.contacts.length).toBe(contactsBefore)
+      expect(call('GET', `/api/contacts/${ids.cai}`).body).toEqual(eventsBefore)
+      expect((await send(method, path, body(), { 'X-JobDuck-Dashboard': '1', Origin: dash.url })).status).toBe(200)
+    })
+  }
 })
 
 test("an application's detail carries its contacts", () => {
@@ -250,6 +398,46 @@ describe('Network page helpers', () => {
     expect(contactsPathFor('warmth')).toBe(`${CONTACTS_PATH}?order=warmth`)
     expect([1, 2, 3].map(contactDegreeLabel)).toEqual(['1st', '2nd', '3rd'])
     expect(contactDegreeLabel(null)).toBe('')
+  })
+
+  test('every event source has a label: Agent for the agent, You for the user and the dashboard', () => {
+    expect(Object.keys(CONTACT_SOURCE_LABELS).sort()).toEqual([...CONTACT_EVENT_SOURCES].sort())
+    expect(CONTACT_EVENT_SOURCES.map(contactSourceLabel)).toEqual(CONTACT_EVENT_SOURCES.map((source) => (source === 'agent' ? 'Agent' : 'You')))
+  })
+
+  test('the entry kinds and degrees follow the engine and the API', () => {
+    expect([...CONTACT_ENTRY_KINDS]).toEqual([...DASHBOARD_CONTACT_EVENT_KINDS])
+    for (const kind of CONTACT_ENTRY_KINDS) expect(LOGGABLE_EVENT_KINDS).toContain(kind)
+    expect([...WEB_CONTACT_DEGREES]).toEqual([...CONTACT_DEGREES])
+  })
+
+  test('the contact form builds the create and edit bodies the API takes, blanks as null', () => {
+    const draft = { ...emptyContactDraft(), name: ' Ivy Example ', company: 'Zeta ', email: ' ivy@example.com ', note: ' ' }
+    expect(contactDraftProblem(emptyContactDraft())).toBe('Add the name.')
+    expect(contactDraftProblem({ ...emptyContactDraft(), name: 'Ivy' })).toBe('Add the company.')
+    expect(contactDraftProblem(draft)).toBeNull()
+    const created = call('POST', '/api/contacts', newContactBody(draft))
+    expect(created.status).toBe(200)
+    expect(created.body.contact).toMatchObject({ name: 'Ivy Example', company: 'Zeta', role: 'other', email: 'ivy@example.com', channel: null })
+    expect(created.body.contact.events).toHaveLength(1)
+
+    const detail = call('GET', `/api/contacts/${ids.dee}`).body
+    const edit = contactDraftFrom(detail)
+    expect(edit).toMatchObject({ degree: '2', department: 'Engineering', application_id: '', channel: 'linkedin' })
+    const patched = call('PATCH', `/api/contacts/${ids.dee}`, contactPatchBody({ ...edit, team: '', application_id: String(ids.app) }))
+    expect(patched.status).toBe(200)
+    expect(patched.body).toMatchObject({ team: null, degree: 2, application_id: ids.app, department: 'Engineering' })
+    expect(existingContactId({ existing_contact_id: 4 })).toBe(4)
+    expect(existingContactId({ error: 'x' })).toBeNull()
+  })
+
+  test('an entry body sends a blank time as now, a local time as its instant, and no channel on a note', () => {
+    expect(emptyEntryDraft('email')).toEqual({ kind: 'sent', channel: 'email', body: '', occurredAt: '' })
+    expect(contactEntryBody({ kind: 'sent', channel: 'email', body: ' Hi ', occurredAt: '' })).toEqual({ kind: 'sent', channel: 'email', body: 'Hi' })
+    expect(contactEntryBody({ kind: 'note', channel: 'email', body: 'x', occurredAt: '2026-12-01T09:30' }))
+      .toEqual({ kind: 'note', channel: null, body: 'x', occurred_at: new Date(2026, 11, 1, 9, 30).toISOString() })
+    expect(call('POST', contactEventsPath(ids.cai), contactEntryBody(emptyEntryDraft(null))).body.events.at(-1))
+      .toMatchObject({ kind: 'sent', source: 'dashboard', body: null })
   })
 
   test('#network/<id> deep-links to a contact', () => {
@@ -308,6 +496,21 @@ describe('Networking settings', () => {
     expect(save('full_auto')).toMatch(/^send_mode = "full_auto"(\s|$)/m)
     expect(readStoredPermissions(permissionsPath(box.home)).permissions.network.send_mode).toBe('full_auto')
     expect(save('approve_each')).not.toMatch(/send_mode/)
+    expect(readStoredPermissions(permissionsPath(box.home)).permissions.network.send_mode).toBe('approve_each')
+  })
+
+  test('a settings save with send_mode "auto" is refused with a 4xx and leaves permissions.toml unchanged', () => {
+    setNetwork(true)
+    const before = readFileSync(permissionsPath(box.home), 'utf8')
+    const view = call('GET', '/api/permissions').body as PermissionsView
+    const permissions = view.permissions as Record<string, Record<string, unknown>>
+    const saved = call('PUT', '/api/permissions', {
+      permissions: { ...permissions, network: { ...permissions.network, send_mode: 'auto' } }, revision: view.revision,
+    })
+    expect(saved.status).toBeGreaterThanOrEqual(400)
+    expect(saved.status).toBeLessThan(500)
+    expect(saved.body.error).toMatch(/send_mode/)
+    expect(readFileSync(permissionsPath(box.home), 'utf8')).toBe(before)
     expect(readStoredPermissions(permissionsPath(box.home)).permissions.network.send_mode).toBe('approve_each')
   })
 

@@ -1,7 +1,8 @@
 import { ArrowRightIcon } from 'lucide-react'
 import { ContactStatusBadge } from '@/components/status-badge'
+import { Badge } from '@/components/ui/badge'
 import { stamp } from '@/lib/format'
-import { contactChannelLabel, contactEventLabel } from '@/lib/network'
+import { contactChannelLabel, contactEventLabel, contactSourceLabel } from '@/lib/network'
 import type { ContactEvent } from '@/lib/types'
 
 function StatusMove({ event }: { event: ContactEvent }) {
@@ -27,6 +28,7 @@ export function ContactTimeline({ events }: { events: ContactEvent[] }) {
         <li key={event.id} className="space-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-sm font-medium">{contactEventLabel(event.kind)}</span>
+            <Badge variant="outline" className="h-4 px-1.5 text-[10px]">{contactSourceLabel(event.source)}</Badge>
             {event.channel && <span className="text-xs text-muted-foreground">via {contactChannelLabel(event.channel)}</span>}
             <StatusMove event={event} />
           </div>
