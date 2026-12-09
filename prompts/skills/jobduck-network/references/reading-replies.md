@@ -7,7 +7,7 @@ Read this for steps 6 and 7 of the network skill: when the user asks whether any
 - **LinkedIn and X**: the messaging inbox and the invitations accepted, with the host's browser tool in the user's signed-in session.
 - **Mail**: the host's mail tool, searching for the contacts' addresses. Without a mail tool, say so once and skip mail.
 
-Look only at conversations with recorded contacts (`list_contacts`, statuses `requested`, `connected` or `replied`). Read nothing else and change nothing: no read marks, archiving or labels.
+Look only at conversations with recorded contacts (`list_contacts`, statuses `requested`, `connected`, `replied` or `no_reply`). Read nothing else and change nothing: no read marks, archiving or labels.
 
 ## Matching
 
