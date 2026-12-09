@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { mkdirSync } from 'node:fs'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import type { Db } from '../src/engine/db/client'
+import { type Db, openDb } from '../src/engine/db/client'
 import { createApplication } from '../src/engine/db/applications'
 import { upsertPosting } from '../src/engine/db/postings'
+import { currentVersion, loadMigrations, migrate } from '../src/engine/db/migrate'
+import { dbPath } from '../src/engine/common/paths'
 import {
   CONTACT_CHANNELS, CONTACT_EVENT_KINDS, CONTACT_ROLES, CONTACT_STATUSES, contactsForApplication, getContact,
-  listContacts, logContactEvent, markNetworkNoticeShown, networkNoticeShownAt, noReplyDue, recordContact, sentToday, setContactStatus, updateContact,
+  listContacts, logContactEvent, markNetworkNoticeShown, networkNoticeShownAt, noReplyDue, recordContact, sentToday, setContactStatus,
+  TIE_KINDS, updateContact, WARMTH_ORDER,
 } from '../src/engine/db/contacts'
 
 let box: Sandbox
@@ -43,7 +47,7 @@ const localNoon = (dayOffset = 0) => {
 
 test('the enum constants match the schema', () => {
   expect(CONTACT_STATUSES).toEqual(['found', 'drafted', 'requested', 'connected', 'replied', 'referred', 'meeting', 'no_reply', 'declined'])
-  expect(CONTACT_ROLES).toEqual(['recruiter', 'hiring_manager', 'founder', 'employee', 'other'])
+  expect(CONTACT_ROLES).toEqual(['recruiter', 'hiring_manager', 'founder', 'employee', 'referrer', 'other'])
   expect(CONTACT_CHANNELS).toEqual(['linkedin', 'x', 'email'])
   expect(CONTACT_EVENT_KINDS).toEqual(['found', 'drafted', 'sent', 'connected', 'reply', 'status_change', 'note'])
   const now = new Date().toISOString()
@@ -251,4 +255,126 @@ test('the network terms notice is unshown until marked, and marking again keeps 
   const first = markNetworkNoticeShown(db)
   expect(networkNoticeShownAt(db)).toBe(first)
   expect(markNetworkNoticeShown(db)).toBe(first)
+})
+
+test('a store at 019 with contacts and events migrates to 020 keeping every row and id', () => {
+  db.close()
+  box.cleanup()
+  box = sandbox()
+  mkdirSync(box.home, { recursive: true })
+  db = openDb(dbPath(box.home))
+  migrate(db, loadMigrations().filter((m) => m.version <= 19))
+  const now = '2026-01-02T03:04:05.000Z'
+  db.prepare(`INSERT INTO postings (id, source, url, url_key, title, company, created_at, updated_at)
+    VALUES (1, 'manual', 'https://jobs.example.com/1', 'jobs.example.com/1', 'Engineer', 'Acme', ?, ?)`).run(now, now)
+  db.prepare(`INSERT INTO applications (id, posting_id, status, created_at, updated_at) VALUES (1, 1, 'applied', ?, ?)`).run(now, now)
+  db.prepare(`INSERT INTO contacts (id, name, role, company, application_id, profile_url, email, channel, status, relevance,
+      created_at, updated_at)
+    VALUES (7, 'Alex Example', 'recruiter', 'Acme', 1, 'https://www.linkedin.com/in/alex', 'alex@example.com', 'linkedin',
+      'requested', 'Hires engineers', ?, ?)`).run(now, now)
+  db.prepare(`INSERT INTO contacts (id, name, company, email, created_at, updated_at)
+    VALUES (9, 'Sam Example', 'Globex', 'sam@example.com', ?, ?)`).run(now, now)
+  db.prepare(`INSERT INTO contact_events (id, contact_id, kind, channel, body, to_status, occurred_at, created_at)
+    VALUES (3, 7, 'sent', 'linkedin', 'Hi Alex', 'requested', ?, ?)`).run(now, now)
+  const before = db.prepare('SELECT * FROM contacts ORDER BY id').all() as Record<string, unknown>[]
+  const events = db.prepare('SELECT * FROM contact_events ORDER BY id').all()
+
+  expect(migrate(db)).toEqual([20])
+  expect(currentVersion(db)).toBe(20)
+  expect(db.prepare('SELECT * FROM contacts ORDER BY id').all())
+    .toEqual(before.map((row) => ({ ...row, degree: null, department: null, team: null })))
+  expect(db.prepare('SELECT * FROM contact_events ORDER BY id').all()).toEqual(events)
+  expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+  expect(getContact(db, 7)).toMatchObject({ ties: [], warmth: 'cold', events: [{ id: 3 }] })
+  expect(recordContact(db, { name: 'Sam E.', company: 'Globex', email: 'SAM@example.com' })).toMatchObject({ created: false, contact: { id: 9 } })
+  expect(recordContact(db, { name: 'Pat', company: 'Acme', role: 'referrer' }).contact.role).toBe('referrer')
+  db.prepare('DELETE FROM contacts WHERE id = 7').run()
+  expect(db.prepare('SELECT COUNT(*) AS n FROM contact_events WHERE contact_id = 7').get()).toEqual({ n: 0 })
+})
+
+test('contacts accept the referrer role, a degree, a department and a team, and refuse a bad degree', () => {
+  const contact = person({ role: 'referrer', degree: 2, department: 'Engineering', team: 'Payments Platform' })
+  expect(contact).toMatchObject({ role: 'referrer', degree: 2, department: 'Engineering', team: 'Payments Platform' })
+  expect(updateContact(db, contact.id, { degree: null, team: 'Billing' }))
+    .toMatchObject({ degree: null, team: 'Billing', department: 'Engineering' })
+  expect(() => person({ degree: 4 })).toThrow('degree must be one of 1, 2, 3')
+  const now = new Date().toISOString()
+  expect(() => db.prepare(`INSERT INTO contacts (name, company, degree, created_at, updated_at)
+    VALUES ('A', 'Acme', 0, ?, ?)`).run(now, now)).toThrow()
+})
+
+test('a tie with empty evidence, an unknown kind or listed twice is refused', () => {
+  expect(TIE_KINDS).toEqual(['known', 'mutual', 'alumni_school', 'alumni_employer', 'recent_post'])
+  expect(() => person({ ties: [{ kind: 'mutual', evidence: '  ' }] })).toThrow('a tie needs its evidence')
+  expect(() => person({ ties: [{ kind: 'cousin', evidence: 'Shares a surname' }] })).toThrow()
+  expect(() => person({ ties: [{ kind: 'mutual', evidence: 'x', via: 'Sam' }, { kind: 'mutual', evidence: 'y', via: 'Sam' }] }))
+    .toThrow('ties lists mutual via Sam twice')
+  expect(() => person({ ties: [{ kind: 'known', evidence: 'x'.repeat(501) }] })).toThrow()
+  expect(listContacts(db)).toEqual([])
+  const contact = person()
+  const now = new Date().toISOString()
+  expect(() => db.prepare(`INSERT INTO contact_ties (contact_id, kind, evidence, created_at) VALUES (?, 'known', ' ', ?)`)
+    .run(contact.id, now)).toThrow()
+  expect(() => db.prepare(`INSERT INTO contact_ties (contact_id, kind, evidence, created_at) VALUES (?, 'friend', 'x', ?)`)
+    .run(contact.id, now)).toThrow()
+})
+
+test('recordContact stores ties, updateContact replaces them, and reads carry ties and warmth', () => {
+  const cold = person()
+  expect(cold).toMatchObject({ ties: [], warmth: 'cold' })
+  const contact = person({
+    ties: [
+      { kind: 'recent_post', evidence: 'Posted about hiring for payments last week' },
+      { kind: 'alumni_school', evidence: 'Example University, 2015', via: 'Example University' },
+    ],
+  })
+  expect(contact.warmth).toBe('alumni')
+  expect(contact.ties.map((tie) => [tie.kind, tie.via])).toEqual([['recent_post', null], ['alumni_school', 'Example University']])
+  expect(getContact(db, contact.id)).toMatchObject({ warmth: 'alumni', ties: [{ kind: 'recent_post' }, { kind: 'alumni_school' }] })
+
+  expect(updateContact(db, contact.id, { title: 'Engineer' }).ties).toHaveLength(2)
+  const replaced = updateContact(db, contact.id, {
+    ties: [{ kind: 'mutual', evidence: '3 mutual connections including Sam', via: 'Sam Example' }],
+  })
+  expect(replaced).toMatchObject({ warmth: 'mutual', ties: [{ kind: 'mutual', via: 'Sam Example' }] })
+  expect(listContacts(db).find((row) => row.id === contact.id)).toMatchObject({ warmth: 'mutual', ties: [{ kind: 'mutual' }] })
+  expect(listContacts(db).find((row) => row.id === cold.id)).toMatchObject({ warmth: 'cold', ties: [] })
+  expect(updateContact(db, contact.id, { ties: [] })).toMatchObject({ warmth: 'cold', ties: [] })
+  expect(() => updateContact(db, contact.id, { ties: [{ kind: 'known', evidence: '' }] })).toThrow('a tie needs its evidence')
+})
+
+test('listContacts order warmth ranks known, mutual, alumni, recent_post, cold, then by role decision power', () => {
+  expect(WARMTH_ORDER).toEqual(['known', 'mutual', 'alumni', 'recent_post', 'cold'])
+  const tie = (kind: string) => [{ kind, evidence: `The page shows ${kind}` }]
+  const coldManager = person({ role: 'hiring_manager' })
+  const postEmployee = person({ role: 'employee', ties: tie('recent_post') })
+  const alumniEmployer = person({ role: 'other', ties: tie('alumni_employer') })
+  const alumniSchool = person({ role: 'founder', ties: tie('alumni_school') })
+  const mutualRecruiter = person({ role: 'recruiter', ties: [...tie('mutual'), ...tie('recent_post')] })
+  const mutualManager = person({ role: 'hiring_manager', ties: tie('mutual') })
+  const mutualReferrer = person({ role: 'referrer', ties: tie('mutual') })
+  const known = person({ role: 'other', ties: tie('known') })
+  expect(listContacts(db, { order: 'warmth' }).map((row) => row.id)).toEqual([
+    known.id, mutualManager.id, mutualRecruiter.id, mutualReferrer.id, alumniSchool.id, alumniEmployer.id,
+    postEmployee.id, coldManager.id,
+  ])
+  expect(listContacts(db, { order: 'warmth' }).map((row) => row.warmth))
+    .toEqual(['known', 'mutual', 'mutual', 'mutual', 'alumni', 'alumni', 'recent_post', 'cold'])
+  expect(listContacts(db, { order: 'warmth', limit: 2, offset: 1 }).map((row) => row.id)).toEqual([mutualManager.id, mutualRecruiter.id])
+  expect(() => listContacts(db, { order: 'oldest' as never })).toThrow('order must be one of recent, warmth')
+})
+
+test('within one warmth and role, order warmth puts the most recent activity first', () => {
+  const tie = [{ kind: 'mutual' as const, evidence: '1 mutual connection' }]
+  const older = person({ ties: tie })
+  const newer = person({ ties: tie })
+  expect(listContacts(db, { order: 'warmth' }).map((row) => row.id)).toEqual([newer.id, older.id])
+  logContactEvent(db, older.id, { kind: 'note', occurredAt: '2030-01-01T09:00:00.000Z' })
+  expect(listContacts(db, { order: 'warmth' }).map((row) => row.id)).toEqual([older.id, newer.id])
+})
+
+test('deleting a contact deletes its ties', () => {
+  const contact = person({ ties: [{ kind: 'known', evidence: '1st-degree connection' }] })
+  db.prepare('DELETE FROM contacts WHERE id = ?').run(contact.id)
+  expect(db.prepare('SELECT COUNT(*) AS n FROM contact_ties').get()).toEqual({ n: 0 })
 })

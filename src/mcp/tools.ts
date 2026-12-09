@@ -20,9 +20,9 @@ import {
   setFollowUpWait,
 } from '../engine/db/follow-ups'
 import {
-  CONTACT_CHANNELS, CONTACT_ROLES, CONTACT_STATUSES, getContact, LOGGABLE_EVENT_KINDS, listContacts, logContactEvent,
-  markNetworkNoticeShown, MAX_CONTACT_LIST_LIMIT, networkNoticeShownAt, noReplyDue, recordContact, sentToday,
-  setContactStatus, updateContact,
+  CONTACT_CHANNELS, CONTACT_DEGREES, CONTACT_ORDERS, CONTACT_ROLES, CONTACT_STATUSES, getContact, LOGGABLE_EVENT_KINDS,
+  listContacts, logContactEvent, markNetworkNoticeShown, MAX_CONTACT_LIST_LIMIT, MAX_TIE_EVIDENCE, MAX_TIE_VIA, MAX_TIES,
+  networkNoticeShownAt, noReplyDue, recordContact, sentToday, setContactStatus, TIE_KINDS, updateContact,
 } from '../engine/db/contacts'
 import { takeProfileMigrationReport } from '../engine/db/profile-migration'
 import { changedFieldKeys, readProfile, writeProfileFields } from '../engine/db/profile-store'
@@ -214,7 +214,18 @@ const applicationPatch = {
 }
 
 const ContactRole = z.enum(CONTACT_ROLES)
-  .describe('recruiter, hiring_manager, founder, employee or other')
+  .describe('recruiter, hiring_manager, founder, employee, referrer (a peer or alum who can refer the user) or other')
+const TIES_RULE = 'Record only a tie the page shows in the user\'s own signed-in session, with its evidence; never '
+  + 'claim a tie the page does not show.'
+const ContactTies = z.array(z.object({
+  kind: z.enum(TIE_KINDS).describe('known: the user already knows them (1st-degree connection or past conversation); '
+    + 'mutual: a mutual connection; alumni_school: same school; alumni_employer: same past employer; '
+    + 'recent_post: they posted recently about something the user can reference'),
+  evidence: z.string().min(1).max(MAX_TIE_EVIDENCE)
+    .describe('what the page shows, quoted or summarised, e.g. "3 mutual connections including <name>"'),
+  via: z.string().max(MAX_TIE_VIA).nullable().optional()
+    .describe('the mutual\'s name, the school or the employer; omit for known and recent_post'),
+})).max(MAX_TIES).describe(`how close this person is to the user. ${TIES_RULE}`)
 const ContactChannel = z.enum(CONTACT_CHANNELS).describe('linkedin, x or email')
 const ContactStatus = z.enum(CONTACT_STATUSES)
 const contactFields = {
@@ -227,6 +238,11 @@ const contactFields = {
   email: OptionalText,
   channel: ContactChannel.nullable().optional().describe('where you will reach them: linkedin, x or email'),
   relevance: OptionalText.describe('one sentence: why this person is relevant to the user\'s search'),
+  degree: z.literal(CONTACT_DEGREES)
+    .nullable().optional().describe('the connection degree the site shows: 1, 2 or 3'),
+  department: OptionalText.describe('their department, e.g. Engineering'),
+  team: OptionalText.describe('their team, e.g. Payments Platform'),
+  ties: ContactTies.optional(),
 }
 const contactPatch = Object.fromEntries(Object.entries(contactFields).map(([key, schema]) => [key, schema.optional()])) as
   { [K in keyof typeof contactFields]: z.ZodOptional<(typeof contactFields)[K]> }
@@ -690,8 +706,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }))
 
   server.registerTool('record_contact', {
-    description: 'Record a person found for the user\'s search (recruiter, hiring manager, founder) with why they are '
-      + 'relevant (requires the network module). The contact starts as found. Calling it again for the same '
+    description: 'Record a person found for the user\'s search (recruiter, hiring manager, founder, referrer) with why '
+      + 'they are relevant (requires the network module), with their ties to the user. The contact starts as found. '
+      + `${TIES_RULE} Calling it again for the same `
       + 'profile_url or email returns the existing contact with created false and changes nothing.',
     inputSchema: contactFields,
   }, (args) => run(() => {
@@ -701,7 +718,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   server.registerTool('update_contact', {
     description: 'Edit a contact\'s descriptive fields by id (requires the network module). Only the fields given '
-      + 'change; null clears an optional one. The status does not change: use set_contact_status.',
+      + 'change; null clears an optional one. ties, when given, replaces all of the contact\'s ties ([] clears them); '
+      + `omitted, it keeps them. ${TIES_RULE} The status does not change: use set_contact_status.`,
     inputSchema: { id: Id, ...contactPatch },
   }, ({ id, ...fields }) => run(() => {
     requireNetwork()
@@ -743,9 +761,13 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }))
 
   server.registerTool('list_contacts', {
-    description: 'List contacts, most recent activity first, each with last_event_at. '
-      + 'Filters: status, company (exact, case-insensitive), application_id, channel.',
+    description: 'List contacts, each with last_event_at, its ties and its warmth (the warmest tie it holds: '
+      + 'known, mutual, alumni, recent_post, or cold with none). order recent (default): most recent activity first. '
+      + 'order warmth: warmest first, then by role decision power (hiring_manager, founder, recruiter, referrer, '
+      + 'employee, other), then most recent activity. Filters: status, company (exact, case-insensitive), '
+      + 'application_id, channel.',
     inputSchema: {
+      order: z.enum(CONTACT_ORDERS).optional(),
       status: ContactStatus.optional(),
       company: z.string().optional(),
       application_id: Id.optional(),
@@ -759,7 +781,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }))
 
   server.registerTool('get_contact', {
-    description: 'Read one contact by id with its whole timeline in order: found, '
+    description: 'Read one contact by id with its ties, its warmth and its whole timeline in order: found, '
       + 'drafted, sent, connected, reply, note and status_change events, each with its channel and body.',
     inputSchema: { id: Id },
     annotations: { readOnlyHint: true },

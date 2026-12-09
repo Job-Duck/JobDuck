@@ -175,6 +175,55 @@ test('an agent records a contact for an application, logs an intro and a reply, 
   expect((await data('list_contacts', { status: 'found' })).contacts).toEqual([])
 })
 
+test('record_contact and update_contact store ties, and get_contact and list_contacts return ties and warmth', async () => {
+  enableNetwork()
+  const cold = await person({ role: 'hiring_manager' })
+  const recorded = await data('record_contact', {
+    name: 'Pat Example', company: 'Acme', role: 'referrer', degree: 2, department: 'Engineering', team: 'Payments',
+    profile_url: 'https://www.linkedin.com/in/pat-example',
+    ties: [{ kind: 'alumni_school', evidence: 'Example University, Class of 2015', via: 'Example University' }],
+  })
+  expect(recorded.contact).toMatchObject({
+    role: 'referrer', degree: 2, department: 'Engineering', team: 'Payments', warmth: 'alumni',
+    ties: [{ kind: 'alumni_school', via: 'Example University', evidence: 'Example University, Class of 2015' }],
+  })
+  const id = recorded.contact.id
+
+  const kept = await data('update_contact', { id, title: 'Engineer' })
+  expect(kept.contact.ties).toHaveLength(1)
+  const replaced = await data('update_contact', { id, ties: [{ kind: 'known', evidence: '1st-degree connection' }] })
+  expect(replaced.contact).toMatchObject({ warmth: 'known', ties: [{ kind: 'known', via: null }] })
+
+  expect((await data('get_contact', { id })).contact).toMatchObject({ warmth: 'known', ties: [{ kind: 'known' }] })
+  expect((await data('get_contact', { id: cold.id })).contact).toMatchObject({ warmth: 'cold', ties: [] })
+  const warmest = await data<{ contacts: { id: number; warmth: string }[] }>('list_contacts', { order: 'warmth' })
+  expect(warmest.contacts.map((row) => [row.id, row.warmth])).toEqual([[id, 'known'], [cold.id, 'cold']])
+
+  expect(await refusal('record_contact', { name: 'A', company: 'Acme', ties: [{ kind: 'mutual', evidence: '' }] })).toBeTruthy()
+  expect(await refusal('update_contact', { id, ties: [{ kind: 'neighbour', evidence: 'Lives nearby' }] })).toBeTruthy()
+  expect(await refusal('update_contact', { id, ties: [{ kind: 'mutual', evidence: ' ' }] })).toContain('a tie needs its evidence')
+  expect(await refusal('list_contacts', { order: 'oldest' })).toBeTruthy()
+  expect((await data('get_contact', { id })).contact.ties).toHaveLength(1)
+})
+
+test('the contact tools tell the agent to record only ties the page shows, with their evidence', async () => {
+  const { tools } = await client.listTools()
+  const byName = new Map(tools.map((tool) => [tool.name, tool]))
+  for (const name of ['record_contact', 'update_contact']) {
+    const tool = byName.get(name)!
+    expect(tool.description).toContain('Record only a tie the page shows')
+    expect(tool.description).toContain('with its evidence')
+    const properties = tool.inputSchema.properties as Record<string, { description?: string }>
+    expect(Object.keys(properties)).toEqual(expect.arrayContaining(['degree', 'department', 'team', 'ties']))
+    expect(properties.ties!.description).toContain('never claim a tie the page does not show')
+    expect(JSON.stringify(properties.role)).toContain('referrer')
+  }
+  expect(byName.get('update_contact')!.description).toContain('replaces all of the contact\'s ties')
+  expect(Object.keys(byName.get('list_contacts')!.inputSchema.properties!)).toContain('order')
+  expect(byName.get('list_contacts')!.description).toContain('warmth')
+  expect(byName.get('get_contact')!.description).toContain('ties')
+})
+
 test('set_contact_status sets meeting, declined and no_reply', async () => {
   enableNetwork()
   for (const status of ['meeting', 'declined', 'no_reply']) {

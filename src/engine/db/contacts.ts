@@ -7,7 +7,15 @@ import { checkEventDate } from './dates'
 export const CONTACT_STATUSES = [
   'found', 'drafted', 'requested', 'connected', 'replied', 'referred', 'meeting', 'no_reply', 'declined',
 ] as const
-export const CONTACT_ROLES = ['recruiter', 'hiring_manager', 'founder', 'employee', 'other'] as const
+export const CONTACT_ROLES = ['recruiter', 'hiring_manager', 'founder', 'employee', 'referrer', 'other'] as const
+export const ROLE_DECISION_POWER = [
+  'hiring_manager', 'founder', 'recruiter', 'referrer', 'employee', 'other',
+] as const satisfies readonly (typeof CONTACT_ROLES)[number][]
+export const MAX_CONTACT_DEGREE = 3
+export const CONTACT_DEGREES = [1, 2, MAX_CONTACT_DEGREE] as const
+export const TIE_KINDS = ['known', 'mutual', 'alumni_school', 'alumni_employer', 'recent_post'] as const
+export const WARMTH_ORDER = ['known', 'mutual', 'alumni', 'recent_post', 'cold'] as const
+export const CONTACT_ORDERS = ['recent', 'warmth'] as const
 export const CONTACT_CHANNELS = ['linkedin', 'x', 'email'] as const
 export const CONTACT_EVENT_KINDS = ['found', 'drafted', 'sent', 'connected', 'reply', 'status_change', 'note'] as const
 
@@ -15,6 +23,14 @@ export type ContactStatus = (typeof CONTACT_STATUSES)[number]
 export type ContactRole = (typeof CONTACT_ROLES)[number]
 export type ContactChannel = (typeof CONTACT_CHANNELS)[number]
 export type ContactEventKind = (typeof CONTACT_EVENT_KINDS)[number]
+export type TieKind = (typeof TIE_KINDS)[number]
+export type Warmth = (typeof WARMTH_ORDER)[number]
+export type ContactOrder = (typeof CONTACT_ORDERS)[number]
+export type ContactDegree = (typeof CONTACT_DEGREES)[number]
+
+const TIE_WARMTH: Record<TieKind, Warmth> = {
+  known: 'known', mutual: 'mutual', alumni_school: 'alumni', alumni_employer: 'alumni', recent_post: 'recent_post',
+}
 export type LoggableEventKind = Exclude<ContactEventKind, 'found' | 'status_change'>
 
 export const LOGGABLE_EVENT_KINDS = ['drafted', 'sent', 'connected', 'reply', 'note'] as const satisfies readonly LoggableEventKind[]
@@ -28,6 +44,10 @@ const MAX_COMPANY = 200
 const MAX_URL = 500
 const MAX_EMAIL = 320
 const MAX_RELEVANCE = 500
+const MAX_TEAM = 200
+export const MAX_TIE_EVIDENCE = 500
+export const MAX_TIE_VIA = 200
+export const MAX_TIES = 20
 const MAX_BODY = 20_000
 
 export interface Contact {
@@ -42,8 +62,25 @@ export interface Contact {
   channel: ContactChannel | null
   status: ContactStatus
   relevance: string | null
+  degree: ContactDegree | null
+  department: string | null
+  team: string | null
   created_at: string
   updated_at: string
+}
+
+export interface ContactTie {
+  id: number
+  contact_id: number
+  kind: TieKind
+  evidence: string
+  via: string | null
+  created_at: string
+}
+
+export interface ContactWithTies extends Contact {
+  ties: ContactTie[]
+  warmth: Warmth
 }
 
 export interface ContactEvent {
@@ -58,7 +95,7 @@ export interface ContactEvent {
   created_at: string
 }
 
-export interface ContactListItem extends Contact {
+export interface ContactListItem extends ContactWithTies {
   last_event_at: string | null
 }
 
@@ -66,7 +103,7 @@ export interface NoReplyContact extends Contact {
   last_sent_at: string
 }
 
-export interface ContactWithEvents extends Contact {
+export interface ContactWithEvents extends ContactWithTies {
   events: ContactEvent[]
 }
 
@@ -84,6 +121,23 @@ const ContactFieldsSchema = z.object({
     'email is invalid'),
   channel: z.enum(CONTACT_CHANNELS).nullish().transform((value) => value ?? null),
   relevance: optionalText(MAX_RELEVANCE),
+  degree: z.number().int().refine((value) => (CONTACT_DEGREES as readonly number[]).includes(value),
+    `degree must be one of ${CONTACT_DEGREES.join(', ')}`)
+    .nullish().transform((value) => (value ?? null) as ContactDegree | null),
+  department: optionalText(MAX_TEAM),
+  team: optionalText(MAX_TEAM),
+  ties: z.array(z.object({
+    kind: z.enum(TIE_KINDS),
+    evidence: z.string().trim().min(1, 'a tie needs its evidence from the page').max(MAX_TIE_EVIDENCE),
+    via: optionalText(MAX_TIE_VIA),
+  }).strict()).max(MAX_TIES).optional().superRefine((ties, ctx) => {
+    const seen = new Set<string>()
+    for (const tie of ties ?? []) {
+      const key = `${tie.kind}\u0000${tie.via ?? ''}`
+      if (seen.has(key)) ctx.addIssue({ code: 'custom', message: `ties lists ${tie.kind}${tie.via ? ` via ${tie.via}` : ''} twice` })
+      seen.add(key)
+    }
+  }),
 }).strict()
 
 const ContactUpdateSchema = ContactFieldsSchema.partial().strict()
@@ -100,7 +154,7 @@ export interface ContactEventInput {
 }
 
 export interface RecordContactResult {
-  contact: Contact
+  contact: ContactWithTies
   created: boolean
 }
 
@@ -115,12 +169,14 @@ export interface ListContactsFilter {
   company?: string
   application_id?: number
   channel?: ContactChannel
+  order?: ContactOrder
   limit?: number
   offset?: number
 }
 
 const EDITABLE_FIELDS = [
   'name', 'role', 'title', 'company', 'application_id', 'profile_url', 'email', 'channel', 'relevance',
+  'degree', 'department', 'team',
 ] as const satisfies readonly (keyof Contact)[]
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
@@ -154,6 +210,38 @@ function requireContact(db: Db, id: number): Contact {
   return contact
 }
 
+type TieInput = NonNullable<z.output<typeof ContactFieldsSchema>['ties']>
+
+export function warmthOf(ties: readonly Pick<ContactTie, 'kind'>[]): Warmth {
+  const ranks = ties.map((tie) => WARMTH_ORDER.indexOf(TIE_WARMTH[tie.kind]))
+  return WARMTH_ORDER[Math.min(WARMTH_ORDER.length - 1, ...ranks)]!
+}
+
+function tiesByContact(db: Db, ids: readonly number[]): Map<number, ContactTie[]> {
+  const byContact = new Map<number, ContactTie[]>(ids.map((id) => [id, []]))
+  if (ids.length === 0) return byContact
+  const rows = db.prepare(`SELECT * FROM contact_ties WHERE contact_id IN (${ids.map(() => '?').join(', ')})
+      ORDER BY contact_id, id`).all(...ids) as ContactTie[]
+  for (const row of rows) byContact.get(row.contact_id)?.push(row)
+  return byContact
+}
+
+function withTies<T extends Contact>(db: Db, contacts: T[]): (T & { ties: ContactTie[]; warmth: Warmth })[] {
+  const byContact = tiesByContact(db, contacts.map((contact) => contact.id))
+  return contacts.map((contact) => {
+    const ties = byContact.get(contact.id) ?? []
+    return { ...contact, ties, warmth: warmthOf(ties) }
+  })
+}
+
+const withTiesOne = <T extends Contact>(db: Db, contact: T) => withTies(db, [contact])[0]!
+
+function replaceTies(db: Db, contactId: number, ties: TieInput, now: string): void {
+  db.prepare('DELETE FROM contact_ties WHERE contact_id = ?').run(contactId)
+  const insert = db.prepare('INSERT INTO contact_ties (contact_id, kind, evidence, via, created_at) VALUES (?, ?, ?, ?, ?)')
+  for (const tie of ties) insert.run(contactId, tie.kind, tie.evidence, tie.via, now)
+}
+
 interface EventRow {
   kind: ContactEventKind
   channel?: ContactChannel | null
@@ -183,26 +271,33 @@ export function recordContact(db: Db, input: ContactInput): RecordContactResult 
   const fields = parse(ContactFieldsSchema, input)
   return transaction(db, () => {
     const existing = findDuplicate(db, fields.profile_url, fields.email)
-    if (existing) return { contact: existing, created: false }
+    if (existing) return { contact: withTiesOne(db, existing), created: false }
     requireApplication(db, fields.application_id)
     const now = nowIso()
     const contact = one<Contact>(db.prepare(`INSERT INTO contacts
-        (name, role, title, company, application_id, profile_url, email, channel, status, relevance, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'found', ?, ?, ?) RETURNING *`),
+        (name, role, title, company, application_id, profile_url, email, channel, status, relevance,
+         degree, department, team, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'found', ?, ?, ?, ?, ?, ?) RETURNING *`),
       fields.name, fields.role, fields.title, fields.company, fields.application_id, fields.profile_url, fields.email,
-      fields.channel, fields.relevance, now, now)
+      fields.channel, fields.relevance, fields.degree, fields.department, fields.team, now, now)
     if (!contact) throw new Error('recordContact returned no contact')
     insertEvent(db, contact.id, { kind: 'found', channel: contact.channel, body: contact.relevance, to: 'found', occurredAt: now }, now)
-    return { contact, created: true }
+    replaceTies(db, contact.id, fields.ties ?? [], now)
+    return { contact: withTiesOne(db, contact), created: true }
   })
 }
 
-export function updateContact(db: Db, id: number, fields: ContactUpdate): Contact {
+export function updateContact(db: Db, id: number, fields: ContactUpdate): ContactWithTies {
   const valid = parse(ContactUpdateSchema, fields)
   const keys = EDITABLE_FIELDS.filter((key) => key in fields && valid[key] !== undefined)
   return transaction(db, () => {
     const contact = requireContact(db, id)
-    if (keys.length === 0) return contact
+    const now = nowIso()
+    if (valid.ties !== undefined) replaceTies(db, id, valid.ties, now)
+    if (keys.length === 0) {
+      if (valid.ties === undefined) return withTiesOne(db, contact)
+      return withTiesOne(db, one<Contact>(db.prepare('UPDATE contacts SET updated_at = ? WHERE id = ? RETURNING *'), now, id)!)
+    }
     if (keys.includes('application_id')) requireApplication(db, valid.application_id)
     const profileUrl = keys.includes('profile_url') ? valid.profile_url ?? null : contact.profile_url
     const email = keys.includes('email') ? valid.email ?? null : contact.email
@@ -210,9 +305,9 @@ export function updateContact(db: Db, id: number, fields: ContactUpdate): Contac
     if (duplicate) throw new Error(`contact ${duplicate.id} already has that profile_url or email`)
     const assignments = keys.map((key) => `${key} = ?`).join(', ')
     const row = one<Contact>(db.prepare(`UPDATE contacts SET ${assignments}, updated_at = ? WHERE id = ? RETURNING *`),
-      ...keys.map((key) => valid[key] ?? null), nowIso(), id)
+      ...keys.map((key) => valid[key] ?? null), now, id)
     if (!row) throw new Error(`contact ${id} not found`)
-    return row
+    return withTiesOne(db, row)
   })
 }
 
@@ -283,6 +378,17 @@ export function logContactEvent(db: Db, id: number, input: ContactEventInput): C
 }
 
 const LAST_EVENT_AT = '(SELECT MAX(e.occurred_at) FROM contact_events e WHERE e.contact_id = c.id)'
+const sqlRank = (column: string, ranks: [string, number][], otherwise: number) =>
+  `CASE ${column} ${ranks.map(([value, rank]) => `WHEN '${value}' THEN ${rank}`).join(' ')} ELSE ${otherwise} END`
+const COLD_RANK = WARMTH_ORDER.indexOf('cold')
+const TIE_RANK = sqlRank('t.kind', TIE_KINDS.map((kind) => [kind, WARMTH_ORDER.indexOf(TIE_WARMTH[kind])]), COLD_RANK)
+const WARMTH_RANK = `COALESCE((SELECT MIN(${TIE_RANK}) FROM contact_ties t WHERE t.contact_id = c.id), ${COLD_RANK})`
+const ROLE_RANK = sqlRank('c.role', ROLE_DECISION_POWER.map((role, rank) => [role, rank]), ROLE_DECISION_POWER.length)
+const RECENT_FIRST = 'COALESCE(last_event_at, c.created_at) DESC, c.id DESC'
+const ORDER_BY: Record<ContactOrder, string> = {
+  recent: RECENT_FIRST,
+  warmth: `${WARMTH_RANK}, ${ROLE_RANK}, ${RECENT_FIRST}`,
+}
 
 export function listContacts(db: Db, filter: ListContactsFilter = {}): ContactListItem[] {
   const where: string[] = []
@@ -313,10 +419,12 @@ export function listContacts(db: Db, filter: ListContactsFilter = {}): ContactLi
     throw new Error(`limit must be a whole number from 1 to ${MAX_CONTACT_LIST_LIMIT}`)
   }
   if (!Number.isInteger(offset) || offset < 0) throw new Error('offset must be a whole number of 0 or more')
-  return db.prepare(`SELECT c.*, ${LAST_EVENT_AT} AS last_event_at FROM contacts c
+  const order = oneOf(CONTACT_ORDERS, filter.order ?? 'recent', 'order')
+  const rows = db.prepare(`SELECT c.*, ${LAST_EVENT_AT} AS last_event_at FROM contacts c
       ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
-      ORDER BY COALESCE(last_event_at, c.created_at) DESC, c.id DESC LIMIT ? OFFSET ?`)
-    .all(...params, limit, offset) as ContactListItem[]
+      ORDER BY ${ORDER_BY[order]} LIMIT ? OFFSET ?`)
+    .all(...params, limit, offset) as (Contact & { last_event_at: string | null })[]
+  return withTies(db, rows)
 }
 
 export function getContact(db: Db, id: number): ContactWithEvents | undefined {
@@ -324,7 +432,7 @@ export function getContact(db: Db, id: number): ContactWithEvents | undefined {
   if (!contact) return undefined
   const events = db.prepare('SELECT * FROM contact_events WHERE contact_id = ? ORDER BY occurred_at, id')
     .all(id) as ContactEvent[]
-  return { ...contact, events }
+  return { ...withTiesOne(db, contact), events }
 }
 
 export function contactsForApplication(db: Db, applicationId: number): Contact[] {

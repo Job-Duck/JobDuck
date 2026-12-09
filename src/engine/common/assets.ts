@@ -11,6 +11,7 @@ import migration010 from '../db/migrations/010_manual_applications.sql' with { t
 import migration011 from '../db/migrations/011_drop_visa_transfer.sql' with { type: 'text' }
 import migration012 from '../db/migrations/012_document_names.sql' with { type: 'text' }
 import migration019 from '../db/migrations/019_contacts.sql' with { type: 'text' }
+import migration020 from '../db/migrations/020_contact_ties.sql' with { type: 'text' }
 import skillApply from '../../../prompts/skills/jobduck-apply/SKILL.md' with { type: 'text' }
 import skillApplyTriggers from '../../../prompts/skills/jobduck-apply/evals/triggers.json' with { type: 'text' }
 import skillApplyFormQuestions from '../../../prompts/skills/jobduck-apply/references/form-questions.md' with { type: 'text' }
@@ -160,4 +161,5 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
   { name: '011_drop_visa_transfer.sql', sql: migration011 },
   { name: '012_document_names.sql', sql: migration012 },
   { name: '019_contacts.sql', sql: migration019 },
+  { name: '020_contact_ties.sql', sql: migration020 },
 ]
