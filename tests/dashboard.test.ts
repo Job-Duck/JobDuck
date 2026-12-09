@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 import { INBOX_EXTENSIONS, INBOX_MAX_FILE_BYTES, handleApi } from '../src/dashboard/api'
 import { INBOX_TYPES, MAX_UPLOAD_BYTES } from '../web/src/lib/inbox'
@@ -19,6 +19,7 @@ import { permissionsPath } from '../src/engine/common/paths'
 import { createCv } from '../src/engine/db/cvs'
 import { writeProfileFields } from '../src/engine/db/profile-store'
 import { cvView } from '../src/engine/cv/view'
+import { importsPath, markImported, sha256File } from '../src/engine/onboarding/ledger'
 import {
   type CvPartView, PROFILE_FACTS_HREF, bulletsUsed, contactLine, cvTitle, fileName, lacksBullets, printTitle, sectionTitle, skillsUsed,
   skillUsedSource,
@@ -236,6 +237,94 @@ test('GET /api/cvs lists the CVs and GET /api/cvs/:id returns what get_cv return
   expect((await get('/api/applications')).body as unknown as Json[]).toContainEqual(expect.objectContaining({ id: ids.acme, ...submitted }))
 })
 
+test('GET /api/cvs lists the live Current profile first and GET /api/cvs/current returns it with each bullet\'s source', async () => {
+  writeProfileFields(db, { fields: {
+    name: '<your name>', email: 'you@example.com',
+    experience: [
+      { title: 'Data Engineer', company: 'Acme', location: '', start: '2021', end: 'present', bullets: ['Profile bullet.'] },
+      { title: 'Analyst', company: 'Initech', location: '', start: '2018', end: '2021', bullets: ['Ran reports.'] },
+    ],
+  } })
+  const [fact] = saveFacts(db, [{
+    company: 'Acme', role: 'Unknown Title', project: 'Pipelines', category: 'action', action: 'Built pipelines', outcome: null,
+    metrics: null, basis: 'stated', sort_order: 1,
+  }], { status: 'accepted' }).facts
+
+  const list = await get('/api/cvs')
+  expect((list.body.cvs as Json[])[0]).toMatchObject({ id: 'current', kind: 'current', label: 'Current profile' })
+  const { res, body } = await get('/api/cvs/current')
+  expect(res.status).toBe(200)
+  const entries = (body.resume as { sections: { type: string; entries?: Json[] }[] }).sections
+    .find((section) => section.type === 'experience')!.entries!
+  expect(entries).toEqual([
+    expect.objectContaining({ organization: 'Acme', bullets: ['Built pipelines.'],
+      bullet_sources: [{ kind: 'fact', fact_id: fact!.id, revision: 1, project: 'Pipelines' }] }),
+    expect.objectContaining({ organization: 'Initech', bullets: ['Ran reports.'], bullet_sources: [{ kind: 'profile' }] }),
+  ])
+  expect((await get('/api/cvs/currentx')).res.status).toBe(404)
+})
+
+test('uploaded resumes still in inbox/ are listed as uploaded and served inline by SHA-256; anything else is a 404', async () => {
+  const inbox = join(box.workspace, 'inbox')
+  mkdirSync(inbox)
+  writeFileSync(join(inbox, 'resume.pdf'), '%PDF-1.4 placeholder')
+  writeFileSync(join(inbox, 'notes.md'), '# Placeholder resume')
+  writeFileSync(join(inbox, 'linkedin.zip'), 'zip bytes')
+  writeFileSync(join(inbox, 'gone.txt'), 'removed later')
+  writeFileSync(join(inbox, 'never-imported.docx'), 'docx bytes')
+  writeFileSync(join(box.workspace, 'root.pdf'), 'root pdf bytes')
+  markImported(box.home, box.workspace, ['inbox/resume.pdf', 'inbox/notes.md', 'inbox/linkedin.zip', 'inbox/gone.txt', 'root.pdf'],
+    new Date('2026-12-01T00:00:00Z'))
+  const goneSha = sha256File(join(inbox, 'gone.txt'))
+  rmSync(join(inbox, 'gone.txt'))
+  const sha = (name: string) => sha256File(join(name === 'root.pdf' ? box.workspace : inbox, name))
+
+  const workspaceDash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined })
+  try {
+    const list = await (await fetch(`${workspaceDash.url}/api/cvs`)).json() as { cvs: Json[] }
+    const uploaded = list.cvs.filter((cv) => cv.kind === 'uploaded')
+    expect(uploaded.map((cv) => [cv.label, cv.file_path, cv.created_at])).toEqual([
+      ['notes.md', 'inbox/notes.md', '2026-12-01T00:00:00.000Z'],
+      ['resume.pdf', 'inbox/resume.pdf', '2026-12-01T00:00:00.000Z'],
+    ])
+    expect(uploaded[1]!.id).toBe(`uploaded/${sha('resume.pdf')}`)
+
+    const pdf = await fetch(`${workspaceDash.url}/api/cvs/uploaded/${sha('resume.pdf')}`)
+    expect(pdf.status).toBe(200)
+    expect(pdf.headers.get('content-type')).toBe('application/pdf')
+    expect(pdf.headers.get('content-disposition')).toBe('inline; filename="resume.pdf"')
+    expect(await pdf.text()).toBe('%PDF-1.4 placeholder')
+    const md = await fetch(`${workspaceDash.url}/api/cvs/uploaded/${sha('notes.md')}`)
+    expect(md.headers.get('content-type')).toContain('text/markdown')
+
+    const refused = [sha('root.pdf'), sha('linkedin.zip'), goneSha, 'f'.repeat(64), 'resume.pdf', encodeURIComponent('../root.pdf')]
+    for (const value of refused) {
+      expect((await fetch(`${workspaceDash.url}/api/cvs/uploaded/${value}`)).status).toBe(404)
+    }
+  } finally {
+    await workspaceDash.close()
+  }
+})
+
+test('an unreadable import ledger leaves the CV list without uploaded entries and says so on stderr', () => {
+  mkdirSync(join(box.workspace, 'inbox'))
+  writeFileSync(join(box.workspace, 'inbox', 'resume.pdf'), '%PDF-1.4 placeholder')
+  mkdirSync(dirname(importsPath(box.home)), { recursive: true })
+  writeFileSync(importsPath(box.home), 'not json')
+  const logged: string[] = []
+  const write = process.stderr.write
+  process.stderr.write = ((chunk: string) => logged.push(String(chunk)) > 0) as typeof process.stderr.write
+  try {
+    const { status, body } = handleApi({ db, home: box.home, workspace: box.workspace },
+      { method: 'GET', path: '/api/cvs', query: new URLSearchParams(), body: undefined })
+    expect(status).toBe(200)
+    expect((body as { cvs: Json[] }).cvs.filter((cv) => cv.kind === 'uploaded')).toEqual([])
+  } finally {
+    process.stderr.write = write
+  }
+  expect(logged.join('')).toContain('uploaded CVs unavailable')
+})
+
 test('the CV renderer helpers name sections, the contact line and the bullets used in CV order', () => {
   expect(sectionTitle('experience')).toBe('Professional Experience')
   expect(sectionTitle('open_source')).toBe('Open Source')
@@ -246,7 +335,8 @@ test('the CV renderer helpers name sections, the contact line and the bullets us
   expect(fileName('cv/original/resume.pdf')).toBe('resume.pdf')
   expect(printTitle({ schema_version: '1.0', header: { name: '<your name>', title: '', summary: '', contact: { email: '' } }, sections: [] }))
     .toBe('<your name> - Resume')
-  const fact = (company: string | null, project: string, action: string) => ({ company, role: null, project, action, outcome: null, metrics: null })
+  const fact = (company: string | null, project: string, action: string) =>
+    ({ fact_id: 1, revision: 1, company, role: null, project, action, outcome: null, metrics: null })
   const refs = { block_version: null, fact_revision_id: null, skill_revision_id: null }
   const parts: CvPartView[] = [
     { ...refs, position: 1, block: 'summary', block_version: 1, version: 1, content: { summary: 'Builds data platforms.' } },

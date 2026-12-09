@@ -13,7 +13,8 @@ import { listBlockVersions } from '../src/engine/db/profile-block-versions'
 import { putSetting, writeProfileFields } from '../src/engine/db/profile-store'
 import { type FactInput, listFacts, saveFacts, updateFact } from '../src/engine/db/profile-facts'
 import { upsertPosting } from '../src/engine/db/postings'
-import { buildResume, type ResolvedPart } from '../src/engine/cv/resume'
+import { buildResume, type ResolvedPart, type ResumeJSON, roleIndexOfFact } from '../src/engine/cv/resume'
+import { CURRENT_CV_ID, currentCvView } from '../src/engine/cv/view'
 import { createServer, type JobduckServer } from '../src/mcp/server'
 import { AUGMENT_SKILLS_DISABLED, CV_DISABLED } from '../src/mcp/tools'
 
@@ -35,6 +36,8 @@ const fact = (index: number, overrides: Partial<FactInput> = {}): FactInput => (
   action: `Did thing ${index}.`, outcome: `Result ${index}.`, metrics: `${index} things`, basis: 'stated', sort_order: index,
   ...overrides,
 })
+
+const experienceOf = (resume: ResumeJSON) => resume.sections.find((section) => section.type === 'experience')!
 
 const versionsOf = (db: Db, block: string) => listBlockVersions(db).filter((version) => version.block === block)
 
@@ -152,7 +155,11 @@ describe('the store enforces the CV rules', () => {
     expect(versionsOf(db, 'skills').map((version) => version.version)).toEqual([1, 2])
     expect(versionsOf(db, 'contact')).toHaveLength(1)
     writeProfileFields(db, { fields: { experience: [{ ...PROFILE.experience[0]!, bullets: ['Other.'] }, PROFILE.experience[1]!] } })
-    expect(versionsOf(db, 'experience')).toHaveLength(1)
+    expect(versionsOf(db, 'experience')).toHaveLength(2)
+    expect(versionsOf(db, 'experience')[1]!.content).toEqual({ experience: [
+      { title: 'Data Engineer', company: 'Acme', location: 'Remote', start: '2021-03', end: 'present', bullets: ['Other.'] },
+      { title: 'Analyst', company: 'Initech', location: '', start: '2018-01', end: '2021-02' },
+    ] })
   })
 
   test('editing a fact keeps the old revision and a saved CV still shows the old text', () => {
@@ -188,16 +195,67 @@ describe('the store enforces the CV rules', () => {
     expect(listCvs(db)).toEqual([])
   })
 
-  test('an application without a CV gets the newest original CV, else a new one from the current blocks', () => {
+  test('an application without a CV gets the Current profile sealed with its accepted facts, reused while nothing changed', () => {
+    const [accepted] = saveFacts(db, [fact(2)], { status: 'accepted' }).facts
+    saveFacts(db, [fact(4)])
     const { id: postingId } = posting()
     const first = createApplication(db, { postingId, status: 'applied' })
     const made = listCvs(db)
     expect(made).toHaveLength(1)
-    expect(made[0]).toMatchObject({ id: first.cv_id, kind: 'original', label: CURRENT_PROFILE_LABEL, part_count: 5 })
-    const newer = createCv(db, { kind: 'original', parts: [{ block: 'contact' }] }).cv
-    expect(defaultCvId(db)).toBe(newer.id)
-    createCv(db, { kind: 'tailored', parentId: newer.id, parts: [{ block: 'skills' }] })
-    expect(defaultCvId(db)).toBe(newer.id)
+    expect(made[0]).toMatchObject({ id: first.cv_id, kind: 'original', label: CURRENT_PROFILE_LABEL, part_count: 6 })
+    expect(listCvParts(db, first.cv_id).filter((part) => part.fact_revision_id !== null).map((part) => part.fact_revision_id))
+      .toEqual([accepted!.revision_id])
+    createCv(db, { kind: 'original', parts: [{ block: 'contact' }] })
+    expect(defaultCvId(db)).toBe(first.cv_id)
+  })
+
+  test('a fact accepted after an application bound its CV reaches the Current profile, and the bound CV never changes', () => {
+    const [early] = saveFacts(db, [fact(2)], { status: 'accepted' }).facts
+    const { id: postingId } = posting()
+    const bound = createApplication(db, { postingId, status: 'applied' })
+    const boundParts = listCvParts(db, bound.cv_id)
+    const boundResume = getCvDetail(db, bound.cv_id)!.resume
+    const [late] = saveFacts(db, [fact(4, { project: 'Project Later' })]).facts
+    updateFact(db, late!.id, { status: 'accepted' })
+
+    const current = currentCvView(db)
+    expect(current.cv).toMatchObject({ id: CURRENT_CV_ID, kind: 'current', label: CURRENT_PROFILE_LABEL })
+    expect(experienceOf(current.resume).entries![0]!.bullets).toEqual(['Did thing 2; Result 2 (2 things).', 'Did thing 4; Result 4 (4 things).'])
+    expect(listCvParts(db, bound.cv_id)).toEqual(boundParts)
+    expect(getCvDetail(db, bound.cv_id)!.resume).toEqual(boundResume)
+    expect(getApplication(db, bound.id)!.cv_id).toBe(bound.cv_id)
+
+    const next = defaultCvId(db)
+    expect(next).not.toBe(bound.cv_id)
+    expect(listCvParts(db, next).map((part) => part.fact_revision_id).filter((id) => id !== null))
+      .toEqual([early!.revision_id, late!.revision_id])
+    expect(listCvs(db).map((cv) => cv.id)).toEqual([next, bound.cv_id])
+  })
+
+  test('the Current profile is live, never saved, and shows each role its facts, else its own profile bullets', () => {
+    const [acme] = saveFacts(db, [fact(2)], { status: 'accepted' }).facts
+    const view = currentCvView(db)
+    expect(listCvs(db)).toEqual([])
+    const [acmeRole, initechRole] = experienceOf(view.resume).entries!
+    expect(acmeRole).toMatchObject({
+      organization: 'Acme', bullets: ['Did thing 2; Result 2 (2 things).'],
+      bullet_sources: [{ kind: 'fact', fact_id: acme!.id, revision: 1, project: 'Project 2' }],
+    })
+    expect(initechRole).toMatchObject({ organization: 'Initech', bullets: [], bullet_sources: [] })
+
+    writeProfileFields(db, { fields: { experience: [PROFILE.experience[0]!, { ...PROFILE.experience[1]!, bullets: ['Ran reports.'] }] } })
+    expect(experienceOf(currentCvView(db).resume).entries![1]).toMatchObject({
+      organization: 'Initech', bullets: ['Ran reports.'], bullet_sources: [{ kind: 'profile' }],
+    })
+    updateFact(db, acme!.id, { action: 'Did it better.' })
+    expect(experienceOf(currentCvView(db).resume).entries![0]!.bullet_sources)
+      .toEqual([{ kind: 'fact', fact_id: acme!.id, revision: 2, project: 'Project 2' }])
+  })
+
+  test('with no profile and no accepted fact the Current profile has no parts', () => {
+    const empty = migratedDb(join(box.root, 'empty-home'))
+    expect(currentCvView(empty).cv.part_count).toBe(0)
+    empty.close()
   })
 })
 
@@ -282,6 +340,7 @@ describe('buildResume', () => {
           entries: [{
             title: '', organization: 'Initech', dates: '', location: null,
             bullets: ['Did thing 3; Result 3 (3 things).', 'Did thing 5; Result 5 (5 things).', 'Did thing 9; Result 9 (9 things).'],
+            bullet_sources: [3, 5, 9].map((id) => ({ kind: 'fact', fact_id: id, revision: 1, project: `Project ${id}` })),
           }],
         },
       ],
@@ -298,10 +357,10 @@ describe('buildResume', () => {
     const resume = buildResume([
       { block: 'skills', version: 1, content: { skills: ['SQL', 'Go'] } },
       { block: 'experience', version: 1, content: { experience: roles } },
-      { block: 'experience', fact_revision_id: 1, fact: { company: 'acme', role: null, project: 'P', action: 'Cut costs.',
-        outcome: null, metrics: '30%' } },
-      { block: 'experience', fact_revision_id: 2, fact: { company: null, role: null, project: 'Side Tool', action: 'Built it',
-        outcome: 'Used by 10 teams', metrics: '10 teams' } },
+      { block: 'experience', fact_revision_id: 1, fact: { fact_id: 1, revision: 1, company: 'acme', role: null, project: 'P',
+        action: 'Cut costs.', outcome: null, metrics: '30%' } },
+      { block: 'experience', fact_revision_id: 2, fact: { fact_id: 2, revision: 1, company: null, role: null, project: 'Side Tool',
+        action: 'Built it', outcome: 'Used by 10 teams', metrics: '10 teams' } },
     ])
     expect(resume.header.title).toBe('Data Engineer')
     expect(resume.sections.map((section) => section.type)).toEqual(['skills', 'experience', 'projects'])
@@ -309,8 +368,42 @@ describe('buildResume', () => {
     expect(resume.sections[1]!.entries!.map((entry) => entry.bullets)).toEqual([['Cut costs (30%).'], []])
     expect(resume.sections[1]!.entries![0]).toMatchObject({ dates: '2021-03 – present', location: 'Remote' })
     expect(resume.sections[2]!.entries).toEqual([
-      { title: 'Side Tool', organization: '', dates: '', location: null, bullets: ['Built it; Used by 10 teams.'] },
+      {
+        title: 'Side Tool', organization: '', dates: '', location: null, bullets: ['Built it; Used by 10 teams.'],
+        bullet_sources: [{ kind: 'fact', fact_id: 2, revision: 1, project: 'Side Tool' }],
+      },
     ])
+  })
+
+  test('a fact goes under the role with its title at its company, else the first role there, and only a new company gets an entry', () => {
+    const roles = [
+      { title: 'Data Engineer', company: 'Acme', location: '', start: '2021', end: '', bullets: ['Own bullet.'] },
+      { title: 'Analyst', company: 'Acme', location: '', start: '2019', end: '' },
+    ]
+    const factPart = (id: number, company: string, role: string | null): ResolvedPart => ({
+      block: 'experience', fact_revision_id: id,
+      fact: { fact_id: id, revision: 1, company, role, project: 'P', action: `Fact ${id}`, outcome: null, metrics: null },
+    })
+    const resume = buildResume([
+      { block: 'experience', version: 1, content: { experience: roles } },
+      factPart(1, 'Acme', 'analyst'), factPart(2, 'Acme', 'Chief Wizard'), factPart(3, 'Globex', 'Analyst'),
+    ])
+    expect(resume.sections[0]!.entries!.map(({ title, organization, bullets }) => [title, organization, bullets])).toEqual([
+      ['Data Engineer', 'Acme', ['Fact 2.']],
+      ['Analyst', 'Acme', ['Fact 1.']],
+      ['Analyst', 'Globex', ['Fact 3.']],
+    ])
+    expect(roleIndexOfFact({ company: 'acme', role: 'Chief Wizard' }, roles)).toBe(0)
+    expect(roleIndexOfFact({ company: 'Acme', role: 'ANALYST' }, roles)).toBe(1)
+    expect(roleIndexOfFact({ company: 'Globex', role: null }, roles)).toBe(-1)
+    expect(roleIndexOfFact({ company: null, role: 'Analyst' }, roles)).toBe(-1)
+  })
+
+  test('a role with no fact keeps its own profile bullets, marked as from the profile', () => {
+    const resume = buildResume([{ block: 'experience', version: 1, content: { experience: [
+      { title: 'Data Engineer', company: 'Acme', location: '', start: '', end: '', bullets: ['Own bullet.'] },
+    ] } }])
+    expect(resume.sections[0]!.entries![0]).toMatchObject({ bullets: ['Own bullet.'], bullet_sources: [{ kind: 'profile' }] })
   })
 })
 

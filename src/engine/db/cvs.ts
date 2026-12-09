@@ -104,8 +104,10 @@ function resolvePart(db: Db, part: CvPart): CvPartView {
   if (part.fact_revision_id !== null) {
     const revision = getFactRevision(db, part.fact_revision_id)
     if (!revision) throw new Error(`fact revision ${part.fact_revision_id} not found`)
-    const { company, role, project, action, outcome, metrics } = revision
-    return { ...part, block: BULLET_BLOCK, fact: { company, role, project, action, outcome, metrics } } as CvPartView
+    const { fact_id, revision: number, company, role, project, action, outcome, metrics } = revision
+    return {
+      ...part, block: BULLET_BLOCK, fact: { fact_id, revision: number, company, role, project, action, outcome, metrics },
+    } as CvPartView
   }
   const version = getBlockVersion(db, part.block, part.block_version ?? 0)
   if (!version) throw new Error(`${part.block} version ${part.block_version} not found`)
@@ -220,13 +222,16 @@ function currentProfileParts(db: Db, withFacts: boolean): CvPartRef[] {
   })
 }
 
-/** The CV an application gets when none is named: the newest original, else a new original from the current blocks. */
+/** The parts of the live Current profile CV: the latest version of every block and the latest revision of every accepted fact. */
+export function currentProfileDetail(db: Db): { parts: CvPartView[]; resume: ResumeJSON } {
+  const parts = currentProfileParts(db, true)
+    .map((ref, index) => resolvePart(db, { position: index + 1, ...toStoredPart(db, ref, index) }))
+  return { parts, resume: buildResume(parts) }
+}
+
+/** The CV an application gets when none is named: the Current profile as it is now, sealed, reusing an identical saved CV. */
 export function defaultCvId(db: Db): number {
-  return transaction(db, () => {
-    const original = one<{ id: number }>(db.prepare("SELECT id FROM cvs WHERE kind = 'original' ORDER BY id DESC LIMIT 1"))
-    if (original) return original.id
-    return createCv(db, { kind: 'original', label: CURRENT_PROFILE_LABEL, parts: currentProfileParts(db, false) }).cv.id
-  })
+  return createCv(db, { kind: 'original', label: CURRENT_PROFILE_LABEL, parts: currentProfileParts(db, true) }).cv.id
 }
 
 /**

@@ -4,9 +4,9 @@ import {
 import { hashFor } from './routing'
 import { SKILL_LEVEL_LABELS } from './skills'
 
-export type { ResumeJSON, Section } from '../../../src/engine/cv/resume'
+export type { BulletSource, ResumeJSON, Section } from '../../../src/engine/cv/resume'
 
-export type CvKind = 'original' | 'tailored' | 'backfilled'
+export type CvKind = 'original' | 'tailored' | 'backfilled' | 'current' | 'uploaded'
 
 export interface CvSummary {
   id: number
@@ -54,7 +54,9 @@ export interface SkillUsed extends SkillText {
   revisionId: number
 }
 
-const KIND_LABELS: Record<CvKind, string> = { original: 'Original', tailored: 'Tailored', backfilled: 'Backfilled' }
+const KIND_LABELS: Record<CvKind, string> = {
+  original: 'Original', tailored: 'Tailored', backfilled: 'Backfilled', current: 'Current', uploaded: 'Uploaded',
+}
 
 const SECTION_TITLES: Record<string, string> = {
   experience: 'Professional Experience',

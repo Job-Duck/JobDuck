@@ -3,7 +3,7 @@ import type { Profile } from './profile'
 export const PROFILE_BLOCKS = ['contact', 'summary', 'experience', 'education', 'skills'] as const
 export type ProfileBlock = (typeof PROFILE_BLOCKS)[number]
 
-/** Which profile fields each versioned block holds; experience keeps its role entries without their bullets. */
+/** Which profile fields each versioned block holds. */
 export const PROFILE_BLOCK_FIELDS = {
   contact: ['name', 'middle_name', 'email', 'phone', 'location', 'links'],
   summary: ['summary'],
@@ -27,6 +27,7 @@ export interface ExperienceRole {
   location: string
   start: string
   end: string
+  bullets?: string[]
 }
 
 export interface EducationRecord {
@@ -47,8 +48,9 @@ export interface BlockContents {
 
 export type BlockContent = BlockContents[ProfileBlock]
 
-const withoutBullets = ({ title, company, location, start, end }: Profile['experience'][number]): ExperienceRole =>
-  ({ title, company, location, start, end })
+/** A role's own bullets are kept only when it has some, so a profile without any keeps the versions it already saved. */
+const experienceRole = ({ title, company, location, start, end, bullets }: Profile['experience'][number]): ExperienceRole =>
+  ({ title, company, location, start, end, ...(bullets.length > 0 ? { bullets: [...bullets] } : {}) })
 
 function fieldsOf(profile: Profile, block: ProfileBlock): Record<string, unknown> {
   return Object.fromEntries(PROFILE_BLOCK_FIELDS[block].map((field) => [field, structuredClone(profile[field])]))
@@ -56,7 +58,7 @@ function fieldsOf(profile: Profile, block: ProfileBlock): Record<string, unknown
 
 export function blockContents(profile: Profile): BlockContents {
   const contents = Object.fromEntries(PROFILE_BLOCKS.map((block) => [block, fieldsOf(profile, block)])) as unknown as BlockContents
-  contents.experience.experience = profile.experience.map(withoutBullets)
+  contents.experience.experience = profile.experience.map(experienceRole)
   return contents
 }
 

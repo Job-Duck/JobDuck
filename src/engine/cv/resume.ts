@@ -29,7 +29,11 @@ export interface Entry {
   dates: string
   location?: string | null
   bullets: string[]
+  /** Where each bullet came from, in the order of `bullets`. */
+  bullet_sources?: BulletSource[]
 }
+
+export type BulletSource = { kind: 'fact'; fact_id: number; revision: number; project: string } | { kind: 'profile' }
 
 export interface SkillGroup {
   label: string
@@ -89,11 +93,17 @@ export interface FactText {
   metrics: string | null
 }
 
+/** A fact revision as a CV part resolves it: its text with the fact and revision it came from. */
+export interface SourcedFact extends FactText {
+  fact_id: number
+  revision: number
+}
+
 export type BlockPart = { [B in ProfileBlock]: { block: B; version: number; content: BlockContents[B] } }[ProfileBlock]
 export interface FactPart {
   block: 'experience'
   fact_revision_id: number
-  fact: FactText
+  fact: SourcedFact
 }
 export interface SkillText {
   name: string
@@ -151,41 +161,59 @@ function header(parts: ResolvedPart[]): ResumeHeader {
   }
 }
 
-const roleEntry = (role: ExperienceRole): Entry => ({
-  title: role.title, organization: role.company, dates: dateRange(role.start, role.end), location: orNull(role.location), bullets: [],
-})
+const factSource = (fact: SourcedFact): BulletSource =>
+  ({ kind: 'fact', fact_id: fact.fact_id, revision: fact.revision, project: fact.project })
+
+const emptyEntry = (title: string, organization: string, dates = '', location: string | null = null): Entry =>
+  ({ title, organization, dates, location, bullets: [], bullet_sources: [] })
+
+function addBullet(entry: Entry, text: string, source: BulletSource): void {
+  entry.bullets.push(text)
+  entry.bullet_sources!.push(source)
+}
 
 type RoleKey = Pick<ExperienceRole, 'company' | 'title'>
 
-/** The role a fact's bullet goes under: the first with the fact's company and, when the fact names one, its role; -1 for none. */
-export const roleIndexOfFact = (fact: Pick<FactText, 'company' | 'role'>, roles: readonly RoleKey[]): number =>
-  roles.findIndex((role) =>
-    fact.company !== null && same(fact.company, role.company) && (fact.role === null || same(fact.role, role.title)))
+/**
+ * The role a fact's bullet goes under: among the roles at the fact's company, the one with the fact's role title, else
+ * the first of them; -1 when no role is at its company.
+ */
+export function roleIndexOfFact(fact: Pick<FactText, 'company' | 'role'>, roles: readonly RoleKey[]): number {
+  if (fact.company === null) return -1
+  const atCompany = roles.flatMap((role, index) => (same(role.company, fact.company) ? [index] : []))
+  const titled = fact.role === null ? undefined : atCompany.find((index) => same(roles[index]!.title, fact.role))
+  return titled ?? atCompany[0] ?? -1
+}
 
-function experienceSection(roles: ExperienceRole[], facts: FactText[]): Section {
-  const entries = roles.map(roleEntry)
+/** Each role gets its accepted facts as bullets, else its own profile bullets; a fact at no role's company gets its own entry. */
+function experienceSection(roles: ExperienceRole[], facts: SourcedFact[]): Section {
+  const entries = roles.map((role) => emptyEntry(role.title, role.company, dateRange(role.start, role.end), orNull(role.location)))
   for (const fact of facts) {
     const index = roleIndexOfFact(fact, roles)
     let entry = index >= 0 ? entries[index] : entries.slice(roles.length)
       .find((extra) => same(extra.organization, fact.company) && same(extra.title, fact.role))
     if (!entry) {
-      entry = { title: fact.role ?? '', organization: fact.company ?? '', dates: '', location: null, bullets: [] }
+      entry = emptyEntry(fact.role ?? '', fact.company ?? '')
       entries.push(entry)
     }
-    entry.bullets.push(factBullet(fact))
+    addBullet(entry, factBullet(fact), factSource(fact))
   }
+  roles.forEach((role, index) => {
+    const entry = entries[index]!
+    if (entry.bullets.length === 0) for (const bullet of role.bullets ?? []) addBullet(entry, bullet, { kind: 'profile' })
+  })
   return { type: 'experience', category: 'Experience', entries }
 }
 
-function projectsSection(facts: FactText[]): Section {
+function projectsSection(facts: SourcedFact[]): Section {
   const entries: Entry[] = []
   for (const fact of facts) {
     let entry = entries.find((project) => same(project.title, fact.project))
     if (!entry) {
-      entry = { title: fact.project, organization: '', dates: '', location: null, bullets: [] }
+      entry = emptyEntry(fact.project, '')
       entries.push(entry)
     }
-    entry.bullets.push(factBullet(fact))
+    addBullet(entry, factBullet(fact), factSource(fact))
   }
   return { type: 'projects', category: 'Projects', entries }
 }
@@ -214,8 +242,8 @@ function pickedSkillsSection(skills: SkillText[]): Section {
 
 /**
  * Builds the ResumeJSON of a CV from its parts: contact and summary make the header; experience, education and skills
- * become sections in the order their first part appears. Bullets sit under the experience role of the fact's company,
- * and facts with no company under projects. Skill parts, when there are any, make the skills section grouped by
+ * become sections in the order their first part appears. Bullets sit under the experience role of the fact's company
+ * (see roleIndexOfFact), a role with no fact keeps its own profile bullets, and facts with no company sit under projects. Skill parts, when there are any, make the skills section grouped by
  * category in part order, in place of the skills block. The same parts always build the same ResumeJSON.
  */
 export function buildResume(parts: ResolvedPart[]): ResumeJSON {

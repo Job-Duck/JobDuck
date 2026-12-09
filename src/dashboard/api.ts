@@ -8,7 +8,7 @@ import {
 import { DuplicateApplicationError, MANUAL_STATUSES, createManualApplication } from '../engine/applications/manual'
 import { listApplicationDocuments } from '../engine/db/application-documents'
 import { BYTES_PER_MIB } from '../engine/common/bytes'
-import { cvView, listCvSummaries } from '../engine/cv/view'
+import { UPLOADED_CV_PREFIX, currentCvView, cvList, cvView, listUploadedResumes } from '../engine/cv/view'
 import { RevisionConflict } from '../engine/common/files'
 import { readStoredPermissions, writePermissions } from '../engine/permissions/permissions'
 import { missingFields } from '../engine/profile/profile-fields'
@@ -581,6 +581,21 @@ function requireCvView(ctx: ApiContext, id: number) {
   return view
 }
 
+const logToStderr = (message: string) => {
+  process.stderr.write(`[jobduck] ${message}\n`)
+}
+
+const UPLOADED_CV_PATH = new RegExp(`^/api/cvs/${UPLOADED_CV_PREFIX}([^/]+)$`)
+const headerSafeName = (name: string) => name.replace(/[^\x20-\x7e]|["\\]/g, '_')
+
+/** An uploaded resume by its ledger SHA-256; the file served is one the inbox scan found, never a path from the request. */
+function uploadedCvFile(ctx: ApiContext, req: ApiRequest): InlineFile {
+  const sha256 = UPLOADED_CV_PATH.exec(req.path)?.[1] ?? ''
+  const resume = listUploadedResumes(ctx.home, workspaceFor(ctx), logToStderr).find((candidate) => candidate.sha256 === sha256)
+  if (!resume) throw new ApiError(HTTP_NOT_FOUND, `no uploaded CV in inbox/ has SHA-256 ${sha256}`)
+  return new InlineFile(resume.absolute_path, resume.type, headerSafeName(resume.name))
+}
+
 type Handler = (ctx: ApiContext, req: ApiRequest, id: number) => unknown
 
 const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
@@ -655,7 +670,9 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
     method: 'DELETE', pattern: /^\/api\/applications\/(\d+)$/,
     handler: ({ db }, req, id) => deleteApplication(db, id, req.body),
   },
-  { method: 'GET', pattern: /^\/api\/cvs$/, handler: ({ db }) => ({ cvs: listCvSummaries(db) }) },
+  { method: 'GET', pattern: /^\/api\/cvs$/, handler: (ctx) => ({ cvs: cvList(ctx.db, ctx.home, workspaceFor(ctx), logToStderr) }) },
+  { method: 'GET', pattern: /^\/api\/cvs\/current$/, handler: ({ db }) => currentCvView(db) },
+  { method: 'GET', pattern: UPLOADED_CV_PATH, handler: (ctx, req) => uploadedCvFile(ctx, req) },
   { method: 'GET', pattern: /^\/api\/cvs\/(\d+)$/, handler: (ctx, _req, id) => requireCvView(ctx, id) },
   {
     method: 'GET', pattern: /^\/api\/profile-facts$/,

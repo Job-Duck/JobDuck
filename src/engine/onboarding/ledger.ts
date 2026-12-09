@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { parseOrExplain, writePrivateFile } from '../common/files'
@@ -9,6 +9,12 @@ export { IMPORTS_FILE }
 export const INBOX_DIR = 'inbox'
 export const IMPORT_EXTENSIONS = ['.pdf', '.docx', '.doc', '.md', '.txt', '.zip', '.csv'] as const
 export const ROOT_IMPORT_EXTENSIONS = ['.pdf', '.docx'] as const
+export const RESUME_TYPES = {
+  '.pdf': 'application/pdf',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+} as const
 
 const Entry = z.object({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -83,6 +89,30 @@ export function scanImports(home: string, workspace: string): ImportScan {
     seen.add(candidate.sha256)
   }
   return { pending, imported }
+}
+
+export interface UploadedResume extends ImportedCandidate {
+  absolute_path: string
+  type: string
+}
+
+/** The resumes the ledger records as imported whose file is still in the workspace inbox/ (no links), newest import first. */
+export function uploadedResumes(home: string, workspace: string): UploadedResume[] {
+  const ledger = new Map(readLedger(home).map((entry) => [entry.sha256, entry]))
+  const seen = new Set<string>()
+  const resumes: UploadedResume[] = []
+  for (const path of filesIn(join(workspace, INBOX_DIR), Object.keys(RESUME_TYPES))) {
+    if (lstatSync(path).isSymbolicLink()) continue
+    const sha256 = sha256File(path)
+    const entry = ledger.get(sha256)
+    if (!entry || seen.has(sha256)) continue
+    seen.add(sha256)
+    const type = RESUME_TYPES[extname(path).toLowerCase() as keyof typeof RESUME_TYPES]
+    resumes.push({
+      path: workspacePath(workspace, path), name: basename(path), sha256, imported_at: entry.imported_at, absolute_path: path, type,
+    })
+  }
+  return resumes.sort((a, b) => b.imported_at.localeCompare(a.imported_at) || a.path.localeCompare(b.path))
 }
 
 export interface MarkResult {

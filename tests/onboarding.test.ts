@@ -252,8 +252,13 @@ describe('onboarding status and server instructions', () => {
       ], { status: 'proposed' }).facts
       updateFact(db, archived!.id, { status: 'archived' })
       expect(gaps()).toHaveLength(ROLES.length)
-      saveFacts(db, [fact('Globex', null), fact(null, null), fact('Acme', 'Manager')], { status: 'accepted' })
+      saveFacts(db, [fact('Globex', null), fact(null, null)], { status: 'accepted' })
       expect(gaps()).toHaveLength(ROLES.length)
+    })
+
+    test('a fact whose role matches no title at its company covers the first role there, as a CV places it', () => {
+      saveFacts(db, [fact('Acme', 'Manager')], { status: 'accepted' })
+      expect(gaps().map((role) => `${role.company} ${role.title}`)).toEqual(['Acme Analyst', 'Initech Analyst'])
     })
   })
 
