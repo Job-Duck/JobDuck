@@ -30,6 +30,10 @@ The required find answers come from `missing_fields` (Missing fields in the setu
 - `match_strictness` [`balanced`]: `strict` only roles the user fully meets, `balanced` a few years or must-haves short is fine, `stretch` reach roles too (thresholds in the find skill's strictness table);
 - `job_sites`, one entry per site searched on every run: an absolute http(s) `url` plus an optional `note` (e.g. "filter to remote").
 
+In `permissions.toml`, `[find]` holds one key, set on the dashboard Settings tab, **Find**:
+
+- `[find] job_sites` [`["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]`]: the ATS job board hosts the find skill searches in the browser beside freehire on every run, one checkbox each on the dashboard; clearing one removes it, and an empty list searches none. It is a list of hosts, separate from the profile's `job_sites` above (sites with a `url` and a `note`). A list the user saved is never overwritten by new defaults.
+
 ## Module: track
 
 1. Explain: applications live in a local SQLite database at `<home>/jobduck.db` in the Job Duck home; nothing leaves the machine. `jobduck dashboard` shows them, with notes and status changes.
