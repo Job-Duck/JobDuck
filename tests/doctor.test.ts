@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { runDoctor } from '../src/cli/commands/doctor'
+import { newerStoreMessage, runDoctor } from '../src/cli/commands/doctor'
 import { loadMigrations } from '../src/engine/db/migrate'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 
@@ -47,6 +47,8 @@ test('a store one migration ahead of the build passes with a warning naming both
   expect(check.warn).toBe(true)
   expect(check.detail).toContain(`migration version ${ahead}`)
   expect(check.detail).toContain(`this build's ${latest.version}`)
+  expect(check.detail).toBe(newerStoreMessage(ahead, latest.version))
+  expect(check.detail).toContain('run jobduck upgrade')
 
   lines = []
   runDoctor({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', out })

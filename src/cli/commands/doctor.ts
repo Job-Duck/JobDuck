@@ -127,6 +127,12 @@ export function describeMigration(report: ProfileMigrationReport): string {
     + extras
 }
 
+export function newerStoreMessage(version: number, latest: number): string {
+  return `migration version ${version} is newer than this build's ${latest}; `
+    + 'a newer jobduck channel wrote it, and this build reads it without migrating; '
+    + 'run jobduck upgrade to use its newer features'
+}
+
 function homeChecks(home: string): Check[] {
   const checks: Check[] = []
   checks.push(attempt('home', () => {
@@ -149,8 +155,7 @@ function homeChecks(home: string): Check[] {
       if (version < latest) throw new Error(`migration version ${version}, expected ${latest}`)
       if (version > latest) {
         storeAhead = true
-        return `migration version ${version} is newer than this build's ${latest}; `
-          + 'a newer jobduck channel wrote it, and this build reads it without migrating'
+        return newerStoreMessage(version, latest)
       }
       return `migration version ${version}`
     } finally {
