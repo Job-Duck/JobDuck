@@ -39,6 +39,12 @@
   page: cv-a4;
 }
 
+@media screen {
+  [data-cv-page-start] {
+    padding-top: var(--cv-page-push, 0px);
+  }
+}
+
 @media print {
   body:has(> .cv-print-root) > :not(.cv-print-root) {
     display: none !important;
@@ -65,5 +71,17 @@
   .cv-print-root .cv-sheet-content {
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
+  }
+
+  .cv-print-root [data-cv-block] {
+    break-inside: avoid;
+  }
+
+  .cv-print-root [data-cv-keep="next"] {
+    break-after: avoid;
+  }
+
+  .cv-print-root [data-cv-page-start] {
+    break-before: page;
   }
 }

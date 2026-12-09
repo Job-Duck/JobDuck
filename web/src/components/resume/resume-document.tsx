@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils'
 import { type ResumeJSON, contactLine } from '@/lib/cvs'
 import { sectionHeading } from '@/lib/cv-edit'
+import { cvBlock } from '@/lib/cv-pagination'
 import { SectionRenderer } from './section-renderer'
 
 /** The sheet's typography, shared by the read-only CV and the editor so editing never changes the layout. */
@@ -23,13 +24,13 @@ export function ResumeDocument({ resume, className }: ResumeDocumentProps) {
   const contact = contactLine(header)
   return (
     <article className={cn(RESUME_CLASSES.article, className)}>
-      <h1 className={RESUME_CLASSES.name}>{header.name || 'Unnamed'}</h1>
-      {contact && <p className={RESUME_CLASSES.contact}>{contact}</p>}
-      {header.title && <p className={RESUME_CLASSES.title}>{header.title}</p>}
-      {header.summary && <p className={cn(RESUME_CLASSES.summary, 'whitespace-pre-wrap')}>{header.summary}</p>}
+      <h1 {...cvBlock(true)} className={RESUME_CLASSES.name}>{header.name || 'Unnamed'}</h1>
+      {contact && <p {...cvBlock(true)} className={RESUME_CLASSES.contact}>{contact}</p>}
+      {header.title && <p {...cvBlock(true)} className={RESUME_CLASSES.title}>{header.title}</p>}
+      {header.summary && <p {...cvBlock()} className={cn(RESUME_CLASSES.summary, 'whitespace-pre-wrap')}>{header.summary}</p>}
       {resume.sections.map((section, index) => (
         <section key={index}>
-          <h2 className={RESUME_CLASSES.heading}>{sectionHeading(section)}</h2>
+          <h2 {...cvBlock(true)} className={RESUME_CLASSES.heading}>{sectionHeading(section)}</h2>
           <SectionRenderer section={section} />
         </section>
       ))}

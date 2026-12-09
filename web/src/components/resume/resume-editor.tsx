@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react'
 import { PlusIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { type ResumeJSON, type Section, bulletSourceAt } from '@/lib/cvs'
+import { cvBlock } from '@/lib/cv-pagination'
 import {
   CONTACT_FIELDS, type ContactField, addBullet, moveBullet, moveItem, removeBullet, replaceAt, sectionHeading, setBullet,
 } from '@/lib/cv-edit'
@@ -21,7 +22,7 @@ const SKILL_TYPES = new Set(['skills', 'technical_skills', 'soft_skills'])
 
 const SECTION_CONTROLS = 'right-full mr-9'
 const ENTRY_CONTROLS = 'right-full mr-3.5 top-3'
-const BULLET_CONTROLS = 'left-full ml-1'
+const BULLET_CONTROLS = 'left-full ml-1 top-[var(--cv-page-push,0px)]'
 
 const ids = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `${prefix}-${index}`)
 
@@ -33,29 +34,31 @@ interface EditorProps<T> {
 function EntryEditor({ value: entry, onChange }: EditorProps<Entry>) {
   const name = entry.title || entry.organization || 'entry'
   return (
-    <div className="mb-3 break-inside-avoid">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="mt-3 mb-0.5 flex-1 text-sm font-semibold text-neutral-950">
-          <InlineText label="Title" value={entry.title} onChange={(title) => onChange({ ...entry, title })} />
-        </h3>
-        <span className="w-44 shrink-0 text-xs text-neutral-600">
-          <InlineText label="Dates" className="text-right" value={entry.dates} onChange={(dates) => onChange({ ...entry, dates })} />
-        </span>
-      </div>
-      <p className="mb-1 flex items-baseline gap-1 text-[13px] text-neutral-700">
-        <span className="font-semibold">
-          <InlineText label="Organization" className="w-auto min-w-12 field-sizing-content" value={entry.organization} onChange={(organization) => onChange({ ...entry, organization })} />
-        </span>
-        <span aria-hidden="true">·</span>
-        <span className="flex-1">
-          <InlineText label="Location" value={entry.location ?? ''} onChange={(location) => onChange({ ...entry, location })} />
-        </span>
-      </p>
-      {entry.subtitle != null && entry.subtitle !== '' && (
-        <p className="mb-1 text-[12.5px] text-neutral-600 italic">
-          <InlineText label="Subtitle" value={entry.subtitle} onChange={(subtitle) => onChange({ ...entry, subtitle })} />
+    <div className="mb-3">
+      <div {...cvBlock(entry.bullets.length > 0)}>
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="mt-3 mb-0.5 flex-1 text-sm font-semibold text-neutral-950">
+            <InlineText label="Title" value={entry.title} onChange={(title) => onChange({ ...entry, title })} />
+          </h3>
+          <span className="w-44 shrink-0 text-xs text-neutral-600">
+            <InlineText label="Dates" className="text-right" value={entry.dates} onChange={(dates) => onChange({ ...entry, dates })} />
+          </span>
+        </div>
+        <p className="mb-1 flex items-baseline gap-1 text-[13px] text-neutral-700">
+          <span className="font-semibold">
+            <InlineText label="Organization" className="w-auto min-w-12 field-sizing-content" value={entry.organization} onChange={(organization) => onChange({ ...entry, organization })} />
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="flex-1">
+            <InlineText label="Location" value={entry.location ?? ''} onChange={(location) => onChange({ ...entry, location })} />
+          </span>
         </p>
-      )}
+        {entry.subtitle != null && entry.subtitle !== '' && (
+          <p className="mb-1 text-[12.5px] text-neutral-600 italic">
+            <InlineText label="Subtitle" value={entry.subtitle} onChange={(subtitle) => onChange({ ...entry, subtitle })} />
+          </p>
+        )}
+      </div>
       {entry.bullets.length > 0 && (
         <ul className="my-1 list-disc ps-4">
           <SortableList ids={ids('bullet', entry.bullets.length)} onMove={(from, to) => onChange(moveBullet(entry, from, to))}>
@@ -72,6 +75,7 @@ function EntryEditor({ value: entry, onChange }: EditorProps<Entry>) {
                   onMove={(from, to) => onChange(moveBullet(entry, from, to))}
                   className="my-0.5 ps-0.5"
                   controlsClassName={BULLET_CONTROLS}
+                  block={cvBlock()}
                   row
                   extraControls={(
                     <Button
@@ -103,26 +107,28 @@ function EntryEditor({ value: entry, onChange }: EditorProps<Entry>) {
 
 function EducationEditor({ value: entry, onChange }: EditorProps<EducationEntry>) {
   return (
-    <div className="mb-3 break-inside-avoid">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="mt-3 mb-0.5 flex-1 text-sm font-semibold text-neutral-950">
-          <InlineText label="Degree" value={entry.degree} onChange={(degree) => onChange({ ...entry, degree })} />
-        </h3>
-        <span className="w-44 shrink-0 text-xs text-neutral-600">
-          <InlineText label="Dates" className="text-right" value={entry.dates} onChange={(dates) => onChange({ ...entry, dates })} />
-        </span>
+    <div className="mb-3">
+      <div {...cvBlock((entry.details ?? []).length > 0)}>
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="mt-3 mb-0.5 flex-1 text-sm font-semibold text-neutral-950">
+            <InlineText label="Degree" value={entry.degree} onChange={(degree) => onChange({ ...entry, degree })} />
+          </h3>
+          <span className="w-44 shrink-0 text-xs text-neutral-600">
+            <InlineText label="Dates" className="text-right" value={entry.dates} onChange={(dates) => onChange({ ...entry, dates })} />
+          </span>
+        </div>
+        <p className="mb-1 flex items-baseline gap-1 text-[13px] text-neutral-700">
+          <span className="font-semibold">
+            <InlineText label="School" className="w-auto min-w-12 field-sizing-content" value={entry.school} onChange={(school) => onChange({ ...entry, school })} />
+          </span>
+          <span aria-hidden="true">· GPA:</span>
+          <span className="flex-1">
+            <InlineText label="GPA" value={entry.gpa ?? ''} onChange={(gpa) => onChange({ ...entry, gpa })} />
+          </span>
+        </p>
       </div>
-      <p className="mb-1 flex items-baseline gap-1 text-[13px] text-neutral-700">
-        <span className="font-semibold">
-          <InlineText label="School" className="w-auto min-w-12 field-sizing-content" value={entry.school} onChange={(school) => onChange({ ...entry, school })} />
-        </span>
-        <span aria-hidden="true">· GPA:</span>
-        <span className="flex-1">
-          <InlineText label="GPA" value={entry.gpa ?? ''} onChange={(gpa) => onChange({ ...entry, gpa })} />
-        </span>
-      </p>
       {(entry.details ?? []).map((detail, index) => (
-        <p key={index} className="my-0.5 ps-4 text-[13px]">
+        <p key={index} {...cvBlock()} className="my-0.5 ps-4 text-[13px]">
           <InlineText
             label={`Detail ${index + 1}`} value={detail}
             onChange={(text) => onChange({ ...entry, details: replaceAt(entry.details ?? [], index, text) })}
@@ -135,7 +141,7 @@ function EducationEditor({ value: entry, onChange }: EditorProps<EducationEntry>
 
 function SkillGroupEditor({ value: group, onChange }: EditorProps<SkillGroup>) {
   return (
-    <p className="mb-1.5 flex items-baseline gap-1 break-inside-avoid">
+    <p {...cvBlock()} className="mb-1.5 flex items-baseline gap-1">
       <span className="font-bold">
         <InlineText label="Skill group" className="w-auto field-sizing-content" value={group.label} onChange={(label) => onChange({ ...group, label })} />
       </span>
@@ -202,7 +208,7 @@ function SectionBody({ value: section, onChange }: EditorProps<Section>) {
   }
   if (section.content !== undefined) {
     return (
-      <p className="mb-1.5">
+      <p {...cvBlock()} className="mb-1.5">
         <InlineText label="Section text" multiline value={section.content} onChange={(content) => onChange({ ...section, content })} />
       </p>
     )
@@ -213,7 +219,7 @@ function SectionBody({ value: section, onChange }: EditorProps<Section>) {
 function ContactEditor({ value: contact, onChange }: EditorProps<ResumeJSON['header']['contact']>) {
   const set = (key: ContactField, text: string) => onChange({ ...contact, [key]: text })
   return (
-    <p className={cn(RESUME_CLASSES.contact, 'flex flex-wrap items-baseline gap-x-1')}>
+    <p {...cvBlock(true)} className={cn(RESUME_CLASSES.contact, 'flex flex-wrap items-baseline gap-x-1')}>
       {CONTACT_FIELDS.map(({ key, label }, index) => (
         <Fragment key={key}>
           {index > 0 && <span aria-hidden="true">|</span>}
@@ -234,14 +240,14 @@ export function ResumeEditor({ value: resume, onChange }: EditorProps<ResumeJSON
   const moveSection = (from: number, to: number) => onChange({ ...resume, sections: moveItem(resume.sections, from, to) })
   return (
     <article className={RESUME_CLASSES.article}>
-      <h1 className={RESUME_CLASSES.name}>
+      <h1 {...cvBlock(true)} className={RESUME_CLASSES.name}>
         <InlineText label="Name" value={header.name} onChange={(name) => setHeader({ name })} />
       </h1>
       <ContactEditor value={header.contact} onChange={(contact) => setHeader({ contact })} />
-      <p className={RESUME_CLASSES.title}>
+      <p {...cvBlock(true)} className={RESUME_CLASSES.title}>
         <InlineText label="Title" value={header.title} onChange={(title) => setHeader({ title })} />
       </p>
-      <p className={RESUME_CLASSES.summary}>
+      <p {...cvBlock()} className={RESUME_CLASSES.summary}>
         <InlineText label="Summary" multiline value={header.summary} onChange={(summary) => setHeader({ summary })} />
       </p>
       <SortableList ids={ids('section', resume.sections.length)} onMove={moveSection}>
@@ -253,7 +259,7 @@ export function ResumeEditor({ value: resume, onChange }: EditorProps<ResumeJSON
               label={`section ${sectionHeading(section)}`} onMove={moveSection} controlsClassName={cn(SECTION_CONTROLS, 'top-5')}
             >
               <section>
-                <h2 className={RESUME_CLASSES.heading}>
+                <h2 {...cvBlock(true)} className={RESUME_CLASSES.heading}>
                   <InlineText
                     label="Section heading" className="uppercase" value={section.label ?? sectionHeading(section)}
                     onChange={(label) => change({ ...section, label })}

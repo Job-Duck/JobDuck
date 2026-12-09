@@ -37,7 +37,7 @@ export function BulletSourceMarker({ source }: { source: BulletSource }) {
         onFocus={() => setOpen(true)}
         aria-label={label}
         className={cn(
-          'cv-source-marker absolute top-[0.55em] right-[calc(100%+1.6rem)] size-1.5 rounded-full outline-offset-2 transition-colors hover:bg-blue-500 focus-visible:bg-blue-500 data-popup-open:bg-blue-500 print:hidden',
+          'cv-source-marker absolute top-[calc(var(--cv-page-push,0px)+0.55em)] right-[calc(100%+1.6rem)] size-1.5 rounded-full outline-offset-2 transition-colors hover:bg-blue-500 focus-visible:bg-blue-500 data-popup-open:bg-blue-500 print:hidden',
           changed ? 'bg-amber-400' : 'bg-neutral-300',
         )}
       />

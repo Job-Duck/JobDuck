@@ -146,18 +146,11 @@ export function savePaper(paper: Paper, storage?: StorageLike): void {
 /** The sheet's inner margins, which print as the page margins: 0.5in top and bottom, 0.6in left and right. */
 export const PAGE_MARGIN_PX = { y: inches(MARGIN_INCHES.y), x: inches(MARGIN_INCHES.x) } as const
 
-/** Sub-pixel rounding must not add a page to content that fills its pages exactly. */
-const PAGE_ROUNDING_PX = 1
+/** Sub-pixel differences between the screen and the printed layout must never push a line past a page's end. */
+const PAGE_FIT_TOLERANCE_PX = 2
 
-const contentHeightPerPage = (paper: Paper) => PAPERS[paper].heightPx - 2 * PAGE_MARGIN_PX.y
-
-/** How many pages content of this height (CSS px, margins excluded) fills when every page keeps its margins; at least one. */
-export const pageCount = (contentHeightPx: number, paper: Paper) =>
-  Math.max(1, Math.ceil((contentHeightPx - PAGE_ROUNDING_PX) / contentHeightPerPage(paper)))
-
-/** Where each page ends on the unbroken screen sheet (CSS px from its top), one offset per page after the first. */
-export const pageBreakOffsets = (pages: number, paper: Paper) =>
-  Array.from({ length: Math.max(0, pages - 1) }, (_, index) => PAGE_MARGIN_PX.y + (index + 1) * contentHeightPerPage(paper))
+/** The height (CSS px) a printed page holds between its top and bottom margins, less the tolerance. */
+export const pageContentHeight = (paper: Paper) => PAPERS[paper].heightPx - 2 * PAGE_MARGIN_PX.y - PAGE_FIT_TOLERANCE_PX
 
 const DEFAULT_PAGE_LIMIT = 2
 

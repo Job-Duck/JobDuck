@@ -1,4 +1,5 @@
 import type { Section } from '@/lib/cvs'
+import { cvBlock } from '@/lib/cv-pagination'
 
 type ListItem = NonNullable<Section['items']>[number]
 
@@ -13,7 +14,7 @@ export function ListSection({ section }: { section: Section }) {
   if (items.length === 0) return null
   return (
     <ul className="my-1 list-disc ps-4">
-      {items.map((item, index) => <li key={index} className="my-0.5 ps-0.5">{itemText(item)}</li>)}
+      {items.map((item, index) => <li key={index} {...cvBlock()} className="my-0.5 ps-0.5">{itemText(item)}</li>)}
     </ul>
   )
 }

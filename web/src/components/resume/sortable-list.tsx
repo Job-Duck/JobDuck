@@ -55,12 +55,14 @@ interface SortableItemProps {
   /** Lays the controls out in a row instead of a column. */
   row?: boolean
   extraControls?: ReactNode
+  /** Marks the item as a block of the CV sheet's page layout, from `cvBlock`. */
+  block?: Record<string, string>
   children: ReactNode
 }
 
 /** An item of a SortableList with its drag handle and the up and down buttons that move it without dragging; none of them print. */
 export function SortableItem({
-  id, index, count, label, onMove, as = 'div', className, controlsClassName, row = false, extraControls, children,
+  id, index, count, label, onMove, as = 'div', className, controlsClassName, row = false, extraControls, block, children,
 }: SortableItemProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id })
   const controls = (
@@ -93,6 +95,7 @@ export function SortableItem({
     </div>
   )
   return createElement(as, {
+    ...block,
     ref: setNodeRef,
     style: { transform: CSS.Translate.toString(transform), transition },
     className: cn('relative', isDragging && 'z-20 rounded-sm bg-white shadow-sm ring-1 ring-blue-200', className),

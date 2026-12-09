@@ -21,8 +21,8 @@ import { writeProfileFields } from '../src/engine/db/profile-store'
 import { cvView } from '../src/engine/cv/view'
 import { importsPath, markImported, sha256File } from '../src/engine/onboarding/ledger'
 import {
-  PAPERS, PAPER_KEY, PROFILE_FACTS_HREF, bulletSourceAt, contactLine, cvKindLabel, cvTitle, fileName, isPdfFile, lacksBullets, pageBreakOffsets,
-  pageCount, pageLimitOf, printTitle, readPaper, savePaper, sectionTitle, uploadedCvUrl,
+  PAPERS, PAPER_KEY, PROFILE_FACTS_HREF, bulletSourceAt, contactLine, cvKindLabel, cvTitle, fileName, isPdfFile, lacksBullets, pageContentHeight,
+  pageLimitOf, printTitle, readPaper, savePaper, sectionTitle, uploadedCvUrl,
 } from '../web/src/lib/cvs'
 import { submissionRows } from '../web/src/lib/submission'
 import {
@@ -405,16 +405,10 @@ test('the CV sheet is Letter or A4 at real size, remembers the paper, and counts
   expect(readPaper(broken)).toBe('letter')
   expect(() => savePaper('a4', broken)).not.toThrow()
 
-  const letterContent = 1056 - 96
-  expect(pageCount(0, 'letter')).toBe(1)
-  expect(pageCount(96 + letterContent, 'letter')).toBe(2)
-  expect(pageCount(letterContent, 'letter')).toBe(1)
-  expect(pageCount(letterContent + 0.5, 'letter')).toBe(1)
-  expect(pageCount(letterContent + 2, 'letter')).toBe(2)
-  expect(pageCount(3 * letterContent, 'letter')).toBe(3)
-  expect(pageCount(letterContent + 2, 'a4')).toBe(1)
-  expect(pageBreakOffsets(1, 'letter')).toEqual([])
-  expect(pageBreakOffsets(3, 'letter')).toEqual([48 + letterContent, 48 + 2 * letterContent])
+  expect(pageContentHeight('letter')).toBeGreaterThan(1056 - 96 - 4)
+  expect(pageContentHeight('letter')).toBeLessThanOrEqual(1056 - 96)
+  expect(pageContentHeight('a4')).toBeLessThanOrEqual(PAPERS.a4.heightPx - 96)
+  expect(pageContentHeight('a4')).toBeGreaterThan(pageContentHeight('letter'))
 })
 
 test('the print warning reads [cv] page_limit from the settings, falling back to the default', () => {
@@ -541,7 +535,7 @@ test('an experience entry with no bullets shows No Bullets Yet on screen, linked
   const renderer = readFileSync(join(import.meta.dir, '..', 'web', 'src', 'components', 'resume', 'entry-section.tsx'), 'utf8')
   const hint = renderer.slice(renderer.indexOf('lacksBullets(section, entry)'), renderer.indexOf('</p>', renderer.indexOf('No Bullets Yet')))
   expect(hint).toContain('No Bullets Yet')
-  expect(hint).toContain('print:hidden')
+  expect(hint).toContain('print:invisible')
   expect(hint).toContain('href={PROFILE_FACTS_HREF}')
 })
 
@@ -579,6 +573,8 @@ test('the CVs page is a sidebar view, and printing uses the print stylesheet, ne
   expect(css).toMatch(/print-color-adjust:exact/)
   expect(css).toMatch(/break-inside:avoid/)
   expect(css).toMatch(/break-after:avoid/)
+  expect(css).toContain('.cv-print-root[data-cv-page-start]{break-before:page}')
+  expect(css).toMatch(/@mediascreen\{\[data-cv-page-start\]\{padding-top:var\(--cv-page-push,0(px)?\)\}\}/)
 })
 
 test('GET /api/postings pages past 500 with a total and rejects out-of-range limit and offset with 400', async () => {
