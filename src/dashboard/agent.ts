@@ -115,6 +115,8 @@ export interface Agent {
   status(): AgentStatus
   runChoice(request: AugmentRequest, saved: RunChoice): RunChoice
   run(turn: AugmentTurn, emit: (event: AgentEvent) => void, signal: AbortSignal): Promise<void>
+  /** Runs one turn the server built in full: its prompt, model tier, tools and system prompt. */
+  runSession(turn: SessionTurn, emit: (event: AgentEvent) => void, signal: AbortSignal): Promise<void>
   stop(): void
   resumeCommand(sessionId: unknown): string
   listSessions(): HostSessionSummary[]
@@ -131,7 +133,7 @@ const PREAMBLE = [
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const stripFrontMatter = (text: string) => text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '').trimStart()
+export const stripFrontMatter = (text: string) => text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '').trimStart()
 
 export function augmentSystemPrompt(): string {
   return `${PREAMBLE}\n\n${stripFrontMatter(SKILLS[AUGMENT_SKILL]![SKILL_FILE]!)}`
@@ -292,7 +294,7 @@ export function createAgent(context: { workspace: string; options?: AgentOptions
   let owner: object | null = null
   const running = new Set<() => void>()
 
-  const run = (turn: AugmentTurn, emit: (event: AgentEvent) => void, signal: AbortSignal) => new Promise<void>((resolve) => {
+  const runSession = (turn: SessionTurn, emit: (event: AgentEvent) => void, signal: AbortSignal) => new Promise<void>((resolve) => {
     const host = currentHost()
     if (!host) {
       emit({ type: 'error', message: NO_SESSION_HOST_MESSAGE })
@@ -341,7 +343,7 @@ export function createAgent(context: { workspace: string; options?: AgentOptions
 
     let stdin: string
     try {
-      const command = host.command(augmentTurn(turn))
+      const command = host.command(turn)
       const [binary, ...args] = command.argv
       stdin = command.stdin
       child = spawn(binary!, args, {
@@ -408,7 +410,8 @@ export function createAgent(context: { workspace: string; options?: AgentOptions
     },
     status: () => agentStatus(currentHost()),
     runChoice: (request, saved) => chatRunChoice(request, currentHost(), saved),
-    run,
+    run: (turn, emit, signal) => runSession(augmentTurn(turn), emit, signal),
+    runSession,
     stop: () => {
       for (const abort of running) abort()
     },

@@ -5,6 +5,7 @@ import { dbPath } from '../../src/engine/common/paths'
 import { openDb } from '../../src/engine/db/client'
 import { DRAFT_TARGET, type DraftSetSource, FILL_GAPS, openDraftSet, runSourceFromEnv, saveDrafts } from '../../src/engine/db/fact-drafts'
 import { proposeSkills } from '../../src/engine/db/profile-skills'
+import { getCvDetail, saveCvEdit } from '../../src/engine/db/cvs'
 
 const FAKE_SESSION_ID = '00000000-0000-4000-8000-000000000001'
 const FILL_GAPS_DRAFTS = 3
@@ -55,6 +56,33 @@ function proposeRealSkills(home: string) {
       target_title: 'Data Engineer',
       skills: [{ name: 'Apache Spark', category: 'Data', market_share: 0.6 }, { name: 'dbt', category: 'Data', market_share: 0.4 }],
     })
+  } finally {
+    db.close()
+  }
+}
+
+/** Reads the CV and posting ids the dashboard's polish or tailor prompt names, as a real agent would. */
+function cvRun(prompt: string): { cvId: number; postingId?: number } | null {
+  const cvId = /^CV id: (\d+)$/m.exec(prompt)?.[1]
+  const postingId = /^Posting id: (\d+)$/m.exec(prompt)?.[1]
+  if (!cvId) return null
+  return { cvId: Number(cvId), ...(postingId ? { postingId: Number(postingId) } : {}) }
+}
+
+/** Saves what edit_cv would: the CV with its first bullet reworded (marked edited) and the role's bullets reversed. */
+function saveRealCvEdit(home: string, run: { cvId: number; postingId?: number }) {
+  const db = openDb(dbPath(home))
+  try {
+    const { resume } = getCvDetail(db, run.cvId)!
+    const entry = resume.sections.find((section) => section.type === 'experience')?.entries?.[0]
+    if (entry && entry.bullets.length > 0) {
+      entry.bullets[0] = `Tightened: ${entry.bullets[0]}`
+      const source = entry.bullet_sources?.[0]
+      if (source && source.kind !== 'user') entry.bullet_sources![0] = { ...source, edited: true }
+      entry.bullets.reverse()
+      entry.bullet_sources?.reverse()
+    }
+    return saveCvEdit(db, run.cvId, { document: resume, author: 'agent', postingId: run.postingId ?? null })
   } finally {
     db.close()
   }
@@ -123,6 +151,15 @@ if (mode === 'hang') {
   const result = proposeRealSkills(fake.home)
   emit({ type: 'stream_event', session_id: sessionId, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: `I proposed **${result.added.length} skills** from postings.` } } })
   toolCall('toolu_skills', 'propose_skills', JSON.stringify(result))
+  emit({ type: 'result', subtype: 'success', is_error: false, session_id: sessionId, result: 'ok', permission_denials: [] })
+} else if (mode === 'cv' && fake.home && cvRun(stdin)) {
+  const cv = saveRealCvEdit(fake.home, cvRun(stdin)!)
+  toolCall('toolu_cv', 'edit_cv', JSON.stringify({ cv }))
+  emit({ type: 'stream_event', session_id: sessionId, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'I tightened your strongest bullet.' } } })
+  emit({ type: 'result', subtype: 'success', is_error: false, session_id: sessionId, result: 'ok', permission_denials: [] })
+} else if (mode === 'cv-none') {
+  toolCall('toolu_cv_read', 'get_cv', JSON.stringify({ cv: { id: 1 } }))
+  emit({ type: 'stream_event', session_id: sessionId, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'This CV already fits one page; I changed nothing.' } } })
   emit({ type: 'result', subtype: 'success', is_error: false, session_id: sessionId, result: 'ok', permission_denials: [] })
 } else if (mode === 'cards') {
   toolCall('toolu_field', 'request_profile_field', JSON.stringify({ key: 'work_authorization', label: 'Work Authorization', reason: 'Forms ask for it.' }))

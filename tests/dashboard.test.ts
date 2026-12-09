@@ -226,7 +226,7 @@ test('GET /api/cvs lists the CVs and GET /api/cvs/:id returns what get_cv return
 
   const one = await get(`/api/cvs/${cv.id}`)
   expect(one.res.status).toBe(200)
-  expect(one.body).toEqual(JSON.parse(JSON.stringify(cvView(db, box.workspace, cv.id))))
+  expect(one.body).toEqual({ ...JSON.parse(JSON.stringify(cvView(db, box.workspace, cv.id))), posting: null, approval_required: true })
   const resume = one.body.resume as { header: { name: string }; sections: { type: string; entries?: { bullets: string[] }[] }[] }
   expect(resume.header.name).toBe('<your name>')
   expect(resume.sections.find((section) => section.type === 'experience')!.entries![0]!.bullets).toEqual(['Built pipelines.'])

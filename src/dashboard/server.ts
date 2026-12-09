@@ -21,6 +21,13 @@ import {
   type AgentOptions, type RunChoice, createAgent, parseAugmentBody,
 } from './agent'
 import { type AugmentContext, augmentPrompt } from './augment-prompt'
+import {
+  CV_AGENT_PATH, CV_MODULE_OFF_MESSAGE, type CvAgentContext, type CvAgentEvent, type CvAgentRequest, cvAgentPrompt, cvAgentTurn,
+  cvResult, parseCvAgentBody,
+} from './cv-agent-prompt'
+import { defaultCvId, getBaseCvId, getCv, listCvs } from '../engine/db/cvs'
+import { getPosting } from '../engine/db/postings'
+import { CURRENT_CV_ID } from '../engine/cv/view'
 import { ApiError, BODY_LIMITS, InlineFile, errorBody, handleApi } from './api'
 import { type LaunchExec, launchDetached } from './reveal'
 
@@ -160,19 +167,14 @@ function savedRunChoice(home: string): RunChoice {
   return { model, effort }
 }
 
-async function streamAugment(
-  req: IncomingMessage, res: ServerResponse, agent: Agent, home: string, context: () => AugmentContext,
+type StreamEmit<E> = (event: E) => void
+
+/** Keeps the request open until the run ends, streams each event as an SSE frame, and aborts the run when the client leaves. */
+async function streamRun<E extends { type: string }>(
+  req: IncomingMessage, res: ServerResponse, headers: Record<string, string>,
+  run: (emit: StreamEmit<E>, signal: AbortSignal) => Promise<void>,
 ): Promise<void> {
-  // Bun 1.3 unhooks client-abort detection when a fully read request auto-destroys, so keep it open until the turn ends.
-  (req as unknown as { _readableState: { autoDestroy: boolean } })._readableState.autoDestroy = false
-  const request = parseAugmentBody(parseJson(await readBody(req, MAX_BODY_BYTES)))
-  const choice = agent.runChoice(request, savedRunChoice(home))
-  const turn = { ...augmentPrompt(request, context), ...choice }
-  if (agent.busy) return sendJson(res, HTTP_CONFLICT, { error: 'an agent turn is already running' })
-  res.writeHead(HTTP_OK, {
-    ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive',
-    [RUN_MODEL_HEADER]: choice.model, [RUN_EFFORT_HEADER]: choice.effort,
-  })
+  res.writeHead(HTTP_OK, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive', ...headers })
   res.flushHeaders()
   const controller = new AbortController()
   const abort = () => {
@@ -181,10 +183,10 @@ async function streamAugment(
   res.on('close', abort)
   req.socket.on('close', abort)
   try {
-    await agent.run(turn, (event) => {
+    await run((event) => {
       if (res.writableEnded || controller.signal.aborted) return
       res.write(`data: ${JSON.stringify(event)}\n\n`)
-      if (TERMINAL_EVENTS.has(event.type)) res.end()
+      if (TERMINAL_EVENTS.has(event.type as AgentEvent['type'])) res.end()
     }, controller.signal)
   } finally {
     req.socket.off('close', abort)
@@ -193,12 +195,70 @@ async function streamAugment(
   }
 }
 
-const AGENT_PATHS = new Set([AGENT_PATH, AUGMENT_PATH, AGENT_SESSIONS_PATH, RESUME_COMMAND_PATH])
+/** Bun 1.3 unhooks client-abort detection when a fully read request auto-destroys, so keep it open until the turn ends. */
+const keepRequestOpen = (req: IncomingMessage) => {
+  (req as unknown as { _readableState: { autoDestroy: boolean } })._readableState.autoDestroy = false
+}
+
+async function streamAugment(
+  req: IncomingMessage, res: ServerResponse, agent: Agent, home: string, context: () => AugmentContext,
+): Promise<void> {
+  keepRequestOpen(req)
+  const request = parseAugmentBody(parseJson(await readBody(req, MAX_BODY_BYTES)))
+  const choice = agent.runChoice(request, savedRunChoice(home))
+  const turn = { ...augmentPrompt(request, context), ...choice }
+  if (agent.busy) return sendJson(res, HTTP_CONFLICT, { error: 'an agent turn is already running' })
+  await streamRun<AgentEvent>(req, res, { [RUN_MODEL_HEADER]: choice.model, [RUN_EFFORT_HEADER]: choice.effort },
+    (emit, signal) => agent.run(turn, emit, signal))
+}
+
+const newestCvId = (db: Db) => listCvs(db).reduce((newest, cv) => Math.max(newest, cv.id), 0)
+
+/** The saved CV a run starts from: the one named for a polish, else the Base CV, else the Current Profile sealed now. */
+function cvRunContext(db: Db, home: string, request: CvAgentRequest): CvAgentContext {
+  const { permissions } = readStoredPermissions(permissionsPath(home))
+  if (!permissions.modules.cv) throw new ApiError(HTTP_BAD_REQUEST, CV_MODULE_OFF_MESSAGE)
+  const posting = request.mode === 'tailor' ? getPosting(db, request.postingId) : undefined
+  if (request.mode === 'tailor' && !posting) throw new ApiError(HTTP_NOT_FOUND, `posting ${request.postingId} not found`)
+  const requested = request.mode === 'polish' ? request.cvId : getBaseCvId(db) ?? CURRENT_CV_ID
+  if (typeof requested === 'number' && !getCv(db, requested)) throw new ApiError(HTTP_NOT_FOUND, `CV ${requested} not found`)
+  const cv = getCv(db, requested === CURRENT_CV_ID ? defaultCvId(db) : requested)!
+  return {
+    source: { id: cv.id, label: cv.label, base: cv.is_base },
+    pageLimit: permissions.cv.page_limit,
+    ...(posting
+      ? { posting: { id: posting.id, title: posting.title, company: posting.company, location: posting.location, description: posting.description } }
+      : {}),
+  }
+}
+
+async function streamCvAgent(req: IncomingMessage, res: ServerResponse, agent: Agent, db: Db, home: string): Promise<void> {
+  keepRequestOpen(req)
+  const request = parseCvAgentBody(parseJson(await readBody(req, MAX_BODY_BYTES)))
+  const context = cvRunContext(db, home, request)
+  if (agent.busy) return sendJson(res, HTTP_CONFLICT, { error: 'an agent turn is already running' })
+  const turn = cvAgentTurn(cvAgentPrompt(request, context))
+  const run = { newerThan: newestCvId(db), parentId: context.source.id, ...(context.posting ? { postingId: context.posting.id } : {}) }
+  await streamRun<CvAgentEvent>(req, res, {}, async (emit, signal) => {
+    let lastMessage = ''
+    await agent.runSession(turn, (event) => {
+      if (event.type === 'tool') lastMessage = ''
+      if (event.type === 'text') lastMessage += event.text
+      if (event.type === 'done') emit(cvResult(listCvs(db), run, lastMessage))
+      emit(event)
+    }, signal)
+  })
+}
+
+const AGENT_PATHS = new Set([AGENT_PATH, AUGMENT_PATH, CV_AGENT_PATH, AGENT_SESSIONS_PATH, RESUME_COMMAND_PATH])
 
 function handleAgent(
-  req: IncomingMessage, res: ServerResponse, method: string, url: URL, agent: Agent, home: string, context: () => AugmentContext,
+  req: IncomingMessage, res: ServerResponse, method: string, url: URL, agent: Agent, db: Db, home: string,
 ): Promise<void> | void {
-  if (url.pathname === AUGMENT_PATH) return method === 'POST' ? streamAugment(req, res, agent, home, context) : methodNotAllowed(res)
+  if (url.pathname === AUGMENT_PATH) {
+    return method === 'POST' ? streamAugment(req, res, agent, home, () => augmentContext(db, home)) : methodNotAllowed(res)
+  }
+  if (url.pathname === CV_AGENT_PATH) return method === 'POST' ? streamCvAgent(req, res, agent, db, home) : methodNotAllowed(res)
   if (method !== 'GET') return methodNotAllowed(res)
   if (url.pathname === AGENT_SESSIONS_PATH) return sendJson(res, HTTP_OK, { sessions: agent.listSessions() })
   if (url.pathname === RESUME_COMMAND_PATH) return sendJson(res, HTTP_OK, { command: agent.resumeCommand(url.searchParams.get('sessionId')) })
@@ -255,7 +315,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
         const requestOrigin = req.headers.origin
         if (requestOrigin !== undefined && !allowedOrigins.has(requestOrigin)) return sendJson(res, HTTP_FORBIDDEN, { error: 'cross-origin request refused' })
       }
-      if (AGENT_PATHS.has(url.pathname)) return await handleAgent(req, res, method, url, agent, home, () => augmentContext(db, home))
+      if (AGENT_PATHS.has(url.pathname)) return await handleAgent(req, res, method, url, agent, db, home)
       const limit = BODY_LIMITS[url.pathname] ?? MAX_BODY_BYTES
       const body = MUTATIONS.has(method) ? parseJson(await readBody(req, limit)) : undefined
       const result = handleApi(

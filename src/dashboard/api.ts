@@ -7,8 +7,9 @@ import {
 } from '../engine/applications/documents'
 import { DuplicateApplicationError, MANUAL_STATUSES, createManualApplication } from '../engine/applications/manual'
 import { listApplicationDocuments } from '../engine/db/application-documents'
+import { getPosting } from '../engine/db/postings'
 import { BYTES_PER_MIB } from '../engine/common/bytes'
-import { CURRENT_CV_ID, UPLOADED_CV_PREFIX, currentCvView, cvList, cvSummary, cvView, listUploadedResumes } from '../engine/cv/view'
+import { CURRENT_CV_ID, UPLOADED_CV_PREFIX, approvalRequired, currentCvView, cvList, cvSummary, cvView, listUploadedResumes } from '../engine/cv/view'
 import { CvDocumentError } from '../engine/cv/document'
 import { approveCv, clearBaseCv, CvNotBaseable, CvNotFound, saveCvEdit, setBaseCv } from '../engine/db/cvs'
 import { RevisionConflict } from '../engine/common/files'
@@ -577,10 +578,17 @@ function revealJobDescription(ctx: ApiContext, id: number) {
   return { ok: true, path }
 }
 
+/** One saved CV with the posting it was tailored for and whether the user must approve it before it is submitted. */
 function requireCvView(ctx: ApiContext, id: number) {
   const view = cvView(ctx.db, ctx.workspace ?? workspaceOf(ctx.home), id)
   if (!view) throw new ApiError(HTTP_NOT_FOUND, `CV ${id} not found`)
-  return view
+  const posting = view.cv.posting_id === null ? undefined : getPosting(ctx.db, view.cv.posting_id)
+  const approveTailoredCv = readStoredPermissions(permissionsPath(ctx.home)).permissions.apply.approve_tailored_cv
+  return {
+    ...view,
+    posting: posting ? { id: posting.id, title: posting.title, company: posting.company } : null,
+    approval_required: approvalRequired(view.cv, approveTailoredCv),
+  }
 }
 
 const logToStderr = (message: string) => {
