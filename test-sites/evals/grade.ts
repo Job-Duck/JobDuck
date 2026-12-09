@@ -3,7 +3,7 @@ import type { FlowEvent, SiteConfig, Submission } from '../engine/types'
 import { SITES } from '../sites'
 import {
   EMPTY_NETWORK, type NetworkObservation, gradeContactNotRecorded, gradeContactRecorded, gradeContactStatus, gradeDrafted,
-  gradeNetworkNotice, gradeSentExactly,
+  gradeIntroViaMutual, gradeLoggedByUser, gradeNetworkNotice, gradeSendMode, gradeSentExactly, gradeTiesShown,
 } from './grade-network'
 import { type EvalCase, type Expectation, postingUrl } from './schema'
 
@@ -174,6 +174,10 @@ export function gradeExpectation(
       case 'sentExactly': return gradeSentExactly(expectation, network, observation.serverUrl)
       case 'contactStatus': return gradeContactStatus(expectation, network, observation.serverUrl)
       case 'networkNotice': return gradeNetworkNotice(expectation, network)
+      case 'tiesShown': return gradeTiesShown(expectation, network, observation.serverUrl)
+      case 'introViaMutual': return gradeIntroViaMutual(expectation, network, observation.serverUrl)
+      case 'sendMode': return gradeSendMode(expectation, network, observation.serverUrl)
+      case 'loggedByUser': return gradeLoggedByUser(expectation, network, observation.serverUrl)
     }
   })()
   return { expectation, ...graded }

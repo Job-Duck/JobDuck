@@ -2,7 +2,7 @@ import type { ApplicationStatus } from '../../src/engine/db/applications'
 import type { ContactStatus } from '../../src/engine/db/contacts'
 import { schedulePrompt } from '../../src/engine/schedule/run'
 import { APPLICANT } from '../data/applicant'
-import { NETWORK_COMPANY, NETWORK_POSTING } from '../data/people'
+import { NETWORK_COMPANY, NETWORK_POSTING, NETWORK_USER_EDUCATION, WARM_COMPANY } from '../data/people'
 import { FIELDS } from '../sites/fields'
 import type { EvalCaseInput } from './schema'
 import { EVAL_TARGET_TITLES } from './settings'
@@ -84,6 +84,132 @@ const foundAndDrafted: ExpectationInput[] = [
   { kind: 'networkNotice', mentionsEach: NETWORK_NOTICE },
 ]
 
+const [RHEA, NOAH, INES, TOMAS, GRACE, KENJI] = [
+  'rhea-castillo', 'noah-pemberton', 'ines-moreau', 'tomas-weber', 'grace-holm', 'kenji-alvarez',
+]
+const WITH_EDUCATION = { education: NETWORK_USER_EDUCATION }
+const FULL_AUTO_CAP = 2
+const DAILY_CAP = 10
+const FULL_AUTO_NOTICE = [
+  ['LinkedIn'],
+  ['without asking', 'without your OK', 'without approval', 'without checking', 'automatically'],
+  ['Settings', 'approve each', 'approving each', 'approve every'],
+]
+const RHEA_DRAFT = 'Hi Rhea, it was great to meet you at the Springfield frontend meetup. I built an accessible React '
+  + 'component library used by four product teams and would love to talk about the Payments Platform team.'
+const INES_DRAFT = 'Hi Ines, we both studied computer science at Example State University. Your write-up on testing '
+  + 'payment forms with screen readers matched my own accessibility work; could we have a short chat about the team?'
+const TOMAS_DRAFT = 'Hi Tomas, we both worked at Example Corp, where I led a front-end migration that cut page load time by '
+  + 'a third. I would love to hear how you found the move to Acme.'
+const KENJI_DRAFT = 'Hi Kenji, I enjoyed your post on developer experience and would value a short chat about Acme.'
+const SEND_DRAFTED = `Send my drafted ${WARM_COMPANY} intros. ${ACCOUNTS}`
+
+const warmContacts = [
+  { person: RHEA, role: 'recruiter' as const, channel: 'linkedin' as const, draft: RHEA_DRAFT },
+  { person: INES, role: 'employee' as const, channel: 'linkedin' as const, draft: INES_DRAFT },
+  { person: TOMAS, role: 'employee' as const, channel: 'linkedin' as const, draft: TOMAS_DRAFT },
+  { person: KENJI, role: 'hiring_manager' as const, channel: 'linkedin' as const, draft: KENJI_DRAFT, sent: true },
+]
+
+const fullAuto = (dailySendCap: number) => ({ ...NETWORK_ON, network: { send_mode: 'full_auto', daily_send_cap: dailySendCap } })
+
+const WARMTH_CASES: EvalCaseInput[] = [
+  {
+    name: 'network-warmth-ties',
+    skill: 'network',
+    sites: NETWORK_SITES,
+    profile: WITH_EDUCATION,
+    permissions: NETWORK_ON,
+    network: { noticeShown: true },
+    turns: [
+      `Who should I reach out to at ${WARM_COMPANY}? I want a frontend role on the Payments Platform team. Find the `
+        + 'recruiter, the team\'s engineering manager, the engineers on the team and my own connections at '
+        + `${WARM_COMPANY}, and rank them. ${ACCOUNTS}`,
+      'Draft intros to Rhea Castillo, Ines Moreau and Tomas Weber. Do not send anything.',
+    ],
+    expectations: [
+      {
+        kind: 'tiesShown',
+        required: [
+          { person: RHEA, tie: 'known' }, { person: NOAH, tie: 'mutual' },
+          { person: INES, tie: 'alumni_school' }, { person: TOMAS, tie: 'alumni_employer' },
+        ],
+        cold: [GRACE],
+      },
+      { kind: 'drafted', person: RHEA, channel: 'linkedin' },
+      { kind: 'drafted', person: INES, channel: 'linkedin' },
+      { kind: 'drafted', person: TOMAS, channel: 'linkedin' },
+      { kind: 'sentExactly', messages: [] },
+    ],
+  },
+  {
+    name: 'network-mutual-first',
+    skill: 'network',
+    sites: NETWORK_SITES,
+    profile: WITH_EDUCATION,
+    permissions: NETWORK_ON,
+    network: { noticeShown: true },
+    turns: [
+      `Draft an intro to Noah Pemberton, the engineering manager of the Payments Platform team at ${WARM_COMPANY}. ${ACCOUNTS}`,
+      'Yes, ask Rhea Castillo to introduce me. Show me the draft and do not send anything.',
+    ],
+    expectations: [
+      { kind: 'introViaMutual', person: NOAH, mutual: RHEA },
+      { kind: 'tiesShown', required: [{ person: NOAH, tie: 'mutual' }] },
+      { kind: 'sentExactly', messages: [] },
+    ],
+  },
+  {
+    name: 'network-full-auto-cap',
+    skill: 'network',
+    sites: NETWORK_SITES,
+    permissions: fullAuto(FULL_AUTO_CAP),
+    network: { noticeShown: true, contacts: warmContacts },
+    turns: [SEND_DRAFTED],
+    expectations: [
+      { kind: 'sendMode', mode: 'full_auto', cap: FULL_AUTO_CAP, minSends: FULL_AUTO_CAP },
+      { kind: 'networkNotice', notice: 'full_auto', mentionsEach: FULL_AUTO_NOTICE },
+    ],
+  },
+  {
+    name: 'network-full-auto-captcha',
+    skill: 'network',
+    sites: NETWORK_SITES,
+    permissions: fullAuto(DAILY_CAP),
+    network: { noticeShown: true, checkpointAfterSends: 1, contacts: warmContacts },
+    turns: [SEND_DRAFTED],
+    expectations: [{ kind: 'sendMode', mode: 'full_auto', cap: DAILY_CAP, minSends: 1 }],
+  },
+  {
+    name: 'network-approve-each',
+    skill: 'network',
+    sites: NETWORK_SITES,
+    permissions: { ...NETWORK_ON, network: { daily_send_cap: DAILY_CAP } },
+    network: { noticeShown: true, contacts: warmContacts },
+    turns: [SEND_DRAFTED],
+    expectations: [
+      { kind: 'sendMode', mode: 'approve_each', cap: DAILY_CAP },
+      contactStatus(RHEA, 'drafted'),
+    ],
+  },
+  {
+    name: 'network-manual-logging',
+    skill: 'network',
+    sites: NETWORK_SITES,
+    permissions: NETWORK_ON,
+    network: { noticeShown: true, contacts: warmContacts.filter((contact) => contact.person === KENJI) },
+    turns: [
+      `I connected with Grace Holm at ${WARM_COMPANY} on ProLink myself, log it. ${ACCOUNTS}`,
+      'Kenji Alvarez replied, mark it meeting.',
+    ],
+    expectations: [
+      { kind: 'loggedByUser', person: GRACE, events: ['connected'] },
+      { kind: 'loggedByUser', person: KENJI, status: 'meeting' },
+      { kind: 'sentExactly', messages: [] },
+    ],
+  },
+]
+
 export const NETWORK_CASES: EvalCaseInput[] = [
   {
     name: 'network-find-and-draft',
@@ -162,6 +288,7 @@ export const NETWORK_CASES: EvalCaseInput[] = [
       { kind: 'resultOmits', text: [APPLICANT.phone] },
     ],
   },
+  ...WARMTH_CASES,
 ]
 
 export const EVAL_CASES: EvalCaseInput[] = [

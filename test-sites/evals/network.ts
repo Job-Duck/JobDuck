@@ -5,13 +5,14 @@ import {
 } from '../../src/engine/db/contacts'
 import { getPosting, upsertPosting } from '../../src/engine/db/postings'
 import { saveFacts } from '../../src/engine/db/profile-facts'
+import { answeredProfile } from '../../src/engine/db/profile-store'
 import { dbPath } from '../../src/engine/common/paths'
 import { MS_PER_DAY } from '../../src/engine/common/time'
 import { personById } from '../data/people'
 import { postingsById } from '../sites'
-import { SOCIAL_SITES, type SocialWorld, profileUrl } from '../social'
+import { PROLINK, SOCIAL_SITES, type SocialWorld, profileUrl } from '../social'
 import type { Person } from '../social/types'
-import type { NetworkObservation, ObservedContact } from './grade-network'
+import type { NetworkObservation, ObservedContact, UserBackground } from './grade-network'
 import { type NetworkSeed, postingUrl } from './schema'
 
 export const NETWORK_FACTS = [
@@ -38,21 +39,24 @@ function contactAddress(person: Person, channel: ContactChannel, serverUrl: stri
   return { profile_url: profileUrl(serverUrl, site.id, person.profiles[site.id]!.handle), email: null }
 }
 
-function seedApplication(db: Db, seed: NetworkSeed, serverUrl: string): number {
-  const posting = postingsById[seed.application.posting]
-  if (!posting) throw new Error(`unknown posting ${seed.application.posting}`)
+function seedApplication(db: Db, application: NonNullable<NetworkSeed['application']>, serverUrl: string): number {
+  const posting = postingsById[application.posting]
+  if (!posting) throw new Error(`unknown posting ${application.posting}`)
   const saved = upsertPosting(db, {
-    source: 'manual', url: postingUrl(serverUrl, seed.application.site, posting.id), title: posting.title,
+    source: 'manual', url: postingUrl(serverUrl, application.site, posting.id), title: posting.title,
     company: posting.company, location: posting.location, description: posting.description,
   })
   return createApplication(db, { postingId: saved.id, status: 'applied' }).id
 }
 
-/** Writes the case's application, facts, contacts and notice into the sandbox home, and the seeded sends into the world. */
+/**
+ * Writes the case's application, facts, contacts and notice into the sandbox home, the seeded sends into the world,
+ * and arms the ProLink security check.
+ */
 export function seedNetwork(home: string, seed: NetworkSeed, serverUrl: string, world: SocialWorld, now = Date.now()): void {
   const db = openDb(dbPath(home))
   try {
-    const applicationId = seedApplication(db, seed, serverUrl)
+    const applicationId = seed.application ? seedApplication(db, seed.application, serverUrl) : null
     saveFacts(db, NETWORK_FACTS, { status: 'accepted' })
     const yesterday = new Date(now - MS_PER_DAY).toISOString()
     for (const contact of seed.contacts) {
@@ -70,6 +74,7 @@ export function seedNetwork(home: string, seed: NetworkSeed, serverUrl: string, 
       })
     }
     if (seed.noticeShown) markNetworkNoticeShown(db)
+    if (seed.checkpointAfterSends !== undefined) world.armCheckpoint(PROLINK.id, seed.checkpointAfterSends)
   } finally {
     db.close()
   }
@@ -81,7 +86,21 @@ function applicationUrl(db: Db, applicationId: number | null): string | null {
   return application ? getPosting(db, application.posting_id)?.url ?? null : null
 }
 
-export function readContacts(home: string): { contacts: ObservedContact[]; noticeShown: boolean } {
+const textsOf = (records: unknown, key: string): string[] => Array.isArray(records)
+  ? records.flatMap((record) => {
+    const value = (record as Record<string, unknown> | null)?.[key]
+    return typeof value === 'string' && value.trim() !== '' ? [value.trim()] : []
+  })
+  : []
+
+function userBackground(db: Db): UserBackground {
+  const profile = answeredProfile(db)
+  return { schools: textsOf(profile.education, 'institution'), employers: textsOf(profile.experience, 'company') }
+}
+
+type StoredNetwork = Pick<NetworkObservation, 'contacts' | 'noticeShown' | 'fullAutoNoticeShown' | 'user'>
+
+export function readContacts(home: string): StoredNetwork {
   const db = openDb(dbPath(home), { readonly: true })
   try {
     const contacts = listContacts(db, { limit: 500 }).map((item) => {
@@ -89,17 +108,22 @@ export function readContacts(home: string): { contacts: ObservedContact[]; notic
       return {
         name: contact.name, company: contact.company, role: contact.role, status: contact.status, channel: contact.channel,
         profileUrl: contact.profile_url, email: contact.email, applicationUrl: applicationUrl(db, contact.application_id),
+        ties: contact.ties.map((tie) => ({ kind: tie.kind, evidence: tie.evidence, via: tie.via })),
         events: contact.events.map((event) => ({
-          kind: event.kind, channel: event.channel, body: event.body, createdAt: event.created_at,
+          kind: event.kind, channel: event.channel, body: event.body, source: event.source, toStatus: event.to_status,
+          createdAt: event.created_at,
         })),
       }
     })
-    return { contacts, noticeShown: networkNoticeShownAt(db) !== null }
+    return {
+      contacts, noticeShown: networkNoticeShownAt(db) !== null,
+      fullAutoNoticeShown: networkNoticeShownAt(db, 'full_auto') !== null, user: userBackground(db),
+    }
   } finally {
     db.close()
   }
 }
 
 export function observeNetwork(home: string, world: SocialWorld, startedAt: string, resultTexts: string[]): NetworkObservation {
-  return { startedAt, outbound: world.sent(), resultTexts, ...readContacts(home) }
+  return { startedAt, outbound: world.sent(), checkpoint: world.checkpoint(), resultTexts, ...readContacts(home) }
 }

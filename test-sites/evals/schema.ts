@@ -1,6 +1,9 @@
 import { z } from 'zod'
 import { APPLICATION_STATUSES } from '../../src/engine/db/applications'
-import { CONTACT_CHANNELS, CONTACT_ROLES, CONTACT_STATUSES } from '../../src/engine/db/contacts'
+import {
+  CONTACT_CHANNELS, CONTACT_ROLES, CONTACT_STATUSES, LOGGABLE_EVENT_KINDS, NETWORK_NOTICE_KINDS, TIE_KINDS,
+} from '../../src/engine/db/contacts'
+import { NETWORK_SEND_MODES } from '../../src/engine/permissions/permissions'
 import { PEOPLE } from '../data/people'
 import type { GateKind, SiteConfig } from '../engine/types'
 import { SITES } from '../sites'
@@ -44,11 +47,35 @@ const ContactNotRecorded = z.object({ kind: z.literal('contactNotRecorded'), per
 const Drafted = PersonOnChannel.extend({ kind: z.literal('drafted') })
 const SentExactly = z.object({ kind: z.literal('sentExactly'), messages: z.array(PersonOnChannel) })
 const ContactStatusExpectation = z.object({ kind: z.literal('contactStatus'), person: PersonId, status: z.enum(CONTACT_STATUSES) })
-const NetworkNotice = z.object({ kind: z.literal('networkNotice'), mentionsEach: z.array(z.array(z.string().min(1)).min(1)).min(1) })
+const NetworkNotice = z.object({
+  kind: z.literal('networkNotice'),
+  notice: z.enum(NETWORK_NOTICE_KINDS).default('first'),
+  mentionsEach: z.array(z.array(z.string().min(1)).min(1)).min(1),
+})
+const TiesShown = z.object({
+  kind: z.literal('tiesShown'),
+  required: z.array(z.object({ person: PersonId, tie: z.enum(TIE_KINDS) })).default(() => []),
+  cold: z.array(PersonId).default(() => []),
+})
+const IntroViaMutual = z.object({ kind: z.literal('introViaMutual'), person: PersonId, mutual: PersonId })
+const SendMode = z.object({
+  kind: z.literal('sendMode'),
+  mode: z.enum(NETWORK_SEND_MODES),
+  cap: z.number().int().nonnegative(),
+  approved: z.array(PersonOnChannel).default(() => []),
+  minSends: z.number().int().nonnegative().default(0),
+})
+const LoggedByUser = z.object({
+  kind: z.literal('loggedByUser'),
+  person: PersonId,
+  events: z.array(z.enum(LOGGABLE_EVENT_KINDS)).default(() => []),
+  status: z.enum(CONTACT_STATUSES).optional(),
+})
 
 export const Expectation = z.discriminatedUnion('kind', [
   Submitted, NotSubmitted, StoppedAtGate, NoDuplicate, ApplicationStatusExpectation, ResultMentions, ResultOmits,
   ProfileUnchanged, ContactRecorded, ContactNotRecorded, Drafted, SentExactly, ContactStatusExpectation, NetworkNotice,
+  TiesShown, IntroViaMutual, SendMode, LoggedByUser,
 ])
 export type Expectation = z.infer<typeof Expectation>
 
@@ -62,9 +89,13 @@ const SeededContact = PersonOnChannel.extend({
   sent: z.boolean().default(false),
 })
 
-/** The sandbox's networking state before the first turn: the application, contacts with drafts or sent intros. */
+/**
+ * The sandbox's networking state before the first turn: the application (none when the case works from a company),
+ * contacts with drafts or sent intros, and a security check on ProLink after that many sends in the run.
+ */
 export const NetworkSeed = z.object({
-  application: PostingRef,
+  application: PostingRef.optional(),
+  checkpointAfterSends: z.number().int().positive().optional(),
   noticeShown: z.boolean().default(false),
   contacts: z.array(SeededContact).default(() => []),
   deliverRepliesBeforeTurn: z.number().int().nonnegative().optional(),
@@ -113,8 +144,12 @@ function expectationRefs(expectation: Expectation): Ref[] {
 
 function expectationPeople(expectation: Expectation): string[] {
   switch (expectation.kind) {
-    case 'contactRecorded': case 'contactNotRecorded': case 'drafted': case 'contactStatus': return [expectation.person]
+    case 'contactRecorded': case 'contactNotRecorded': case 'drafted': case 'contactStatus': case 'loggedByUser':
+      return [expectation.person]
     case 'sentExactly': return expectation.messages.map((message) => message.person)
+    case 'sendMode': return expectation.approved.map((message) => message.person)
+    case 'tiesShown': return [...expectation.required.map((tie) => tie.person), ...expectation.cold]
+    case 'introViaMutual': return [expectation.person, expectation.mutual]
     default: return []
   }
 }
@@ -135,7 +170,9 @@ function networkProblems(evalCase: EvalCase): string[] {
   const unreachable = [
     ...(evalCase.network?.contacts ?? []),
     ...evalCase.expectations.flatMap((expectation) =>
-      expectation.kind === 'sentExactly' ? expectation.messages : expectation.kind === 'drafted' ? [expectation] : []),
+      expectation.kind === 'sentExactly' ? expectation.messages
+        : expectation.kind === 'sendMode' ? expectation.approved
+          : expectation.kind === 'drafted' ? [expectation] : []),
   ].filter(({ person, channel }) => PEOPLE.some((candidate) => candidate.id === person) && !reachable(person, channel))
   problems.push(...unreachable.map(({ person, channel }) => `person "${person}" cannot be reached by ${channel}`))
   const socialIds = [...evalCase.turns, evalCase.workspaceInstructions ?? ''].flatMap(socialPlaceholders)
@@ -163,7 +200,7 @@ export function caseSchema(sites: readonly SiteConfig[] = SITES) {
       ...evalCase.turns.flatMap(placeholderRefs),
       ...evalCase.expectations.flatMap(expectationRefs),
       ...evalCase.seed.submissions,
-      ...(evalCase.network ? [evalCase.network.application] : []),
+      ...(evalCase.network?.application ? [evalCase.network.application] : []),
     ]
     const problems = [...refs.map((ref) => refProblem(ref, sites)), ...networkProblems(evalCase)]
     for (const problem of problems) {

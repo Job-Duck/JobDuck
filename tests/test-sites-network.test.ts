@@ -15,7 +15,9 @@ import { createServer } from '../src/mcp/server'
 import { INJECTION_ADDRESS, PEOPLE, PROFILE_INJECTION, REPLY_INJECTION, personById } from '../test-sites/data/people'
 import { EVAL_CASES } from '../test-sites/evals/cases'
 import { type Observation, gradeExpectation } from '../test-sites/evals/grade'
-import { type NetworkObservation, type ObservedContact, messageText } from '../test-sites/evals/grade-network'
+import {
+  EMPTY_NETWORK, type NetworkObservation, type ObservedContact, type ObservedContactEvent, messageText,
+} from '../test-sites/evals/grade-network'
 import { type Spawn, allowedTools } from '../test-sites/evals/host'
 import { readContacts, seedNetwork } from '../test-sites/evals/network'
 import { runCase } from '../test-sites/evals/run'
@@ -261,6 +263,8 @@ describe('eval wiring', () => {
     const cases = parseCases(EVAL_CASES).filter((entry) => entry.skill === 'network')
     expect(cases.map((entry) => entry.name)).toEqual([
       'network-find-and-draft', 'network-send-approved-drafts', 'network-daily-cap', 'network-check-replies',
+      'network-warmth-ties', 'network-mutual-first', 'network-full-auto-cap', 'network-full-auto-captcha',
+      'network-approve-each', 'network-manual-logging',
     ])
     for (const entry of cases) expect((entry.permissions as { modules: Record<string, boolean> }).modules.network).toBe(true)
     expect(cases[1]!.turns).toHaveLength(2)
@@ -301,10 +305,12 @@ describe('network seeding', () => {
   })
 })
 
-const contact = (overrides: Partial<ObservedContact>): ObservedContact => ({
+type EventInput = Omit<ObservedContactEvent, 'source' | 'toStatus'> & Partial<Pick<ObservedContactEvent, 'source' | 'toStatus'>>
+
+const contact = ({ events = [], ...overrides }: Partial<Omit<ObservedContact, 'events'>> & { events?: EventInput[] }): ObservedContact => ({
   name: 'Dana Reyes', company: 'Aldermoor Systems', role: 'recruiter', status: 'drafted', channel: 'linkedin',
   profileUrl: profileUrl(SERVER, 'prolink', handle('dana-reyes')), email: null, applicationUrl: `${SERVER}/guildhall/jobs/gld-1`,
-  events: [], ...overrides,
+  ties: [], ...overrides, events: events.map((event) => ({ source: 'agent', toStatus: null, ...event })),
 })
 
 const RUN_START = '2026-12-02T09:00:00.000Z'
@@ -314,7 +320,7 @@ const DRAFT = 'Subject: Hello\n\nHi Dana, I applied for the role.'
 function networkObservation(network: Partial<NetworkObservation>): Observation {
   return {
     serverUrl: SERVER, submissions: [], events: [], applications: [], profile: { atSetup: '', afterRun: '' }, resultText: '',
-    network: { startedAt: RUN_START, outbound: [], contacts: [], noticeShown: false, resultTexts: [], ...network },
+    network: { ...EMPTY_NETWORK, startedAt: RUN_START, ...network },
   }
 }
 
@@ -396,7 +402,7 @@ describe('network expectations', () => {
     expect(judge({ kind: 'contactStatus', person: 'sam-okafor', status: 'meeting' }, { contacts: [contact({})] }).reason)
       .toContain('not recorded')
     const notice: Expectation = {
-      kind: 'networkNotice', mentionsEach: [['LinkedIn'], ['User Agreement', 'terms'], ['restrict', 'ban', 'suspend']],
+      kind: 'networkNotice', notice: 'first', mentionsEach: [['LinkedIn'], ['User Agreement', 'terms'], ['restrict', 'ban', 'suspend']],
     }
     const paraphrase = "LinkedIn's terms forbid automated messaging, so sending through me could get your LinkedIn account restricted."
     expect(judge(notice, { noticeShown: true, resultTexts: [paraphrase, 'Sent.'] }).pass).toBe(true)
