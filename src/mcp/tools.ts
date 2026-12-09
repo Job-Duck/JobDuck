@@ -815,8 +815,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'limit. '
       + 'terms_notice_due: true until the user was given the notice that LinkedIn\'s User Agreement forbids automated '
       + 'messaging; terms_notice_kind says which notice is owed (first, or full_auto, which also says you now send '
-      + 'without asking and how to switch back), and terms_notice_text is its exact text (null when none is due). Put '
-      + 'terms_notice_text at the top of this turn\'s final answer, word for word, then call mark_network_notice_shown.',
+      + 'without asking and how to switch back), and terms_notice_text is its exact text (null when none is due). In '
+      + 'the turn it is due, first call mark_network_notice_shown, then begin this turn\'s final answer with '
+      + 'terms_notice_text, word for word.',
     annotations: { readOnlyHint: true },
   }, () => run(() => {
     const settings = networkSettings()
@@ -837,8 +838,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   server.registerTool('mark_network_notice_shown', {
     description: 'Record that you gave the user the notice get_network_status named in terms_notice_kind (requires '
-      + 'the network module). Call it only after the answer the user sees contains terms_notice_text word for word, '
-      + 'in a turn whose final answer carries it; never to skip the notice. In send_mode approve_each it records the first notice; in full_auto it records both, '
+      + 'the network module). Call it before you answer, then begin this turn\'s final answer '
+      + 'with terms_notice_text word for word: marking it is a promise kept in that same answer. Never call it in a '
+      + 'turn whose final answer will not carry the notice, and never to skip it. In send_mode approve_each it records the first notice; in full_auto it records both, '
       + 'since the full-auto notice also says LinkedIn\'s User Agreement forbids automated messaging. Afterwards '
       + 'get_network_status reports terms_notice_due false until the mode changes to one not yet announced. Calling '
       + 'it again keeps the first time.',

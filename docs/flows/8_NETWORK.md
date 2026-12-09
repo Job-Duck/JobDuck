@@ -26,7 +26,7 @@ flowchart LR
 
 **The skill runs only with the network module on. The first run tells the user, once, that LinkedIn's User Agreement forbids automated messaging; the first run after the user turns on full auto also says the agent now sends without asking and can be switched back in Settings.**
 
-- **Example.** The first time the user asks "who should I reach out to at Acme?", the agent's answer opens with the notice word for word as `get_network_status` gives it in `terms_notice_text`: sending through Job Duck can get the LinkedIn account restricted, even one message at a time. Only then does it record that the notice was given.
+- **Example.** The first time the user asks "who should I reach out to at Acme?", the agent records that the notice is given, then opens that turn's answer with the notice word for word as `get_network_status` gives it in `terms_notice_text`: sending through Job Duck can get the LinkedIn account restricted, even one message at a time. It never records the notice in a turn whose answer will not carry it.
 - **Edge case.** The module is off. The agent offers the setup skill, which turns it on and sets the daily cap and the No Reply days; the notice still waits for the network skill's first run.
 - **Edge case.** The user heard the first notice, then switches Send Mode to full auto. The next run gives the full-auto notice before any send.
 

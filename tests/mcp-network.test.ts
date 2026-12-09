@@ -357,13 +357,15 @@ test('get_network_status gives the exact notice text for the kind due, and null 
   expect((await data<NoticeText>('get_network_status')).terms_notice_text).toBeNull()
 })
 
-test('the notice tools say the final answer must carry terms_notice_text before it is marked shown', async () => {
+test('the notice tools say to mark the notice shown, then begin that turn\'s final answer with terms_notice_text', async () => {
   const { tools } = await client.listTools()
   const byName = new Map(tools.map((tool) => [tool.name, tool]))
   expect(byName.get('get_network_status')!.description)
-    .toContain('Put terms_notice_text at the top of this turn\'s final answer, word for word')
-  expect(byName.get('mark_network_notice_shown')!.description)
-    .toContain('only after the answer the user sees contains terms_notice_text')
+    .toContain('first call mark_network_notice_shown, then begin this turn\'s final answer with terms_notice_text, word for word')
+  const mark = byName.get('mark_network_notice_shown')!.description
+  expect(mark).toContain('Call it before you answer, then begin this turn\'s final answer with terms_notice_text word for word')
+  expect(mark).toContain('Never call it in a turn whose final answer will not carry the notice')
+  expect(mark).not.toContain('only after the answer')
 })
 
 for (const mode of ['approve_each', 'full_auto'] as const) {

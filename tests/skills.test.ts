@@ -598,8 +598,12 @@ test('network cites every networking tool by its registered name', () => {
 
 test('network gives the LinkedIn terms notice once, first, through terms_notice_due and mark_network_notice_shown', () => {
   const gate = read('network').split('\n').find((line) => line.startsWith('1. **Gate.**'))!
-  expect(gate).toContain("When `terms_notice_due` is true, copy `terms_notice_text` at the top of this turn's final answer, word for word")
-  expect(gate).toContain('call `mark_network_notice_shown` only in a turn whose final answer carries it')
+  expect(gate).toContain("When `terms_notice_due` is true, first call `mark_network_notice_shown`, then begin this turn's final answer with `terms_notice_text`, word for word")
+  expect(gate).toContain('Never mark it in a turn whose final answer will not carry it')
+  expect(gate.indexOf('mark_network_notice_shown')).toBeLessThan(gate.indexOf("final answer with `terms_notice_text`"))
+  const sending = reference('network', 'sending.md')
+  expect(sending).toContain("first call `mark_network_notice_shown`, then begin this turn's final answer with `terms_notice_text`, word for word")
+  expect(sending).not.toContain('only in a turn whose final answer carries it')
   expect(gate).toContain('Never repeat the notice once `terms_notice_due` is false')
   const setup = reference('setup', 'modules.md')
   const section = setup.slice(setup.indexOf('## Module: network'))
