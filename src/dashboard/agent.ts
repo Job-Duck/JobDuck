@@ -1,10 +1,15 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { z } from 'zod'
 import { SKILL_FILE, SKILLS } from '../engine/common/assets'
 import { HTTP_BAD_REQUEST } from '../engine/common/http-status'
 import { skillTools } from '../engine/common/skill-front-matter'
 import { MS_PER_MINUTE, MS_PER_SECOND } from '../engine/common/time'
+import { DraftRole, DraftTarget, FILL_GAPS, MAX_NOTE_LENGTH } from '../engine/db/fact-drafts'
 import { ApiError } from './api'
+import type { AugmentRequest, AugmentStart, AugmentTurn } from './augment-prompt'
+
+export type { AugmentRequest, AugmentStart, AugmentTurn } from './augment-prompt'
 
 export const AGENT_PATH = '/api/agent'
 export const AUGMENT_PATH = '/api/agent/augment'
@@ -19,7 +24,8 @@ const EXIT_GRACE_MS = 5000
 const STDERR_KEEP_CHARS = 4000
 const STDERR_TAIL_CHARS = 400
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const BODY_KEYS = new Set(['message', 'sessionId'])
+const BODY_KEYS = new Set(['message', 'sessionId', 'role', 'target', 'note', 'mode'])
+export const SKILLS_MODE = 'skills'
 
 export type AgentEvent =
   | { type: 'session'; sessionId: string }
@@ -72,11 +78,6 @@ export interface AgentStatus {
   label: string
 }
 
-export interface AugmentTurn {
-  message: string
-  sessionId?: string
-}
-
 export interface Agent {
   readonly busy: boolean
   status(): AgentStatus
@@ -113,15 +114,53 @@ export function augmentTurn(turn: AugmentTurn): SessionTurn {
   }
 }
 
-export function parseAugmentBody(body: unknown): AugmentTurn {
+const StartSchema = z.object({
+  role: DraftRole.optional(),
+  target: DraftTarget.optional(),
+  note: z.string().trim().max(MAX_NOTE_LENGTH, `note exceeds ${MAX_NOTE_LENGTH} characters`).optional(),
+  mode: z.literal(SKILLS_MODE).optional(),
+})
+
+const issueText = (error: z.ZodError) =>
+  error.issues.map((issue) => `${issue.path.length > 0 ? `${issue.path.join('.')}: ` : ''}${issue.message}`).join('; ')
+
+function parseStart(body: Record<string, unknown>): AugmentStart | undefined {
+  const parsed = StartSchema.safeParse({ role: body.role, target: body.target, note: body.note, mode: body.mode })
+  if (!parsed.success) throw new ApiError(HTTP_BAD_REQUEST, issueText(parsed.error))
+  const { role, target, note, mode } = parsed.data
+  if (mode !== undefined) {
+    if (role !== undefined || target !== undefined || note !== undefined) throw new ApiError(HTTP_BAD_REQUEST, 'mode skills takes no role, target or note')
+    return { kind: 'skills' }
+  }
+  if (role === undefined) {
+    if (target !== undefined || note !== undefined) throw new ApiError(HTTP_BAD_REQUEST, 'target and note need a role')
+    return undefined
+  }
+  return {
+    kind: 'role',
+    role: { company: role.company, title: role.title, ...(role.experience_index == null ? {} : { experience_index: role.experience_index }) },
+    target: target ?? FILL_GAPS,
+    ...(note ? { note } : {}),
+  }
+}
+
+/** Checks the body's shape: the user's message, and optionally the role or the skills mode of a run the dashboard starts. */
+export function parseAugmentBody(body: unknown): AugmentRequest {
   if (!isRecord(body)) throw new ApiError(HTTP_BAD_REQUEST, 'request body must be a JSON object')
-  if (Object.keys(body).some((key) => !BODY_KEYS.has(key))) throw new ApiError(HTTP_BAD_REQUEST, 'only message and sessionId are accepted')
+  if (Object.keys(body).some((key) => !BODY_KEYS.has(key))) {
+    throw new ApiError(HTTP_BAD_REQUEST, 'only message, sessionId, role, target, note and mode are accepted')
+  }
+  const start = parseStart(body)
+  const request: AugmentRequest = start ? { start } : {}
   const { message, sessionId } = body
-  if (typeof message !== 'string' || message.trim() === '') throw new ApiError(HTTP_BAD_REQUEST, 'message must be a non-empty string')
-  if (message.length > MAX_MESSAGE_CHARS) throw new ApiError(HTTP_BAD_REQUEST, `message exceeds ${MAX_MESSAGE_CHARS} characters`)
-  if (!('sessionId' in body)) return { message }
+  if (message !== undefined || !start) {
+    if (typeof message !== 'string' || message.trim() === '') throw new ApiError(HTTP_BAD_REQUEST, 'message must be a non-empty string')
+    if (message.length > MAX_MESSAGE_CHARS) throw new ApiError(HTTP_BAD_REQUEST, `message exceeds ${MAX_MESSAGE_CHARS} characters`)
+    request.message = message
+  }
+  if (!('sessionId' in body)) return request
   if (typeof sessionId !== 'string' || !UUID.test(sessionId)) throw new ApiError(HTTP_BAD_REQUEST, 'sessionId must be a UUID')
-  return { message, sessionId }
+  return { ...request, sessionId }
 }
 
 export function agentStatus(host: SessionHost | undefined): AgentStatus {

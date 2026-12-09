@@ -11,8 +11,12 @@ import {
   HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK,
   HTTP_PAYLOAD_TOO_LARGE,
 } from '../engine/common/http-status'
-import { dbPath, ensureHome, jobduckHome } from '../engine/common/paths'
+import { dbPath, ensureHome, jobduckHome, permissionsPath } from '../engine/common/paths'
+import type { Db } from '../engine/db/client'
+import { readProfile } from '../engine/db/profile-store'
+import { readStoredPermissions } from '../engine/permissions/permissions'
 import { AGENT_PATH, AUGMENT_PATH, type Agent, type AgentEvent, type AgentOptions, createAgent, parseAugmentBody } from './agent'
+import { type AugmentContext, augmentPrompt } from './augment-prompt'
 import { ApiError, BODY_LIMITS, InlineFile, errorBody, handleApi } from './api'
 import { type LaunchExec, launchDetached } from './reveal'
 
@@ -137,10 +141,20 @@ function parseJson(raw: string): unknown {
 
 const TERMINAL_EVENTS = new Set<AgentEvent['type']>(['done', 'error'])
 
-async function streamAugment(req: IncomingMessage, res: ServerResponse, agent: Agent): Promise<void> {
+function augmentContext(db: Db, home: string): AugmentContext {
+  const { permissions } = readStoredPermissions(permissionsPath(home))
+  return {
+    experience: readProfile(db).profile.experience,
+    cvEnabled: permissions.modules.cv,
+    augmentSkillsEnabled: permissions.cv.augment_skills,
+  }
+}
+
+async function streamAugment(req: IncomingMessage, res: ServerResponse, agent: Agent, context: () => AugmentContext): Promise<void> {
   // Bun 1.3 unhooks client-abort detection when a fully read request auto-destroys, so keep it open until the turn ends.
   (req as unknown as { _readableState: { autoDestroy: boolean } })._readableState.autoDestroy = false
-  const turn = parseAugmentBody(parseJson(await readBody(req, MAX_BODY_BYTES)))
+  const request = parseAugmentBody(parseJson(await readBody(req, MAX_BODY_BYTES)))
+  const turn = augmentPrompt(request, context)
   if (agent.busy) return sendJson(res, HTTP_CONFLICT, { error: 'an agent turn is already running' })
   res.writeHead(HTTP_OK, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' })
   res.flushHeaders()
@@ -163,9 +177,11 @@ async function streamAugment(req: IncomingMessage, res: ServerResponse, agent: A
   }
 }
 
-function handleAgent(req: IncomingMessage, res: ServerResponse, method: string, path: string, agent: Agent): Promise<void> | void {
+function handleAgent(
+  req: IncomingMessage, res: ServerResponse, method: string, path: string, agent: Agent, context: () => AugmentContext,
+): Promise<void> | void {
   if (path === AGENT_PATH) return method === 'GET' ? sendJson(res, HTTP_OK, agent.status()) : methodNotAllowed(res)
-  return method === 'POST' ? streamAugment(req, res, agent) : methodNotAllowed(res)
+  return method === 'POST' ? streamAugment(req, res, agent, context) : methodNotAllowed(res)
 }
 
 export function openBrowser(url: string, onError: () => void = () => undefined): void {
@@ -214,7 +230,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
         const requestOrigin = req.headers.origin
         if (requestOrigin !== undefined && !allowedOrigins.has(requestOrigin)) return sendJson(res, HTTP_FORBIDDEN, { error: 'cross-origin request refused' })
       }
-      if (url.pathname === AGENT_PATH || url.pathname === AUGMENT_PATH) return await handleAgent(req, res, method, url.pathname, agent)
+      if (url.pathname === AGENT_PATH || url.pathname === AUGMENT_PATH) return await handleAgent(req, res, method, url.pathname, agent, () => augmentContext(db, home))
       const limit = BODY_LIMITS[url.pathname] ?? MAX_BODY_BYTES
       const body = MUTATIONS.has(method) ? parseJson(await readBody(req, limit)) : undefined
       const result = handleApi(

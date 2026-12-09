@@ -12,7 +12,7 @@ export const MAX_DRAFTS_PER_SET = 100
 export const DRAFT_TARGET = /^(fill_gaps|expand:[1-9]\d*)$/
 export const DRAFT_TARGET_MESSAGE = `target must be ${FILL_GAPS} or expand:N with N from 1 to ${MAX_DRAFTS_PER_SET}`
 const MAX_NAME_LENGTH = 200
-const MAX_NOTE_LENGTH = 2000
+export const MAX_NOTE_LENGTH = 2000
 
 export type DraftSetStatus = (typeof DRAFT_SET_STATUSES)[number]
 export type DraftSetSource = (typeof DRAFT_SET_SOURCES)[number]

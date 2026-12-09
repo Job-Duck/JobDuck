@@ -1,6 +1,54 @@
 import { appendFileSync } from 'node:fs'
+import { dbPath } from '../../src/engine/common/paths'
+import { openDb } from '../../src/engine/db/client'
+import { DRAFT_TARGET, FILL_GAPS, openDraftSet, saveDrafts } from '../../src/engine/db/fact-drafts'
+import { proposeSkills } from '../../src/engine/db/profile-skills'
 
 const FAKE_SESSION_ID = '00000000-0000-4000-8000-000000000001'
+const FILL_GAPS_DRAFTS = 3
+
+interface FakeRole { company: string; title: string; experience_index?: number }
+
+/** Reads the role and target the dashboard's role template puts in the prompt, as a real agent would. */
+function roleRun(prompt: string): { role: FakeRole; target: string; count: number } | null {
+  const role = /^Role: (\{.*\})$/m.exec(prompt)?.[1]
+  const target = /^Target: ([^:\s]+(?::\d+)?)/m.exec(prompt)?.[1]
+  if (!role || !target || !DRAFT_TARGET.test(target)) return null
+  const count = target === FILL_GAPS ? FILL_GAPS_DRAFTS : Number(target.split(':')[1])
+  return { role: JSON.parse(role) as FakeRole, target, count }
+}
+
+function saveRealDrafts(home: string, { role, target, count }: { role: FakeRole; target: string; count: number }) {
+  const db = openDb(dbPath(home))
+  try {
+    const set = openDraftSet(db, { role, target, source: 'agent' })
+    const drafts = Array.from({ length: count }, (_, index) => ({
+      project: index < 2 ? 'Data Pipeline' : 'Reporting',
+      category: 'action' as const,
+      action: `Built part ${index + 1} of the ${role.title} work at ${role.company}`,
+      outcome: index % 2 === 0 ? `Cut manual steps by ${index + 1} hours a week` : null,
+      metrics: null,
+      skills: ['data_engineering'],
+      tools: ['sql'],
+      basis: 'stated' as const,
+    }))
+    return saveDrafts(db, set.id, drafts)
+  } finally {
+    db.close()
+  }
+}
+
+function proposeRealSkills(home: string) {
+  const db = openDb(dbPath(home))
+  try {
+    return proposeSkills(db, {
+      target_title: 'Data Engineer',
+      skills: [{ name: 'Apache Spark', category: 'Data', market_share: 0.6 }, { name: 'dbt', category: 'Data', market_share: 0.4 }],
+    })
+  } finally {
+    db.close()
+  }
+}
 
 const argv = process.argv.slice(2)
 const fake: Record<string, string> = {}
@@ -41,6 +89,19 @@ const toolCall = (id: string, name: string, result: string, isError = false) => 
 
 if (mode === 'hang') {
   setInterval(() => undefined, 1000)
+} else if (mode === 'cards' && fake.home && roleRun(stdin)) {
+  const run = roleRun(stdin)!
+  const { role, count } = run
+  const set = saveRealDrafts(fake.home, run)
+  emit({ type: 'assistant', session_id: sessionId, message: { content: [{ type: 'text', text: `Drafting ${count} bullets for ${role.title}.` }] } })
+  emit({ type: 'stream_event', session_id: sessionId, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: `I wrote **${set.drafts.length} drafts** for ${role.title} at ${role.company}.` } } })
+  toolCall('toolu_drafts', 'save_fact_drafts', JSON.stringify({ set_id: set.id, set }))
+  emit({ type: 'result', subtype: 'success', is_error: false, session_id: sessionId, result: 'ok', permission_denials: [] })
+} else if (mode === 'cards' && fake.home && stdin.includes('Skills part only')) {
+  const result = proposeRealSkills(fake.home)
+  emit({ type: 'stream_event', session_id: sessionId, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: `I proposed **${result.added.length} skills** from postings.` } } })
+  toolCall('toolu_skills', 'propose_skills', JSON.stringify(result))
+  emit({ type: 'result', subtype: 'success', is_error: false, session_id: sessionId, result: 'ok', permission_denials: [] })
 } else if (mode === 'cards') {
   toolCall('toolu_field', 'request_profile_field', JSON.stringify({ key: 'work_authorization', label: 'Work Authorization', reason: 'Forms ask for it.' }))
   toolCall('toolu_drafts', 'save_fact_drafts', JSON.stringify({ set_id: 4, set: { id: 4, drafts: [{ id: 1 }, { id: 2 }] } }))

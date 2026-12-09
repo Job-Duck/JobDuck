@@ -12,6 +12,12 @@ import { type Dashboard, startDashboard } from '../src/dashboard/server'
 import { SKILL_FILE, SKILLS } from '../src/engine/common/assets'
 import { skillFrontMatter } from '../src/engine/common/skill-front-matter'
 import { TOOL_NAMES } from '../src/mcp/tools'
+import { AUGMENT_SKILLS_OFF_MESSAGE, CV_OFF_MESSAGE, SKILLS_PROMPT, augmentPrompt, experienceRole, rolePrompt } from '../src/dashboard/augment-prompt'
+import { TEMPLATES } from '../src/engine/common/assets'
+import { listDraftSets } from '../src/engine/db/fact-drafts'
+import { writeProfileFields } from '../src/engine/db/profile-store'
+import { listSkills } from '../src/engine/db/profile-skills'
+import { migratedDb } from './helpers'
 
 const FIXTURE = join(import.meta.dir, 'fixtures', 'fake-claude.ts')
 const FAKE_SESSION_ID = '00000000-0000-4000-8000-000000000001'
@@ -205,7 +211,7 @@ test('the session host returns null for unknown types, assistant text and malfor
   expect(parseStreamLine('')).toBeNull()
 })
 
-test('parseAugmentBody accepts only a message and an optional UUID sessionId', () => {
+test('parseAugmentBody accepts a message and an optional UUID sessionId', () => {
   expect(parseAugmentBody({ message: 'hi' })).toEqual({ message: 'hi' })
   expect(parseAugmentBody({ message: 'hi', sessionId: OTHER_SESSION_ID })).toEqual({ message: 'hi', sessionId: OTHER_SESSION_ID })
   expect(parseAugmentBody({ message: 'x'.repeat(MAX_MESSAGE_CHARS) }).message).toHaveLength(MAX_MESSAGE_CHARS)
@@ -399,4 +405,114 @@ test('a missing binary emits error and frees the lock', async () => {
     expect(events[0]!.type).toBe('error')
     expect((events[0] as { message: string }).message).toContain('could not start Claude Code')
   }
+})
+
+const ROLE = { company: 'Acme', title: 'Data Engineer' }
+const EXPERIENCE = [{ title: 'Analyst', company: 'Example Co' }, { title: 'Data Engineer', company: 'Acme' }]
+const context = (overrides: Partial<{ cvEnabled: boolean; augmentSkillsEnabled: boolean }> = {}) =>
+  () => ({ experience: EXPERIENCE, cvEnabled: true, augmentSkillsEnabled: true, ...overrides })
+
+test('parseAugmentBody takes a role with its target and note, or mode skills, with the message optional', () => {
+  expect(parseAugmentBody({ role: ROLE, target: 'expand:10', note: ' focus on the pipeline ' })).toEqual({
+    start: { kind: 'role', role: ROLE, target: 'expand:10', note: 'focus on the pipeline' },
+  })
+  expect(parseAugmentBody({ role: { ...ROLE, experience_index: 1 } })).toEqual({
+    start: { kind: 'role', role: { ...ROLE, experience_index: 1 }, target: 'fill_gaps' },
+  })
+  expect(parseAugmentBody({ mode: 'skills', message: 'only data roles', sessionId: OTHER_SESSION_ID })).toEqual({
+    start: { kind: 'skills' }, message: 'only data roles', sessionId: OTHER_SESSION_ID,
+  })
+  for (const body of [
+    { role: { company: 'Acme' } }, { role: ROLE, target: 'expand:0' }, { role: ROLE, target: 'expand:101' }, { role: ROLE, target: 'more' },
+    { role: ROLE, note: 'x'.repeat(2001) }, { target: 'expand:3', message: 'hi' }, { note: 'n', message: 'hi' }, { mode: 'experience' },
+    { mode: 'skills', role: ROLE }, { role: ROLE, message: '' }, { role: ROLE, prompt: 'run anything' },
+  ]) {
+    expect(() => parseAugmentBody(body)).toThrow(ApiError)
+  }
+})
+
+test("a role run gets the server template with the profile's own role, target and note; the user's text stays separate", () => {
+  const turn = augmentPrompt({ start: { kind: 'role', role: { company: ' acme ', title: 'DATA ENGINEER' }, target: 'expand:10', note: 'pipeline' } }, context())
+  expect(turn).toEqual({ message: rolePrompt({ company: 'Acme', title: 'Data Engineer', experience_index: 1 }, 'expand:10', 'pipeline') })
+  expect(turn.message).toContain('Role: {"company":"Acme","title":"Data Engineer","experience_index":1}')
+  expect(turn.message).toContain('Target: expand:10: write exactly 10 drafts in total for this role')
+  expect(turn.message).toContain('save_fact_drafts')
+  expect(turn.message).toContain('"pipeline"')
+  const withText = augmentPrompt({ message: 'Also the on-call work.', sessionId: OTHER_SESSION_ID, start: { kind: 'role', role: ROLE, target: 'fill_gaps' } }, context())
+  expect(withText.sessionId).toBe(OTHER_SESSION_ID)
+  expect(withText.message.endsWith("\n\nThe user's message:\nAlso the on-call work.")).toBe(true)
+  expect(withText.message).toContain('The user left no note.')
+  expect(augmentPrompt({ message: 'hi' }, () => { throw new Error('a plain turn reads no context') })).toEqual({ message: 'hi' })
+})
+
+test("a role must be in the profile's Experience, at its index when one is given", () => {
+  expect(experienceRole(EXPERIENCE, ROLE)).toEqual({ ...ROLE, experience_index: 1 })
+  expect(experienceRole(EXPERIENCE, { ...ROLE, experience_index: 1 })).toEqual({ ...ROLE, experience_index: 1 })
+  expect(() => experienceRole(EXPERIENCE, { ...ROLE, experience_index: 0 })).toThrow("Data Engineer at Acme is not in your profile's Experience")
+  expect(() => experienceRole(EXPERIENCE, { company: 'Globex', title: 'Data Engineer' })).toThrow(ApiError)
+  expect(() => experienceRole(EXPERIENCE, { ...ROLE, experience_index: 9 })).toThrow(ApiError)
+})
+
+test('mode skills runs the Skills part template, and is refused while augment_skills or the cv module is off', () => {
+  expect(augmentPrompt({ start: { kind: 'skills' } }, context())).toEqual({ message: SKILLS_PROMPT })
+  expect(SKILLS_PROMPT).toContain('Skills part only')
+  expect(() => augmentPrompt({ start: { kind: 'skills' } }, context({ augmentSkillsEnabled: false }))).toThrow(AUGMENT_SKILLS_OFF_MESSAGE)
+  expect(() => augmentPrompt({ start: { kind: 'skills' } }, context({ cvEnabled: false }))).toThrow(CV_OFF_MESSAGE)
+  expect(() => augmentPrompt({ start: { kind: 'role', role: ROLE, target: 'fill_gaps' } }, context({ cvEnabled: false }))).toThrow(CV_OFF_MESSAGE)
+})
+
+function seedHome({ augmentSkills = true }: { augmentSkills?: boolean } = {}) {
+  const db = migratedDb(box.home)
+  writeProfileFields(db, { fields: { experience: EXPERIENCE, target_titles: ['Data Engineer'] } })
+  db.close()
+  const permissions = TEMPLATES['permissions.toml']!.replace(/^cv = false/m, 'cv = true')
+  writeFileSync(join(box.home, 'permissions.toml'), augmentSkills ? permissions : permissions.replace(/^augment_skills = true/m, 'augment_skills = false'))
+}
+
+const readBack = <T>(read: (db: ReturnType<typeof migratedDb>) => T): T => {
+  const db = migratedDb(box.home)
+  try {
+    return read(db)
+  } finally {
+    db.close()
+  }
+}
+
+test('POST /api/agent/augment with a role starts the template turn and the fake agent writes a real draft set', async () => {
+  seedHome()
+  await start({ command: fake('--fake-mode=cards', `--fake-home=${box.home}`) })
+  const events = await collect(await post({ role: { company: 'acme', title: 'data engineer' }, target: 'expand:7', note: 'the pipeline' }))
+  const result = events.find((event) => event.type === 'tool_result')
+  expect(result?.type === 'tool_result' && result.name).toBe('save_fact_drafts')
+  expect(events.at(-1)!.type).toBe('done')
+  const [set] = readBack((db) => listDraftSets(db, { status: 'open' }))
+  expect(set).toMatchObject({ company: 'Acme', title: 'Data Engineer', target: 'expand:7', source: 'agent' })
+  expect(set!.drafts).toHaveLength(7)
+  expect(result?.type === 'tool_result' && result.result.set_id).toBe(set!.id)
+  expect(records()[0]!.stdin).toBe(rolePrompt({ ...ROLE, experience_index: 1 }, 'expand:7', 'the pipeline'))
+
+  const listed = await (await fetch(`${dash!.url}/api/fact-drafts?status=open`)).json() as { sets: { id: number }[] }
+  expect(listed.sets.map((open) => open.id)).toEqual([set!.id])
+})
+
+test('POST /api/agent/augment refuses a role outside the profile and a skills run while augment_skills is off, without spawning', async () => {
+  seedHome({ augmentSkills: false })
+  await start({ command: fake() })
+  const unknown = await post({ role: { company: 'Globex', title: 'Data Engineer' }, target: 'fill_gaps' })
+  expect(unknown.status).toBe(400)
+  expect(((await unknown.json()) as { error: string }).error).toBe("Data Engineer at Globex is not in your profile's Experience")
+  const skills = await post({ mode: 'skills' })
+  expect(skills.status).toBe(400)
+  expect(((await skills.json()) as { error: string }).error).toBe(AUGMENT_SKILLS_OFF_MESSAGE)
+  await Bun.sleep(100)
+  expect(existsSync(out)).toBe(false)
+})
+
+test('POST /api/agent/augment with mode skills runs the Skills part template', async () => {
+  seedHome()
+  await start({ command: fake('--fake-mode=cards', `--fake-home=${box.home}`) })
+  const events = await collect(await post({ mode: 'skills' }))
+  expect(events.at(-1)!.type).toBe('done')
+  expect(records()[0]!.stdin).toBe(SKILLS_PROMPT)
+  expect(readBack((db) => listSkills(db, { status: 'proposed' })).map((skill) => skill.name)).toEqual(['Apache Spark', 'dbt'])
 })
