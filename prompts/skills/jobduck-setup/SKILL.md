@@ -1,9 +1,9 @@
 ---
 name: jobduck-setup
-description: Sets up or changes Job Duck. Opens the dashboard setup wizard, imports the user's resume, LinkedIn PDF or LinkedIn export into the profile, asks the required answers still blank in one message, and turns modules (cv, find, track, apply, interview) and their settings on or off. Use when the user says "set up Job Duck", "onboard me", "import my resume", "import my LinkedIn", "change my job search settings", "turn on auto-apply", or "re-run setup for <module>", and whenever get_onboarding_status lists pending imports or a needed module is switched off, even if the user only dropped a file in inbox/ and said nothing. Not for writing a CV, enriching experience into facts, searching for jobs, applying, or showing applications; those belong to the cv, augment, find, apply and track skills.
+description: Sets up or changes Job Duck. Opens the dashboard setup wizard, imports the user's resume, LinkedIn PDF or LinkedIn export into the profile, asks the required answers still blank in one message, and turns modules (cv, find, track, apply, interview, network) and their settings on or off. Use when the user says "set up Job Duck", "onboard me", "import my resume", "import my LinkedIn", "change my job search settings", "turn on auto-apply", or "re-run setup for <module>", and whenever get_onboarding_status lists pending imports or a needed module is switched off, even if the user only dropped a file in inbox/ and said nothing. Not for writing a CV, enriching experience into facts, searching for jobs, applying, or showing applications; those belong to the cv, augment, find, apply, track and network skills.
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
-  modules: "cv find track apply interview"
+  modules: "cv find track apply interview network"
   model: medium
 ---
 

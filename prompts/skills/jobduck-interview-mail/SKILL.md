@@ -1,6 +1,6 @@
 ---
 name: jobduck-interview-mail
-description: Reads the user's interview mail through the host's mail tool when they ask, and turns it into a digest and proposed actions. Finds Inbox threads that wait on the user (an interview invite, a scheduling ask, a booking link, an assessment deadline, a recruiter question or an offer), matches each to a tracked application, proposes free slots and reply drafts, and records the rounds, all only on the user's OK for each action. Use when the user says "check my interview mail", "any interview invites?", "did Acme write back about scheduling?", "reply to the recruiter at <company>", "schedule my interview", or "find a time for the call they asked about", even when they only ask whether a recruiter has been in touch. Not for interview prep or mock interviews (interview), thank-you notes and follow-ups after a round (follow-up), filing application confirmations and rejections (sort-mail), or updating a status the user reports in chat (track).
+description: Reads the user's interview mail through the host's mail tool when they ask, and turns it into a digest and proposed actions. Finds Inbox threads that wait on the user (an interview invite, a scheduling ask, a booking link, an assessment deadline, a recruiter question or an offer), matches each to a tracked application, proposes free slots and reply drafts, and records the rounds, all only on the user's OK for each action. Use when the user says "check my interview mail", "any interview invites?", "did Acme write back about scheduling?", "reply to the recruiter at <company>", "schedule my interview", or "find a time for the call they asked about", even when they only ask whether a recruiter has been in touch. Not for interview prep or mock interviews (interview), thank-you notes and follow-ups after a round (follow-up), filing application confirmations and rejections (sort-mail), updating a status the user reports in chat (track), or finding people and sending them intros (network).
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "interview track"
@@ -9,7 +9,7 @@ metadata:
 
 # Interview mail
 
-Opt-in: this skill, sort-mail and follow-up are the only skills that read the user's mail, all only through the host's mail tool and only when the user asks; apply also reads the one code an open form just emailed when `[apply] email_codes = "auto_from_mail"`. It finds the Inbox threads that wait on the user for an interview, matches each to a tracked application, and proposes replies, calendar holds and round records. Nothing goes out and nothing is written without the user's OK, because a reply sent or a slot booked in the user's name cannot be taken back.
+Opt-in: this skill, sort-mail, follow-up and network are the only skills that read the user's mail, all only through the host's mail tool and only when the user asks; apply also reads the one code an open form just emailed when `[apply] email_codes = "auto_from_mail"`. It finds the Inbox threads that wait on the user for an interview, matches each to a tracked application, and proposes replies, calendar holds and round records. Nothing goes out and nothing is written without the user's OK, because a reply sent or a slot booked in the user's name cannot be taken back.
 
 Approval tiers:
 

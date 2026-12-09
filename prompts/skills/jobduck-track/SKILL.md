@@ -1,6 +1,6 @@
 ---
 name: jobduck-track
-description: Shows and updates the user's tracked job applications in the local Job Duck store, and logs applications the user made on their own. Lists the pipeline grouped by status, moves an application forward when the user reports news (an interview invite, a rejection, a withdrawal), and records a hand-made application or a whole tracker export with record_application. Use when the user says "show my applications", "what's my pipeline", "mark <company> as rejected", "I heard back from <company>", "I applied to <url>", "log an application", "import my applications from <file or tracker>", or "open the dashboard", even when they only mention in passing that they applied somewhere themselves. Never reads mail. Not for having the agent fill and submit applications (apply), sorting job mail (sort-mail), interview prep (interview), or thank-you and follow-up notes (follow-up).
+description: Shows and updates the user's tracked job applications in the local Job Duck store, and logs applications the user made on their own. Lists the pipeline grouped by status, moves an application forward when the user reports news (an interview invite, a rejection, a withdrawal), and records a hand-made application or a whole tracker export with record_application. Use when the user says "show my applications", "what's my pipeline", "mark <company> as rejected", "I heard back from <company>", "I applied to <url>", "log an application", "import my applications from <file or tracker>", or "open the dashboard", even when they only mention in passing that they applied somewhere themselves. Never reads mail. Not for having the agent fill and submit applications (apply), sorting job mail (sort-mail), interview prep (interview), thank-you and follow-up notes (follow-up), or reaching out to recruiters and hiring managers (network).
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "track"
@@ -9,7 +9,7 @@ metadata:
 
 # Track applications
 
-Read the local application store, log the applications the user made themselves, and change statuses when the user says so. This skill never reads mail: the user tells you what happened. The opt-in sort-mail, interview-mail and follow-up skills are the only places Job Duck reads mail, plus apply reading the one code an open form just emailed when `[apply] email_codes = "auto_from_mail"`.
+Read the local application store, log the applications the user made themselves, and change statuses when the user says so. This skill never reads mail: the user tells you what happened. The opt-in sort-mail, interview-mail, follow-up and network skills are the only places Job Duck reads mail, plus apply reading the one code an open form just emailed when `[apply] email_codes = "auto_from_mail"`.
 
 ## When
 
@@ -62,7 +62,7 @@ Read the local application store, log the applications the user made themselves,
 
 ## Never
 
-- Read the user's mail or ask for mail access here; only the opt-in sort-mail, interview-mail and follow-up skills read mail, when the user asks for them, plus apply for the one emailed code `email_codes = "auto_from_mail"` allows. Never ask for a mail password or token.
+- Read the user's mail or ask for mail access here; only the opt-in sort-mail, interview-mail, follow-up and network skills read mail, when the user asks for them, plus apply for the one emailed code `email_codes = "auto_from_mail"` allows. Never ask for a mail password or token.
 - Change a status the user did not report, or close an application as `no_response` on your own.
 - Log an application the user did not say they made, or record it as `applied` when they did not submit it.
 - Delete applications; that is a dashboard action the user takes.

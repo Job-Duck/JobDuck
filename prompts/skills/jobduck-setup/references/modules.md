@@ -58,7 +58,10 @@ State plainly, without asking: CAPTCHAs and SMS verification codes always stop f
 
 ## Module: network
 
-The `[network]` table in `permissions.toml`. Job Duck tracks the people found for the search (recruiters, hiring managers, founders) and every message to and from them; the user sends each message themselves.
+The network skill finds the people behind an application (recruiters, hiring managers, founders), drafts one personal intro per person and sends each from the user's own LinkedIn, X or mail account only after the user's OK on that exact message, then logs the replies. Setup turns the module on and sets its two limits in the `[network]` table of `permissions.toml`:
 
-1. **Daily send cap** `daily_send_cap` [10], a whole number from 1 to 50: the most connection requests and first messages logged as sent on one local calendar day. A send past it is refused until the next day.
-2. **No reply after** `no_reply_days` [14], a whole number from 1 to 90: days after a request with no reply before the contact is due to be marked no reply.
+1. **Module** `[modules] network = true`.
+2. **Daily send cap** `daily_send_cap` [10], a whole number from 1 to 50: the most connection requests and first messages sent on one local calendar day. A send past it is refused until the next day; suggest a low number, since a burst of messages can get an account restricted.
+3. **No reply after** `no_reply_days` [14], a whole number from 1 to 90: days after the last message sent with no reply before the network skill offers to mark the contact no reply.
+
+Do not give LinkedIn's terms notice here: the network skill gives it once, the first time it runs, through `get_network_status` and `mark_network_notice_shown`.
