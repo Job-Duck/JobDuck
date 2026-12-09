@@ -178,6 +178,17 @@ describe('onboarding status and server instructions', () => {
     expect(missing()).toEqual(expect.not.arrayContaining(['work_authorization', 'us_person', 'relocation']))
   })
 
+  test('missing_fields names citizenship while it is blank, for find and for apply', () => {
+    for (const module of ['find', 'apply']) {
+      writePermissions({ modules: { [module]: true } }, undefined, permissionsPath(box.home))
+      const missing = () => onboardingStatus(db, box.home, box.workspace).missing_fields.map((field) => field.key)
+      setProfile({ citizenship: [] })
+      expect(missing()).toContain('citizenship')
+      setProfile({ citizenship: ['US', 'CA'] })
+      expect(missing()).not.toContain('citizenship')
+    }
+  })
+
   test('pending imports direct the auto-import, whatever the profile holds', () => {
     put('inbox/resume.pdf', 'resume')
     for (const filled of [false, true]) {

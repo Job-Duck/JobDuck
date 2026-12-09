@@ -480,8 +480,27 @@ test('apply asks every missing apply field in one message before the first form,
   expect(gate).toContain('In an unattended run, ask nothing: hold the batch (open no form) and name the missing fields')
   expect(apply).toContain("Missing apply fields at step 0's batch check hold the whole batch")
   const fill = reference('apply', 'form-questions.md')
-  expect(fill).toContain('`work_authorization`, `us_person` and `relocation` are required answers: SKILL.md step 0 asks them')
+  expect(fill).toContain('`citizenship`, `work_authorization`, `us_person` and `relocation` are required answers: SKILL.md step 0 asks them')
   expect(fill).not.toContain('is not asked at setup')
+})
+
+test('apply answers citizenship and US-person questions from citizenship and us_person, never as a stop', () => {
+  const fill = reference('apply', 'form-questions.md')
+  const citizenship = fill.slice(fill.indexOf('## Citizenship'), fill.indexOf('## How did you hear about us'))
+  expect(citizenship).toContain('These questions are answered from it in every mode, never as a stop')
+  expect(citizenship).toContain('"Are you a citizen of <country>?": yes when that country\'s code is in `citizenship`, else no.')
+  expect(citizenship).toContain('yes when `citizenship` includes `US`; otherwise from `us_person`')
+  expect(fill).toContain('citizenship → `citizenship`')
+  expect(read('apply')).toContain('`citizenship` does not include `US` and `us_person` is false or unanswered')
+})
+
+test('find skips a posting requiring a citizenship the user does not hold, naming it, and leaves clearance out', () => {
+  const find = read('find')
+  const filters = find.slice(find.indexOf('3. **Hard filters.**'), find.indexOf('4. **Fit rubric.**'))
+  expect(filters).toContain('the posting requires a citizenship (`US citizens only`, `must hold Canadian citizenship`) whose ISO code is not in `citizenship`')
+  expect(filters).toContain('the reason names it, e.g. `requires US citizenship`')
+  expect(filters).toContain('`citizenship` unset → keep and flag')
+  expect(find).toContain('`citizenship`, `us_person`, `work_authorization`')
 })
 
 test('apply derives "How did you hear about us?" from where the posting was found and never stops on it', () => {

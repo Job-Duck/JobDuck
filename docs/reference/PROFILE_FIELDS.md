@@ -23,6 +23,7 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 
 | Field | Type | Required | Used by |
 | --- | --- | --- | --- |
+| `citizenship` | List of ISO codes, the same as `countries`; a dual citizen lists both. Asked in the Common Questions step | Yes | find, apply |
 | `work_authorization` | Text: the right to work in each searched country, e.g. `US: H-1B, needs sponsorship; Canada: citizen` | Yes | find, apply |
 | `sponsorship_required` | Yes or no | Yes | find, apply |
 | `sponsorship_required_future` | Yes or no | Yes | find, apply |
@@ -39,7 +40,8 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 - **Example.** `start_date = 2_weeks`: a form that asks "When can you start?" gets two weeks.
 - **Relocation is a stored answer.** A form that asks about relocating gets not applicable when the posting is remote or in the home metro of `location`. Otherwise `relocation = yes` answers yes for the places in `relocation_locations`, or anywhere when the list is empty, and no elsewhere; `no` answers no; `ask` stops to ask the user each time.
 - **Sponsorship without a US target.** The Common Questions step asks `sponsorship_required` and `sponsorship_required_future` when the US Application Form step is skipped, so they are never left for the Profile page.
-- **Asked before applying.** `work_authorization`, `us_person` and `relocation` are not in the setup wizard; the apply skill asks them with every other blank required answer in one message before its first form.
+- **Asked in the setup wizard.** The Common Questions step asks `citizenship`, `work_authorization`, `us_person` and `relocation`, and `relocation_locations` when `relocation` is `yes`, so the Done screen no longer lists them as Still Needed. Any still blank after a resume import is in `missing_fields`, and the setup and apply skills ask them in one message.
+- **Citizenship answers citizenship questions.** A form's citizenship, nationality or "are you a citizen of X?" question is answered from `citizenship`. A "US person" question is yes when `citizenship` includes `US`, and otherwise reads `us_person`. The find skill skips a posting that requires a citizenship the list does not hold.
 - **Edge case.** A form asks "Can you work in Canada?" and `work_authorization` does not name Canada. The application stops and asks; the agent never guesses.
 
 ## 3. Search

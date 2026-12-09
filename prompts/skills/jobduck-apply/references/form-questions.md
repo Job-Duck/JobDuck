@@ -9,13 +9,23 @@ Read this in step 5 before filling the first form of a run, and whenever a quest
 
 ## Eligibility
 
-- Eligibility questions from their profile fields: work authorization → `work_authorization`; sponsorship now → `sponsorship_required`; sponsorship later → `sponsorship_required_future`; US person or export control → `us_person`; start date → `start_date`; notice period → `notice_period`; non-compete or non-solicitation agreement → `non_compete`. An unanswered field is a question nothing covers (below): never answer it as "no".
+- Eligibility questions from their profile fields: citizenship → `citizenship` (Citizenship below); work authorization → `work_authorization`; sponsorship now → `sponsorship_required`; sponsorship later → `sponsorship_required_future`; US person or export control → Citizenship below; start date → `start_date`; notice period → `notice_period`; non-compete or non-solicitation agreement → `non_compete`. An unanswered field is a question nothing covers (below): never answer it as "no".
 - Relocation ("Are you open to relocating for this role?") from the profile's `relocation` with `relocation_locations`: the posting is remote, or inside the home metro of `location` → not applicable (pick the form's "not applicable" or "no relocation needed" option, else no); otherwise `relocation` `yes` → yes when `relocation_locations` is empty (anywhere) or names the posting's place, else no; `no` → no; `ask` → a stop to ask the user for this form, saving nothing. A blank `relocation` is asked before the run (below).
 - Willing to work in an office: yes when `work_modes` includes `hybrid` or `onsite`, else no.
 
 ## Asked before the run
 
-`work_authorization`, `us_person` and `relocation` are required answers: SKILL.md step 0 asks them, with every other blank required apply field, in one message before the first form. A form that still meets one blank (the user skipped it) is a question nothing covers (below): ask once and save it with `update_profile`.
+`citizenship`, `work_authorization`, `us_person` and `relocation` are required answers: SKILL.md step 0 asks them, with every other blank required apply field, in one message before the first form. A form that still meets one blank (the user skipped it) is a question nothing covers (below): ask once and save it with `update_profile`.
+
+## Citizenship
+
+`citizenship` lists ISO 3166 alpha-2 codes, one per country the user is a citizen of (`["US", "CA"]` for a dual citizen). These questions are answered from it in every mode, never as a stop:
+
+- "What is your citizenship?", "Nationality", "Country of citizenship": the country of the first code, in the form's wording (a dropdown's matching country); a form that takes several gets every code.
+- "Are you a citizen of <country>?": yes when that country's code is in `citizenship`, else no.
+- "Are you a US person?" (export control, ITAR, EAR): yes when `citizenship` includes `US`; otherwise from `us_person`, since a permanent resident, refugee or asylee is a US person too.
+
+A blank `citizenship` is asked before the run (below), like any blank required answer; never infer it from `location`, `work_authorization` or a past employer.
 
 ## How did you hear about us
 

@@ -66,7 +66,7 @@ The user can back up or hand-edit the whole profile as JSON with `jobduck profil
 
 ### Missing fields
 
-Call `get_profile` again and ask every entry of `missing_fields` in one message, never one by one: its `label`, its `options` as the choices and its `help` as the hint. Write the answers with `update_profile`, except keys starting with `apply.`, which live in `permissions.toml` (`apply.eeo` → `[apply] eeo`) and go there with your file tools. A `boolean` with no default (such as `sponsorship_required` or `us_person`) is written only from the user's explicit answer; never assume `false`. A field the user skips stays blank, and the skills that read it say so. When `missing_fields` is empty, ask nothing.
+Call `get_profile` again and ask every entry of `missing_fields` in one message, never one by one: its `label`, its `options` as the choices and its `help` as the hint. Write the answers with `update_profile`, except keys starting with `apply.`, which live in `permissions.toml` (`apply.eeo` → `[apply] eeo`) and go there with your file tools. A `boolean` with no default (such as `sponsorship_required` or `us_person`) is written only from the user's explicit answer; never assume `false`. `citizenship` is a list of ISO codes (`["US"]`, `["CA", "FR"]` for a dual citizen): ask it even when the resume suggests one, never infer it from where the user lives or worked. A field the user skips stays blank, and the skills that read it say so. When `missing_fields` is empty, ask nothing.
 
 ### Step 3: Module settings
 

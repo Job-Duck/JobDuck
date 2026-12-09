@@ -19,7 +19,7 @@ Search, filter hard, score what is left, and hand back a short table. This skill
 
 ## Inputs
 
-- `get_profile` (`{ profile, revision, missing_fields }`, from the local Job Duck database): the fields `target_titles`, `seniority`, `countries`, `locations`, `work_modes`, `pay_floor`, `currency`, `sponsorship_required`, `sponsorship_required_future`, `us_person`, `work_authorization`, `company_stages`, `deal_breakers`, `skip_companies`, `years_experience`, `match_strictness`; `summary`, `career_dna`, `experience`, `projects` and `skills` for fit. A field absent from `profile` is unknown, never `false` or 0.
+- `get_profile` (`{ profile, revision, missing_fields }`, from the local Job Duck database): the fields `target_titles`, `seniority`, `countries`, `locations`, `work_modes`, `pay_floor`, `currency`, `sponsorship_required`, `sponsorship_required_future`, `citizenship`, `us_person`, `work_authorization`, `company_stages`, `deal_breakers`, `skip_companies`, `years_experience`, `match_strictness`; `summary`, `career_dna`, `experience`, `projects` and `skills` for fit. A field absent from `profile` is unknown, never `false` or 0.
 - `get_permissions` (`module: "apply"`): `skip_companies` there is merged with the profile's.
 - Optional from the user: extra keywords, a company, a time window, a count.
 - The profile's `job_sites` (each a `url` and a `note`) and the host's browser tool to browse them (step 2).
@@ -43,6 +43,7 @@ Search, filter hard, score what is left, and hand back a short table. This skill
    - work mode or location outside `work_modes`, `countries`, `locations`;
    - posted pay maximum below `pay_floor` in the same `currency`;
    - `sponsorship_required` is true and the posting says no sponsorship, citizens or permanent residents only, or a security clearance;
+   - the posting requires a citizenship (`US citizens only`, `must hold Canadian citizenship`) whose ISO code is not in `citizenship`: the reason names it, e.g. `requires US citizenship`. A dual citizen meets either. `citizenship` unset → keep and flag. A security clearance is judged by the sponsorship line above, not this one;
    - `sponsorship_required_future` is true and the posting says it will not sponsor later; `us_person` is false and the posting requires US-person status (export control). Either field unset → keep and flag;
    - a `deal_breakers` entry matches (contract, part-time, agency, domain, travel ...);
    - `company_stages` is set and the company is clearly outside it (verify on the company's own site when it decides the call; unknown → keep and flag);
