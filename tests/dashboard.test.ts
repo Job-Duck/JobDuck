@@ -25,6 +25,9 @@ import {
   pageCount, pageLimitOf, printTitle, readPaper, savePaper, sectionTitle, uploadedCvUrl,
 } from '../web/src/lib/cvs'
 import { submissionRows } from '../web/src/lib/submission'
+import {
+  addBullet, canEditCv, cleanDocument, cvEditsPath, moveBullet, moveItem, removeBullet, sameDocument, sectionHeading, setBullet,
+} from '../web/src/lib/cv-edit'
 import { VIEWS, routeFromHash } from '../web/src/lib/routing'
 
 let box: Sandbox
@@ -441,12 +444,79 @@ test('each bullet\'s source is a quiet marker with a popover that never prints, 
   const marker = readFileSync(join(web, 'components', 'resume', 'bullet-source-marker.tsx'), 'utf8')
   expect(marker).toContain('print:hidden')
   expect(marker).toContain('href={PROFILE_FACTS_HREF}')
-  expect(marker).toContain('Revision {source.revision}')
+  expect(marker).toContain('Revision ${source.revision}')
   expect(marker).toContain('From Your Profile')
   expect(readFileSync(join(web, 'components', 'resume', 'entry-section.tsx'), 'utf8')).toContain('<BulletSourceMarker source={source} />')
   for (const view of [join(web, 'views', 'cvs', 'cvs-view.tsx'), join(web, 'views', 'applications', 'cv-section.tsx')]) {
     expect(readFileSync(view, 'utf8')).not.toContain('BulletsUsed')
   }
+})
+
+test('the CV editor edits bullets in place, marks a changed one edited, adds, deletes and reorders them with their sources', () => {
+  const entry = {
+    title: 'Data Engineer', organization: 'Acme', dates: '2021', bullets: ['From a fact.', 'From the profile.'],
+    bullet_sources: [{ kind: 'fact' as const, fact_id: 4, revision: 2, project: 'Pipelines' }, { kind: 'profile' as const }],
+  }
+  expect(setBullet(entry, 0, 'From a fact.')).toBe(entry)
+  const edited = setBullet(entry, 0, 'Reworded.')
+  expect(edited.bullets).toEqual(['Reworded.', 'From the profile.'])
+  expect(edited.bullet_sources).toEqual([{ kind: 'fact', fact_id: 4, revision: 2, project: 'Pipelines', edited: true }, { kind: 'profile' }])
+  expect(entry.bullets).toEqual(['From a fact.', 'From the profile.'])
+  expect(setBullet(entry, 1, 'Changed.').bullet_sources![1]).toEqual({ kind: 'profile', edited: true })
+
+  const added = addBullet(edited)
+  expect(added.bullets).toEqual(['Reworded.', 'From the profile.', ''])
+  expect(added.bullet_sources![2]).toEqual({ kind: 'user' })
+  expect(setBullet(added, 2, 'Mine.').bullet_sources![2]).toEqual({ kind: 'user' })
+
+  const moved = moveBullet(setBullet(added, 2, 'Mine.'), 2, 0)
+  expect(moved.bullets).toEqual(['Mine.', 'Reworded.', 'From the profile.'])
+  expect(moved.bullet_sources!.map((source) => source.kind)).toEqual(['user', 'fact', 'profile'])
+  const removed = removeBullet(moved, 1)
+  expect(removed.bullets).toEqual(['Mine.', 'From the profile.'])
+  expect(removed.bullet_sources!.map((source) => source.kind)).toEqual(['user', 'profile'])
+
+  expect(moveItem(['a', 'b', 'c'], 0, 2)).toEqual(['b', 'c', 'a'])
+  expect(moveItem(['a', 'b', 'c'], 2, 1)).toEqual(['a', 'c', 'b'])
+  expect(moveItem(['a', 'b'], 0, -1)).toEqual(['a', 'b'])
+  expect(moveItem(['a', 'b'], 1, 2)).toEqual(['a', 'b'])
+
+  const document = {
+    schema_version: '1.0', header: { name: 'N', title: '', summary: '', contact: { email: 'you@example.com' } },
+    sections: [{ type: 'experience', category: 'Experience', entries: [addBullet(entry)] }, { type: 'skills', category: 'Skills', label: 'Tools' }],
+  }
+  const cleaned = cleanDocument(document)
+  expect(cleaned.sections[0]!.entries![0]!.bullets).toEqual(['From a fact.', 'From the profile.'])
+  expect(cleaned.sections[0]!.entries![0]!.bullet_sources).toHaveLength(2)
+  expect(sameDocument(cleaned, structuredClone(cleaned))).toBe(true)
+  expect(sameDocument(cleaned, document)).toBe(false)
+  expect(sectionHeading(document.sections[1]!)).toBe('Tools')
+  expect(sectionHeading({ type: 'experience', label: '  ' })).toBe('Professional Experience')
+  expect(sectionHeading({ type: 'experience' })).toBe('Professional Experience')
+  expect(cvEditsPath('current')).toBe('/api/cvs/current/edits')
+  expect(cvEditsPath(7)).toBe('/api/cvs/7/edits')
+  expect(['current', 'original', 'tailored', 'backfilled', 'uploaded'].map((kind) => canEditCv({ kind }))).toEqual([true, true, true, true, false])
+})
+
+test('the CVs page edits in place with drag handles and up and down buttons that never print, and asks before leaving unsaved edits', () => {
+  const web = join(import.meta.dir, '..', 'web', 'src')
+  const read = (...path: string[]) => readFileSync(join(web, ...path), 'utf8')
+  const sortable = read('components', 'resume', 'sortable-list.tsx')
+  for (const text of ['useSortable', 'KeyboardSensor', 'restrictToVerticalAxis', 'Move ${label} up', 'Move ${label} down', 'print:hidden']) {
+    expect(sortable).toContain(text)
+  }
+  const editor = read('components', 'resume', 'resume-editor.tsx')
+  for (const text of ['label="Name"', 'CONTACT_FIELDS', 'label="Title"', 'label="Summary" multiline', 'label="Section heading"',
+    'label="Organization"', 'label="Dates"', 'label="Location"', 'addBullet(entry)', 'removeBullet(entry, index)', 'Add Bullet']) {
+    expect(editor).toContain(text)
+  }
+  expect(editor.match(/<SortableList /g)).toHaveLength(3)
+  expect(read('components', 'resume', 'inline-text.tsx')).toContain('scrollHeight')
+  const view = read('views', 'cvs', 'cvs-view.tsx')
+  for (const text of ["'beforeunload'", 'Discard Your Edits?', 'canEditCv(cv.cv)', 'cvEditsPath(id)', '>Edited<', 'Cancel', "'Save'"]) {
+    expect(view).toContain(text)
+  }
+  expect(read('hooks', 'use-cv.ts')).toContain("window.addEventListener('focus', onFocus)")
 })
 
 test('GET /api/cvs/:id returns skill parts the CV shows in its Skills section', async () => {

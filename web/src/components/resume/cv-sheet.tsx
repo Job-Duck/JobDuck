@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { type Paper, type ResumeJSON, PAPERS, pageBreakOffsets, pageCount } from '@/lib/cvs'
 import { cn } from '@/lib/utils'
 import { ResumeDocument } from './resume-document'
@@ -9,13 +9,15 @@ interface CvSheetProps {
   /** Scales the sheet down to the width it is given, without reflowing its text; off for the printed copy. */
   fit?: boolean
   onPages?: (pages: number) => void
+  /** Drawn on the sheet in place of the read-only CV, such as the editor; the sheet keeps its size and page guides. */
+  children?: ReactNode
 }
 
 /**
  * The CV on a white sheet at the paper's real size, its padding the page margins, with a faint guide wherever a printed
  * page would end. The printed copy is this same sheet, so what the user sees is what prints.
  */
-export function CvSheet({ resume, paper, fit = false, onPages }: CvSheetProps) {
+export function CvSheet({ resume, paper, fit = false, onPages, children }: CvSheetProps) {
   const frame = useRef<HTMLDivElement>(null)
   const sheet = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -48,7 +50,7 @@ export function CvSheet({ resume, paper, fit = false, onPages }: CvSheetProps) {
       style={{ width: widthPx, minHeight: heightPx, ...(fit ? { transform: `scale(${scale})`, transformOrigin: 'top left' } : {}) }}
     >
       <div ref={content} className="cv-sheet-content px-[0.6in] py-[0.5in]">
-        <ResumeDocument resume={resume} />
+        {children ?? <ResumeDocument resume={resume} />}
       </div>
       {pageBreakOffsets(pages, paper).map((offset, index) => (
         <div

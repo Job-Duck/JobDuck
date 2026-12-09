@@ -18,6 +18,8 @@ export interface CvSummary {
   created_at: string
   part_count?: number
   sha256?: string
+  /** Who edited the CV, when it is an edit of its parent_id; null otherwise. */
+  edited_by?: 'user' | 'agent' | null
 }
 
 interface StoredPartRefs {
