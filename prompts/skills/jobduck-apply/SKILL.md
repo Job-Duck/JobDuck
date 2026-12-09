@@ -80,7 +80,7 @@ Immediately before submitting, repeat step 1: when its status is no longer `save
 Use the host's browser tool in a new tab. Read each field label before filling it, and read the page again after every click that changes it.
 
 - **Site flows.** Where the application really starts and which click really sends it differ by site (apply out from a job board, one-click apply, wizards with a Review page, resume parsing, pop-ups, session timeouts, "you already applied"): read [references/site-flows.md](references/site-flows.md) before the first form of a run.
-- **Questions.** Answer every question from the profile and the manifest as [references/form-questions.md](references/form-questions.md) maps them: contact and Common Questions fields, eligibility, relocation and office willingness, self-identification, salary, free text, agreements, consents and attestations. Read it before the first form of a run. A question nothing there covers is asked once and saved to `[apply.answers]`; never guess.
+- **Questions.** Answer every question from the profile and the manifest as [references/form-questions.md](references/form-questions.md) maps them: contact and Common Questions fields, eligibility, relocation and office willingness, self-identification, salary, skill and experience screeners (derived from `experience`, never a stop), free text, agreements, consents and attestations. Read it before the first form of a run. A question nothing there covers is asked once and saved to `[apply.answers]`; never guess.
 - **Gates for the user.** A human check, a password page, a CAPTCHA or SMS code, an emailed code, or a sign-in or create-account step: follow [references/verification-and-accounts.md](references/verification-and-accounts.md) whenever one appears. They always stop, in every mode, and are recorded `pending` per Stops, except an emailed code that `email_codes = "auto_from_mail"` fills under that reference's five conditions.
 - **Marker.** When `marker = true` and the form has an optional free-text field, paste step 3's `marker` line into that field.
 - A fill or submission step that fails twice on the medium tier: tell the user and suggest re-running the apply skill on a larger model. Never switch models yourself.
@@ -127,7 +127,7 @@ A table: `Company | Title | Location / mode | CV | Submitted | Recorded`. Then: 
 
 ## Never
 
-- Invent a fact, or answer a question the profile and manifest do not cover without asking.
+- Invent a fact, or answer a question the profile and manifest do not cover without asking. Skill and experience screeners are derived from the profile, not asked.
 - Submit without passing the approval gate for the current `autonomy`, or tick a consent whose key is not true.
 - Solve a CAPTCHA or tick a human check, set a password, or fetch a verification code other than an emailed one under `email_codes = "auto_from_mail"` (step 5).
 - Submit an application twice, or click a one-click apply or a Review page's final button before step 6 allows it.

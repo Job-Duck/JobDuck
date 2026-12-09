@@ -1,6 +1,6 @@
 # Answering form questions
 
-Read this in step 5 before filling the first form of a run, and whenever a question's source is unclear. Every answer comes from the profile (`get_profile`) or the `[apply]` manifest (`get_permissions`); what neither covers is asked once and saved, never guessed, because a guessed answer goes to an employer in the user's name.
+Read this in step 5 before filling the first form of a run, and whenever a question's source is unclear. Every answer comes from the profile (`get_profile`) or the `[apply]` manifest (`get_permissions`); skill and experience screeners are derived from the profile (below); anything else neither covers is asked once and saved, never guessed, because a guessed answer goes to an employer in the user's name.
 
 ## Profile fields
 
@@ -43,6 +43,18 @@ Setup does not ask these. Ask each once, on the form that needs it, and save it 
 - Arbitration, background check, electronic signature and marketing opt-in: tick a box only when its `[apply.consents]` key (`arbitration`, `background_check`, `e_signature`, `marketing_opt_in`) is true; otherwise ask.
 - Unknown kinds of agreement: ask.
 - An attestation about how the application was made (that no AI or automated tool was used, that the user filled it in personally): always a stop to ask the user (Stops), in every mode; never tick or answer it.
+
+## Skill and experience screeners
+
+These never stop the form, in any mode. They are derived from the profile's `experience` every time and never saved to `[apply.answers]`.
+
+- **Years with a skill, tool or area** ("How many years of work experience do you have with IT Integration?"):
+  1. Count the roles in `experience` whose title, description, facts or `skills` show that skill or clearly matching work. For example, IT Integration matches API, systems or data integration work.
+  2. Add up their dates, counting overlapping time once, and round down to whole years.
+  3. When nothing in the profile relates, answer `0`. Never invent a number.
+- **"Do you have experience with X?"**: yes when that same evidence exists, else no.
+- **Proficiency scales**: set from those years. Under 1 is beginner, 1–3 intermediate, 3–6 advanced, over 6 expert.
+- **At the approval gate**, show each one as `derived from <role titles>`, or `0: nothing related in the profile`, so the user can correct it.
 
 ## A question nothing above covers
 
