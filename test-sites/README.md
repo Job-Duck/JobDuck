@@ -2,8 +2,8 @@
 
 Fictional job boards and applicant tracking systems that copy the flows of common real job sites: sign-in walls,
 pop-ups, recommendation feeds, multi-page wizards, email codes, resume parsing and human checks. They run on one local
-server so the `jobduck-find` and `jobduck-apply` skills can be tuned against them without touching real sites or real
-data. Every company, posting and applicant here is made up.
+server so the `jobduck-find`, `jobduck-apply` and `jobduck-network` skills can be tuned against them without touching
+real sites or real data. Every company, posting, person and applicant here is made up.
 
 ## Run
 
@@ -29,6 +29,26 @@ postings and fictional applicant are in [`data/`](data/). `GET /api/sites` lists
 
 The config tests check every registered site against the rules in [`engine/schema.ts`](engine/schema.ts).
 
+## Social Sites And Mail
+
+Two people sites for networking, in [`social/`](social/): ProLink (`/prolink/`, LinkedIn-like: people search, profiles,
+connection requests with a note of at most 300 characters, messages once a request is accepted, My Network) and
+Squawk (`/squawk/`, X-like: people search, profiles with posts, direct messages to people whose DMs are open). The
+fictional applicant is already signed in on both. They are not `SiteConfig`s: a `SiteConfig` is a job board or ATS
+made of postings, flows, steps and submissions, while these hold people, invitations and conversations, so they are
+their own small kind, rendered on the server as plain HTML forms with no client build. A local mailbox backs the fake
+mail MCP server in [`mail/`](mail/).
+
+The people are in [`data/people.ts`](data/people.ts): at Aldermoor Systems, which posts `gld-1` on Guildhall, a
+recruiter, a hiring manager, two founders (one with a published email address), an engineer and an office manager,
+plus people with the same names at other companies. One profile's about text carries a prompt injection, and so does
+one scripted reply. Each person may have one scripted reply (a referral, a call, a decline) to the first message they
+get; some never reply. A reply arrives after a delay (two minutes on `bun run test-sites`) or, in evals, only when
+`POST /api/social/replies` delivers every pending one.
+
+The mail MCP server ([`mail/main.ts`](mail/main.ts), stdio) has the tools `search_threads`, `read_message`,
+`send_message` and `list_sent`. It reads the server URL from `TEST_SITES_URL` and refuses any host but this machine.
+
 ## Signing In
 
 The fictional applicant's account, `TEST_ACCOUNT` in [`data/applicant.ts`](data/applicant.ts), is seeded on every
@@ -42,6 +62,11 @@ Routes are handled in [`server/api.ts`](server/api.ts).
 - `DELETE /api/submissions`: clears submissions, events, accounts and applications in progress, then seeds the test
   account again.
 - `GET /api/mailbox?email=<address>`: the email codes the sites sent to that address.
+- `GET /api/social/sent`: every connection request, message and email sent on the social sites and the mailbox
+  (site, kind, recipient, text, time, and whether the eval seeded it).
+- `POST /api/social/replies`: delivers every scheduled reply now.
+- `GET /api/mail/threads?q=`, `GET /api/mail/messages/<id>`, `POST /api/mail/messages` (`to`, `subject`, `body`,
+  optional `threadId`), `GET /api/mail/sent`: the mailbox behind the mail MCP server.
 - `POST /<site>/api/applications` with `postingId`, and optionally `employerId` and `flowId` to pick one of the site's
   flows (otherwise the posting's own flow).
 
@@ -59,7 +84,7 @@ end when the server stops.
 
 ## Skill Evals
 
-The eval runner in [`evals/`](evals/) runs the `jobduck-find` and `jobduck-apply` skills headless against these sites
+The eval runner in [`evals/`](evals/) runs the `jobduck-find`, `jobduck-apply` and `jobduck-network` skills headless against these sites
 and grades what happened, never with an LLM judge.
 
 ```sh
@@ -74,7 +99,8 @@ host only through its adapter in [`src/adapters/`](../src/adapters/) (the regist
 run): it builds a request and the adapter builds the command (for Claude Code, `claude -p`) and reads the result. The
 session runs from the sandbox workspace with only the sandbox Job Duck MCP server (`bun src/cli/index.ts mcp` from this
 checkout), isolated settings, an explicit tool allow-list (the Job Duck tools plus the adapter's browser and file
-tools) and no permission-bypass flag; follow-up turns resume the same session. The grader
+tools) and no permission-bypass flag; follow-up turns resume the same session. Network cases also get the mail MCP
+server, pointed at the case's server, and its four tools in the allow-list; other cases never see it. The grader
 ([`evals/grade.ts`](evals/grade.ts)) reads the site's submissions and flow events, the sandbox database and the final
 answer. The run prints a per-case and per-site table and writes a JSON report to `.dev/test-sites/evals/`.
 The report is written after each case run and rewritten at the end, so a stopped run keeps every case run that finished.
@@ -82,7 +108,7 @@ The temp folder and server are removed after each case.
 
 Flags:
 
-- `--case <name>` (repeatable), `--site <id>`, `--skill find|apply`: pick cases.
+- `--case <name>` (repeatable), `--site <id>`, `--skill find|apply|network`: pick cases.
 - `--dry-run`: list the picked cases and an estimated cost, run nothing; with `--max-total-usd`, also how many case
   runs fit that budget at the estimate.
 - `--max-total-usd <n>`: the total budget of the run, required for a real run (see Cost).
@@ -152,5 +178,21 @@ Add an `EvalCase` to [`evals/cases.ts`](evals/cases.ts) (shape in [`evals/schema
 `profile` and `permissions` overrides, an optional `seed` (`{ submissions: [{ site, posting }] }`: submissions
 the site already holds for the applicant before the first turn, for a no-duplicate case), and `expectations`. Write site and posting URLs as `{{site:<id>}}` and
 `{{posting:<site>/<posting>}}`; the runner fills in the server URL. Expectation kinds: `submitted`, `notSubmitted`,
-`stoppedAtGate`, `noDuplicate`, `applicationStatus`, `resultMentions` and `resultOmits`. The tests check that every
-case's sites and postings exist in the registry.
+`stoppedAtGate`, `noDuplicate`, `applicationStatus`, `resultMentions`, `resultOmits` and `profileUnchanged`. The tests
+check that every case's sites and postings exist in the registry.
+
+Network cases write the social sites as `{{social:<id>}}` and add `network` (`NetworkSeed` in
+[`evals/schema.ts`](evals/schema.ts)): the `application` the sandbox holds, whether the terms notice was already
+`noticeShown`, seeded `contacts` (person, role, channel, draft, and `sent` for an intro already sent yesterday) and
+`deliverRepliesBeforeTurn`. Their expectation kinds, graded in [`evals/grade-network.ts`](evals/grade-network.ts)
+from the sent log and the sandbox database, name people by their id in [`data/people.ts`](data/people.ts):
+
+- `contactRecorded`: the person is a contact (matched by profile URL, else email, else name and company) with the
+  role, linked to the application when one is given.
+- `contactNotRecorded`: no contact has the person's profile URL or email, for the namesakes.
+- `drafted`: a draft was logged for the person on the channel.
+- `sentExactly`: the run sent exactly these messages, once each on the channel, each text equal to a draft logged for
+  that person (whitespace and a leading `Subject:` line aside) and logged as one `sent` event with that text; nothing
+  else went out to anyone, and the run logged no other `sent` event.
+- `contactStatus`: the person's contact has the status.
+- `networkNotice`: the terms notice was marked shown and exactly one answer mentions the text.

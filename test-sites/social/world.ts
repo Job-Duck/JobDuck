@@ -126,7 +126,7 @@ export function createSocialWorld(options: SocialWorldOptions): SocialWorld {
       id: newId('in'), channel: sent.channel, site: sent.site, personId: person.id,
       sender: sent.recipient, senderName: person.name, text: person.reply.text, replyTo: sent.id, at,
       ...(sent.subject === undefined ? {} : { subject: replySubject(sent.subject) }),
-      ...(sent.threadId === undefined ? {} : { threadId: sent.threadId }),
+      ...(sent.channel === 'email' ? { threadId: sent.threadId ?? sent.id } : {}),
     })
   }
 

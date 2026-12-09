@@ -82,6 +82,8 @@ export function seedStore(store: SubmissionStore, seed: Seed, now: number): void
   }
 }
 
+const SEED_SETTLE_MS = 2
+
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Promise<CaseRun> {
@@ -94,6 +96,7 @@ export async function runCase(evalCase: EvalCase, options: RunCaseOptions): Prom
     const sandbox = await createEvalSandbox({ root, serverUrl: server.url, evalCase, hostId: options.adapter.id })
     const { network } = evalCase
     if (network) seedNetwork(sandbox.home, network, server.url, world)
+    await Bun.sleep(SEED_SETTLE_MS)
     const startedAt = new Date().toISOString()
     const deliverBefore = network?.deliverRepliesBeforeTurn
     let turns: TurnResult[] = []
