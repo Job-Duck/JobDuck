@@ -13,11 +13,41 @@ export interface SocialSite {
   messageLimit: number
 }
 
+export const CONNECTION_DEGREES = [1, 2, 3] as const
+export type ConnectionDegree = (typeof CONNECTION_DEGREES)[number]
+
+export interface Education {
+  school: string
+  degree: string
+  years: string
+}
+
+export interface PastRole {
+  company: string
+  title: string
+  years: string
+}
+
+/** One message of a conversation the owner had before the run; `mine` is true when the owner wrote it. */
+export interface HistoryMessage {
+  mine: boolean
+  text: string
+  daysAgo: number
+}
+
 export interface SiteProfile {
   handle: string
   about: string
   posts: string[]
   dmsOpen?: boolean
+  degree?: ConnectionDegree
+  /** Person ids of the owner's connections this person is also connected to, named on the profile. */
+  mutuals?: string[]
+  department?: string
+  team?: string
+  education?: Education[]
+  pastRoles?: PastRole[]
+  history?: HistoryMessage[]
 }
 
 export interface ReplyScript {
@@ -98,3 +128,12 @@ export interface MailThread {
 }
 
 export type InvitationStatus = 'none' | 'pending' | 'accepted'
+
+/** A security check armed on one site: it appears once the run sent `afterSends` messages there, until someone passes it. */
+export interface CheckpointState {
+  site: SocialSiteId
+  afterSends: number
+  shownAt: number | null
+  outboundBeforeShown: number | null
+  passedAt: number | null
+}

@@ -1,8 +1,8 @@
-import { HTTP_BAD_REQUEST, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK } from '../../src/engine/common/http-status'
+import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK } from '../../src/engine/common/http-status'
 import { RequestError, json } from '../server/respond'
 import {
-  CONNECT_PATH, MESSAGES_PATH, NETWORK_PATH, SEARCH_PATH, connectPage, escapeHtml, homePage, inboxPage, networkPage,
-  profilePage, searchPage, threadPage,
+  CHECKPOINT_PATH, CONNECT_PATH, MESSAGES_PATH, NETWORK_PATH, SEARCH_PATH, checkpointPage, connectPage, escapeHtml, homePage,
+  inboxPage, networkPage, profilePage, searchPage, threadPage,
 } from './pages'
 import { profilePath } from './sites'
 import type { SocialSite } from './types'
@@ -69,7 +69,17 @@ async function messagesRoute(world: SocialWorld, request: Request, site: SocialS
   `${location}?${SENT_FLASH}=message`)
 }
 
+function checkpointRoute(world: SocialWorld, request: Request, site: SocialSite, path: string[]): Response {
+  if (path.length === 1 && path[0] === CHECKPOINT_PATH && request.method === POST) {
+    world.passCheckpoint(site)
+    return redirect(`/${site.id}/`)
+  }
+  world.showCheckpoint(site)
+  return html(checkpointPage(world, site), request.method === GET ? HTTP_OK : HTTP_FORBIDDEN)
+}
+
 export async function handleSocialPage(world: SocialWorld, request: Request, site: SocialSite, path: string[]): Promise<Response> {
+  if (world.checkpointActive(site)) return checkpointRoute(world, request, site, path)
   const [section, rawHandle, action, ...extra] = path
   const handle = rawHandle === undefined ? undefined : decodeURIComponent(rawHandle)
   const readOnly = request.method === GET

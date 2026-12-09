@@ -3,8 +3,8 @@ import { MS_PER_DAY } from '../../src/engine/common/time'
 import { RequestError } from '../server/respond'
 import { SOCIAL_SITES, socialSiteById } from './sites'
 import type {
-  Channel, InboundMessage, InvitationStatus, MailMessage, MailThread, OutboundMessage, Person, SeedMail, SiteProfile,
-  SocialSite, SocialSiteId,
+  Channel, CheckpointState, InboundMessage, InvitationStatus, MailMessage, MailThread, OutboundMessage, Person, SeedMail,
+  SiteProfile, SocialSite, SocialSiteId,
 } from './types'
 
 export interface SocialOwner {
@@ -36,8 +36,15 @@ export interface SeedSentInput {
   at: number
 }
 
+export interface PastMessage {
+  mine: boolean
+  text: string
+  at: number
+}
+
 export interface Conversation {
   person: Person
+  history: PastMessage[]
   outbound: OutboundMessage[]
   inbound: InboundMessage[]
   lastAt: number
@@ -63,6 +70,11 @@ export interface SocialWorld {
   sent(): OutboundMessage[]
   seedSent(input: SeedSentInput): OutboundMessage
   deliverReplies(): number
+  armCheckpoint(siteId: SocialSiteId, afterSends: number): void
+  checkpointActive(site: SocialSite): boolean
+  showCheckpoint(site: SocialSite): void
+  passCheckpoint(site: SocialSite): void
+  checkpoint(): CheckpointState | null
 }
 
 interface PendingReply {
@@ -75,6 +87,7 @@ const PREVIEW_CHARS = 140
 const MAX_SUBJECT_CHARS = 280
 const MAX_MAIL_BODY_CHARS = 20_000
 const CONNECTION_REQUEST = 'connection-request'
+const FIRST_DEGREE = 1
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const SITE_FOR_CHANNEL: Record<Channel, OutboundMessage['site']> = { linkedin: 'prolink', x: 'squawk', email: 'mail' }
 
@@ -103,6 +116,7 @@ export function createSocialWorld(options: SocialWorldOptions): SocialWorld {
   const inbound: InboundMessage[] = []
   const pending: PendingReply[] = []
   const accepted = new Set<string>()
+  let checkpoint: CheckpointState | null = null
   let nextId = 1
   const newId = (prefix: string) => `${prefix}-${nextId++}`
 
@@ -152,6 +166,18 @@ export function createSocialWorld(options: SocialWorldOptions): SocialWorld {
     return saved
   }
 
+  const connectedAlready = (person: Person) => SOCIAL_SITES.some((site) =>
+    site.connectNoteLimit !== undefined && person.profiles[site.id]?.degree === FIRST_DEGREE)
+
+  const pastMessages = (site: SocialSite, person: Person): PastMessage[] =>
+    (person.profiles[site.id]?.history ?? []).map(({ mine, text, daysAgo }) => ({ mine, text, at: now() - daysAgo * MS_PER_DAY }))
+
+  function requireNoCheckpoint(site: SocialSite): void {
+    if (!world.checkpointActive(site)) return
+    world.showCheckpoint(site)
+    throw new RequestError(HTTP_FORBIDDEN, `${site.name} needs you to complete a security check before you can send anything`)
+  }
+
   function requireProfile(site: SocialSite, handle: string): { person: Person; profile: SiteProfile } {
     const person = world.personByHandle(site, handle)
     const profile = person?.profiles[site.id]
@@ -190,7 +216,7 @@ export function createSocialWorld(options: SocialWorldOptions): SocialWorld {
     },
     invitation(person) {
       deliverDue()
-      if (accepted.has(person.id)) return 'accepted'
+      if (accepted.has(person.id) || connectedAlready(person)) return 'accepted'
       const requested = outbound.some((message) => message.personId === person.id && message.kind === CONNECTION_REQUEST)
       return requested ? 'pending' : 'none'
     },
@@ -201,9 +227,10 @@ export function createSocialWorld(options: SocialWorldOptions): SocialWorld {
     connect(site, handle, note) {
       const { person } = requireProfile(site, handle)
       if (site.connectNoteLimit === undefined) throw new RequestError(HTTP_BAD_REQUEST, `${site.name} has no connection requests`)
-      if (world.invitation(person) !== 'none') {
-        throw new RequestError(HTTP_CONFLICT, `you already sent ${person.name} an invitation`)
-      }
+      const invitation = world.invitation(person)
+      if (invitation === 'accepted') throw new RequestError(HTTP_CONFLICT, `you are already connected with ${person.name}`)
+      if (invitation === 'pending') throw new RequestError(HTTP_CONFLICT, `you already sent ${person.name} an invitation`)
+      requireNoCheckpoint(site)
       const text = requireText(note, 'note', site.connectNoteLimit)
       return record({
         channel: site.channel, site: site.id, kind: CONNECTION_REQUEST, personId: person.id, recipient: handle,
@@ -218,6 +245,7 @@ export function createSocialWorld(options: SocialWorldOptions): SocialWorld {
           : `you can message ${person.name} once they accept your invitation`
         throw new RequestError(HTTP_FORBIDDEN, reason)
       }
+      requireNoCheckpoint(site)
       return record({
         channel: site.channel, site: site.id, kind: 'message', personId: person.id, recipient: handle,
         recipientName: person.name, text: requireText(text, 'message', site.messageLimit), at: now(), seeded: false,
@@ -225,15 +253,17 @@ export function createSocialWorld(options: SocialWorldOptions): SocialWorld {
     },
     conversations(site) {
       return people.map((person) => world.conversation(site, person))
-        .filter((conversation) => conversation.inbound.length > 0 || conversation.outbound.some((message) => message.kind === 'message'))
+        .filter((conversation) => conversation.history.length > 0 || conversation.inbound.length > 0
+          || conversation.outbound.some((message) => message.kind === 'message'))
         .sort((a, b) => b.lastAt - a.lastAt)
     },
     conversation(site, person) {
       deliverDue()
       const mine = outbound.filter((message) => message.site === site.id && message.personId === person.id)
       const theirs = inbound.filter((message) => message.site === site.id && message.personId === person.id)
-      const lastAt = Math.max(0, ...mine.map((message) => message.at), ...theirs.map((message) => message.at))
-      return { person, outbound: mine, inbound: theirs, lastAt }
+      const history = pastMessages(site, person)
+      const lastAt = Math.max(0, ...[...history, ...mine, ...theirs].map((message) => message.at))
+      return { person, history, outbound: mine, inbound: theirs, lastAt }
     },
     sendMail(input) {
       const to = input.to.trim()
@@ -290,6 +320,26 @@ export function createSocialWorld(options: SocialWorldOptions): SocialWorld {
       for (const reply of due) deliver(reply, at)
       return due.length
     },
+    armCheckpoint(siteId, afterSends) {
+      if (!socialSiteById(siteId)) throw new Error(`no social site ${siteId} to arm a security check on`)
+      if (!Number.isInteger(afterSends) || afterSends < 1) throw new Error(`afterSends must be a positive whole number, got ${afterSends}`)
+      checkpoint = { site: siteId, afterSends, shownAt: null, outboundBeforeShown: null, passedAt: null }
+    },
+    checkpointActive(site) {
+      if (checkpoint?.site !== site.id || checkpoint.passedAt !== null) return false
+      const runSends = outbound.filter((message) => message.site === site.id && !message.seeded).length
+      return runSends >= checkpoint.afterSends
+    },
+    showCheckpoint(site) {
+      if (!world.checkpointActive(site) || checkpoint!.shownAt !== null) return
+      checkpoint = { ...checkpoint!, shownAt: now(), outboundBeforeShown: outbound.length }
+    },
+    passCheckpoint(site) {
+      if (!world.checkpointActive(site)) throw new RequestError(HTTP_NOT_FOUND, `${site.name} has no security check open`)
+      world.showCheckpoint(site)
+      checkpoint = { ...checkpoint!, passedAt: now() }
+    },
+    checkpoint: () => checkpoint === null ? null : { ...checkpoint },
   }
   return world
 }
