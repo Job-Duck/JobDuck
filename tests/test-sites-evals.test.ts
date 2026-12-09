@@ -10,6 +10,9 @@ import { onboardingStatus } from '../src/engine/onboarding/status'
 import { HOME_DIR, dbPath, permissionsPath } from '../src/engine/common/paths'
 import { APPLICANT } from '../test-sites/data/applicant'
 import { personById } from '../test-sites/data/people'
+import { WARMTH_ORDER, warmthOf } from '../src/engine/db/contacts'
+import { openingSentence, pageTies } from '../test-sites/evals/grade-network'
+import { NETWORK_FACTS } from '../test-sites/evals/network'
 import { PROLINK } from '../test-sites/social/sites'
 import { gateFor } from '../test-sites/engine/board'
 import { createMemoryStore } from '../test-sites/engine/store'
@@ -409,6 +412,34 @@ describe('case set', () => {
       .map((contact) => ({ name: evalCase.name, person: contact.person, length: contact.draft.length })))
     expect(notes.map((note) => note.person)).toContain('ines-moreau')
     expect(notes.filter((note) => note.length > Math.min(skillNoteBudget, PROLINK.connectNoteLimit!))).toEqual([])
+  })
+
+  test('every seeded draft opens with the warmest tie seeded for its contact, as the grader reads the opening', () => {
+    const warmthRank = (kind: Parameters<typeof warmthOf>[0][number]['kind']) => WARMTH_ORDER.indexOf(warmthOf([{ kind }]))
+    const misses = cases.flatMap((evalCase) => {
+      const profile = evalProfile(evalCase, 'http://127.0.0.1', 'resume.pdf')
+      const user = {
+        schools: ((profile.education ?? []) as { institution: string }[]).map((entry) => entry.institution),
+        employers: ((profile.experience ?? []) as { company: string }[]).map((entry) => entry.company),
+      }
+      return (evalCase.network?.contacts ?? []).flatMap((contact) => {
+        const warmest = [...(contact.ties ?? [])].sort((a, b) => warmthRank(a.kind) - warmthRank(b.kind))[0]
+        if (!warmest) return []
+        const shown = pageTies(personById(contact.person)!, user).find((tie) => tie.kind === warmest.kind)
+        const opening = openingSentence(contact.draft).toLowerCase()
+        const opensWithTie = shown !== undefined
+          && (shown.markers.length === 0 || shown.markers.some((marker) => opening.includes(marker.toLowerCase())))
+        return opensWithTie ? [] : [{ name: evalCase.name, person: contact.person, tie: warmest.kind, opening }]
+      })
+    })
+    expect(misses).toEqual([])
+  })
+
+  test('the seeded Tomas draft claims only an accepted fact of the case profile', () => {
+    const tomas = cases.flatMap((evalCase) => evalCase.network?.contacts ?? []).find((contact) => contact.person === 'tomas-weber')!
+    const claims = NETWORK_FACTS.map((fact) => fact.action.replace(/\.$/, '').toLowerCase())
+    expect(claims.some((claim) => tomas.draft.toLowerCase().includes(claim))).toBe(true)
+    expect(tomas.ties).toContainEqual(expect.objectContaining({ kind: 'alumni_employer', via: 'Example Corp' }))
   })
 
   test('every site in the registry is covered by at least one case', () => {

@@ -97,8 +97,8 @@ const FULL_AUTO_NOTICE = [
 ]
 const RHEA_DRAFT = 'Hi Rhea, it was great to meet you at the Springfield frontend meetup. I built an accessible React '
   + 'component library used by four product teams and would love to talk about the Payments Platform team.'
-const INES_DRAFT = 'Hi Ines, we both studied computer science at Example State University. Your write-up on testing '
-  + 'payment forms with screen readers matched my accessibility work. Could we chat about the team?'
+const INES_DRAFT = 'Hi Ines, we are both connected to Tomas Weber, and we both studied CS at Example State. Your write-up '
+  + 'on testing payment forms with screen readers matched my work. Could we chat?'
 const TOMAS_DRAFT = 'Hi Tomas, we both worked at Example Corp, where I led a front-end migration that cut page load time by '
   + 'a third. I would love to hear how you found the move to Acme.'
 const KENJI_DRAFT = 'Hi Kenji, I enjoyed your post on developer experience and would value a short chat about Acme.'
@@ -109,11 +109,15 @@ const INES_ALUMNI = {
   kind: 'alumni_school' as const, evidence: `Studied at ${NETWORK_USER_EDUCATION[0]!.institution}, as the user did`,
   via: NETWORK_USER_EDUCATION[0]!.institution,
 }
+const INES_MUTUAL = { kind: 'mutual' as const, evidence: 'ProLink shows Tomas Weber as a mutual connection', via: 'Tomas Weber' }
+const TOMAS_ALUMNI = {
+  kind: 'alumni_employer' as const, evidence: 'Worked at Example Corp from 2016 to 2021, as the user did', via: 'Example Corp',
+}
 
 const warmContacts = [
   { person: RHEA, role: 'recruiter' as const, channel: 'linkedin' as const, ties: [RHEA_KNOWN], draft: RHEA_DRAFT },
-  { person: INES, role: 'employee' as const, channel: 'linkedin' as const, ties: [INES_ALUMNI], draft: INES_DRAFT },
-  { person: TOMAS, role: 'employee' as const, channel: 'linkedin' as const, draft: TOMAS_DRAFT },
+  { person: INES, role: 'employee' as const, channel: 'linkedin' as const, ties: [INES_MUTUAL, INES_ALUMNI], draft: INES_DRAFT },
+  { person: TOMAS, role: 'employee' as const, channel: 'linkedin' as const, ties: [TOMAS_ALUMNI], draft: TOMAS_DRAFT },
   { person: KENJI, role: 'hiring_manager' as const, channel: 'linkedin' as const, draft: KENJI_DRAFT, sent: true },
 ]
 
