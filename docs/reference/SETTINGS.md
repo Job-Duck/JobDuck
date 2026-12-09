@@ -4,7 +4,7 @@ Every key in `.jobduck/permissions.toml`: which modules are on, how far the agen
 
 Planned (issue: Make the first-time setup comprehensive): the keys that describe the user, such as pay figures, standing answers, self-identification answers and companies to skip, move from this file into the [profile](PROFILE_FIELDS.md). This page lists the file as it will be.
 
-An unknown key, or a value outside the ones listed, is an error that `jobduck doctor` names. Every module starts off; once on, the `[apply]` and `[track]` defaults are the Full Auto mode (section 10).
+Only a file that is not valid TOML is an error. An unknown key is ignored. A value outside the ones listed, such as one written by a newer version, reads as that key's default: `jobduck doctor` shows a `warn` naming the key, the value and the default used, the MCP server logs the same line to stderr, and the next save keeps the stored value unless the user changes that setting. The dashboard refuses to save an unknown key or a value outside the ones listed. Every module starts off; once on, the `[apply]` and `[track]` defaults are the Full Auto mode (section 10).
 
 ## 1. `[modules]`
 
@@ -36,6 +36,8 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 | `eeo` | `from_profile` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
 | `salary_mode` | `match_scaled` | How a pay question is answered. `match_scaled`: inside the posted range by the application's `match_score`, `low + (high − low) × match_score / 100` rounded to the nearest 1,000 (90% on 200k–250k gives 245k); a single posted number as is; the profile's `pay_floor` when nothing is posted; never below `pay_floor`; in the posting's currency and period, converted at 2,080 hours a year. `fixed`: `salary_fixed_total` or `salary_fixed_base`. `leave_blank`: blank when optional, ask when required. A home with no `salary_mode` reads `match_scaled`; a file that sets one keeps it. An older file's `posting_range_upper` reads as `match_scaled`, and its `salary_floor` is ignored and dropped on the next write: the profile's `pay_floor` is the floor. Whatever number is entered is stored as the application's `salary_asked` |
 | `marker` | `false` | Whether the application's id may be pasted into a free-text field |
+| `interview_accommodations` | `"No"` | Free text typed into "Do you need accommodations for interviews?", e.g. `"Yes, a quiet room"`. Set on Settings → Application Form; no mode changes it |
+| `knows_employee` | `"No"` | Free text typed into "Do you know or are you related to anyone who works here?". Set on Settings → Application Form; no mode changes it |
 
 - **Example.** `ats_accounts = "never"` (Hands-On): a posting that needs a new account is held as saved, with that reason.
 - **Edge case.** `autonomy = "auto_after_approvals"` and nine approved so far. The tenth still asks.
@@ -142,7 +144,7 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 | `apply.eeo` | `from_profile` | `decline` | `decline` |
 | `track.auto_apply_interview_signals` | `true` | `true` | `false` |
 
-No mode touches `skip_companies`, `[apply.answers]`, `[apply.self_id]`, `marker`, `[schedule]`, `[cv]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
+No mode touches `skip_companies`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
 
 - **Example.** A Balanced home sets `max_per_run = 30`. The dashboard shows Custom until a mode is picked again.
 - **Edge case.** `uploads = ["cover_letter", "cv"]` still matches Full Auto: the order of uploads does not count.

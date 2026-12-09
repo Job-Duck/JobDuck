@@ -35,6 +35,14 @@ A blank `citizenship` is asked before the run (below), like any blank required a
   3. On a dropdown, pick the closest option, else "Other" or "Online job board".
   Never save a derived answer to `[apply.answers]`: it differs per posting.
 
+## Interview accommodations and knowing an employee
+
+These are answered from `[apply]` in every mode, never as a stop; neither belongs to a mode, and each defaults to "No".
+
+- "Do you need accommodations for interviews?" (or any accommodation during the hiring process) → `interview_accommodations`.
+- "Do you know or are you related to anyone who works here?" (a friend, a relative or a referral contact at the company) → `knows_employee`.
+- Type the stored text as written; on a yes/no control, pick yes when the text starts with "Yes", else no, and put the rest of the text in a follow-up field when the form offers one.
+
 ## Can you work in a country
 
 - "Can you work in <country>?" (or "Are you legally authorized to work in <country>?") is answered from `work_authorization`, which names the right to work country by country (e.g. `US: H-1B, needs sponsorship; Canada: citizen`); for the United States, from `us_work_authorized` too.

@@ -25,6 +25,8 @@ free_text = "auto_from_profile"    # never | draft_for_approval | auto_from_prof
 skip_companies = []
 max_per_run = 50
 marker = true                       # paste the JobDuck-Application-Id marker into an editable field
+interview_accommodations = "No"     # answer to "Do you need accommodations for interviews?"
+knows_employee = "No"               # answer to "Do you know or are you related to anyone who works here?"
 
 [apply.consents]
 arbitration = true

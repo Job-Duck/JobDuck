@@ -33,6 +33,8 @@ const DEFAULT_APPLY: Permissions['apply'] = {
   skip_companies: [],
   max_per_run: 50,
   marker: true,
+  interview_accommodations: 'No',
+  knows_employee: 'No',
   answers: {},
 }
 
@@ -416,6 +418,27 @@ test('the profile schema reads cv_files records, links and company stages', () =
   expect(profile.links.github).toBe('https://github.com/example')
   expect(profile.cv_files.map((file) => file.path)).toEqual(['/cv/scientist.pdf', '/cv/general.pdf'])
   expect(() => Profile.parse({ relocation: 'maybe' })).toThrow()
+})
+
+test('interview_accommodations and knows_employee default to "No", keep free text, belong to no mode, and the template documents them', () => {
+  const defaults = parsePermissions('').apply
+  expect(defaults.interview_accommodations).toBe('No')
+  expect(defaults.knows_employee).toBe('No')
+  const permissions = parsePermissions('[apply]\ninterview_accommodations = "Yes, a quiet room"\nknows_employee = "Yes, a friend in sales"\n')
+  expect(permissions.apply.interview_accommodations).toBe('Yes, a quiet room')
+  expect(permissions.apply.knows_employee).toBe('Yes, a friend in sales')
+  const text = serializePermissions(permissions)
+  expect(text).toContain('interview_accommodations = "Yes, a quiet room"  # answer to "Do you need accommodations for interviews?"\n')
+  expect(text).toContain('knows_employee = "Yes, a friend in sales"  # answer to "Do you know or are you related to anyone who works here?"\n')
+  expect(parsePermissions(text).apply).toEqual(permissions.apply)
+  for (const id of SETTINGS_MODE_IDS) {
+    expect(SETTINGS_MODES[id].apply).not.toHaveProperty('interview_accommodations')
+    expect(SETTINGS_MODES[id].apply).not.toHaveProperty('knows_employee')
+    expect(currentMode(withMode(permissions, id))).toBe(id)
+  }
+  const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  expect(template).toMatch(/^interview_accommodations = "No" +# answer to "Do you need accommodations for interviews\?"$/m)
+  expect(template).toMatch(/^knows_employee = "No" +# answer to "Do you know or are you related to anyone who works here\?"$/m)
 })
 
 describe('a value this binary does not accept', () => {

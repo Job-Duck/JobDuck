@@ -46,6 +46,7 @@ The `[apply]` manifest in `permissions.toml`.
 10. **Free-text questions** `free_text` [`auto_from_profile`]: `never`, `draft_for_approval`, `auto_from_profile`.
 11. **Companies to skip** `skip_companies`; **applications per run** `max_per_run` [50].
 12. **Marker** `marker` [true]: paste the `JobDuck-Application-Id` line into an optional free-text field so a later email can be matched.
+    **Standard answers** `interview_accommodations` ["No"] and `knows_employee` ["No"]: short free text typed into "Do you need accommodations for interviews?" and "Do you know or are you related to anyone who works here?". Leave both at "No" unless the user says otherwise (for example "Yes, a quiet room").
 13. **Recurring answers** `[apply.answers]`, string values: at least `sponsorship_detail`, `government_official`; `heard_about_us` is optional: when it is blank, the apply skill answers with where the posting was found. Non-compete, notice period, experience, education, start date, languages, authorization and sponsorship are profile fields; do not ask them again. Relocation is never asked here: openness to relocating is the profile field `relocation`, with `relocation_locations`, asked with the missing fields, and the apply skill answers a form's relocation question from them.
 
 State plainly, without asking: CAPTCHAs and SMS verification codes always stop for the user. That is not configurable. Emailed codes stop too unless `email_codes = "auto_from_mail"`.

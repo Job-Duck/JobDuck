@@ -515,6 +515,14 @@ test('apply derives "How did you hear about us?" from where the posting was foun
   expect(read('apply')).not.toContain('`heard_about_us` is blank, so ask once')
 })
 
+test('apply answers interview accommodations and knowing an employee from [apply] and never stops on them', () => {
+  const fill = reference('apply', 'form-questions.md')
+  const section = fill.slice(fill.indexOf('## Interview accommodations and knowing an employee'), fill.indexOf('## Can you work in a country'))
+  expect(section).toContain('answered from `[apply]` in every mode, never as a stop')
+  expect(section).toContain('"Do you need accommodations for interviews?" (or any accommodation during the hiring process) → `interview_accommodations`')
+  expect(section).toContain('"Do you know or are you related to anyone who works here?" (a friend, a relative or a referral contact at the company) → `knows_employee`')
+})
+
 test('apply answers "Can you work in <country>?" from work_authorization and stops only when the country is not named', () => {
   const fill = reference('apply', 'form-questions.md')
   const country = fill.slice(fill.indexOf('## Can you work in a country'), fill.indexOf('## Self-identification'))

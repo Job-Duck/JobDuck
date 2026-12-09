@@ -153,6 +153,26 @@ describe('settings apply fields', () => {
   })
 })
 
+describe('settings standard answers', () => {
+  const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Standard Answers')!
+
+  test('interview accommodations and knowing an employee are text fields on the Application Form tab, in Title Case', () => {
+    expect(group.tab).toBe('form')
+    expect(group.fields.map(({ key, label, type }) => ({ key, label, type }))).toEqual([
+      { key: 'apply.interview_accommodations', label: 'Do You Need Accommodations For Interviews?', type: 'text' },
+      { key: 'apply.knows_employee', label: 'Do You Know Or Are You Related To Anyone Who Works Here?', type: 'text' },
+    ])
+    for (const field of group.fields) expect(titleCased(field.label)).toBe(true)
+  })
+
+  test('show once apply is on, prefilled with the "No" default', () => {
+    expect(visibleSettingsTabs({ modules: { apply: false } }).map(([id]) => id)).not.toContain('form')
+    const draft = Permissions.parse({ modules: { apply: true } }) as unknown as Record<string, unknown>
+    expect(visibleFields(group, draft)).toHaveLength(2)
+    expect(draft.apply).toMatchObject({ interview_accommodations: 'No', knows_employee: 'No' })
+  })
+})
+
 describe('settings salary fields', () => {
   const salary = SETTINGS_GROUPS.find((group) => group.title === 'Salary Questions')!
   const shown = (mode: string) => visibleFields(salary, { modules: { apply: true }, apply: { salary_mode: mode } }).map((f) => f.key)
@@ -272,7 +292,7 @@ describe('settings groups', () => {
     expect(SETTINGS_TABS.map(([, label]) => label)).toEqual(['General', 'Applying', 'Application Form', 'CVs', 'Email'])
     expect(titlesIn('general')).toEqual(['Modules', 'Scheduled Runs'])
     expect(titlesIn('applying')).toEqual(['Applying', 'Salary Questions', 'Consents It May Give'])
-    expect(titlesIn('form')).toEqual(['US Application Form', 'Saved Answers'])
+    expect(titlesIn('form')).toEqual(['US Application Form', 'Standard Answers', 'Saved Answers'])
     expect(titlesIn('cvs')).toEqual(['CVs'])
     expect(titlesIn('email')).toEqual(['Email Tracking'])
   })

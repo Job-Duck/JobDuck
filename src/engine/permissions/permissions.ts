@@ -88,6 +88,8 @@ const DEFAULT_APPROVALS_BEFORE_AUTO = 10
 
 const Amount = z.number().int().nonnegative().default(0)
 
+export const STANDARD_ANSWER_DEFAULT = 'No'
+
 export const ApplyManifest = z.object({
   autonomy: z.enum(AUTONOMY_MODES).default(FULL_AUTO.apply.autonomy),
   approvals_before_auto: z.number().int().positive().default(DEFAULT_APPROVALS_BEFORE_AUTO),
@@ -107,6 +109,8 @@ export const ApplyManifest = z.object({
   skip_companies: z.array(z.string()).default(() => []),
   max_per_run: z.number().int().positive().default(FULL_AUTO.apply.max_per_run),
   marker: z.boolean().default(true),
+  interview_accommodations: z.string().default(STANDARD_ANSWER_DEFAULT),
+  knows_employee: z.string().default(STANDARD_ANSWER_DEFAULT),
   answers: z.record(z.string(), z.string()).default(() => ({})),
 }).strict()
 
@@ -195,6 +199,8 @@ const COMMENTS: Record<string, string> = {
   'apply.tailor_cv': 'never | when_bottleneck | always',
   'apply.free_text': 'never | draft_for_approval | auto_from_profile',
   'apply.marker': 'paste the JobDuck-Application-Id marker into an editable field',
+  'apply.interview_accommodations': 'answer to "Do you need accommodations for interviews?"',
+  'apply.knows_employee': 'answer to "Do you know or are you related to anyone who works here?"',
   'track.auto_apply_interview_signals': 'record matched interview, assessment and offer emails without asking to confirm',
   'schedule.enabled': 'set by jobduck schedule install / remove; false pauses scheduled runs',
   'schedule.time': 'HH:MM, local time',

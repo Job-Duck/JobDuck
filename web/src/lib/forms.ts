@@ -247,6 +247,16 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ].map(([key, label]) => ({ key: `apply.consents.${key}`, label: label!, type: 'checkbox' as const })),
   },
   {
+    title: 'Standard Answers',
+    tab: 'form',
+    help: 'Typed into forms that ask these questions. Both start as "No".',
+    when: applyOn,
+    fields: [
+      { key: 'apply.interview_accommodations', label: 'Do You Need Accommodations For Interviews?', type: 'text', wide: true },
+      { key: 'apply.knows_employee', label: 'Do You Know Or Are You Related To Anyone Who Works Here?', type: 'text', wide: true },
+    ],
+  },
+  {
     title: 'Saved Answers',
     tab: 'form',
     help: 'Answers to questions forms ask often, such as "How did you hear about us?".',
