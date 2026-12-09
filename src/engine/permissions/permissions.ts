@@ -8,6 +8,9 @@ import { permissionsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
 import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
 import { SETTINGS_MODES } from './modes'
+import { type SettingFallback, lenientParse, setAt, valueAt } from './lenient-read'
+
+export { describeFallback, type SettingFallback } from './lenient-read'
 
 export const MODULES = ['cv', 'find', 'track', 'apply', 'interview'] as const
 export type ModuleName = (typeof MODULES)[number]
@@ -137,12 +140,33 @@ export const Permissions = z.object({
 
 export type Permissions = z.infer<typeof Permissions>
 
+export interface PermissionsRead {
+  permissions: Permissions
+  warnings: SettingFallback[]
+}
+
+function readLeniently(text: string) {
+  return lenientParse(Permissions, parse(text) as Record<string, unknown>)
+}
+
+const publicFallback = ({ key, value, default: used }: SettingFallback): SettingFallback => ({ key, value, default: used })
+
+/** Only text that is not TOML fails; a value this version does not accept reads as its default, with a warning. */
+export function readPermissions(text: string): PermissionsRead {
+  const read = readLeniently(text)
+  return { permissions: read.data, warnings: read.fallbacks.map(publicFallback) }
+}
+
 export function parsePermissions(text: string): Permissions {
-  return Permissions.parse(parse(text))
+  return readPermissions(text).permissions
+}
+
+export function readPermissionsFile(path = permissionsPath()): PermissionsRead {
+  return readPermissions(readFileSync(path, 'utf8'))
 }
 
 export function loadPermissions(path = permissionsPath()): Permissions {
-  return parsePermissions(readFileSync(path, 'utf8'))
+  return readPermissionsFile(path).permissions
 }
 
 export function isModuleEnabled(name: ModuleName, path = permissionsPath()): boolean {
@@ -197,21 +221,36 @@ export function serializePermissions(permissions: Record<string, unknown>): stri
   return `${lines.join('\n')}\n`
 }
 
-export interface StoredPermissions {
-  permissions: Permissions
+export interface StoredPermissions extends PermissionsRead {
   revision: string
 }
 
+const storedFrom = (text: string): StoredPermissions => ({ ...readPermissions(text), revision: revisionOf(text) })
+
 export function readStoredPermissions(path = permissionsPath()): StoredPermissions {
-  const text = readOr(path, TEMPLATES['permissions.toml']!)
-  return { permissions: parsePermissions(text), revision: revisionOf(text) }
+  return storedFrom(readOr(path, TEMPLATES['permissions.toml']!))
+}
+
+/**
+ * Keeps what the reader did not understand: an ignored unknown key, and the stored value of a key that fell back,
+ * unless the caller set that key to something other than the default it was shown.
+ */
+function keepUnderstoodOnly(text: string, permissions: Permissions): Record<string, unknown> {
+  const stored = parse(text) as Record<string, unknown>
+  const read = readLeniently(text)
+  const next = structuredClone({ ...stored, ...permissions }) as Record<string, unknown>
+  for (const path of read.ignored) setAt(next, path, valueAt(stored, path))
+  for (const fallback of read.fallbacks) {
+    if (Bun.deepEquals(valueAt(permissions, fallback.path), fallback.default)) setAt(next, fallback.path, fallback.value)
+  }
+  return next
 }
 
 export function writePermissions(input: unknown, revision?: string, path = permissionsPath()): StoredPermissions {
   const text = readOr(path, TEMPLATES['permissions.toml']!)
   checkRevision('permissions.toml', text, revision)
   const permissions = parseOrExplain(Permissions, input, 'permission')
-  const next = serializePermissions({ ...(parse(text) as Record<string, unknown>), ...permissions })
+  const next = serializePermissions(keepUnderstoodOnly(text, permissions))
   writePrivateFile(path, next)
-  return { permissions: parsePermissions(next), revision: revisionOf(next) }
+  return storedFrom(next)
 }

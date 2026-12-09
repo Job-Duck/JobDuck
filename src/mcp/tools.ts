@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { loadPermissions, MODULES, readStoredPermissions } from '../engine/permissions/permissions'
+import { describeFallback, MODULES, readStoredPermissions } from '../engine/permissions/permissions'
 import { missingFields } from '../engine/profile/profile-fields'
 import {
   APPLICATION_STATUSES, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
@@ -216,7 +216,16 @@ const applicationPatch = {
 
 export function registerTools(server: McpServer, deps: ToolDeps): void {
   const { db, home, workspace } = deps
-  const permissions = () => loadPermissions(permissionsPath(home))
+  const reportedFallbacks = new Set<string>()
+  const permissions = () => {
+    const read = readStoredPermissions(permissionsPath(home))
+    for (const line of read.warnings.map(describeFallback)) {
+      if (reportedFallbacks.has(line)) continue
+      reportedFallbacks.add(line)
+      process.stderr.write(`[jobduck] permissions.toml: ${line}\n`)
+    }
+    return read.permissions
+  }
   const requireTrack = () => {
     if (!permissions().modules.track) throw new Error(TRACK_DISABLED)
   }
@@ -252,7 +261,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   const profileView = () => {
     const stored = readProfile(db)
-    return { ...stored, missing_fields: missingFields(stored.profile, readStoredPermissions(permissionsPath(home)).permissions) }
+    return { ...stored, missing_fields: missingFields(stored.profile, permissions()) }
   }
 
   server.registerTool('get_profile', {

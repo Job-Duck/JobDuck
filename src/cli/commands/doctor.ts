@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
-import { loadPermissions } from '../../engine/permissions/permissions'
+import { describeFallback, readPermissionsFile } from '../../engine/permissions/permissions'
 import { openDb } from '../../engine/db/client'
 import { currentVersion, loadMigrations, migrate } from '../../engine/db/migrate'
 import { type ProfileMigrationReport, importLegacyProfile, profileMigrationReport } from '../../engine/db/profile-migration'
@@ -165,10 +165,14 @@ function homeChecks(home: string): Check[] {
   }))
   if (storeAhead) checks.at(-1)!.warn = true
 
+  let settingFallbacks = false
   checks.push(attempt('permissions.toml', () => {
-    const enabled = Object.entries(loadPermissions(permissionsPath(home)).modules).filter(([, on]) => on).map(([name]) => name)
-    return `parses; modules enabled: ${enabled.length > 0 ? enabled.join(', ') : 'none'}`
+    const { permissions, warnings } = readPermissionsFile(permissionsPath(home))
+    settingFallbacks = warnings.length > 0
+    const enabled = Object.entries(permissions.modules).filter(([, on]) => on).map(([name]) => name)
+    return [`parses; modules enabled: ${enabled.length > 0 ? enabled.join(', ') : 'none'}`, ...warnings.map(describeFallback)].join('; ')
   }))
+  if (settingFallbacks) checks.at(-1)!.warn = true
 
   checks.push(attempt('profile', () => {
     const db = openDb(dbPath(home))

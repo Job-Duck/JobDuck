@@ -195,9 +195,9 @@ test('doctor on a fresh home reports skills as not installed without failing', (
   expect(lines).toContain('ok   skills: 0 installed (run jobduck init to install)')
 })
 
-test('doctor fails when permissions.toml is invalid', async () => {
+test('doctor fails when permissions.toml is not valid TOML', async () => {
   expect(runDoctor({ ...doctorBase() })).toBe(0)
-  writeFileSync(join(box.home, 'permissions.toml'), '[modules]\nteleport = true\n')
+  writeFileSync(join(box.home, 'permissions.toml'), '[modules\nteleport = true\n')
   lines = []
   expect(runDoctor({ ...doctorBase() })).toBe(1)
   expect(lines.some((line) => line.startsWith('FAIL permissions.toml'))).toBe(true)

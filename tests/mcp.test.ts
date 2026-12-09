@@ -116,6 +116,24 @@ test('get_profile reads the database profile and get_permissions the home file',
   expect((await data('get_permissions', { module: 'track' })).enabled).toBe(true)
 })
 
+test('a settings value this binary does not accept falls back to its default, the tools keep working and the warning goes to stderr once', async () => {
+  const path = join(box.home, 'permissions.toml')
+  writeFileSync(path, readFileSync(path, 'utf8').replace('track = false', 'track = true').replace('salary_mode = "match_scaled"', 'salary_mode = "future_mode"'))
+  const logged: string[] = []
+  const write = process.stderr.write.bind(process.stderr)
+  process.stderr.write = ((chunk: string | Uint8Array) => { logged.push(String(chunk)); return true }) as typeof process.stderr.write
+  try {
+    expect((await data('get_permissions', { module: 'apply' })).settings.salary_mode).toBe('match_scaled')
+    expect((await data('record_application', application)).application.status).toBe('applied')
+    await data('get_profile')
+  } finally {
+    process.stderr.write = write
+  }
+  expect(logged).toEqual([
+    '[jobduck] permissions.toml: apply.salary_mode = "future_mode" is not a value this version accepts; using the default "match_scaled"\n',
+  ])
+})
+
 test('update_profile writes validated fields, and refuses a stale revision, an unknown key or an invalid value', async () => {
   const before = await data('get_profile')
   expect(before.revision).toMatch(/^[0-9a-f]{16}$/)

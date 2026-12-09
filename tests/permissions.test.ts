@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ZodError } from 'zod'
+import { parse } from 'smol-toml'
 import { type Sandbox, sandbox } from './helpers'
 import {
-  ApplyManifest, MODULES, Permissions, isModuleEnabled, loadPermissions, parsePermissions, readStoredPermissions, serializePermissions,
+  ApplyManifest, MODULES, Permissions, describeFallback, isModuleEnabled, loadPermissions, parsePermissions, readPermissions,
+  readStoredPermissions, serializePermissions,
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
 import { currentMode, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode } from '../src/engine/permissions/modes'
@@ -93,30 +94,37 @@ test('apply manifest accepts the final schema', () => {
   expect(ok.apply.tailor_cv).toBe('when_bottleneck')
 })
 
-test('apply manifest rejects unknown keys and bad values', () => {
-  for (const bad of [
-    '[apply]\nautonomy = "confirm"\n',
-    '[apply]\nautonomy = "yolo"\n',
-    '[apply]\nunknown_key = 1\n',
-    '[apply]\neeo = "always"\n',
-    '[apply.self_id]\ngender = "unknown"\n',
-    '[apply.self_id]\nveteran_status = true\n',
-    '[apply.self_id]\ndisability_status = "maybe"\n',
-    '[apply.self_id]\nrace = "martian"\n',
-    '[apply.self_id]\nethnicity = "decline"\n',
-    '[apply]\nats_accounts = "sometimes"\n',
-    '[apply]\nsalary_mode = "max"\n',
-    '[apply]\nuploads = ["selfie"]\n',
-    '[apply]\ncover_letter = "sometimes"\n',
-    '[apply]\ntailor_cv = "maybe"\n',
-    '[apply]\nfree_text = "draft"\n',
-    '[apply]\nmax_per_run = 0\n',
-    '[apply]\nmarker = "yes"\n',
-    '[apply.consents]\nsell_my_data = true\n',
-    '[apply.consents]\narbitration = "yes"\n',
-    '[apply.answers]\nrelocation = true\n',
-    '[modules]\nteleport = true\n',
-  ]) expect(() => parsePermissions(bad)).toThrow()
+test('apply manifest input rejects unknown keys and bad values, and a file holding one reads it as the default', () => {
+  for (const [bad, key] of [
+    ['[apply]\nautonomy = "confirm"\n', 'apply.autonomy'],
+    ['[apply]\nautonomy = "yolo"\n', 'apply.autonomy'],
+    ['[apply]\neeo = "always"\n', 'apply.eeo'],
+    ['[apply.self_id]\ngender = "unknown"\n', 'apply.self_id.gender'],
+    ['[apply.self_id]\nveteran_status = true\n', 'apply.self_id.veteran_status'],
+    ['[apply.self_id]\ndisability_status = "maybe"\n', 'apply.self_id.disability_status'],
+    ['[apply.self_id]\nrace = "martian"\n', 'apply.self_id.race'],
+    ['[apply]\nats_accounts = "sometimes"\n', 'apply.ats_accounts'],
+    ['[apply]\nsalary_mode = "max"\n', 'apply.salary_mode'],
+    ['[apply]\nuploads = ["selfie"]\n', 'apply.uploads'],
+    ['[apply]\ncover_letter = "sometimes"\n', 'apply.cover_letter'],
+    ['[apply]\ntailor_cv = "maybe"\n', 'apply.tailor_cv'],
+    ['[apply]\nfree_text = "draft"\n', 'apply.free_text'],
+    ['[apply]\nmax_per_run = 0\n', 'apply.max_per_run'],
+    ['[apply]\nmarker = "yes"\n', 'apply.marker'],
+    ['[apply.consents]\narbitration = "yes"\n', 'apply.consents.arbitration'],
+    ['[apply.answers]\nrelocation = true\n', 'apply.answers.relocation'],
+  ] as const) {
+    expect(() => Permissions.parse(parse(bad))).toThrow()
+    const read = readPermissions(bad)
+    expect(read.warnings.map((warning) => warning.key)).toEqual([key])
+    expect(read.permissions.apply).toEqual(DEFAULT_APPLY)
+  }
+  for (const unknown of [
+    '[apply]\nunknown_key = 1\n', '[apply.self_id]\nethnicity = "decline"\n', '[apply.consents]\nsell_my_data = true\n', '[modules]\nteleport = true\n',
+  ]) {
+    expect(() => Permissions.parse(parse(unknown))).toThrow()
+    expect(readPermissions(unknown).warnings).toEqual([])
+  }
 })
 
 test('a home with no autonomy key reads auto and keeps a confirm_each set in its file', () => {
@@ -176,8 +184,11 @@ test('any other legacy privacy_policy and terms combination is dropped without c
   }
 })
 
-test('an unknown consent key beside the legacy ones still fails', () => {
-  expect(() => parsePermissions('[apply.consents]\nprivacy_policy = true\nterms = true\nsell_my_data = true\n')).toThrow(ZodError)
+test('an unknown consent key beside the legacy ones is ignored while the legacy ones still map to agreements', () => {
+  const read = readPermissions('[apply.consents]\nprivacy_policy = true\nterms = true\nsell_my_data = true\n')
+  expect(read.warnings).toEqual([])
+  expect(read.permissions.apply.agreements).toBe('accept')
+  expect(read.permissions.apply.consents).not.toHaveProperty('sell_my_data')
 })
 
 test('the next write of a file with legacy consents omits them and keeps the mapped agreements', () => {
@@ -300,7 +311,7 @@ test('email_codes = "ask" round-trips through serializePermissions with its comm
 
 test('email_codes rejects an unknown value', () => {
   for (const bad of ['always', 'sms', '', true]) expect(() => ApplyManifest.parse({ email_codes: bad })).toThrow()
-  expect(() => parsePermissions('[apply]\nemail_codes = "auto"\n')).toThrow()
+  expect(parsePermissions('[apply]\nemail_codes = "auto"\n').apply.email_codes).toBe('auto_from_mail')
 })
 
 test('agreements defaults to accept, accepts ask, rejects anything else, and round-trips with its comment', () => {
@@ -310,7 +321,8 @@ test('agreements defaults to accept, accepts ask, rejects anything else, and rou
   const text = serializePermissions(permissions)
   expect(text).toMatch(/^agreements = "ask" {2}# accept \| ask \(accept: the agent accepts the standard application agreements: privacy policy, data processing and terms boxes\)/m)
   expect(parsePermissions(text).apply.agreements).toBe('ask')
-  expect(() => parsePermissions('[apply]\nagreements = "always"\n')).toThrow()
+  expect(() => ApplyManifest.parse({ agreements: 'always' })).toThrow()
+  expect(readPermissions('[apply]\nagreements = "always"\n').warnings).toEqual([{ key: 'apply.agreements', value: 'always', default: 'accept' }])
 })
 
 test('the template documents agreements = "accept" with its options', () => {
@@ -330,7 +342,8 @@ test('auto_apply_interview_signals defaults to true, parses false and keeps its 
   const text = serializePermissions(permissions)
   expect(text).toMatch(/^auto_apply_interview_signals = false {2}# record matched interview/m)
   expect(parsePermissions(text).track.auto_apply_interview_signals).toBe(false)
-  expect(() => parsePermissions('[track]\nauto_apply_interview_signals = "yes"\n')).toThrow()
+  expect(() => TrackSettings.parse({ auto_apply_interview_signals: 'yes' })).toThrow()
+  expect(parsePermissions('[track]\nauto_apply_interview_signals = "yes"\n').track.auto_apply_interview_signals).toBe(true)
   const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
   expect(template).toMatch(/^auto_apply_interview_signals = true +# record matched interview/m)
 })
@@ -361,7 +374,10 @@ test('[schedule] defaults to off at 08:00 in find_only with no host, and checks 
   expect(set).toEqual({ enabled: true, time: '21:05', mode: 'apply', host: 'codex' })
   for (const bad of [
     'time = "8:00"', 'time = "24:00"', 'time = "08:60"', 'mode = "submit_all"', 'host = "cursor"', 'enabled = "yes"', 'every = 2',
-  ]) expect(() => parsePermissions(`[schedule]\n${bad}\n`)).toThrow()
+  ]) {
+    expect(() => Permissions.parse(parse(`[schedule]\n${bad}\n`))).toThrow()
+    expect(parsePermissions(`[schedule]\n${bad}\n`).schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only' })
+  }
   const text = serializePermissions(parsePermissions('[schedule]\nmode = "apply"\nhost = "gemini"\n'))
   expect(text).toMatch(/^mode = "apply" {2}# find_only \| apply$/m)
   expect(text).toMatch(/^host = "gemini" {2}# claude \| codex \| gemini$/m)
@@ -374,18 +390,11 @@ test('[schedule] defaults to off at 08:00 in find_only with no host, and checks 
 
 const UNREGISTERED_HOST_MESSAGE = 'Invalid option: expected one of "claude"|"codex"|"gemini"'
 
-test('a [schedule] host that is not a registered id is rejected when permissions.toml is loaded', () => {
+test('a [schedule] host that is not a registered id reads as unset with a warning when permissions.toml is loaded', () => {
   ensureHome()
   writeFileSync(permissionsPath(), '[schedule]\nhost = "cursor"\n')
-  const unregisteredHost = { code: 'invalid_value', path: ['schedule', 'host'], message: UNREGISTERED_HOST_MESSAGE }
-  for (const load of [loadPermissions, readStoredPermissions]) {
-    expect(() => load()).toThrow(ZodError)
-    try {
-      load()
-    } catch (error) {
-      expect((error as ZodError).issues).toEqual([expect.objectContaining(unregisteredHost)])
-    }
-  }
+  expect(loadPermissions().schedule).not.toHaveProperty('host')
+  expect(readStoredPermissions().warnings).toEqual([{ key: 'schedule.host', value: 'cursor', default: undefined }])
 })
 
 test('a [schedule] host that is not a registered id is rejected when permissions are written, leaving the file as it was', () => {
@@ -407,4 +416,78 @@ test('the profile schema reads cv_files records, links and company stages', () =
   expect(profile.links.github).toBe('https://github.com/example')
   expect(profile.cv_files.map((file) => file.path)).toEqual(['/cv/scientist.pdf', '/cv/general.pdf'])
   expect(() => Profile.parse({ relocation: 'maybe' })).toThrow()
+})
+
+describe('a value this binary does not accept', () => {
+  const NEWER_FILE = '[modules]\ntrack = true\n[apply]\nsalary_mode = "future_mode"\nmax_per_run = 7\n'
+
+  test('falls back to that key\'s default, keeps the rest of the file and returns a warning naming key, value and default', () => {
+    const read = readPermissions(NEWER_FILE)
+    expect(read.permissions.apply.salary_mode).toBe('match_scaled')
+    expect(read.permissions.apply.max_per_run).toBe(7)
+    expect(read.permissions.modules.track).toBe(true)
+    expect(read.warnings).toEqual([{ key: 'apply.salary_mode', value: 'future_mode', default: 'match_scaled' }])
+    expect(describeFallback(read.warnings[0]!)).toBe(
+      'apply.salary_mode = "future_mode" is not a value this version accepts; using the default "match_scaled"',
+    )
+    expect(parsePermissions(NEWER_FILE).apply.salary_mode).toBe('match_scaled')
+  })
+
+  test('a wrong type, a bad list item and a nested value each fall back on their own', () => {
+    const read = readPermissions([
+      '[apply]', 'marker = "yes"', 'uploads = ["cv", "selfie"]', 'skip_companies = ["Acme"]',
+      '[apply.self_id]', 'race = "martian"', 'gender = "female"',
+      '[schedule]', 'host = "cursor"', 'time = "21:05"',
+    ].join('\n'))
+    expect(read.permissions.apply.marker).toBe(true)
+    expect(read.permissions.apply.uploads).toEqual(['cv', 'cover_letter'])
+    expect(read.permissions.apply.skip_companies).toEqual(['Acme'])
+    expect(read.permissions.apply.self_id).toMatchObject({ race: 'decline', gender: 'female' })
+    expect(read.permissions.schedule).toEqual({ enabled: false, time: '21:05', mode: 'find_only' })
+    expect(read.warnings).toEqual(expect.arrayContaining([
+      { key: 'apply.marker', value: 'yes', default: true },
+      { key: 'apply.uploads', value: ['cv', 'selfie'], default: ['cv', 'cover_letter'] },
+      { key: 'apply.self_id.race', value: 'martian', default: 'decline' },
+      { key: 'schedule.host', value: 'cursor', default: undefined },
+    ]))
+    expect(read.warnings).toHaveLength(4)
+    expect(describeFallback({ key: 'schedule.host', value: 'cursor', default: undefined })).toBe(
+      'schedule.host = "cursor" is not a value this version accepts; leaving it unset',
+    )
+  })
+
+  test('unknown keys stay tolerated without a warning, at the top level and inside a table', () => {
+    const read = readPermissions('[mail]\nlabel = "x"\n[apply]\nnew_setting = 1\n[apply.consents]\nsell_my_data = true\n')
+    expect(read.warnings).toEqual([])
+    expect(read.permissions.apply).not.toHaveProperty('new_setting')
+    expect(read.permissions.apply.consents).toEqual(DEFAULT_APPLY.consents)
+  })
+
+  test('only a file that is not valid TOML still fails', () => {
+    expect(() => readPermissions('[apply\nsalary_mode = ')).toThrow()
+  })
+
+  test('loading from disk and the stored read carry the fallback, and saving keeps the raw value the reader did not understand', () => {
+    ensureHome()
+    writeFileSync(permissionsPath(), `${NEWER_FILE}new_setting = "kept"\n`)
+    expect(loadPermissions().apply.salary_mode).toBe('match_scaled')
+    const stored = readStoredPermissions()
+    expect(stored.warnings).toEqual([{ key: 'apply.salary_mode', value: 'future_mode', default: 'match_scaled' }])
+    const written = writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 9 } }, stored.revision)
+    const text = readFileSync(permissionsPath(), 'utf8')
+    expect(text).toMatch(/^salary_mode = "future_mode"/m)
+    expect(text).toMatch(/^new_setting = "kept"$/m)
+    expect(text).toMatch(/^max_per_run = 9/m)
+    expect(written.permissions.apply.salary_mode).toBe('match_scaled')
+    expect(written.warnings).toEqual(stored.warnings)
+  })
+
+  test('a caller that sets the key it fell back on writes its own value', () => {
+    ensureHome()
+    writeFileSync(permissionsPath(), NEWER_FILE)
+    const stored = readStoredPermissions()
+    writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, salary_mode: 'fixed' } }, stored.revision)
+    expect(readFileSync(permissionsPath(), 'utf8')).toMatch(/^salary_mode = "fixed"/m)
+    expect(readStoredPermissions().warnings).toEqual([])
+  })
 })
