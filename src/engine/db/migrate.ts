@@ -5,6 +5,7 @@ import { BACKUPS_DIR, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from '../common/path
 import { type Db, nowIso, one, transaction } from './client'
 import { syncCvStore } from './cvs'
 import { syncProfileSkills } from './profile-skills'
+import { readProfile } from './profile-store'
 
 export interface Migration {
   version: number
@@ -132,7 +133,7 @@ const hasTable = (db: Db, name: string) =>
 
 export function migrate(db: Db, migrations = loadMigrations()): number[] {
   const applied = applyPending(db, migrations)
-  if (hasTable(db, PROFILE_SKILLS_TABLE)) syncProfileSkills(db)
+  if (hasTable(db, PROFILE_SKILLS_TABLE)) syncProfileSkills(db, () => readProfile(db).profile.skills)
   if (hasTable(db, CV_STORE_TABLE)) syncCvStore(db)
   return applied
 }

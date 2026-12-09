@@ -93,6 +93,10 @@ The dashboard writes these from Settings, **CV Tailoring**. The cv skill reads t
 | `section_order_mode` | `agent` | `agent`: the cv skill picks the section order for each posting and names its reason in the CV's label; `rules`: the first matching `[[cv.order_rules]]`, else `section_order` |
 | `section_order` | `["summary", "experience", "education", "skills", "projects"]` | The default order: each of `summary`, `experience`, `education`, `skills` and `projects` exactly once |
 | `[[cv.order_rules]]` | none | Each rule has `title_keywords`, a non-empty list of words, and `order`, a list shaped like `section_order` |
+| `augment_experience` | `true` | The augment skill's Experience part, which breaks each role into facts a CV picks its bullets from |
+| `augment_skills` | `true` | The augment skill's Skills part, which researches the target titles' postings and proposes skills; `propose_skills` refuses while it is `false` |
+
+The two `augment_` keys sit under **Profile Augmentation** on the CV Tailoring tab, and apply only while the `cv` module is on. A value that is not a boolean reads as `true`, with a warning. Only skills the user accepts on **Profile**, **Skills** (or in chat) reach a CV.
 
 A rule matches when the posting title contains one of its `title_keywords`, ignoring case. The first matching rule wins. The `create_cv` parts follow the chosen order, so a saved CV keeps it.
 

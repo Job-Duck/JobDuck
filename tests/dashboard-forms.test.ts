@@ -304,8 +304,20 @@ describe('settings groups', () => {
     expect(titlesIn('general')).toEqual(['Modules', 'Scheduled Runs'])
     expect(titlesIn('applying')).toEqual(['Applying', 'Salary Questions', 'Consents It May Give'])
     expect(titlesIn('form')).toEqual(['US Application Form', 'Standard Answers', 'Saved Answers'])
-    expect(titlesIn('cv')).toEqual(['CV Tailoring'])
+    expect(titlesIn('cv')).toEqual(['CV Tailoring', 'Profile Augmentation'])
     expect(titlesIn('email')).toEqual(['Email Tracking'])
+  })
+
+  test('Profile Augmentation holds the two [cv] augment switches, shown only while the cv module is on', () => {
+    const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Profile Augmentation')!
+    expect(group.fields.map((field) => [field.key, field.label, field.type])).toEqual([
+      ['cv.augment_experience', 'Augment Experience', 'switch'],
+      ['cv.augment_skills', 'Augment Skills', 'switch'],
+    ])
+    expect(group.when!({ modules: { cv: false } })).toBe(false)
+    expect(group.when!({ modules: { cv: true } })).toBe(true)
+    const keys = group.fields.map((field) => field.key.replace('cv.', ''))
+    expect(Object.keys(Permissions.parse({}).cv)).toEqual(expect.arrayContaining(keys))
   })
 
   test('a tab with no visible group is hidden and its selection falls back to General', () => {
@@ -385,6 +397,8 @@ describe('CV Tailoring tab', () => {
     const cv = {
       page_limit: 1, section_order_mode: 'rules' as const, section_order: moveSection([...DEFAULT_CV_SECTION_ORDER], 2, -1),
       order_rules: [{ ...newOrderRule(), title_keywords: keywordsFromText('scientist, research') }],
+      augment_experience: false,
+      augment_skills: true,
     }
     expect(Permissions.parse({ cv }).cv).toEqual(cv)
   })

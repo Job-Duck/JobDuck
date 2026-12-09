@@ -454,8 +454,9 @@ describe('MCP tools', () => {
     expect(((await data('list_profile_skills', { status: 'proposed' })).skills as SkillView[]).map((skill) => skill.name))
       .toEqual(['Node.js'])
     const listed = (await data('list_profile_skills', { status: ['accepted'] })).skills as SkillView[]
-    expect(listed.map((skill) => [skill.name, skill.revision_id])).toEqual([['Spark', accepted.revision_id]])
-    expect(((await data('list_profile_skills')).skills as SkillView[]).length).toBe(2)
+    expect(listed.map((skill) => skill.name)).toEqual([...PROFILE.skills, 'Spark'])
+    expect(listed.at(-1)!.revision_id).toBe(accepted.revision_id)
+    expect(((await data('list_profile_skills')).skills as SkillView[]).length).toBe(PROFILE.skills.length + 2)
 
     const created = await data('create_cv', { kind: 'tailored', parts: [{ block: 'contact' }, { skill_revision_id: accepted.revision_id }] })
     expect((created.resume as { sections: unknown[] }).sections).toEqual([
@@ -468,7 +469,7 @@ describe('MCP tools', () => {
 
   test('propose_skills needs the cv module and [cv] augment_skills; the other skill tools need the cv module', async () => {
     const proposal = { target_title: 'Data Engineer', skills: [{ name: 'Go', category: 'Languages', market_share: 0.2 }] }
-    editPermissions('page_limit = 2', 'page_limit = 2\naugment_skills = false')
+    editPermissions('augment_skills = true', 'augment_skills = false')
     const off = await call('propose_skills', proposal)
     expect(off.isError).toBe(true)
     expect(off.content[0]!.text).toBe(AUGMENT_SKILLS_DISABLED)

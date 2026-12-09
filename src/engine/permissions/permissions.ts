@@ -133,6 +133,8 @@ export const CvSettings = z.looseObject({
   section_order_mode: z.enum(CV_SECTION_ORDER_MODES).default('agent'),
   section_order: CvSectionOrder.default(() => [...DEFAULT_CV_SECTION_ORDER]),
   order_rules: z.array(CvOrderRule).default(() => []),
+  augment_experience: z.boolean().default(true),
+  augment_skills: z.boolean().default(true),
 })
 
 export type CvSettings = z.infer<typeof CvSettings>

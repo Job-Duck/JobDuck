@@ -282,7 +282,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   const requireSkillAugment = () => {
     const read = permissions()
     if (!read.modules.cv) throw new Error(CV_DISABLED)
-    if ((read.cv as Record<string, unknown>).augment_skills === false) throw new Error(AUGMENT_SKILLS_DISABLED)
+    if (!read.cv.augment_skills) throw new Error(AUGMENT_SKILLS_DISABLED)
   }
 
   server.registerTool('get_onboarding_status', {

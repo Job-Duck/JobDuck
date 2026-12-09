@@ -6,7 +6,7 @@ import { dbPath } from '../src/engine/common/paths'
 import { loadMigrations, migrate } from '../src/engine/db/migrate'
 import { putSetting, writeProfileFields } from '../src/engine/db/profile-store'
 import {
-  getSkill, listSkills, proposeSkills, SKILL_IMPORT_PENDING_KEY, SkillKeyConflict, updateSkill,
+  addUserSkill, getSkill, listSkills, proposeSkills, SKILL_IMPORT_PENDING_KEY, SkillKeyConflict, updateSkill,
 } from '../src/engine/db/profile-skills'
 import { createCv, getCvDetail } from '../src/engine/db/cvs'
 import { skillKey } from '../src/engine/profile/profile-skill-schema'
@@ -197,6 +197,54 @@ describe('the skills data layer', () => {
     expect(() => updateSkill(db, rust!.id, { name: 'golang' })).toThrow(SkillKeyConflict)
     expect(() => updateSkill(db, 999, { status: 'accepted' })).toThrow(/skill 999 not found/)
     expect(() => updateSkill(db, go!.id, { level: 'guru' as never })).toThrow(/level/)
+  })
+
+  test("writing the profile's skills adds each new key as accepted from the profile, with revision 1", () => {
+    const [spark] = proposeSkills(db, { target_title: 'X', skills: [{ name: 'Spark', category: 'Data', market_share: 0.5 }] }).added
+    const [scala] = proposeSkills(db, { target_title: 'X', skills: [{ name: 'Scala', category: 'Languages', market_share: 0.5 }] }).added
+    updateSkill(db, scala!.id, { status: 'rejected' })
+    writeProfileFields(db, { fields: { skills: ['SQL', 'Node.js', 'node js', 'spark', 'Scala', '  '] } })
+    expect(listSkills(db).map(({ name, source, status, category }) => [name, source, status, category])).toEqual([
+      ['Spark', 'market', 'proposed', 'Data'],
+      ['Scala', 'market', 'rejected', 'Languages'],
+      ['SQL', 'profile', 'accepted', 'Other'],
+      ['Node.js', 'profile', 'accepted', 'Other'],
+    ])
+    expect(getSkill(db, spark!.id)!.revision_id).toBe(spark!.revision_id)
+    const added = listSkills(db).filter((skill) => skill.source === 'profile')
+    expect(db.prepare(`SELECT skill_id, revision FROM profile_skill_revisions WHERE skill_id IN (${added.map(() => '?').join(', ')})
+        ORDER BY skill_id`).all(...added.map((skill) => skill.id))).toEqual(added.map((skill) => ({ skill_id: skill.id, revision: 1 })))
+  })
+
+  test('removing a skill from the profile keeps its row, and writing other fields adds none', () => {
+    writeProfileFields(db, { fields: { skills: ['SQL', 'Go'] } })
+    const before = listSkills(db)
+    writeProfileFields(db, { fields: { skills: ['SQL'] } })
+    expect(listSkills(db)).toEqual(before)
+    writeProfileFields(db, { fields: { summary: 'Builds data platforms.' } })
+    expect(listSkills(db)).toEqual(before)
+  })
+
+  test('a profile write that fails adds no skill rows', () => {
+    expect(() => writeProfileFields(db, { fields: { skills: ['Go'] }, revision: 'stale' })).toThrow()
+    expect(listSkills(db)).toEqual([])
+  })
+
+  test('addUserSkill saves an accepted user skill, accepts a proposed or rejected key, and refuses an accepted one', () => {
+    const rust = addUserSkill(db, { name: 'Rust', category: 'Languages', level: 'proficient' })
+    expect(rust).toMatchObject({ name: 'Rust', category: 'Languages', level: 'proficient', source: 'user', status: 'accepted' })
+    expect(db.prepare('SELECT revision, level FROM profile_skill_revisions WHERE skill_id = ?').all(rust.id))
+      .toEqual([{ revision: 1, level: 'proficient' }])
+    expect(addUserSkill(db, { name: 'Terraform' })).toMatchObject({ category: 'Other', level: null, status: 'accepted' })
+
+    const [dbt] = proposeSkills(db, { target_title: 'X', skills: [{ name: 'dbt', category: 'Data', market_share: 0.3 }] }).added
+    updateSkill(db, dbt!.id, { status: 'rejected' })
+    expect(addUserSkill(db, { name: 'DBT', category: 'Tools' })).toMatchObject({ id: dbt!.id, name: 'DBT', category: 'Tools', status: 'accepted' })
+
+    expect(() => addUserSkill(db, { name: 'rust' })).toThrow(SkillKeyConflict)
+    expect(() => addUserSkill(db, { name: '!!' })).toThrow(/name/)
+    expect(() => addUserSkill(db, { name: 'Go', category: 'Spells' as never })).toThrow(/category/)
+    expect(listSkills(db)).toHaveLength(3)
   })
 })
 

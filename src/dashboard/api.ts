@@ -33,6 +33,10 @@ import {
   OUTCOME_STATUSES, type Outcome, alreadyRecorded, confirmOutcome, dismissOutcome, getOutcome, isSignalKind, listOutcomes,
   matchOutcome, notAwaitingConfirm,
 } from '../engine/db/outcomes'
+import {
+  addUserSkill, getSkill, listSkills, NewUserSkillSchema, SkillKeyConflict, SkillPatchSchema, updateSkill,
+} from '../engine/db/profile-skills'
+import { SKILL_STATUSES } from '../engine/profile/profile-skill-schema'
 import { readProfile, writeProfileFields } from '../engine/db/profile-store'
 import { lastRun } from '../engine/db/scheduled-runs'
 import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK } from '../engine/common/http-status'
@@ -179,6 +183,9 @@ const factPatchSchema = z.object({
   rationale: factText(RATIONALE_MAX_LENGTH),
   sort_order: z.number().int().optional(),
 }).strict()
+
+const skillsQuerySchema = z.object({ status: z.enum(SKILL_STATUSES).optional() })
+const skillPatchSchema = SkillPatchSchema.extend(versioned).strict()
 
 const outcomesQuerySchema = z.object({ status: z.enum(OUTCOME_STATUSES).optional() })
 
@@ -432,6 +439,16 @@ function removeFact(db: Db, id: number, body: unknown) {
   })
 }
 
+function patchSkill(db: Db, id: number, body: unknown) {
+  const { expected_updated_at: expected, ...input } = parse(skillPatchSchema, body ?? {})
+  return transaction(db, () => {
+    const skill = getSkill(db, id)
+    if (!skill) throw new ApiError(HTTP_NOT_FOUND, `skill ${id} not found`)
+    checkVersion(skill, expected)
+    return { skill: saving(() => updateSkill(db, id, input)) }
+  })
+}
+
 function profileView(db: Db, home: string) {
   const { profile, revision } = readProfile(db)
   return {
@@ -454,7 +471,7 @@ function saving<T>(fn: () => T): T {
   try {
     return fn()
   } catch (error) {
-    if (error instanceof RevisionConflict || error instanceof SlugConflict) throw new ApiError(HTTP_CONFLICT, error.message)
+    if (error instanceof RevisionConflict || error instanceof SlugConflict || error instanceof SkillKeyConflict) throw new ApiError(HTTP_CONFLICT, error.message)
     if (error instanceof Error && !(error instanceof ApiError) && !('code' in error)) throw new ApiError(HTTP_BAD_REQUEST, error.message)
     throw error
   }
@@ -617,6 +634,15 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   },
   { method: 'PATCH', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => patchFact(db, id, req.body) },
   { method: 'DELETE', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => removeFact(db, id, req.body) },
+  {
+    method: 'GET', pattern: /^\/api\/skills$/,
+    handler: ({ db }, req) => ({ skills: listSkills(db, parse(skillsQuerySchema, queryObject(req.query))) }),
+  },
+  {
+    method: 'POST', pattern: /^\/api\/skills$/,
+    handler: ({ db }, req) => ({ skill: saving(() => addUserSkill(db, parse(NewUserSkillSchema, req.body ?? {}))) }),
+  },
+  { method: 'PATCH', pattern: /^\/api\/skills\/(\d+)$/, handler: ({ db }, req, id) => patchSkill(db, id, req.body) },
   {
     method: 'GET', pattern: /^\/api\/outcomes$/,
     handler: ({ db }, req) => listOutcomes(db, parse(outcomesQuerySchema, queryObject(req.query))).map(withCandidates),

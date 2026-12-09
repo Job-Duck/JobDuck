@@ -301,6 +301,22 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { key: 'cv.order_rules', label: 'Order Rules', when: cvRulesMode },
     ],
   },
+  {
+    title: 'Profile Augmentation',
+    tab: 'cv',
+    help: 'What the augment skill adds to your profile for CVs to pick from. Save to keep your changes.',
+    when: flag('modules.cv'),
+    fields: [
+      {
+        key: 'cv.augment_experience', label: 'Augment Experience', type: 'switch',
+        help: 'Breaks each role into accepted facts, the bullets a tailored CV picks from.',
+      },
+      {
+        key: 'cv.augment_skills', label: 'Augment Skills', type: 'switch',
+        help: 'Researches the skills your target roles ask for; you confirm the ones you have on Profile, Skills.',
+      },
+    ],
+  },
 ]
 
 export const SETTINGS_TABS = [

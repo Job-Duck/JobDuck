@@ -12,6 +12,7 @@ import { insertOutcome, listOutcomes } from '../src/engine/db/outcomes'
 import { setFollowUpWait } from '../src/engine/db/follow-ups'
 import { addStage } from '../src/engine/db/interviews'
 import { getFact, saveFacts, updateFact } from '../src/engine/db/profile-facts'
+import { listSkills, proposeSkills } from '../src/engine/db/profile-skills'
 import { upsertPosting } from '../src/engine/db/postings'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
 import { permissionsPath } from '../src/engine/common/paths'
@@ -815,6 +816,60 @@ test('profile facts: invalid patches get 400, unknown ids 404, and mutations nee
   expect(bare.status).toBe(403)
   expect((await fetch(`${dash.url}/api/profile-facts/${first!.id}`, { method: 'DELETE' })).status).toBe(403)
   expect(getFact(db, first!.id)).toMatchObject({ status: 'proposed', action: first!.action })
+})
+
+const seedSkills = () => proposeSkills(db, { target_title: 'Staff ML Engineer', skills: [
+  { name: 'PyTorch', category: 'ML & AI', market_share: 0.62 },
+  { name: 'Kubernetes', category: 'Cloud & Infra', market_share: 0.4 },
+] }).added
+
+test('skills: GET lists by status, PATCH accepts with a level, renames and moves, POST adds an accepted user skill', async () => {
+  const [pytorch, k8s] = seedSkills()
+  const all = await get('/api/skills')
+  expect(all.res.status).toBe(200)
+  expect(all.body.skills.map((skill: Json) => [skill.name, skill.status, skill.market_share, skill.target_title])).toEqual([
+    ['PyTorch', 'proposed', 0.62, 'Staff ML Engineer'], ['Kubernetes', 'proposed', 0.4, 'Staff ML Engineer'],
+  ])
+  expect((await get('/api/skills?status=accepted')).body.skills).toEqual([])
+
+  const accepted = await mutate('PATCH', `/api/skills/${pytorch!.id}`, { status: 'accepted', level: 'expert' })
+  expect(accepted.res.status).toBe(200)
+  expect(accepted.body.skill).toMatchObject({ id: pytorch!.id, status: 'accepted', level: 'expert', source: 'market' })
+  const rejected = await mutate('PATCH', `/api/skills/${k8s!.id}`, { status: 'rejected' })
+  expect(rejected.body.skill).toMatchObject({ status: 'rejected' })
+  const moved = await mutate('PATCH', `/api/skills/${pytorch!.id}`, { name: 'PyTorch Lightning', category: 'Tools', level: null })
+  expect(moved.body.skill).toMatchObject({ name: 'PyTorch Lightning', category: 'Tools', level: null, status: 'accepted' })
+  expect(moved.body.skill.revision_id).toBeGreaterThan(accepted.body.skill.revision_id)
+
+  const added = await mutate('POST', '/api/skills', { name: 'Rust', category: 'Languages', level: 'familiar' })
+  expect(added.res.status).toBe(200)
+  expect(added.body.skill).toMatchObject({ name: 'Rust', category: 'Languages', level: 'familiar', source: 'user', status: 'accepted' })
+  const restored = await mutate('POST', '/api/skills', { name: 'k8s' })
+  expect(restored.body.skill).toMatchObject({ id: k8s!.id, status: 'accepted', category: 'Other' })
+  expect((await get('/api/skills?status=accepted')).body.skills.map((skill: Json) => skill.name))
+    .toEqual(['PyTorch Lightning', 'k8s', 'Rust'])
+})
+
+test('skills: bad input gets 400, a taken name 409, unknown ids 404, and mutations need the dashboard header', async () => {
+  const [pytorch, k8s] = seedSkills()
+  for (const bad of [{ status: 'maybe' }, { level: 'guru' }, { category: 'Spells' }, { name: '  ' }, { unknown: 1 }]) {
+    expect((await mutate('PATCH', `/api/skills/${pytorch!.id}`, bad)).res.status).toBe(400)
+  }
+  expect((await mutate('POST', '/api/skills', { name: '' })).res.status).toBe(400)
+  expect((await mutate('POST', '/api/skills', { name: 'Go', source: 'market' })).res.status).toBe(400)
+  expect((await get('/api/skills?status=deleted')).res.status).toBe(400)
+  expect((await mutate('PATCH', `/api/skills/${k8s!.id}`, { name: 'pytorch' })).res.status).toBe(409)
+  await mutate('PATCH', `/api/skills/${pytorch!.id}`, { status: 'accepted' })
+  expect((await mutate('POST', '/api/skills', { name: 'Py Torch' })).res.status).toBe(409)
+  expect((await mutate('PATCH', '/api/skills/999', { status: 'accepted' })).res.status).toBe(404)
+
+  const bare = await fetch(`${dash.url}/api/skills/${k8s!.id}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'accepted' }),
+  })
+  expect(bare.status).toBe(403)
+  const foreign = await mutate('POST', '/api/skills', { name: 'Go' }, { Origin: 'http://evil.example.com' })
+  expect(foreign.res.status).toBe(403)
+  expect(listSkills(db).map((skill) => [skill.name, skill.status])).toEqual([['PyTorch', 'accepted'], ['Kubernetes', 'proposed']])
 })
 
 const STALE = 'changed since you opened it; reloaded'

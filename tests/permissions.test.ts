@@ -14,6 +14,7 @@ import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 
 const DEFAULT_CV: Permissions['cv'] = {
   page_limit: 2, section_order_mode: 'agent', section_order: ['summary', 'experience', 'education', 'skills', 'projects'], order_rules: [],
+  augment_experience: true, augment_skills: true,
 }
 
 const DEFAULT_APPLY: Permissions['apply'] = {
@@ -531,6 +532,17 @@ describe('[cv] CV Tailoring', () => {
   test('an empty file reads agent mode, the default order, no rules and 2 pages', () => {
     expect(parsePermissions('').cv).toEqual(DEFAULT_CV)
     expect(DEFAULT_CV_SECTION_ORDER).toEqual([...CV_SECTIONS])
+  })
+
+  test('augment_experience and augment_skills are booleans on by default; a value that is not one reads as true with a warning', () => {
+    expect(parsePermissions('[cv]\naugment_experience = false\naugment_skills = false\n').cv)
+      .toMatchObject({ augment_experience: false, augment_skills: false })
+    const read = readPermissions('[cv]\naugment_experience = "no"\naugment_skills = 0\npage_limit = 1\n')
+    expect(read.permissions.cv).toMatchObject({ augment_experience: true, augment_skills: true, page_limit: 1 })
+    expect(read.warnings).toEqual([
+      { key: 'cv.augment_experience', value: 'no', default: true },
+      { key: 'cv.augment_skills', value: 0, default: true },
+    ])
   })
 
   test('the template documents every [cv] key and reads as the defaults', () => {

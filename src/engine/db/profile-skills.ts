@@ -5,7 +5,6 @@ import {
 } from '../profile/profile-skill-schema'
 import { formatIssues } from './applications'
 import { type Db, nowIso, one, transaction } from './client'
-import { readProfile } from './profile-store'
 
 export const MAX_SKILL_NAME_LENGTH = 100
 export const MAX_TARGET_TITLE_LENGTH = 200
@@ -66,7 +65,14 @@ export const SkillPatchSchema = z.object({
   status: z.enum(SKILL_STATUSES).optional(),
 })
 
+export const NewUserSkillSchema = z.object({
+  name: SkillName,
+  category: z.enum(SKILL_CATEGORIES).default(UNCATEGORIZED_SKILL),
+  level: z.enum(SKILL_LEVELS).nullable().default(null),
+}).strict()
+
 export type SkillProposal = z.input<typeof SkillProposalSchema>
+export type NewUserSkill = z.input<typeof NewUserSkillSchema>
 export type SkillPatch = z.input<typeof SkillPatchSchema>
 
 export type SkipReason = 'accepted' | 'rejected' | 'duplicate'
@@ -139,6 +145,7 @@ function reviseSkill(db: Db, id: number): SkillRow {
 interface NewSkill {
   name: string
   category: SkillCategory
+  level: SkillLevel | null
   source: SkillSource
   status: SkillStatus
   market_share: number | null
@@ -149,10 +156,10 @@ function insertSkill(db: Db, skill: NewSkill): SkillRow {
   const now = nowIso()
   const sortOrder = one<{ next: number }>(db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM profile_skills'))!.next
   const inserted = one<{ id: number }>(db.prepare(`INSERT INTO profile_skills
-      (name, key, category, source, status, market_share, target_title, sort_order, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      RETURNING id`), skill.name, skillKey(skill.name), skill.category, skill.source, skill.status, skill.market_share,
-  skill.target_title, sortOrder, now, now)
+      (name, key, category, level, source, status, market_share, target_title, sort_order, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      RETURNING id`), skill.name, skillKey(skill.name), skill.category, skill.level, skill.source, skill.status,
+  skill.market_share, skill.target_title, sortOrder, now, now)
   if (!inserted) throw new Error('saving the skill returned no row')
   return reviseSkill(db, inserted.id)
 }
@@ -194,7 +201,7 @@ export function proposeSkills(db: Db, proposal: SkillProposal): ProposalResult {
       const existing = findByKey(db, key)
       if (!existing) {
         result.added.push(toSkill(insertSkill(db, {
-          name: skill.name, category: skill.category, source: 'market', status: 'proposed',
+          name: skill.name, category: skill.category, level: null, source: 'market', status: 'proposed',
           market_share: skill.market_share, target_title: targetTitle,
         })))
         continue
@@ -229,21 +236,49 @@ export function updateSkill(db: Db, id: number, patch: SkillPatch): ProfileSkill
 }
 
 /**
+ * Adds each name whose key has no row yet as an accepted skill from the profile, with revision 1; a key already there,
+ * in any status, is left as it is.
+ */
+export function acceptProfileSkillNames(db: Db, names: readonly string[]): ProfileSkill[] {
+  return transaction(db, () => {
+    const added: ProfileSkill[] = []
+    for (const name of names) {
+      const trimmed = name.trim()
+      const key = skillKey(trimmed)
+      if (key === '' || trimmed.length > MAX_SKILL_NAME_LENGTH || findByKey(db, key)) continue
+      added.push(toSkill(insertSkill(db, {
+        name: trimmed, category: UNCATEGORIZED_SKILL, level: null, source: 'profile', status: 'accepted',
+        market_share: null, target_title: null,
+      })))
+    }
+    return added
+  })
+}
+
+/**
+ * Saves a skill the user typed in as accepted. A key still proposed or rejected is accepted with the new name, category
+ * and level; a key already accepted is refused.
+ */
+export function addUserSkill(db: Db, input: NewUserSkill): ProfileSkill {
+  const skill = parse(NewUserSkillSchema, input, 'skill')
+  return transaction(db, () => {
+    const key = skillKey(skill.name)
+    const existing = findByKey(db, key)
+    if (existing?.status === 'accepted') throw new SkillKeyConflict(key, existing.id)
+    if (existing) return updateSkill(db, existing.id, { ...skill, status: 'accepted' })
+    return toSkill(insertSkill(db, { ...skill, source: 'user', status: 'accepted', market_share: null, target_title: null }))
+  })
+}
+
+/**
  * Splits the profile's skills list into accepted rows with revision 1, once: only while the row migration 016 left is
  * there, which this removes in the same transaction.
  */
-export function syncProfileSkills(db: Db): void {
+export function syncProfileSkills(db: Db, profileSkillNames: () => readonly string[]): void {
   transaction(db, () => {
     const pending = one(db.prepare('SELECT 1 AS ok FROM settings WHERE key = ?'), SKILL_IMPORT_PENDING_KEY)
     if (!pending) return
-    for (const name of readProfile(db).profile.skills) {
-      const trimmed = name.trim()
-      const key = skillKey(trimmed)
-      if (key === '' || findByKey(db, key)) continue
-      insertSkill(db, {
-        name: trimmed, category: UNCATEGORIZED_SKILL, source: 'profile', status: 'accepted', market_share: null, target_title: null,
-      })
-    }
+    acceptProfileSkillNames(db, profileSkillNames())
     db.prepare('DELETE FROM settings WHERE key = ?').run(SKILL_IMPORT_PENDING_KEY)
   })
 }
