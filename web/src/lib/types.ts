@@ -35,6 +35,9 @@ export interface ApplicationRow {
   country_override: string | null
   state_override: string | null
   city_override: string | null
+  match_score: number | null
+  salary_asked: number | null
+  salary_asked_currency: string | null
   posting_title: string
   posting_company: string
   posting_location: string | null

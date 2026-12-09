@@ -17,7 +17,7 @@ import { POLL_MS, isVisible } from '@/hooks/use-visible-poll'
 import { type SaveResult, deleteJSON, errorMessage, fetchJSON, isConflict, patchJSON, postJSON } from '@/lib/api'
 import { applicationName } from '@/lib/display-name'
 import { jobDescriptionOf } from '@/lib/documents'
-import { postingPay, safeUrl } from '@/lib/format'
+import { matchScoreText, postingPay, safeUrl, salaryAskedText } from '@/lib/format'
 import {
   type DialogScope, type StatusEntry, groupTimeline, isTimelineGroup, statusRequest, timelineLabel, undoableEntryId,
 } from '@/lib/status-entries'
@@ -220,6 +220,10 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
   const undoable = detail ? undoableEntryId(detail.events) : null
   const jobDescription = app ? jobDescriptionOf(app) : null
   const name = app ? applicationName(app) : null
+  const asked = app
+    ? [['Match Score', matchScoreText(app.match_score)], ['Salary Asked', salaryAskedText(app.salary_asked, app.salary_asked_currency)]]
+      .filter((entry): entry is [string, string] => entry[1] !== null)
+    : []
 
   return (
     <Sheet open={id !== null} onOpenChange={(open) => { if (!open) onClose() }}>
@@ -279,6 +283,16 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
                 <p className="text-xs text-muted-foreground">Closed. To reopen it, Undo its latest entry in the Timeline.</p>
               )}
             </section>
+            {asked.length > 0 && (
+              <dl className="grid grid-cols-2 gap-3">
+                {asked.map(([label, value]) => (
+                  <div key={label} className="space-y-1">
+                    <dt className="text-sm text-muted-foreground">{label}</dt>
+                    <dd className="font-medium tabular-nums">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             {jobDescription && (
               <JobDescriptionSection
                 applicationId={app.id}

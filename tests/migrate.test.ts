@@ -14,16 +14,16 @@ afterEach(() => box.cleanup())
 
 test('migrations apply once and are idempotent', () => {
   const db = migratedDb(box.home)
-  expect(currentVersion(db)).toBe(12)
+  expect(currentVersion(db)).toBe(13)
   expect(migrate(db)).toEqual([])
-  expect(currentVersion(db)).toBe(12)
+  expect(currentVersion(db)).toBe(13)
   const rows = db.prepare('SELECT version FROM schema_migrations').all()
-  expect(rows).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((version) => ({ version })))
+  expect(rows).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((version) => ({ version })))
   db.close()
 })
 
 test('migration files are numbered and ordered', () => {
-  expect(loadMigrations().map((m) => m.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+  expect(loadMigrations().map((m) => m.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
   const loaded = loadMigrations([
     { name: '010_ten.sql', sql: 'ten' }, { name: 'notes.txt', sql: 'x' }, { name: '002_two.sql', sql: 'two' },
   ])
@@ -66,17 +66,20 @@ const SCHEDULED_RUN_COLUMNS = ['id', 'started_at', 'finished_at', 'mode', 'host'
 const DOCUMENT_COLUMNS = ['id', 'application_id', 'kind', 'path', 'sha256', 'added_at', 'original_name']
 const APPLICATION_COLUMNS = ['salary_min', 'salary_max', 'salary_offered', 'rsu', 'options', 'bonus', 'sign_on',
   'relocation_fee', 'currency', 'country_override', 'state_override', 'city_override']
+const ASKED_COLUMNS = ['match_score', 'salary_asked', 'salary_asked_currency']
+const withAskedColumns = (rows: unknown[]) => (rows as Record<string, unknown>[])
+  .map((row) => ({ ...row, ...Object.fromEntries(ASKED_COLUMNS.map((column) => [column, null])) }))
 
-test('a fresh database reaches version 12 with the stage, pay, pending, profile fact, posting field, occurred_at, follow-up, outcome, scheduled run and application document columns', () => {
+test('a fresh database reaches version 13 with the stage, pay, pending, profile fact, posting field, occurred_at, follow-up, outcome, scheduled run, application document and match and asked salary columns', () => {
   const db = migratedDb(box.home)
-  expect(currentVersion(db)).toBe(12)
+  expect(currentVersion(db)).toBe(13)
   expect(columns(db, 'application_documents')).toEqual(DOCUMENT_COLUMNS)
   expect(columns(db, 'scheduled_runs')).toEqual(SCHEDULED_RUN_COLUMNS)
   expect(columns(db, 'outcomes')).toContain('scheduled_at')
   expect(columns(db, 'applications')).toContain('pending_reason')
   for (const column of STAGE_COLUMNS) expect(columns(db, 'application_events')).toContain(column)
   for (const column of ['occurred_at', 'kind', 'round_id']) expect(columns(db, 'application_events')).toContain(column)
-  for (const column of APPLICATION_COLUMNS) expect(columns(db, 'applications')).toContain(column)
+  for (const column of [...APPLICATION_COLUMNS, ...ASKED_COLUMNS]) expect(columns(db, 'applications')).toContain(column)
   for (const column of POSTING_COLUMNS) expect(columns(db, 'postings')).toContain(column)
   const indexes = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as { name: string }[])
     .map((row) => row.name)
@@ -221,7 +224,7 @@ test('a version 8 database with rows migrates to version 9 with an empty schedul
   db.close()
 })
 
-test('a version 9 database with postings and applications migrates to version 12 with every row and foreign key intact', () => {
+test('a version 9 database with postings and applications migrates to version 13 with every row and foreign key intact', () => {
   mkdirSync(box.home, { recursive: true })
   const db = openDb(dbPath(box.home))
   expect(migrate(db, loadMigrations().filter((m) => m.version <= 9))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
@@ -242,9 +245,12 @@ test('a version 9 database with postings and applications migrates to version 12
   const tables = ['postings', 'applications', 'application_events', 'outcomes']
   const before = Object.fromEntries(tables.map((table) => [table, db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()]))
 
-  expect(migrate(db)).toEqual([10, 11, 12])
-  expect(currentVersion(db)).toBe(12)
-  for (const table of tables) expect(db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).toEqual(before[table]!)
+  expect(migrate(db)).toEqual([10, 11, 12, 13])
+  expect(currentVersion(db)).toBe(13)
+  for (const table of tables) {
+    const expected = table === 'applications' ? withAskedColumns(before[table]!) : before[table]!
+    expect(db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).toEqual(expected)
+  }
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
   expect(db.prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 })
   expect(() => db.prepare(`INSERT INTO applications (posting_id, status, created_at, updated_at)
@@ -387,6 +393,28 @@ test('migration 011 deletes the stored visa_transfer answer and leaves every oth
   db.close()
 })
 
+test('migration 013 keeps every application row, adds null match and asked salary columns and checks their range', () => {
+  const db = openDb(':memory:')
+  migrate(db, loadMigrations().filter((m) => m.version <= 12))
+  seedPosting(db)
+  const now = '2026-01-02T03:04:05.000Z'
+  db.prepare(`INSERT INTO applications (id, posting_id, status, salary_offered, currency, created_at, updated_at)
+    VALUES (1, 1, 'offered', 120000, 'USD', ?, ?)`).run(now, now)
+  const before = db.prepare('SELECT * FROM applications ORDER BY id').all()
+
+  expect(migrate(db)).toEqual([13])
+  expect(db.prepare('SELECT * FROM applications ORDER BY id').all()).toEqual(withAskedColumns(before))
+  const set = (column: string, value: unknown) => db.prepare(`UPDATE applications SET ${column} = ? WHERE id = 1`).run(value as number)
+  set('match_score', 0)
+  set('match_score', 100)
+  set('salary_asked', 0)
+  set('salary_asked_currency', 'EUR')
+  expect(() => set('match_score', 101)).toThrow()
+  expect(() => set('match_score', -1)).toThrow()
+  expect(() => set('salary_asked', -1)).toThrow()
+  db.close()
+})
+
 test('a file store is snapshotted with every row before its first pending migration runs', () => {
   const db = fileDb(box.home)
   migrate(db, loadMigrations().filter((m) => m.version <= 8))
@@ -394,10 +422,10 @@ test('a file store is snapshotted with every row before its first pending migrat
   const postings = db.prepare('SELECT * FROM postings').all()
   expect(backups(box.home)).toEqual([])
 
-  expect(migrate(db)).toEqual([9, 10, 11, 12])
+  expect(migrate(db)).toEqual([9, 10, 11, 12, 13])
   const files = backups(box.home)
   expect(files).toHaveLength(1)
-  expect(files[0]).toMatch(/^jobduck-[0-9T-]+Z-m8-to-m12\.db$/)
+  expect(files[0]).toMatch(/^jobduck-[0-9T-]+Z-m8-to-m13\.db$/)
   db.close()
 
   const snapshot = openDb(join(box.home, BACKUPS_DIR, files[0]!), { readonly: true })
@@ -414,7 +442,7 @@ test('no snapshot is written when nothing is pending or the store is in memory',
   expect(backups(box.home)).toEqual([])
   const memory = openDb(':memory:')
   migrate(memory, loadMigrations().filter((m) => m.version <= 8))
-  expect(migrate(memory)).toEqual([9, 10, 11, 12])
+  expect(migrate(memory)).toEqual([9, 10, 11, 12, 13])
   memory.close()
 })
 
@@ -422,15 +450,15 @@ test('a failing migration names the snapshot, leaves the store as it was and the
   const db = fileDb(box.home)
   migrate(db)
   seedPosting(db)
-  const broken = [...loadMigrations(), { version: 13, name: '013_broken.sql', sql: 'ALTER TABLE postings ADD COLUMN x TEXT; SELECT * FROM nowhere;' }]
+  const broken = [...loadMigrations(), { version: 14, name: '014_broken.sql', sql: 'ALTER TABLE postings ADD COLUMN x TEXT; SELECT * FROM nowhere;' }]
   let error: unknown
   try { migrate(db, broken) } catch (caught) { error = caught }
   expect(error).toBeInstanceOf(MigrationFailedError)
   const snapshot = realpathSync(join(box.home, BACKUPS_DIR, backups(box.home)[0]!))
   expect((error as MigrationFailedError).snapshot).toBe(snapshot)
-  expect((error as Error).message).toContain('013_broken.sql')
+  expect((error as Error).message).toContain('014_broken.sql')
   expect((error as Error).message).toContain(snapshot)
-  expect(currentVersion(db)).toBe(12)
+  expect(currentVersion(db)).toBe(13)
   expect(columns(db, 'postings')).not.toContain('x')
   const postings = db.prepare('SELECT * FROM postings').all()
   db.close()
@@ -474,14 +502,14 @@ test('a store whose applied migration has another name is refused, naming both, 
 
 test('a store with migrations newer than the build opens, applies nothing and keeps the unknown rows', () => {
   const db = fileDb(box.home)
-  const newer = [...loadMigrations(), { version: 13, name: '013_interview_notes.sql', sql: 'ALTER TABLE applications ADD COLUMN interview_notes TEXT;' }]
+  const newer = [...loadMigrations(), { version: 14, name: '014_interview_notes.sql', sql: 'ALTER TABLE applications ADD COLUMN interview_notes TEXT;' }]
   migrate(db, newer)
   seedPosting(db)
   const before = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()
 
   expect(migrate(db)).toEqual([])
   expect(db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()).toEqual(before)
-  expect(currentVersion(db)).toBe(13)
+  expect(currentVersion(db)).toBe(14)
   expect(columns(db, 'applications')).toContain('interview_notes')
   expect(db.prepare('SELECT COUNT(*) AS n FROM postings').get()).toEqual({ n: 1 })
   expect(backups(box.home)).toEqual([])

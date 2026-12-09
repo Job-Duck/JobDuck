@@ -65,6 +65,9 @@ export interface Application {
   country_override: string | null
   state_override: string | null
   city_override: string | null
+  match_score: number | null
+  salary_asked: number | null
+  salary_asked_currency: string | null
   created_at: string
   updated_at: string
   deleted_at: string | null
@@ -96,6 +99,7 @@ export interface CreateApplicationInput {
   note?: string
   extracted?: unknown
   closedBy?: string
+  asked?: AskedFields
   /** One creation event straight to the status, instead of a saved event followed by the move. */
   singleEvent?: boolean
 }
@@ -158,16 +162,17 @@ export function listEvents(db: Db, applicationId: number): ApplicationEvent[] {
 export function createApplication(db: Db, input: CreateApplicationInput): Application {
   const status = input.status ?? 'saved'
   const pendingReason = checkPendingReason(status, input.pendingReason)
+  const asked = parseAskedFields(input.asked ?? {})
   const source = input.source ?? 'agent'
   const now = nowIso()
   const note = input.note ?? null
   const terminal = isTerminal(status)
   return transaction(db, () => {
     const saved = one<Application>(db.prepare(`INSERT INTO applications
-        (posting_id, status, note, extracted, created_at, updated_at)
-        VALUES (?, 'saved', ?, ?, ?, ?)
+        (posting_id, status, note, extracted, ${ASKED_FIELDS.join(', ')}, created_at, updated_at)
+        VALUES (?, 'saved', ?, ?, ${ASKED_FIELDS.map(() => '?').join(', ')}, ?, ?)
         RETURNING *`),
-      input.postingId, note, toJson(input.extracted), now, now)
+      input.postingId, note, toJson(input.extracted), ...ASKED_FIELDS.map((key) => asked[key] ?? null), now, now)
     if (!saved) throw new Error('createApplication returned no row')
     if (status === 'saved') {
       insertEvent(db, saved.id, null, 'saved', source, note, undefined, now)
@@ -326,20 +331,45 @@ export const TEXT_FIELDS = [
   'currency', 'country_override', 'state_override', 'city_override',
 ] as const
 export type TextField = (typeof TEXT_FIELDS)[number]
-export const EDITABLE_FIELDS = [...TEXT_FIELDS, ...PAY_FIELDS] as const
+export const ASKED_FIELDS = ['match_score', 'salary_asked', 'salary_asked_currency'] as const
+export const EDITABLE_FIELDS = [...TEXT_FIELDS, ...PAY_FIELDS, ...ASKED_FIELDS] as const
 export type EditableField = (typeof EDITABLE_FIELDS)[number]
-export type ApplicationFields = Partial<Record<TextField, string | null> & Record<PayField, number | null>>
+export interface AskedFields {
+  match_score?: number | null
+  salary_asked?: number | null
+  salary_asked_currency?: string | null
+}
+export type ApplicationFields = Partial<Record<TextField, string | null> & Record<PayField, number | null>> & AskedFields
 
 const CURRENCY_CODE_LENGTH = 3
+export const MATCH_SCORE_MAX = 100
 
 const pay = z.number().int('must be a whole number').nonnegative('must be 0 or more').nullable().optional()
 const textField = z.string().nullable().optional()
+
+export const MatchScoreSchema = z.number().int('must be a whole number')
+  .min(0, 'must be 0 or more').max(MATCH_SCORE_MAX, `must be at most ${MATCH_SCORE_MAX}`)
+export const CurrencyCodeSchema = z.string()
+  .regex(new RegExp(`^[A-Z]{${CURRENCY_CODE_LENGTH}}$`), `must be a ${CURRENCY_CODE_LENGTH}-letter uppercase currency code`)
+
+const askedShape = {
+  match_score: MatchScoreSchema.nullable().optional(),
+  salary_asked: pay,
+  salary_asked_currency: CurrencyCodeSchema.nullable().optional(),
+}
+
+function parseAskedFields(fields: AskedFields): AskedFields {
+  const parsed = z.object(askedShape).strict().safeParse(fields)
+  if (!parsed.success) throw new Error(formatIssues(parsed.error))
+  return parsed.data
+}
 
 export const ApplicationFieldsSchema = z.object({
   ...Object.fromEntries(TEXT_FIELDS.map((key) => [key, textField])) as Record<TextField, typeof textField>,
   ...Object.fromEntries(PAY_FIELDS.map((key) => [key, pay])) as Record<PayField, typeof pay>,
   currency: z.string().length(CURRENCY_CODE_LENGTH, `must be a ${CURRENCY_CODE_LENGTH}-letter currency code`).nullable().optional(),
   country_override: z.string().regex(/^[A-Z]{2}$/, 'must be 2 uppercase letters (ISO country code)').nullable().optional(),
+  ...askedShape,
 }).strict()
 
 export function formatIssues(error: z.ZodError): string {
@@ -416,11 +446,13 @@ export interface ApplicationWithPosting extends Application {
 }
 
 export type ApplicationSummary = Pick<ApplicationWithPosting,
-  'id' | 'status' | 'pending_reason' | 'title' | 'company' | 'location' | 'url' | 'applied_at' | 'closed_at' | 'updated_at' | 'note'>
+  'id' | 'status' | 'pending_reason' | 'title' | 'company' | 'location' | 'url' | 'applied_at' | 'closed_at' | 'updated_at' | 'note'
+  | 'match_score' | 'salary_asked' | 'salary_asked_currency'>
 
 export const summarizeApplication = (row: ApplicationWithPosting): ApplicationSummary => ({
   id: row.id, status: row.status, pending_reason: row.pending_reason, title: row.title, company: row.company, location: row.location, url: row.url,
   applied_at: row.applied_at, closed_at: row.closed_at, updated_at: row.updated_at, note: row.note,
+  match_score: row.match_score, salary_asked: row.salary_asked, salary_asked_currency: row.salary_asked_currency,
 })
 
 export interface ListApplicationsWithPostingsFilter extends ListApplicationsFilter {

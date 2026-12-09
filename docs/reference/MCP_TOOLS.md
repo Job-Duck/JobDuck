@@ -42,11 +42,11 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `find_application` | Finds the application for a posting, a company or a marker, with its documents | Nothing |
-| `record_application` | Records a posting and an application on it, as saved or applied | A second live application on one posting; applied without a quoted confirmation; a posting with no URL |
-| `list_applications` | Lists applications, filtered by status, with the ones waiting on the user marked | Nothing |
+| `find_application` | Finds the application for a posting, a company or a marker, with its documents, its `match_score`, `salary_asked` and `salary_asked_currency` | Nothing |
+| `record_application` | Records a posting and an application on it, as saved or applied, with an optional `match_score` (0 to 100, how well the posting fits the profile), `salary_asked` and `salary_asked_currency` (the salary asked on the form) | A `match_score` outside 0 to 100; a second live application on one posting; applied without a quoted confirmation; a posting with no URL |
+| `list_applications` | Lists applications, filtered by status, with the ones waiting on the user marked and each one's `match_score`, `salary_asked` and `salary_asked_currency` | Nothing |
 | `get_application` | Returns one application with its events and its documents, each with its absolute path and whether the file exists | An unknown id |
-| `update_application` | Edits an application's fields: the note, the CV used, the score, the flags | A change of status: that is `update_status` |
+| `update_application` | Edits an application's fields: the note, the CV used, the score, the flags, `match_score`, `salary_asked` and `salary_asked_currency` | A change of status: that is `update_status`; a `match_score` outside 0 to 100 |
 | `update_status` | Changes the status, with the evidence; adds a note on an open application | A change the [statuses](STATUSES.md) do not allow; a change with no evidence |
 
 - **Example.** `record_application` on a URL the store already has returns the existing application and says so; nothing is duplicated.
