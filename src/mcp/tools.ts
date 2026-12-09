@@ -772,7 +772,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   server.registerTool('propose_skills', {
     description: `Propose up to ${MAX_SKILLS_PER_PROPOSAL} skills found in postings for one target title (requires the cv `
       + 'module and [cv] augment_skills). Each skill: name, category (' + SKILL_CATEGORIES.join(', ') + ') and '
-      + 'market_share, the share of the researched postings that mention it, 0 to 1. Names are deduplicated by key, so '
+      + 'market_share, the share of the researched postings that mention it, 0 to 1, or null or left out when no research '
+      + 'counted it (a skill one application form asked about). A null share never replaces a stored one. Names are deduplicated by key, so '
       + '"Node.js", "node js" and "NodeJS" are one skill. A key the user already accepted or rejected is skipped; a key '
       + 'still proposed gets the new share and target title. Returns { added, updated, skipped: [{ name, key, reason, id }] }. '
       + 'Proposed skills never reach a CV until the user accepts them.',
@@ -781,7 +782,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       skills: z.array(z.object({
         name: SkillName,
         category: z.enum(SKILL_CATEGORIES),
-        market_share: z.number().min(0).max(1),
+        market_share: z.number().min(0).max(1).nullable().optional(),
       })).min(1).max(MAX_SKILLS_PER_PROPOSAL),
     },
   }, (proposal) => run(() => {

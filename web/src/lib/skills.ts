@@ -46,9 +46,12 @@ export const levelFromValue = (value: string): SkillLevel | null =>
 
 const PERCENT = 100
 
-/** "in 62% of Staff ML Engineer postings", or null for a skill no research counted. */
+/**
+ * "in 62% of Staff ML Engineer postings", "Asked by a Staff ML Engineer application" for a skill an application asked
+ * about that no research counted, or null when neither is known.
+ */
 export function marketShareText(skill: Pick<ProfileSkill, 'market_share' | 'target_title'>): string | null {
-  if (skill.market_share === null) return null
+  if (skill.market_share === null) return skill.target_title ? `Asked by a ${skill.target_title} application` : null
   const share = `${Math.round(skill.market_share * PERCENT)}%`
   return skill.target_title ? `in ${share} of ${skill.target_title} postings` : `in ${share} of postings`
 }

@@ -467,6 +467,17 @@ describe('MCP tools', () => {
       .isError).toBe(true)
   })
 
+  test('propose_skills takes a skill with market_share missing or null and stores no share', async () => {
+    withDb((db) => writeProfileFields(db, { fields: PROFILE }))
+    const proposed = await data('propose_skills', { target_title: 'Data Engineer', skills: [
+      { name: 'Kafka', category: 'Data' },
+      { name: 'dbt', category: 'Tools', market_share: null },
+    ] })
+    expect((proposed.added as { name: string; market_share: number | null; target_title: string }[])
+      .map(({ name, market_share, target_title }) => [name, market_share, target_title]))
+      .toEqual([['Kafka', null, 'Data Engineer'], ['dbt', null, 'Data Engineer']])
+  })
+
   test('propose_skills needs the cv module and [cv] augment_skills; the other skill tools need the cv module', async () => {
     const proposal = { target_title: 'Data Engineer', skills: [{ name: 'Go', category: 'Languages', market_share: 0.2 }] }
     editPermissions('augment_skills = true', 'augment_skills = false')

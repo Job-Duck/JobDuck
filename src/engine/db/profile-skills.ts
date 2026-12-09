@@ -50,7 +50,7 @@ const SkillName = z.string().trim().min(1, 'is required').max(MAX_SKILL_NAME_LEN
 export const ProposedSkillSchema = z.object({
   name: SkillName,
   category: z.enum(SKILL_CATEGORIES),
-  market_share: z.number().min(0).max(1),
+  market_share: z.number().min(0).max(1).nullable().default(null),
 })
 
 export const SkillProposalSchema = z.object({
@@ -184,7 +184,8 @@ export function listSkills(db: Db, filter: SkillFilter = {}): ProfileSkill[] {
 
 /**
  * Saves skills found in the market as proposed, one per key: a key the user already accepted or rejected is skipped,
- * and a key still proposed gets the new market share and target title.
+ * and a key still proposed gets the new market share and target title. A proposal with no market share, such as a
+ * form's ask, never replaces a market share already stored for the key.
  */
 export function proposeSkills(db: Db, proposal: SkillProposal): ProposalResult {
   const { target_title: targetTitle, skills } = parse(SkillProposalSchema, proposal, 'propose_skills')
@@ -210,8 +211,10 @@ export function proposeSkills(db: Db, proposal: SkillProposal): ProposalResult {
         result.skipped.push({ name: skill.name, key, reason: existing.status, id: existing.id })
         continue
       }
-      db.prepare('UPDATE profile_skills SET market_share = ?, target_title = ?, updated_at = ? WHERE id = ?')
-        .run(skill.market_share, targetTitle, nowIso(), existing.id)
+      if (skill.market_share !== null || existing.market_share === null) {
+        db.prepare('UPDATE profile_skills SET market_share = ?, target_title = ?, updated_at = ? WHERE id = ?')
+          .run(skill.market_share, targetTitle, nowIso(), existing.id)
+      }
       result.updated.push(getSkill(db, existing.id)!)
     }
     return result

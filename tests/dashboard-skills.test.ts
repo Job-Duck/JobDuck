@@ -16,7 +16,8 @@ describe('the Skills page helpers', () => {
     expect(marketShareText({ market_share: 0.62, target_title: 'Staff ML Engineer' })).toBe('in 62% of Staff ML Engineer postings')
     expect(marketShareText({ market_share: 0.005, target_title: 'Data Engineer' })).toBe('in 1% of Data Engineer postings')
     expect(marketShareText({ market_share: 1, target_title: null })).toBe('in 100% of postings')
-    expect(marketShareText({ market_share: null, target_title: 'Data Engineer' })).toBeNull()
+    expect(marketShareText({ market_share: null, target_title: 'Data Engineer' })).toBe('Asked by a Data Engineer application')
+    expect(marketShareText({ market_share: null, target_title: null })).toBeNull()
   })
 
   test('skills group by category in the category order, one status at a time, proposed ones most common first', () => {

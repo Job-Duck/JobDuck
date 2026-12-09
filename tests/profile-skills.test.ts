@@ -162,6 +162,26 @@ describe('the skills data layer', () => {
     expect(listSkills(db)).toHaveLength(3)
   })
 
+  test('proposeSkills stores no share for a skill proposed without one, and never lets it replace a stored share', () => {
+    const [kafka, dbt] = proposeSkills(db, { target_title: 'Data Engineer', skills: [
+      { name: 'Kafka', category: 'Data' },
+      { name: 'dbt', category: 'Tools', market_share: null },
+    ] }).added
+    expect([kafka, dbt].map((skill) => [skill!.market_share, skill!.target_title]))
+      .toEqual([[null, 'Data Engineer'], [null, 'Data Engineer']])
+
+    const [spark] = proposeSkills(db, { target_title: 'ML Engineer', skills: [{ name: 'Spark', category: 'Data', market_share: 0.6 }] }).added
+    proposeSkills(db, { target_title: 'Backend Engineer', skills: [
+      { name: 'spark', category: 'Data', market_share: null },
+      { name: 'Kafka', category: 'Data' },
+    ] })
+    expect(getSkill(db, spark!.id)).toMatchObject({ market_share: 0.6, target_title: 'ML Engineer' })
+    expect(getSkill(db, kafka!.id)).toMatchObject({ market_share: null, target_title: 'Backend Engineer' })
+
+    proposeSkills(db, { target_title: 'Platform Engineer', skills: [{ name: 'Kafka', category: 'Data', market_share: 0.4 }] })
+    expect(getSkill(db, kafka!.id)).toMatchObject({ market_share: 0.4, target_title: 'Platform Engineer' })
+  })
+
   test('proposeSkills refuses an unknown category, a share outside 0 to 1 or an empty name, saving nothing', () => {
     const propose = (skill: Record<string, unknown>) =>
       proposeSkills(db, { target_title: 'X', skills: [{ name: 'Go', category: 'Languages', market_share: 0.1 }, skill] as never })
