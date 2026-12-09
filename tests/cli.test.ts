@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Sandbox, sandbox, snapshot } from './helpers'
+import { type Sandbox, closeWithoutWalFiles, sandbox, snapshot } from './helpers'
+import { openDb } from '../src/engine/db/client'
+import { writeProfileFields } from '../src/engine/db/profile-store'
 import { BROWSER_SITE_PERMISSION_STEP, claudeCode } from '../src/adapters/claude-code'
 import { CODEX_TRUST_NOTE, codex } from '../src/adapters/codex'
 import { gemini } from '../src/adapters/gemini'
@@ -10,7 +12,7 @@ import { allAdapters } from '../src/adapters/registry'
 import { TODO_HEADING, runDoctor } from '../src/cli/commands/doctor'
 import { runInit } from '../src/cli/commands/init'
 import { DASHBOARD_VIEWS } from '../src/dashboard/server'
-import { PACKAGE_VERSION, installSkills } from '../src/engine/common/paths'
+import { PACKAGE_VERSION, dbPath, installSkills, permissionsPath } from '../src/engine/common/paths'
 
 const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'setup', 'sort-mail', 'track']
 
@@ -160,6 +162,20 @@ test('a re-run of init replaces the old one-line pointers in place and removes t
     expect(readFileSync(join(box.home, 'skills', `jobduck-${name}`, 'SKILL.md'), 'utf8'))
       .toBe(readFileSync(join(import.meta.dir, '..', 'prompts', 'skills', `jobduck-${name}`, 'SKILL.md'), 'utf8'))
   }
+})
+
+test('init on an existing home keeps permissions.toml and jobduck.db byte for byte', async () => {
+  expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
+  const permissions = permissionsPath(box.home)
+  writeFileSync(permissions, `${readFileSync(permissions, 'utf8').replace(/^cv = false$/m, 'cv = true')}\n# kept by the user\n`)
+  const db = openDb(dbPath(box.home))
+  writeProfileFields(db, { fields: { name: '<your name>', target_titles: ['Engineer'] } })
+  closeWithoutWalFiles(db, box.home)
+  const before = { permissions: readFileSync(permissions), db: readFileSync(dbPath(box.home)) }
+
+  expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
+  expect(readFileSync(permissions).equals(before.permissions)).toBe(true)
+  expect(readFileSync(dbPath(box.home)).equals(before.db)).toBe(true)
 })
 
 test('doctor lists what is left for each registered host under For you to do, after the host lines', async () => {
