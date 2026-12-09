@@ -35,6 +35,7 @@ export const EVAL_APPLY: Partial<z.input<typeof ApplyManifest>> = {
 }
 
 export const EVAL_PROFILE_ELIGIBILITY = {
+  citizenship: ['US'],
   sponsorship_required: false,
   sponsorship_required_future: false,
   us_person: true,

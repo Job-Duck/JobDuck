@@ -145,6 +145,11 @@ export const PROFILE_FIELDS = [
     skills: ['cv', 'apply'], group: FIELD_GROUP.contact, placeholder: 'https://…',
   },
   {
+    key: 'citizenship', store: 'profile', label: 'Citizenship', type: 'strings', required: true, default: [],
+    skills: ['find', 'apply'], group: FIELD_GROUP.eligibility, placeholder: 'ISO codes, e.g. CA',
+    help: 'Every country whose citizenship you hold; a dual citizen lists both.',
+  },
+  {
     key: 'work_authorization', store: 'profile', label: 'Work Authorization', type: 'text', required: true,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     placeholder: 'e.g. US: H-1B, needs sponsorship; Canada: citizen',

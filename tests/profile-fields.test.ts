@@ -124,7 +124,7 @@ describe('missingFields', () => {
   test('reports the find fields when find is on, with label, type, options, help and skills', () => {
     const missing = missingFields(empty(), modulesOn('find'))
     expect(keysOf(missing)).toEqual([
-      'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation',
+      'citizenship', 'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation',
       'work_modes', 'countries', 'pay_floor',
     ])
     expect(missing.find((field) => field.key === 'sponsorship_required')).toMatchObject({
@@ -135,7 +135,7 @@ describe('missingFields', () => {
 
   test('reports the apply fields when apply is on', () => {
     expect(keysOf(missingFields(empty(), modulesOn('apply')))).toEqual([
-      'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation',
+      'citizenship', 'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation',
       'start_date', 'non_compete',
     ])
   })
@@ -150,6 +150,26 @@ describe('missingFields', () => {
     }
     const blank = { ...empty(), work_authorization: '  ', us_person: true, relocation: 'ask' as const }
     expect(keysOf(missingFields(blank, modulesOn('apply')))).toContain('work_authorization')
+  })
+
+  test('citizenship is a required find and apply list of ISO codes, entered and validated like countries', () => {
+    const spec = FIELDS.find((field) => field.key === 'citizenship')!
+    const countries = FIELDS.find((field) => field.key === 'countries')!
+    expect(spec).toMatchObject({
+      label: 'Citizenship', type: countries.type, required: true, skills: ['find', 'apply'], group: 'Work Eligibility',
+      default: [], placeholder: 'ISO codes, e.g. CA',
+    })
+    const keys = FIELDS.map((field) => field.key)
+    expect(keys.indexOf('citizenship')).toBeLessThan(keys.indexOf('work_authorization'))
+    expect(ProfileUpdate.parse({ citizenship: ['US', 'CA'] })).toEqual({ citizenship: ['US', 'CA'] })
+    for (const value of ['US', [1], true]) {
+      expect(() => ProfileUpdate.parse({ citizenship: value })).toThrow()
+      expect(() => ProfileUpdate.parse({ countries: value })).toThrow()
+    }
+    for (const module of ['find', 'apply']) {
+      expect(keysOf(missingFields(empty(), modulesOn(module)))).toContain('citizenship')
+      expect(keysOf(missingFields({ ...empty(), citizenship: ['US'] }, modulesOn(module)))).not.toContain('citizenship')
+    }
   })
 
   test('work_authorization asks for the right to work in each searched country', () => {

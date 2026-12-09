@@ -14,6 +14,11 @@ export interface CommonAnswers {
   pronouns: string
   sponsorship_required?: boolean
   sponsorship_required_future?: boolean
+  citizenship: string[]
+  work_authorization: string
+  us_person?: boolean
+  relocation?: string
+  relocation_locations: string[]
   agreements: AgreementMode
 }
 
@@ -21,9 +26,12 @@ export const RESIDENCE_KEYS = ['location', 'postal_code'] as const
 export type ResidenceKey = (typeof RESIDENCE_KEYS)[number]
 
 export const SPONSORSHIP_KEYS = ['sponsorship_required', 'sponsorship_required_future'] as const
-const ALWAYS_REQUIRED = ['start_date', 'non_compete'] as const
+export const ELIGIBILITY_KEYS = ['citizenship', 'work_authorization', 'us_person', 'relocation', 'relocation_locations'] as const
+const ELIGIBILITY_REQUIRED = ['citizenship', 'work_authorization', 'us_person', 'relocation'] as const
+const ALWAYS_REQUIRED = ['start_date', 'non_compete', ...ELIGIBILITY_REQUIRED] as const
 const PROFILE_KEYS = [
-  ...ALWAYS_REQUIRED, ...RESIDENCE_KEYS, 'languages', 'preferred_name', 'pronouns', ...SPONSORSHIP_KEYS,
+  'start_date', 'non_compete', ...RESIDENCE_KEYS, 'languages', 'preferred_name', 'pronouns', ...SPONSORSHIP_KEYS,
+  ...ELIGIBILITY_KEYS,
 ] as const satisfies readonly (keyof CommonAnswers)[]
 const AGREEMENTS_KEY = 'apply.agreements'
 
@@ -37,6 +45,7 @@ export const COMMON_COPY = {
   residence: 'Where You Live',
   languages: 'Languages You Speak',
   sponsorship: 'Visa Sponsorship',
+  eligibility: 'Work Eligibility',
   agreements: 'Standard Application Agreements',
   agreementsHelp: 'The privacy policy, data processing consent and terms boxes of the application.',
 } as const
@@ -63,6 +72,11 @@ const profileAnswersOf = (fields: ProfileFields): ProfileAnswers => ({
   pronouns: text(fields.pronouns),
   sponsorship_required: bool(fields.sponsorship_required),
   sponsorship_required_future: bool(fields.sponsorship_required_future),
+  citizenship: list(fields.citizenship),
+  work_authorization: text(fields.work_authorization),
+  us_person: bool(fields.us_person),
+  relocation: choice(fields.relocation),
+  relocation_locations: list(fields.relocation_locations),
 })
 
 export const commonAnswersOf = (fields: ProfileFields, permissions: Permissions): CommonAnswers => ({
