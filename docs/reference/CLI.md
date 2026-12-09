@@ -79,6 +79,7 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 | --- | --- |
 | `--port <n>` | The port to serve on. Without it, a free one is chosen |
 | `--no-open` | Starts the server without opening a browser |
+| `--view <name>` | Opens on a page: `applications`, `network`, `profile`, `facts`, `settings` or `welcome` (the setup wizard) |
 
 - **Example.** `jobduck dashboard` prints the address and serves until stopped.
 - **Edge case.** The dashboard listens on this machine only. No option exposes it to the network.

@@ -31,6 +31,7 @@ flowchart LR
 | View | The user can |
 | --- | --- |
 | Applications | See every application by status, open its timeline, change a status, add a note |
+| Network | See every contact the agent found, filter them by status, channel and role, open a contact's messages and replies, and correct its status |
 | Profile | Read and edit every profile field, with the same validation the agent's tools use |
 | Setup | Walk through the setup questions as a wizard, and upload a resume or a CV |
 | Permissions | See each module and gate, and change one with a click |
@@ -52,3 +53,18 @@ flowchart LR
 
 - **Example.** "Import this resume" on the setup view stores the file in `inbox/` and tells the user to say "set up Job Duck" in their agent.
 - **Edge case.** The user has no agent open. The upload still succeeds, and the next session's first tool call reports the file as waiting.
+
+## 6. The Network page reads the contacts the agent records
+
+**The agent finds people and logs each message through its tools; the Network page shows them, and its only write is the user's own status correction.**
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/contacts` | `{ contacts, statuses, roles, channels }`: each contact with `last_event_at` and its application's `application_company` and `application_title`; optional query filters `status`, `channel`, `role`, `company`, `application_id` |
+| `GET /api/contacts/:id` | The contact with its `events`, oldest first, each with `kind`, `channel`, `body`, `from_status`, `to_status` and `occurred_at` |
+| `PUT /api/contacts/:id/status` | Takes `{ status, note? }`, moves the status and records a `status_change` event; answers the contact as `GET /api/contacts/:id` does |
+| `GET /api/applications/:id` | Also carries the application's `contacts`, which its sheet lists, each linking to `#network/<contact id>` |
+
+- **Example.** The agent logs a reply; the contact's status becomes Replied and the reply shows in its timeline on the next refresh.
+- **Edge case.** The network module is off. The page still lists every contact and the status can still be corrected, as application edits can with the track module off; with no contacts it says the module is off and links to Settings.
+- **Edge case.** A message body holds markup. It is shown as plain text, never as HTML, because it is someone else's words.
