@@ -7,13 +7,19 @@ import { APPLICANT_QUESTIONNAIRES, fieldValue, missingFields, PROFILE_FIELDS, qu
 import { Permissions as PermissionsSchema } from '../src/engine/permissions/permissions'
 import { ProfileUpdate } from '../src/engine/profile/profile'
 import { setPath } from '../web/src/lib/paths'
-import { careerDna, DEFAULT_QUIZ, isToggle, modeOf, QUIZ, WIZARD_STEPS, workModesOf } from '../web/src/lib/wizard'
+import {
+  careerDna, companyStages, DEFAULT_QUIZ, isToggle, moduleChanges, modeOf, QUIZ, quizChanges, quizOf, WELCOME_COPY, WIZARD_STEPS,
+  workModesOf,
+} from '../web/src/lib/wizard'
+import { wizardStart } from '../web/src/lib/wizard-start'
+import { handleApi } from '../src/dashboard/api'
+import { type Json, migratedDb, sandbox } from './helpers'
 import {
   answerOf, applicationFormTitle, basicsQuestionnaires, isVoluntary, latestRevisions, permissionsChanged, profileChanges,
   SELF_ID_BANNER, withAnswer, type BasicsStores, type Question,
 } from '../web/src/lib/wizard-basics'
 import { choicesWith, profileField, schemaOptions, SETTINGS_GROUPS } from '../web/src/lib/forms'
-import { currencyOf, targetChanges, targetsMissing, targetsOf, type Targets } from '../web/src/lib/wizard-targets'
+import { currencyOf, targetChanges, targetsMissing, targetsOf, targetWrites, type Targets } from '../web/src/lib/wizard-targets'
 import type { Permissions, PermissionsView, ProfileView } from '../web/src/lib/types'
 import { doneSummary, nextStep, NOTHING_SAVED, STILL_NEEDED } from '../web/src/lib/wizard-done'
 import {
@@ -217,7 +223,7 @@ describe('Application Basics', () => {
     profile,
     permissions: { modules: {}, apply } as BasicsStores['permissions'],
   })
-  const changes = (stores: BasicsStores) => profileChanges(basicsQuestionnaires(['United States']), stores)
+  const changes = (stores: BasicsStores, initial = storesWith()) => profileChanges(basicsQuestionnaires(['United States']), initial, stores)
 
   test('a US location shows the US questions, a mixed US and Canada selection too, and Canada alone shows none', () => {
     expect(basicsQuestionnaires(['New York City, US'])).toEqual([{ country: 'US', ...US }])
@@ -238,7 +244,8 @@ describe('Application Basics', () => {
   test('the sponsorship answer writes both sponsorship fields together', () => {
     expect(changes(withAnswer(storesWith(), question('visa_sponsorship'), 'yes')))
       .toEqual({ sponsorship_required: true, sponsorship_required_future: true })
-    expect(changes(withAnswer(storesWith({ sponsorship_required: true }), question('visa_sponsorship'), 'no')))
+    const stored = storesWith({ sponsorship_required: true })
+    expect(changes(withAnswer(stored, question('visa_sponsorship'), 'no'), stored))
       .toEqual({ sponsorship_required: false, sponsorship_required_future: false })
   })
 
@@ -275,7 +282,7 @@ describe('Application Basics', () => {
   test('a key shared by two countries is saved once', () => {
     const twice = [{ country: 'US', ...US }, { country: 'US', ...US }]
     const current = withAnswer(storesWith(), question('legal_right_to_work'), 'yes')
-    expect(profileChanges(twice, current)).toEqual({ us_work_authorized: true })
+    expect(profileChanges(twice, storesWith(), current)).toEqual({ us_work_authorized: true })
   })
 
   test('the page is titled from the country name: US Application Form', () => {
@@ -636,5 +643,121 @@ describe('Common Questions', () => {
       .toContain('your answers to common questions')
     expect(doneSummary({ uploaded: null, saved: { ...NOTHING_SAVED, quiz: true }, modulesOn: 1 }).body)
       .not.toContain('common questions')
+  })
+})
+
+describe('Career DNA reads back from the stored profile', () => {
+  test('every answer the quiz saved is read back from career_dna, work_modes and company_stages', () => {
+    const quiz = { builder: 20, team: 'large', mode: 'hybrid', risk: 80, motivation: 90 }
+    const fields = { career_dna: careerDna(quiz), work_modes: workModesOf(quiz.mode), company_stages: companyStages(quiz.risk) }
+    expect(quizOf(fields)).toEqual(quiz)
+  })
+
+  test('work mode comes from work_modes, through modeOf, over the career_dna text', () => {
+    const fields = { career_dna: careerDna({ ...DEFAULT_QUIZ, mode: 'onsite' }), work_modes: ['hybrid', 'remote'] }
+    expect(quizOf(fields).mode).toBe('hybrid')
+    expect(quizOf({ work_modes: ['remote', 'hybrid', 'onsite'] }).mode).toBe('any')
+  })
+
+  test('risk inverts company_stages when career_dna is missing or disagrees', () => {
+    expect(companyStages(quizOf({ company_stages: companyStages(0) }).risk)).toEqual(companyStages(0))
+    expect(companyStages(quizOf({ company_stages: companyStages(100) }).risk)).toEqual(companyStages(100))
+    expect(quizOf({ company_stages: [] }).risk).toBe(DEFAULT_QUIZ.risk)
+    const stale = { career_dna: careerDna({ ...DEFAULT_QUIZ, risk: 10 }), company_stages: companyStages(90) }
+    expect(companyStages(quizOf(stale).risk)).toEqual(companyStages(90))
+  })
+
+  test('answers that cannot be recovered keep the defaults', () => {
+    expect(quizOf({})).toEqual(DEFAULT_QUIZ)
+    expect(quizOf({ career_dna: 'Loves greenfield work at small startups.', work_modes: ['mars'], company_stages: ['seed'] }))
+      .toEqual(DEFAULT_QUIZ)
+  })
+
+  test('an untouched quiz saves nothing; a touched answer saves only its own field and the Career DNA text', () => {
+    const initial = quizOf({ work_modes: ['remote', 'hybrid'], company_stages: ['seed'], career_dna: 'Written by hand.' })
+    expect(quizChanges(initial, { ...initial })).toEqual({})
+    expect(quizChanges(initial, { ...initial, team: 'any' })).toEqual({ career_dna: careerDna({ ...initial, team: 'any' }) })
+    const moved = { ...initial, mode: 'onsite', risk: 90 }
+    expect(quizChanges(initial, moved)).toEqual({ work_modes: ['onsite'], company_stages: companyStages(90), career_dna: careerDna(moved) })
+  })
+})
+
+describe('re-running the setup wizard', () => {
+  test('Targets saves only what changed, and nothing when untouched', () => {
+    const stored = targetsOf({ target_titles: ['Engineer'], locations: ['United States'], seniority: ['senior'], pay_floor: 100000 })
+    expect(targetWrites(stored, { ...stored })).toEqual({})
+    expect(targetWrites(stored, { ...stored, target_titles: ['Staff Engineer'] })).toEqual({ target_titles: ['Staff Engineer'] })
+  })
+
+  test('Modules saves only the switches the user flipped', () => {
+    const stored = { cv: true, find: true, apply: false }
+    expect(moduleChanges(stored, { ...stored })).toEqual({})
+    expect(moduleChanges(stored, { ...stored, apply: true })).toEqual({ apply: true })
+  })
+
+  test('the Welcome step needs no resume on a filled profile', () => {
+    expect(WELCOME_COPY.empty.dropHint).toContain('optional')
+    expect(WELCOME_COPY.filled.intro).toContain('Continue keeps it')
+    expect(doneSummary({ uploaded: null, saved: NOTHING_SAVED, modulesOn: 1, profileFilled: true }).title).toBe('Nothing Changed.')
+  })
+
+  test('on a filled profile every step opens prefilled, and Continue through every step writes nothing', () => {
+    const box = sandbox()
+    const db = migratedDb(box.home)
+    try {
+      const call = (method: string, path: string, body?: unknown) => {
+        const res = handleApi({ db, home: box.home, workspace: box.workspace }, { method, path, query: new URLSearchParams(), body })
+        expect({ path, status: res.status, body: res.status === 200 ? null : res.body }).toEqual({ path, status: 200, body: null })
+        return res.body as Json
+      }
+      const quiz = { builder: 25, team: 'large', mode: 'hybrid', risk: 85, motivation: 70 }
+      const fields = {
+        name: '<your name>', email: 'you@example.com', summary: 'Engineer at Acme.',
+        work_modes: ['hybrid', 'remote'], company_stages: companyStages(quiz.risk), career_dna: careerDna(quiz),
+        target_titles: ['Engineer'], locations: ['United States'], seniority: ['senior'], pay_floor: 120000,
+        start_date: '2_weeks', non_compete: false, citizenship: ['US'], work_authorization: 'Citizen', us_person: true,
+        relocation: 'no', languages: ['English'], us_work_authorized: true,
+        sponsorship_required: false, sponsorship_required_future: false,
+      }
+      call('PUT', '/api/profile', { fields, revision: call('GET', '/api/profile').revision })
+      const settings = call('GET', '/api/permissions')
+      const permissions = structuredClone(settings.permissions)
+      permissions.modules = { ...permissions.modules, cv: true, find: true, apply: false }
+      permissions.apply = { ...permissions.apply, agreements: 'ask' }
+      call('PUT', '/api/permissions', { permissions, revision: settings.revision })
+
+      const profile = call('GET', '/api/profile') as ProfileView
+      const stored = call('GET', '/api/permissions') as PermissionsView
+      const start = wizardStart(profile, stored, call('GET', '/api/onboarding'))
+
+      expect(start.profileFilled).toBe(true)
+      expect(start.quiz).toEqual(quiz)
+      expect(start.targets).toMatchObject({ target_titles: ['Engineer'], locations: ['United States'], seniority: ['senior'], pay_floor: 120000 })
+      expect(start.modules).toMatchObject({ cv: true, find: true, apply: false })
+      const common = commonAnswersOf(profile.fields, stored.permissions)
+      expect(common).toMatchObject({ start_date: '2_weeks', non_compete: false, citizenship: ['US'], us_person: true, agreements: 'ask' })
+      const questionnaires = basicsQuestionnaires(targetsOf(profile.fields).locations)
+      const basics: BasicsStores = { profile: profile.fields, permissions: stored.permissions }
+      const legalRight = questionnaires[0]!.questions.find((item) => item.id === 'legal_right_to_work')!
+      expect(answerOf(basics, legalRight)).toBe('yes')
+
+      const writes = {
+        quiz: quizChanges(start.quiz, { ...start.quiz }),
+        targets: targetWrites(start.targets, { ...start.targets }),
+        modules: moduleChanges(start.modules, { ...start.modules }),
+        common: commonChanges(common, profile.fields, asksSponsorship(start.hasBasics)),
+        agreements: agreementsChanged(common, stored.permissions),
+        basicsProfile: profileChanges(questionnaires, basics, structuredClone(basics)),
+        basicsPermissions: permissionsChanged(basics, structuredClone(basics)),
+      }
+      expect(writes).toEqual({
+        quiz: {}, targets: {}, modules: {}, common: {}, agreements: false, basicsProfile: {}, basicsPermissions: false,
+      })
+      expect(call('GET', '/api/profile').revision).toBe(profile.revision)
+      expect(call('GET', '/api/permissions').revision).toBe(stored.revision)
+    } finally {
+      db.close()
+      box.cleanup()
+    }
   })
 })
