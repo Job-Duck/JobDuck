@@ -742,10 +742,10 @@ test('the dashboard chat runs on the [schedule] host when it can chat, else on t
 })
 
 test('a dashboard agent given a host lookup resolves the host for each status', () => {
-  let host: SessionHost | undefined
-  const agent = createAgent({ workspace: box.workspace, options: { host: () => host } })
+  const current: { host?: SessionHost } = {}
+  const agent = createAgent({ workspace: box.workspace, options: { host: () => current.host } })
   expect(agent.status().available).toBe(false)
-  host = sessionHost({ command: fake() })
+  current.host = sessionHost({ command: fake() })
   expect(agent.status()).toMatchObject({ available: true, host: 'claude' })
 })
 
