@@ -245,6 +245,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     if (!parsed.modules.network) throw new Error(NETWORK_DISABLED)
     return parsed.network
   }
+  const networkSettings = () => permissions().network
 
   server.registerTool('get_onboarding_status', {
     description: 'Call at session start. profile_empty: the profile holds no facts yet. pending_imports: resumes and '
@@ -742,7 +743,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }))
 
   server.registerTool('list_contacts', {
-    description: 'List contacts, most recent activity first, each with last_event_at (requires the network module). '
+    description: 'List contacts, most recent activity first, each with last_event_at. '
       + 'Filters: status, company (exact, case-insensitive), application_id, channel.',
     inputSchema: {
       status: ContactStatus.optional(),
@@ -754,24 +755,22 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     },
     annotations: { readOnlyHint: true },
   }, (filter) => run(() => {
-    requireNetwork()
     return { contacts: listContacts(db, filter) }
   }))
 
   server.registerTool('get_contact', {
-    description: 'Read one contact by id with its whole timeline in order (requires the network module): found, '
+    description: 'Read one contact by id with its whole timeline in order: found, '
       + 'drafted, sent, connected, reply, note and status_change events, each with its channel and body.',
     inputSchema: { id: Id },
     annotations: { readOnlyHint: true },
   }, ({ id }) => run(() => {
-    requireNetwork()
     const contact = getContact(db, id)
     if (!contact) throw new Error(`contact ${id} not found`)
     return { contact }
   }))
 
   server.registerTool('get_network_status', {
-    description: 'Read the networking limits and what is due (requires the network module). daily_send_cap, '
+    description: 'Read the networking limits and what is due. daily_send_cap, '
       + 'sent_today and remaining_today: messages sent on the user\'s local day; never send past remaining_today. '
       + 'no_reply_due: requested contacts with no reply for no_reply_days since the last sent message; set each to '
       + 'no_reply with set_contact_status. terms_notice_due: true until you have told the user once that LinkedIn\'s '
@@ -779,7 +778,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'mark_network_notice_shown.',
     annotations: { readOnlyHint: true },
   }, () => run(() => {
-    const settings = requireNetwork()
+    const settings = networkSettings()
     const sent = sentToday(db)
     return {
       daily_send_cap: settings.daily_send_cap,

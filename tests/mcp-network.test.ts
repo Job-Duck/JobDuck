@@ -100,24 +100,31 @@ const person = async (overrides: Record<string, unknown> = {}) => {
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
 
-test('every networking tool refuses while the network module is off and works once it is on', async () => {
-  const attempts: [string, Record<string, unknown>][] = [
+test('with the network module off the writing tools refuse and the reading tools still work', async () => {
+  const writes: [string, Record<string, unknown>][] = [
     ['record_contact', { name: 'Alex Example', company: 'Acme' }],
     ['update_contact', { id: 1, title: 'Recruiter' }],
     ['set_contact_status', { id: 1, status: 'meeting' }],
     ['log_contact_event', { id: 1, kind: 'note', body: 'Met at a meetup' }],
-    ['list_contacts', {}],
-    ['get_contact', { id: 1 }],
-    ['get_network_status', {}],
     ['mark_network_notice_shown', {}],
   ]
-  for (const [name, args] of attempts) expect(await refusal(name, args)).toBe(NETWORK_DISABLED)
+  for (const [name, args] of writes) expect(await refusal(name, args)).toBe(NETWORK_DISABLED)
 
+  expect((await data<{ contacts: unknown[] }>('list_contacts')).contacts).toEqual([])
+  expect(await refusal('get_contact', { id: 1 })).toBe('contact 1 not found')
+  const status = await data<{ daily_send_cap: number; terms_notice_due: boolean }>('get_network_status')
+  expect(status.daily_send_cap).toBeGreaterThan(0)
+  expect(status.terms_notice_due).toBe(true)
+})
+
+test('contacts recorded while the module was on stay readable after it is turned off', async () => {
   enableNetwork()
-  for (const [name, args] of attempts) {
-    const result = await call(name, args)
-    expect(result.isError, `${name}: ${result.content[0]?.text}`).toBeFalsy()
-  }
+  const contact = await person()
+  editPermissions('network = true', 'network = false')
+
+  expect((await data<{ contacts: ContactView[] }>('list_contacts')).contacts.map((c) => c.id)).toEqual([contact.id])
+  expect((await data<{ contact: ContactView }>('get_contact', { id: contact.id })).contact.id).toBe(contact.id)
+  expect(await refusal('record_contact', { name: 'Sam Example', company: 'Acme' })).toBe(NETWORK_DISABLED)
 })
 
 test('an agent records a contact for an application, logs an intro and a reply, and reads the whole timeline', async () => {

@@ -20,7 +20,7 @@ flowchart LR
 
 - **Example 1.** With the apply module off, the apply skill explains how to turn it on and does nothing else.
 - **Example 2.** Recording an application needs the track module. The tool refuses without it and names the switch.
-- **Edge case.** Reading is always allowed. The agent can read the profile and list applications with every module off. Contacts are the exception: every networking tool, reading included, needs the network module.
+- **Edge case.** Reading is always allowed. The agent can read the profile and list applications with every module off.
 
 ## 2. Gates the user always holds
 
