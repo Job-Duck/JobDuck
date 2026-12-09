@@ -40,6 +40,39 @@ export const CONTACT_EVENT_LABELS: Readonly<Record<string, string>> = {
   note: 'Note',
 }
 
+export const CONTACT_WARMTH_LABELS: Readonly<Record<string, string>> = {
+  known: 'Known',
+  mutual: 'Mutual',
+  alumni: 'Alumni',
+  recent_post: 'Recent Post',
+  cold: 'Cold',
+}
+
+export const WARMTH_ORDER = Object.keys(CONTACT_WARMTH_LABELS)
+
+export const TIE_KIND_LABELS: Readonly<Record<string, string>> = {
+  known: 'Known',
+  mutual: 'Mutual Connection',
+  alumni_school: 'School Alumni',
+  alumni_employer: 'Employer Alumni',
+  recent_post: 'Recent Post',
+}
+
+export const CONTACT_ORDER_LABELS: Readonly<Record<string, string>> = {
+  recent: 'Recent Activity',
+  warmth: 'Warmth',
+}
+
+export const DEFAULT_CONTACT_ORDER = 'recent'
+
+export const contactsPathFor = (order: string) =>
+  order === DEFAULT_CONTACT_ORDER ? CONTACTS_PATH : `${CONTACTS_PATH}?order=${encodeURIComponent(order)}`
+
+export const contactDegreeLabel = (degree: number | null) => {
+  if (degree === null) return ''
+  return `${degree}${({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[degree] ?? 'th'}`
+}
+
 const titleCase = (value: string) => value.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
 
 const labelFrom = (labels: Readonly<Record<string, string>>) => (value: string | null) =>
@@ -49,6 +82,9 @@ export const contactStatusLabel = labelFrom(CONTACT_STATUS_LABELS)
 export const contactRoleLabel = labelFrom(CONTACT_ROLE_LABELS)
 export const contactChannelLabel = labelFrom(CONTACT_CHANNEL_LABELS)
 export const contactEventLabel = labelFrom(CONTACT_EVENT_LABELS)
+export const contactWarmthLabel = labelFrom(CONTACT_WARMTH_LABELS)
+export const tieKindLabel = labelFrom(TIE_KIND_LABELS)
+export const contactOrderLabel = labelFrom(CONTACT_ORDER_LABELS)
 
 export interface ContactSearchable {
   name: string

@@ -240,9 +240,23 @@ export interface ContactRow {
   channel: string | null
   status: string
   relevance: string | null
+  degree: number | null
+  department: string | null
+  team: string | null
+  ties: ContactTie[]
+  warmth: string
   created_at: string
   updated_at: string
   last_event_at: string | null
+}
+
+export interface ContactTie {
+  id: number
+  contact_id: number
+  kind: string
+  evidence: string
+  via: string | null
+  created_at: string
 }
 
 export interface ContactEvent {
@@ -266,6 +280,9 @@ export interface ContactsResponse {
   statuses: string[]
   roles: string[]
   channels: string[]
+  orders: string[]
+  warmths: string[]
+  tie_kinds: string[]
 }
 
-export type ApplicationContact = Omit<ContactRow, 'last_event_at' | 'application_company' | 'application_title'>
+export type ApplicationContact = Omit<ContactRow, 'last_event_at' | 'application_company' | 'application_title' | 'ties' | 'warmth'>

@@ -20,8 +20,8 @@ import {
 } from '../engine/db/applications'
 import { type Db, transaction } from '../engine/db/client'
 import {
-  CONTACT_CHANNELS, CONTACT_ROLES, CONTACT_STATUSES, type Contact, MAX_CONTACT_LIST_LIMIT, contactsForApplication, getContact,
-  listContacts, setContactStatus,
+  CONTACT_CHANNELS, CONTACT_ORDERS, CONTACT_ROLES, CONTACT_STATUSES, type Contact, MAX_CONTACT_LIST_LIMIT, contactsForApplication, getContact,
+  TIE_KINDS, WARMTH_ORDER, listContacts, setContactStatus,
 } from '../engine/db/contacts'
 import {
   ContactsSchema, INTERVIEW_STAGES, OFFER_STAGES, STAGE_KINDS, STAGE_OUTCOMES, STAGE_TYPES, addStage, deleteStage,
@@ -189,6 +189,7 @@ const contactsQuerySchema = z.object({
   role: z.enum(CONTACT_ROLES).optional(),
   company: z.string().max(LABEL_MAX_LENGTH).optional(),
   application_id: z.coerce.number().int().positive().optional(),
+  order: z.enum(CONTACT_ORDERS).optional(),
   limit: z.coerce.number().int().min(1).max(MAX_CONTACT_LIST_LIMIT).optional(),
   offset: z.coerce.number().int().min(0).optional(),
 }).strict()
@@ -498,6 +499,9 @@ function contactsView(db: Db, query: URLSearchParams) {
     statuses: CONTACT_STATUSES,
     roles: CONTACT_ROLES,
     channels: CONTACT_CHANNELS,
+    orders: CONTACT_ORDERS,
+    warmths: WARMTH_ORDER,
+    tie_kinds: TIE_KINDS,
   }
 }
 

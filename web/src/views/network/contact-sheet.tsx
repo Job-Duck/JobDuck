@@ -10,8 +10,10 @@ import { useFlash } from '@/hooks/use-flash'
 import { POLL_MS, isVisible } from '@/hooks/use-visible-poll'
 import { errorMessage, fetchJSON, putJSON } from '@/lib/api'
 import { safeUrl } from '@/lib/format'
-import { CONTACTS_PATH, contactChannelLabel, contactRoleLabel, contactStatusLabel } from '@/lib/network'
-import type { ContactDetail } from '@/lib/types'
+import {
+  CONTACTS_PATH, contactChannelLabel, contactDegreeLabel, contactRoleLabel, contactStatusLabel, contactWarmthLabel, tieKindLabel,
+} from '@/lib/network'
+import type { ContactDetail, ContactTie } from '@/lib/types'
 import { ContactTimeline } from '@/views/network/contact-timeline'
 import { FilterSelect } from '@/views/network/filter-select'
 
@@ -32,6 +34,23 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="min-w-0 break-words">{children}</dd>
     </div>
+  )
+}
+
+function ContactTies({ ties }: { ties: ContactTie[] }) {
+  if (ties.length === 0) return <p className="text-sm text-muted-foreground">No ties recorded. This contact is cold.</p>
+  return (
+    <ul className="space-y-3" aria-label="Ties">
+      {ties.map((tie) => (
+        <li key={tie.id} className="space-y-1">
+          <div className="flex flex-wrap items-center gap-x-2">
+            <span className="text-sm font-medium">{tieKindLabel(tie.kind)}</span>
+            {tie.via && <span className="text-xs text-muted-foreground">via {tie.via}</span>}
+          </div>
+          <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{tie.evidence}</p>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -115,6 +134,10 @@ export function ContactSheet({ id, statuses, onClose, onChanged }: ContactSheetP
           <div className="space-y-5 px-4 pb-6">
             <dl className="space-y-2">
               <Detail label="Title">{contact.title ?? '—'}</Detail>
+              <Detail label="Warmth">{contactWarmthLabel(contact.warmth)}</Detail>
+              {contact.degree !== null && <Detail label="Degree">{contactDegreeLabel(contact.degree)}</Detail>}
+              {contact.department && <Detail label="Department">{contact.department}</Detail>}
+              {contact.team && <Detail label="Team">{contact.team}</Detail>}
               <Detail label="Email">{contact.email ?? '—'}</Detail>
               <Detail label="Channel">{contact.channel ? contactChannelLabel(contact.channel) : '—'}</Detail>
               <Detail label="Application">{application || '—'}</Detail>
@@ -122,6 +145,11 @@ export function ContactSheet({ id, statuses, onClose, onChanged }: ContactSheetP
                 <span className="whitespace-pre-wrap">{contact.relevance ?? '—'}</span>
               </Detail>
             </dl>
+            <Separator />
+            <section className="space-y-3" aria-labelledby="contact-ties">
+              <h3 id="contact-ties" className="text-sm font-medium">Ties</h3>
+              <ContactTies ties={contact.ties} />
+            </section>
             <Separator />
             <section className="space-y-3" aria-labelledby="contact-status">
               <h3 id="contact-status" className="text-sm font-medium">Correct The Status</h3>

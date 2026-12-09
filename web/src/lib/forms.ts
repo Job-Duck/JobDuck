@@ -266,9 +266,9 @@ export const SETTINGS_GROUPS: Group[] = [
   },
   {
     title: 'Networking',
-    help: 'Every message waits for your approval before it is sent.',
     when: flag('modules.network'),
     fields: [
+      { key: 'network.send_mode', label: 'Send Mode', type: 'select', options: [['approve_each', 'Ask me before every message'], ['full_auto', 'Send drafted intros on their own']], help: "Full auto still keeps the daily send cap, the pause between sends and one intro per person. LinkedIn's terms forbid automated messaging, so full auto there is at your own risk." },
       { key: 'network.daily_send_cap', label: 'Daily Send Cap', type: 'number', ...DAILY_SEND_CAP_BOUNDS, help: 'Most connection requests and first messages sent in one day.' },
       { key: 'network.no_reply_days', label: 'No Reply After Days', type: 'number', ...NO_REPLY_DAYS_BOUNDS, help: 'Days after a request with no reply before the contact is marked No Reply.' },
     ],

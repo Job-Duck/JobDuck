@@ -1,7 +1,8 @@
-import { type ReactNode, useCallback, useState } from 'react'
+import { type ReactNode, useCallback, useRef, useState } from 'react'
 import { AlertCircleIcon, SearchIcon, UsersIcon, XCircleIcon } from 'lucide-react'
 import { Pager } from '@/components/pager'
 import { ContactStatusBadge } from '@/components/status-badge'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -12,8 +13,8 @@ import { useVisiblePoll } from '@/hooks/use-visible-poll'
 import { fetchJSON } from '@/lib/api'
 import { day } from '@/lib/format'
 import {
-  CONTACTS_PATH, contactChannelLabel, contactIdFromSection, contactRoleLabel, contactSection, contactStatusLabel, filterContacts,
-  statusCounts,
+  CONTACT_ORDER_LABELS, DEFAULT_CONTACT_ORDER, contactChannelLabel, contactIdFromSection, contactOrderLabel, contactRoleLabel,
+  contactSection, contactStatusLabel, contactWarmthLabel, contactsPathFor, filterContacts, statusCounts,
 } from '@/lib/network'
 import type { ContactRow, ContactsResponse, PermissionsView } from '@/lib/types'
 import { ContactSheet } from '@/views/network/contact-sheet'
@@ -69,20 +70,24 @@ export function NetworkView({ active, section }: NetworkViewProps) {
   const [role, setRole] = useState('')
   const [search, setSearch] = useState('')
   const [offset, setOffset] = useState(0)
+  const [order, setOrder] = useState(DEFAULT_CONTACT_ORDER)
+  const latestRequest = useRef(0)
 
   const refresh = useCallback(async () => {
+    const request = ++latestRequest.current
     try {
       const [contacts, permissions] = await Promise.all([
-        fetchJSON<ContactsResponse>(CONTACTS_PATH),
+        fetchJSON<ContactsResponse>(contactsPathFor(order)),
         fetchJSON<PermissionsView>('/api/permissions'),
       ])
+      if (request !== latestRequest.current) return
       setData(contacts)
       setModuleOn(Boolean((permissions.permissions.modules as Record<string, unknown> | undefined)?.network))
       setFailed(false)
     } catch {
-      setFailed(true)
+      if (request === latestRequest.current) setFailed(true)
     }
-  }, [])
+  }, [order])
 
   useRefreshOnActive(refresh, active)
   useVisiblePoll(refresh, active)
@@ -119,6 +124,7 @@ export function NetworkView({ active, section }: NetworkViewProps) {
     { value: '', label: 'All Channels' },
     ...(data?.channels ?? []).map((value) => ({ value, label: contactChannelLabel(value) })),
   ]
+  const orderItems = (data?.orders ?? Object.keys(CONTACT_ORDER_LABELS)).map((value) => ({ value, label: `Sort: ${contactOrderLabel(value)}` }))
   const roleItems = [
     { value: '', label: 'All Roles' },
     ...(data?.roles ?? []).map((value) => ({ value, label: contactRoleLabel(value) })),
@@ -149,6 +155,7 @@ export function NetworkView({ active, section }: NetworkViewProps) {
               <TableRow className="hover:bg-transparent">
                 <TableHead>Name</TableHead>
                 <TableHead>Role</TableHead>
+                <TableHead>Warmth</TableHead>
                 <TableHead>Company</TableHead>
                 <TableHead className="hidden sm:table-cell">Channel</TableHead>
                 <TableHead>Status</TableHead>
@@ -172,6 +179,9 @@ export function NetworkView({ active, section }: NetworkViewProps) {
                     {contact.title && <span className="block max-w-48 truncate text-xs text-muted-foreground">{contact.title}</span>}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{contactRoleLabel(contact.role)}</TableCell>
+                  <TableCell>
+                    <Badge variant={contact.warmth === 'cold' ? 'outline' : 'secondary'}>{contactWarmthLabel(contact.warmth)}</Badge>
+                  </TableCell>
                   <TableCell><CompanyCell contact={contact} /></TableCell>
                   <TableCell className="hidden text-sm text-muted-foreground sm:table-cell">
                     {contact.channel ? contactChannelLabel(contact.channel) : '—'}
@@ -193,13 +203,14 @@ export function NetworkView({ active, section }: NetworkViewProps) {
   return (
     <div className="flex flex-col gap-6 animate-in fade-in duration-500">
       <p className="text-sm text-muted-foreground">
-        Recruiters, hiring managers and founders your agent found, with every message and reply, most recent activity first.
+        Recruiters, hiring managers and founders your agent found, with every message and reply, and how warm each one is.
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
         <FilterSelect label="Status" items={statusItems} value={status} onChange={filterBy(setStatus)} />
         <FilterSelect label="Channel" items={channelItems} value={channel} onChange={filterBy(setChannel)} />
         <FilterSelect label="Role" items={roleItems} value={role} onChange={filterBy(setRole)} />
+        <FilterSelect label="Sort" items={orderItems} value={order} onChange={filterBy((value) => setOrder(value || DEFAULT_CONTACT_ORDER))} />
         <div className="relative w-full sm:w-72">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
