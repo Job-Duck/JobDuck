@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import type { DocForm } from '@/hooks/use-doc-form'
 import { usePendingImport } from '@/hooks/use-pending-import'
 import { type Draft, type Group, visibleFields, withField } from '@/lib/forms'
+import { draftSetIdFromQuery } from '@/lib/fact-drafts'
 import { getPath } from '@/lib/paths'
 import { hashFor, profileSection } from '@/lib/routing'
 import type { ProfileView as ProfileDoc } from '@/lib/types'
@@ -191,20 +192,38 @@ interface BodyProps {
   skills: ProfileSkills
   onProfileSaved: () => void
   version: number
+  active: boolean
+  experience: unknown
+  query: string | undefined
 }
 
-function SectionContent({ body, draft, onChange, facts, skills, onProfileSaved, version }: BodyProps) {
+function SectionContent({ body, draft, onChange, facts, skills, onProfileSaved, version, active, experience, query }: BodyProps) {
   switch (body.kind) {
     case 'fields':
       return <FieldsSection key={version} group={body.group} draft={draft} onChange={onChange} />
     case 'facts':
-      return <FactsView {...facts} onProfileSaved={onProfileSaved} />
+      return (
+        <FactsView
+          {...facts}
+          active={active}
+          experience={experience}
+          draftSetId={draftSetIdFromQuery(query)}
+          onProfileSaved={onProfileSaved}
+        />
+      )
     case 'skills':
-      return <SkillsView {...skills} />
+      return <SkillsView {...skills} active={active} />
   }
 }
 
-export function ProfileView({ form, active, section }: { form: DocForm<ProfileDoc>; active: boolean; section: string | null }) {
+interface ProfileViewProps {
+  form: DocForm<ProfileDoc>
+  active: boolean
+  section: string | null
+  query?: string
+}
+
+export function ProfileView({ form, active, section, query }: ProfileViewProps) {
   const { loaded, load, view, draft, original, version, setDraft, loadError } = form
 
   useEffect(() => {
@@ -267,7 +286,8 @@ export function ProfileView({ form, active, section }: { form: DocForm<ProfileDo
             <SectionNav groups={PROFILE_SECTIONS} active={current} proposed={proposed} dirty={dirty} />
             <SectionPills groups={PROFILE_SECTIONS} active={current} proposed={proposed} dirty={dirty} />
             <div id={PROFILE_FORM_ID} className="min-w-0 flex-1 space-y-4">
-              <SectionContent body={item.body} draft={draft} onChange={setDraft} facts={facts} skills={skills} onProfileSaved={profileSaved} version={version} />
+              <SectionContent body={item.body} draft={draft} onChange={setDraft} facts={facts} skills={skills} onProfileSaved={profileSaved} version={version}
+                active={active} experience={view.fields.experience} query={query} />
               {item.body.kind === 'fields' && (
                 <SaveBar {...form} onSave={() => void form.save()} onDiscard={() => void load()} />
               )}

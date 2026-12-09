@@ -110,7 +110,7 @@ export function App() {
               <CvsView active={view === 'cvs'} />
             </div>
             <div hidden={view !== 'profile'}>
-              <ProfileView form={profile} active={view === 'profile'} section={route.section} />
+              <ProfileView form={profile} active={view === 'profile'} section={route.section} query={route.query} />
             </div>
             <div hidden={view !== 'settings'}>
               <SettingsView form={settings} active={view === 'settings'} section={route.section} />

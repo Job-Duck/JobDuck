@@ -1,4 +1,5 @@
 import { ApiError, errorMessage, isConflict } from './api'
+import { targetLabel } from './fact-drafts'
 import { hashFor } from './routing'
 
 const DATA_FIELD = 'data:'
@@ -21,9 +22,35 @@ export interface AgentStatus {
   label: string
 }
 
+export interface RoleRef {
+  company: string
+  title: string
+  experience_index?: number
+}
+
+/** What a run the dashboard starts runs on; the server turns it into the agent's prompt. */
+export type AugmentStart = { role: RoleRef; target: string; note?: string } | { mode: 'skills' }
+
 export interface AugmentBody {
-  message: string
+  message?: string
   sessionId?: string | null
+  start?: AugmentStart
+}
+
+export const SKILLS_CHAT_SCOPE = 'skills'
+export const roleScope = (role: Pick<RoleRef, 'company' | 'title'>) => `role:${role.company}|${role.title}`
+
+/** Why the settings block an Augment Skills run, or null when they allow it; mirrors the server's own check. */
+export function augmentSkillsBlock(permissions: Record<string, Record<string, unknown> | undefined>): string | null {
+  if (permissions.modules?.cv !== true) return 'Turn on the CV module in Settings to augment your skills.'
+  if (permissions.cv?.augment_skills === false) return 'Turn on Augment Skills in Settings, CV Tailoring, to research skills.'
+  return null
+}
+
+export function startLabel(start: AugmentStart): string {
+  if ('mode' in start) return 'Augment my skills: research what my target roles ask for.'
+  const base = `Augment my ${start.role.title} role at ${start.role.company}: ${targetLabel(start.target).toLowerCase()}.`
+  return start.note ? `${base}\nNote: ${start.note}` : base
 }
 
 export const COPY_PROMPT =
@@ -39,6 +66,9 @@ export const TOOL_LABELS: Record<string, string> = {
   save_profile_facts: 'Saved Proposed Facts',
   update_profile_fact: 'Updated Profile Fact',
   save_fact_drafts: 'Saved Fact Drafts',
+  list_profile_skills: 'Listed Profile Skills',
+  propose_skills: 'Proposed Skills',
+  search_jobs: 'Searched Postings',
   list_fact_drafts: 'Listed Fact Drafts',
   request_profile_field: 'Asked For A Profile Field',
 }
@@ -137,7 +167,11 @@ export async function streamAugment(
   signal?: AbortSignal,
   fetchImpl: FetchLike = defaultFetch,
 ): Promise<void> {
-  const payload = body.sessionId ? { message: body.message, sessionId: body.sessionId } : { message: body.message }
+  const payload = {
+    ...(body.message ? { message: body.message } : {}),
+    ...(body.sessionId ? { sessionId: body.sessionId } : {}),
+    ...body.start,
+  }
   const init: RequestInit = {
     method: 'POST',
     headers: { 'X-JobDuck-Dashboard': '1', 'Content-Type': 'application/json' },

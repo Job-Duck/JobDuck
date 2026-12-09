@@ -3,7 +3,9 @@ import {
   chatReducer,
   chatStorageKey,
   restoreChat,
+  startLabel,
   streamAugment,
+  type AugmentStart,
   type ChatAction,
   type ChatState,
   type FetchLike,
@@ -19,7 +21,7 @@ export interface ChatStore {
   getState(): ChatState
   subscribe(listener: () => void): () => void
   onDone(listener: () => void): () => void
-  send(message: string): Promise<void>
+  send(message: string, start?: AugmentStart): Promise<void>
   stop(): void
   reset(): void
   fieldSaved(message: number, key: string): void
@@ -62,15 +64,15 @@ export function createChatStore(scope: string, options: ChatStoreOptions = {}): 
     for (const listener of listeners) listener()
   }
 
-  const send = async (text: string) => {
+  const send = async (text: string, start?: AugmentStart) => {
     const message = text.trim()
-    if (message === '' || state.running) return
+    if ((message === '' && !start) || state.running) return
     const abort = new AbortController()
     controller = abort
     const sessionId = state.sessionId
-    dispatch({ type: 'send', message })
+    dispatch({ type: 'send', message: start ? [startLabel(start), message].filter(Boolean).join('\n') : message })
     try {
-      await streamAugment({ message, sessionId }, (event) => {
+      await streamAugment({ message, sessionId, ...(start ? { start } : {}) }, (event) => {
         if (controller !== abort) return
         dispatch({ type: 'event', event })
         if (event.type === 'done') for (const listener of doneListeners) listener()

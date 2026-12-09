@@ -21,7 +21,8 @@ export interface FactRowProps {
   onDelete: () => Promise<SaveResult>
 }
 
-interface FactDraft {
+export interface FactEdit {
+  project?: string
   action: string
   outcome: string
   metrics: string
@@ -41,7 +42,7 @@ const TAG = 'h-4 px-1.5 text-[10px] font-normal'
 
 const label = (tag: string) => tag.replace(/_/g, ' ')
 
-const draftOf = (fact: ProfileFact): FactDraft => ({
+const draftOf = (fact: ProfileFact): FactEdit => ({
   action: fact.action,
   outcome: fact.outcome ?? '',
   metrics: fact.metrics ?? '',
@@ -50,12 +51,12 @@ const draftOf = (fact: ProfileFact): FactDraft => ({
   openedAt: fact.updated_at,
 })
 
-const tagsOf = (text: string) =>
+export const tagsOf = (text: string) =>
   [...new Set(splitList(text).map((tag) => tag.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')).filter(Boolean))]
 
-const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((item, index) => item === b[index])
+export const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((item, index) => item === b[index])
 
-function changes(fact: ProfileFact, draft: FactDraft): Record<string, unknown> {
+function changes(fact: ProfileFact, draft: FactEdit): Record<string, unknown> {
   const body: Record<string, unknown> = {}
   if (draft.action.trim() !== fact.action) body.action = draft.action
   if ((draft.outcome.trim() || null) !== fact.outcome) body.outcome = draft.outcome
@@ -67,7 +68,10 @@ function changes(fact: ProfileFact, draft: FactDraft): Record<string, unknown> {
   return body
 }
 
-function FactBody({ fact }: { fact: ProfileFact }) {
+export type FactContent = Pick<ProfileFact, 'action' | 'outcome' | 'metrics' | 'rationale' | 'skills' | 'tools' | 'category' | 'basis'
+  | 'confidence'> & Partial<Pick<ProfileFact, 'role' | 'slug'>>
+
+export function FactBody({ fact }: { fact: FactContent }) {
   const inferred = fact.basis === 'inferred'
   return (
     <div className="flex flex-col gap-1.5 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-3">
@@ -108,17 +112,30 @@ function FactBody({ fact }: { fact: ProfileFact }) {
 
 interface EditorProps {
   id: string
-  draft: FactDraft
+  draft: FactEdit
   busy: boolean
-  onChange: (draft: FactDraft) => void
+  onChange: (draft: FactEdit) => void
   onCancel: () => void
   onSave: () => void
 }
 
-function FactEditor({ id, draft, busy, onChange, onCancel, onSave }: EditorProps) {
+export function FactEditor({ id, draft, busy, onChange, onCancel, onSave }: EditorProps) {
   const actionEmpty = draft.action.trim() === ''
   return (
     <div className="space-y-2 text-sm">
+      {draft.project !== undefined && (
+        <div className="space-y-1">
+          <label htmlFor={`${id}-project`} className={EDITOR_LABEL}>Project</label>
+          <Input
+            id={`${id}-project`}
+            className="h-7 text-xs"
+            autoComplete="off"
+            value={draft.project}
+            disabled={busy}
+            onChange={(event) => onChange({ ...draft, project: event.target.value })}
+          />
+        </div>
+      )}
       <div className="space-y-1">
         <label htmlFor={`${id}-action`} className={EDITOR_LABEL}>Action</label>
         <Textarea
@@ -192,7 +209,7 @@ function FactEditor({ id, draft, busy, onChange, onCancel, onSave }: EditorProps
 }
 
 export function FactRow({ fact, onSave, onDelete }: FactRowProps) {
-  const [draft, setDraft] = useState<FactDraft | null>(null)
+  const [draft, setDraft] = useState<FactEdit | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const editing = draft !== null

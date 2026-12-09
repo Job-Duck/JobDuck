@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useState, type FormEvent, type ReactNode } from 'react'
 import { CheckIcon, ChevronRightIcon, PlusIcon, RotateCcwIcon, XIcon } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
 import { Badge } from '@/components/ui/badge'
@@ -13,6 +13,7 @@ import {
   CATEGORY_CHOICES, countSkills, groupSkills, LEVEL_CHOICES, levelFromValue, levelValue, marketShareText, type ProfileSkill,
   type SkillCategory, type SkillEdit, type SkillGroup, type SkillLevel, skillPatch, skillPath, SKILLS_PATH, UNCATEGORIZED_SKILL,
 } from '@/lib/skills'
+import { AugmentSkills } from '@/views/skills/augment-skills'
 import type { ProfileSkills } from '@/views/skills/use-profile-skills'
 
 function Picker({ id, label, value, choices, onChange }: {
@@ -165,7 +166,8 @@ function RejectedSkills({ skills, onRestore }: { skills: ProfileSkill[]; onResto
   )
 }
 
-export function SkillsView({ skills, loaded, mutate }: ProfileSkills) {
+export function SkillsView({ skills, loaded, mutate, refresh, active }: ProfileSkills & { active: boolean }) {
+  const refreshSkills = useCallback(() => void refresh(), [refresh])
   const proposed = groupSkills(skills, 'proposed')
   const accepted = groupSkills(skills, 'accepted')
   const rejected = skills.filter((skill) => skill.status === 'rejected')
@@ -181,6 +183,8 @@ export function SkillsView({ skills, loaded, mutate }: ProfileSkills) {
         Skills your agent found in postings for your target roles, and the skills you already claim. A tailored CV picks
         only from Your Skills, the ones that match the posting first.
       </p>
+
+      <AugmentSkills active={active} onDone={refreshSkills} />
 
       <SectionCard
         title={<h2>Proposed Skills <span className="text-muted-foreground tabular-nums">{countSkills(skills, 'proposed')}</span></h2>}

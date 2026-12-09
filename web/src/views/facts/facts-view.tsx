@@ -13,11 +13,17 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSo
 import { ChevronRightIcon, LightbulbIcon, SparklesIcon } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
 import { Button } from '@/components/ui/button'
+import { useAgentStatus } from '@/hooks/use-agent-status'
 import { deleteJSON, patchJSON } from '@/lib/api'
+import { experienceRoles } from '@/lib/fact-drafts'
+import { hashFor } from '@/lib/routing'
 import type { FactStatus, ProfileFact } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { AgentChatCard } from '@/views/facts/agent-chat-card'
+import { AugmentRoles } from '@/views/facts/augment-roles'
 import { FactRow } from '@/views/facts/fact-row'
+import { OpenDrafts, ReviewDrafts } from '@/views/facts/review-drafts'
+import { useFactDrafts } from '@/views/facts/use-fact-drafts'
 import type { ProfileFacts } from '@/views/facts/use-profile-facts'
 
 const TABS: { status: FactStatus; label: string; empty: string }[] = [
@@ -133,9 +139,33 @@ function ProjectGroup({ project, facts, defaultOpen, onReorder, onSave, onDelete
   )
 }
 
-export function FactsView({ facts, loaded, mutate, reorder, refresh, onProfileSaved }: ProfileFacts & { onProfileSaved: () => void }) {
+interface FactsViewProps extends ProfileFacts {
+  active: boolean
+  experience: unknown
+  draftSetId: number | null
+  onProfileSaved: () => void
+}
+
+const FACTS_HASH = hashFor({ view: 'profile', section: 'facts' })
+
+export function FactsView({ facts, loaded, mutate, reorder, refresh, active, experience, draftSetId, onProfileSaved }: FactsViewProps) {
   const [tab, setTab] = useState<FactStatus>('proposed')
-  const refreshFacts = useCallback(() => void refresh(), [refresh])
+  const drafts = useFactDrafts(active, draftSetId)
+  const agent = useAgentStatus()
+  const roles = useMemo(() => experienceRoles(experience), [experience])
+  const refreshDrafts = drafts.refresh
+  const refreshFacts = useCallback(() => {
+    void refresh()
+    void refreshDrafts()
+  }, [refresh, refreshDrafts])
+  const closeDrafts = useCallback(() => {
+    window.location.hash = FACTS_HASH
+  }, [])
+  const committed = useCallback(() => {
+    void refresh()
+    setTab('accepted')
+    closeDrafts()
+  }, [refresh, closeDrafts])
 
   const counts = useMemo(() => Object.fromEntries(TABS.map(({ status }) =>
     [status, facts.filter((fact) => fact.status === status).length])) as Record<FactStatus, number>, [facts])
@@ -158,6 +188,22 @@ export function FactsView({ facts, loaded, mutate, reorder, refresh, onProfileSa
         Atomic facts about your work, proposed by your agent. Your CV is written only from the ones you accept. Drag the
         handle to reorder facts within a project.
       </p>
+
+      {draftSetId !== null && (drafts.current?.id === draftSetId ? (
+        <ReviewDrafts
+          set={drafts.current}
+          onChange={drafts.setCurrent}
+          onReload={drafts.refresh}
+          onCommitted={committed}
+          onClose={closeDrafts}
+        />
+      ) : drafts.currentError ? (
+        <p role="alert" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">{drafts.currentError}</p>
+      ) : null)}
+
+      <OpenDrafts sets={drafts.openSets} currentId={draftSetId} />
+
+      <AugmentRoles roles={roles} facts={facts} status={agent} onDraftsSaved={refreshFacts} onProfileSaved={onProfileSaved} />
 
       <AgentChatCard onDone={refreshFacts} onProfileSaved={onProfileSaved} />
 

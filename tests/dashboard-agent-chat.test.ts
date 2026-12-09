@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { AUGMENT_PATH as SERVER_AUGMENT_PATH, augmentTools, MAX_MESSAGE_CHARS as SERVER_MAX, type AgentEvent as ServerAgentEvent } from '../src/dashboard/agent'
+import {
+  AUGMENT_PATH as SERVER_AUGMENT_PATH, augmentTools, MAX_MESSAGE_CHARS as SERVER_MAX, parseAugmentBody, SKILLS_MODE,
+  type AgentEvent as ServerAgentEvent,
+} from '../src/dashboard/agent'
 import { ApiError } from '../web/src/lib/api'
 import {
   AUGMENT_PATH,
@@ -7,7 +10,9 @@ import {
   COPY_PROMPT,
   FACTS_CHAT_SCOPE,
   MAX_MESSAGE_CHARS,
+  SKILLS_CHAT_SCOPE,
   TOOL_LABELS,
+  augmentSkillsBlock,
   chatErrorMessage,
   chatReducer,
   chatStorageKey,
@@ -16,6 +21,8 @@ import {
   initialChat,
   parseSseFrames,
   restoreChat,
+  roleScope,
+  startLabel,
   streamAugment,
   toChatCard,
   toolLabel,
@@ -433,5 +440,69 @@ describe('chat store', () => {
     expect(lastAgent(store.getState()).text).toBe(LONG_ANSWER)
     store.reset()
     expect(store.getState()).toEqual(initialChat)
+  })
+})
+
+describe('augment starts', () => {
+  const ROLE_START = {
+    role: { company: 'Acme', title: 'Data Engineer', experience_index: 1 },
+    target: 'expand:6',
+    note: 'focus on the pipeline',
+  }
+
+  test('a role scope names the company and title, and skills has its own scope', () => {
+    expect(roleScope({ company: 'Acme', title: 'Data Engineer' })).toBe('role:Acme|Data Engineer')
+    expect(SKILLS_CHAT_SCOPE).toBe(SKILLS_MODE)
+    expect(chatStorageKey(roleScope({ company: 'Acme', title: 'Analyst' }))).not.toBe(chatStorageKey(FACTS_CHAT_SCOPE))
+  })
+
+  test('the start label shows what the user asked for, never the server prompt', () => {
+    expect(startLabel(ROLE_START)).toBe('Augment my Data Engineer role at Acme: expand to 6 bullets.\nNote: focus on the pipeline')
+    expect(startLabel({ role: ROLE_START.role, target: 'fill_gaps' })).toBe('Augment my Data Engineer role at Acme: fill gaps.')
+    expect(startLabel({ mode: 'skills' })).toStartWith('Augment my skills')
+  })
+
+  test('a role start posts the role, target and note with no message, and the server parses it', async () => {
+    const { fetch, calls } = fakeFetch(() => sseResponse([]))
+    await streamAugment({ message: '', start: ROLE_START }, () => undefined, undefined, fetch)
+    const body: unknown = JSON.parse(calls[0]!.init.body as string)
+    expect(body).toEqual(ROLE_START)
+    expect(parseAugmentBody(body)).toEqual({ start: { kind: 'role', ...ROLE_START } })
+  })
+
+  test('a skills start posts the mode, and a follow-up keeps the message and session', async () => {
+    const { fetch, calls } = fakeFetch(() => sseResponse([]))
+    await streamAugment({ message: 'also cloud', sessionId: SESSION, start: { mode: 'skills' } }, () => undefined, undefined, fetch)
+    const body: unknown = JSON.parse(calls[0]!.init.body as string)
+    expect(body).toEqual({ message: 'also cloud', sessionId: SESSION, mode: 'skills' })
+    expect(parseAugmentBody(body)).toEqual({ message: 'also cloud', sessionId: SESSION, start: { kind: 'skills' } })
+  })
+
+  test('the store sends a start with an empty message and shows its label as the user turn', async () => {
+    const bodies: string[] = []
+    const answer = scriptedFetch(ANSWER)
+    const fetchImpl: FetchLike = async (input, init) => {
+      bodies.push(init.body as string)
+      return answer(input, init)
+    }
+    const store = createChatStore(roleScope(ROLE_START.role), { storage: memoryStorage(), fetchImpl })
+    await store.send('', ROLE_START)
+    expect(JSON.parse(bodies[0]!)).toEqual(ROLE_START)
+    expect(store.getState().messages[0]).toEqual({ role: 'user', text: startLabel(ROLE_START) })
+    expect(lastAgent(store.getState()).cards).toEqual([{ kind: 'drafts', setId: 7, count: 3 }])
+  })
+
+  test('an empty message without a start sends nothing', async () => {
+    const { fetch, calls } = fakeFetch(() => sseResponse([]))
+    const store = createChatStore(FACTS_CHAT_SCOPE, { storage: memoryStorage(), fetchImpl: fetch })
+    await store.send('   ')
+    expect(calls).toHaveLength(0)
+  })
+
+  test('Augment Skills is blocked with a reason when the cv module or augment_skills is off', () => {
+    expect(augmentSkillsBlock({ modules: { cv: true }, cv: { augment_skills: true } })).toBeNull()
+    expect(augmentSkillsBlock({ modules: { cv: true }, cv: {} })).toBeNull()
+    expect(augmentSkillsBlock({ modules: { cv: false }, cv: { augment_skills: true } })).toContain('CV module')
+    expect(augmentSkillsBlock({ modules: { cv: true }, cv: { augment_skills: false } })).toContain('Augment Skills')
   })
 })

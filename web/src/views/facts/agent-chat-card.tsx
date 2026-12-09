@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { BotIcon, LoaderCircleIcon, MessageSquarePlusIcon, SendIcon, SquareIcon, WrenchIcon } from 'lucide-react'
 import { CopyPromptButton } from '@/components/composed/copy-prompt-button'
 import { MarkdownText } from '@/components/composed/markdown-text'
@@ -8,8 +8,8 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { useAgentChat } from '@/hooks/use-agent-chat'
+import { useAgentStatus } from '@/hooks/use-agent-status'
 import {
-  AGENT_STATUS_PATH,
   COPY_PROMPT,
   FACTS_CHAT_SCOPE,
   MAX_MESSAGE_CHARS,
@@ -17,7 +17,6 @@ import {
   type AgentStatus,
   type ChatMessage,
 } from '@/lib/agent-chat'
-import { fetchJSON } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { DraftsLink, FieldRequest } from '@/views/facts/chat-cards'
 
@@ -112,14 +111,16 @@ function Transcript({ messages, running, onFieldSaved }: TranscriptProps) {
 interface ChatProps {
   status: AgentStatus
   scope: string
+  placeholder?: string
   onDone: () => void
   onProfileSaved: () => void
 }
 
-function Chat({ status, scope, onDone, onProfileSaved }: ChatProps) {
+function Chat({ status, scope, placeholder = 'Augment my profile…', onDone, onProfileSaved }: ChatProps) {
   const { store, state } = useAgentChat(scope)
   const [draft, setDraft] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
+  const inputId = useId()
 
   useEffect(() => store.onDone(onDone), [store, onDone])
 
@@ -158,16 +159,16 @@ function Chat({ status, scope, onDone, onProfileSaved }: ChatProps) {
     <div className="flex flex-col gap-3">
       {state.messages.length > 0 && <Transcript messages={state.messages} running={state.running} onFieldSaved={fieldSaved} />}
       <form onSubmit={submit} className="flex flex-col gap-2">
-        <label htmlFor="agent-chat-message" className="sr-only">Message to {status.label}</label>
+        <label htmlFor={inputId} className="sr-only">Message to {status.label}</label>
         <Textarea
           ref={input}
-          id="agent-chat-message"
+          id={inputId}
           name="message"
           value={draft}
           maxLength={MAX_MESSAGE_CHARS}
           rows={2}
           autoComplete="off"
-          placeholder="Augment my profile…"
+          placeholder={placeholder}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
           className="max-h-48"
@@ -211,21 +212,18 @@ interface AgentChatCardProps {
   onDone: () => void
   onProfileSaved: () => void
   scope?: string
+  title?: string
+  description?: string
+  placeholder?: string
 }
 
-export function AgentChatCard({ onDone, onProfileSaved, scope = FACTS_CHAT_SCOPE }: AgentChatCardProps) {
-  const [status, setStatus] = useState<AgentStatus | null>(null)
+const FACTS_DESCRIPTION =
+  'Chat with your agent to turn your Experience into facts. Drafts it writes open on Review Drafts for you to edit and save.'
 
-  useEffect(() => {
-    let live = true
-    fetchJSON<AgentStatus>(AGENT_STATUS_PATH)
-      .then((next) => live && setStatus(next))
-      .catch(() => live && setStatus({ available: false, host: '', label: '' }))
-    return () => {
-      live = false
-    }
-  }, [])
-
+export function AgentChatCard({
+  onDone, onProfileSaved, scope = FACTS_CHAT_SCOPE, title = 'Ask Your Agent', description = FACTS_DESCRIPTION, placeholder,
+}: AgentChatCardProps) {
+  const status = useAgentStatus()
   const available = status?.available === true
 
   return (
@@ -233,12 +231,10 @@ export function AgentChatCard({ onDone, onProfileSaved, scope = FACTS_CHAT_SCOPE
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <BotIcon className="size-4 text-primary" aria-hidden="true" />
-          <h2>Ask Your Agent</h2>
+          <h2>{title}</h2>
         </CardTitle>
         <CardDescription>
-          {available
-            ? 'Chat with your agent to turn your Experience into facts. Facts it saves appear below as Proposed for you to review.'
-            : 'Have your agent read your Experience and propose facts for you to review.'}
+          {available ? description : 'Have your agent read your Experience and propose facts for you to review.'}
         </CardDescription>
         {available && (
           <CardAction>
@@ -247,7 +243,11 @@ export function AgentChatCard({ onDone, onProfileSaved, scope = FACTS_CHAT_SCOPE
         )}
       </CardHeader>
       <CardContent>
-        {status === null ? <Skeleton className="h-16 w-full" /> : available ? <Chat status={status} scope={scope} onDone={onDone} onProfileSaved={onProfileSaved} /> : <Fallback />}
+        {status === null
+          ? <Skeleton className="h-16 w-full" />
+          : available
+            ? <Chat status={status} scope={scope} placeholder={placeholder} onDone={onDone} onProfileSaved={onProfileSaved} />
+            : <Fallback />}
       </CardContent>
     </Card>
   )
