@@ -12,6 +12,7 @@ import { guideSeen, markGuideSeen, shouldAutoShowGuide } from '@/lib/getting-sta
 import { hashFor, landingRoute, needsWelcome } from '@/lib/routing'
 import type { PermissionsView, ProfileView as ProfileDoc, Statuses } from '@/lib/types'
 import { ApplicationsView } from '@/views/applications/applications-view'
+import { CvsView } from '@/views/cvs/cvs-view'
 import { JobsView } from '@/views/jobs/jobs-view'
 import { ProfileView } from '@/views/profile/profile-view'
 import { SettingsView } from '@/views/settings/settings-view'
@@ -104,6 +105,9 @@ export function App() {
             </div>
             <div hidden={view !== 'jobs'}>
               <JobsView active={view === 'jobs'} statuses={statuses.statuses} />
+            </div>
+            <div hidden={view !== 'cvs'}>
+              <CvsView active={view === 'cvs'} />
             </div>
             <div hidden={view !== 'profile'}>
               <ProfileView form={profile} active={view === 'profile'} section={route.section} />

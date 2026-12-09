@@ -23,11 +23,13 @@ import {
 } from '@/lib/status-entries'
 import type { ApplicationEvent, ApplicationRow, Stage, StageTypes } from '@/lib/types'
 import { AddStageForm } from '@/views/applications/add-stage-form'
+import { CvSection } from '@/views/applications/cv-section'
 import { JobDescriptionSection } from '@/views/applications/job-description-section'
 import { PAY_FIELDS, type PayKey, PaySection } from '@/views/applications/pay-section'
 import { StageCard } from '@/views/applications/stage-card'
 import { StatusActionsMenu } from '@/views/applications/status-actions-menu'
 import { StatusDialog, type StatusDialogRequest, sendStatus } from '@/views/applications/status-dialog'
+import { SubmissionFields } from '@/views/applications/submission-fields'
 import { TimelineEntry } from '@/views/applications/timeline-entry'
 import { TimelineGroup } from '@/views/applications/timeline-group'
 
@@ -300,6 +302,9 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
                 onMissing={() => void enqueue(() => load(app.id, 'poll')).catch(() => undefined)}
               />
             )}
+            <SubmissionFields app={app} />
+            <CvSection cvId={app.cv_id} />
+            <Separator />
             <div className="space-y-1.5">
               <Label htmlFor="f-note">Note</Label>
               <Textarea

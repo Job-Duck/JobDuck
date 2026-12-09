@@ -18,6 +18,9 @@ import { permissionsPath } from '../src/engine/common/paths'
 import { createCv } from '../src/engine/db/cvs'
 import { writeProfileFields } from '../src/engine/db/profile-store'
 import { cvView } from '../src/engine/cv/view'
+import { bulletsUsed, contactLine, cvTitle, fileName, printTitle, sectionTitle } from '../web/src/lib/cvs'
+import { submissionRows } from '../web/src/lib/submission'
+import { VIEWS, routeFromHash } from '../web/src/lib/routing'
 
 let box: Sandbox
 let db: Db
@@ -218,6 +221,55 @@ test('GET /api/cvs lists the CVs and GET /api/cvs/:id returns what get_cv return
   }
   expect((await get(`/api/applications/${ids.acme}`)).body.application).toMatchObject(submitted)
   expect((await get('/api/applications')).body as unknown as Json[]).toContainEqual(expect.objectContaining({ id: ids.acme, ...submitted }))
+})
+
+test('the CV renderer helpers name sections, the contact line and the bullets used in CV order', () => {
+  expect(sectionTitle('experience')).toBe('Professional Experience')
+  expect(sectionTitle('open_source')).toBe('Open Source')
+  expect(contactLine({ name: 'N', title: '', summary: '', contact: { email: 'you@example.com', phone: null, city: 'Springfield', website: '' } }))
+    .toBe('you@example.com | Springfield')
+  expect(cvTitle({ id: 7, label: null })).toBe('CV 7')
+  expect(cvTitle({ id: 7, label: 'Acme AI Engineer' })).toBe('Acme AI Engineer')
+  expect(fileName('cv/original/resume.pdf')).toBe('resume.pdf')
+  expect(printTitle({ schema_version: '1.0', header: { name: '<your name>', title: '', summary: '', contact: { email: '' } }, sections: [] }))
+    .toBe('<your name> - Resume')
+  const fact = (company: string | null, project: string, action: string) => ({ company, role: null, project, action, outcome: null, metrics: null })
+  expect(bulletsUsed([
+    { position: 1, block: 'contact', block_version: 1, fact_revision_id: null },
+    { position: 2, block: 'experience', block_version: null, fact_revision_id: 9, fact: fact('Acme', 'Pipelines', 'Built pipelines') },
+    { position: 3, block: 'experience', block_version: null, fact_revision_id: 3, fact: fact(null, 'Side', 'Wrote a tool') },
+  ])).toEqual([
+    { revisionId: 9, source: 'Acme · Pipelines', text: 'Built pipelines.' },
+    { revisionId: 3, source: 'No company · Side', text: 'Wrote a tool.' },
+  ])
+})
+
+test('the panel shows the submission fields as read-only rows, the confirmation as a link', () => {
+  const rows = submissionRows({
+    applied_via: 'ashby', approval: 'confirm_each: as filled', approved_at: '2026-12-01',
+    confirmation_url: 'https://jobs.example.com/thanks', confirmation_ref: null,
+  })
+  expect(rows.map((row) => row.label)).toEqual(['Applied Via', 'Approval', 'Approved At', 'Confirmation', 'Confirmation Ref'])
+  expect(rows.find((row) => row.label === 'Confirmation')).toEqual({ label: 'Confirmation', value: 'https://jobs.example.com/thanks', link: true })
+  expect(rows.find((row) => row.label === 'Confirmation Ref')!.value).toBeNull()
+  const sheet = readFileSync(join(import.meta.dir, '..', 'web', 'src', 'views', 'applications', 'application-sheet.tsx'), 'utf8')
+  expect(sheet).toContain('<SubmissionFields app={app} />')
+  expect(sheet).toContain('<CvSection cvId={app.cv_id} />')
+  expect(sheet).toContain('id="f-note"')
+})
+
+test('the CVs page is a sidebar view, and printing uses the print stylesheet, never an inline style or script', async () => {
+  expect(VIEWS).toContain('cvs')
+  expect(routeFromHash('#cvs')).toEqual({ view: 'cvs', section: null })
+  const web = join(import.meta.dir, '..', 'web', 'src')
+  expect(readFileSync(join(web, 'components', 'layout', 'app-shell.tsx'), 'utf8')).toMatch(/view: 'cvs', label: 'CVs'/)
+  const printer = readFileSync(join(web, 'components', 'resume', 'print-cv-button.tsx'), 'utf8')
+  expect(printer).toContain('window.print()')
+  expect(printer).not.toMatch(/react-to-print|<style|<iframe/)
+  const css = await (await fetch(`${dash.url}/style.css`)).text()
+  expect(css).toContain('@page{size:letter')
+  expect(css).toContain('.cv-print-root{display:none}')
+  expect(css).toMatch(/:has\(>\s*\.cv-print-root\)>:not\(\.cv-print-root\)\{display:none!important\}/)
 })
 
 test('GET /api/postings pages past 500 with a total and rejects out-of-range limit and offset with 400', async () => {

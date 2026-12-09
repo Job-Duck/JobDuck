@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { BriefcaseIcon, CircleHelpIcon, type LucideIcon, SearchIcon } from 'lucide-react'
+import { BriefcaseIcon, CircleHelpIcon, FileTextIcon, type LucideIcon, SearchIcon } from 'lucide-react'
 import { NavUser } from '@/components/layout/nav-user'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -28,12 +28,14 @@ const NAV_GROUP: { title: string; items: { view: View; label: string; icon: Luci
   items: [
     { view: 'applications', label: 'Applications', icon: BriefcaseIcon },
     { view: 'jobs', label: 'Jobs', icon: SearchIcon },
+    { view: 'cvs', label: 'CVs', icon: FileTextIcon },
   ],
 }
 
 const TITLES: Record<View, string> = {
   applications: 'Applications',
   jobs: 'Jobs',
+  cvs: 'CVs',
   profile: 'Profile',
   settings: 'Settings',
   welcome: 'Setup',

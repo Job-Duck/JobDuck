@@ -38,6 +38,12 @@ export interface ApplicationRow {
   match_score: number | null
   salary_asked: number | null
   salary_asked_currency: string | null
+  cv_id: number
+  applied_via: string | null
+  approval: string | null
+  approved_at: string | null
+  confirmation_url: string | null
+  confirmation_ref: string | null
   posting_title: string
   posting_company: string
   posting_location: string | null

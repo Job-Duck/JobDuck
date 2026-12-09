@@ -6,3 +6,26 @@
 
 @source not "./test-sites";
 @source not "./components/ui/radio-group.tsx";
+
+.cv-print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: letter;
+    margin: 0.5in 0.6in;
+  }
+
+  body:has(> .cv-print-root) > :not(.cv-print-root) {
+    display: none !important;
+  }
+
+  body:has(> .cv-print-root) {
+    background: #fff;
+  }
+
+  .cv-print-root {
+    display: block;
+  }
+}
