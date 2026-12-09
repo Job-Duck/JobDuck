@@ -31,6 +31,7 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 | `free_text` | `auto_from_profile` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
 | `cover_letter` | `only_when_required` | `only_when_required`, `never`, `always` |
 | `tailor_cv` | `when_bottleneck` | `never`, `when_bottleneck`: only when the stock CV hides a must-have, `always` |
+| `approve_tailored_cv` | `true` | `true`: a CV the agent tailored is submitted only after the user approves it on the dashboard CVs page (`get_cv` reports `approval_required`); an edit after approval is a new CV that needs its own approval. `false`: a tailored CV is submitted without approval. Unset reads `true`. Set on Settings → Applying; no mode changes it |
 | `uploads` | `["cv", "cover_letter"]` | Any of `cv`, `cover_letter`, `portfolio`, `transcript` |
 | `agreements` | `accept` | The one setting for the privacy policy, data processing and terms boxes. `accept`: the agent accepts these standard application agreements, or `ask` the user each time. Set in the setup wizard's Common Questions step |
 | `eeo` | `from_profile` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
@@ -158,7 +159,7 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 | `apply.eeo` | `from_profile` | `decline` | `decline` |
 | `track.auto_apply_interview_signals` | `true` | `true` | `false` |
 
-No mode touches `skip_companies`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]`, `[find]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
+No mode touches `approve_tailored_cv`, `skip_companies`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]`, `[find]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
 
 - **Example.** A Balanced home sets `max_per_run = 30`. The dashboard shows Custom until a mode is picked again.
 - **Edge case.** `uploads = ["cover_letter", "cv"]` still matches Full Auto: the order of uploads does not count.

@@ -36,6 +36,7 @@ const DEFAULT_APPLY: Permissions['apply'] = {
   uploads: ['cv', 'cover_letter'],
   cover_letter: 'only_when_required',
   tailor_cv: 'when_bottleneck',
+  approve_tailored_cv: true,
   free_text: 'auto_from_profile',
   skip_companies: [],
   max_per_run: 50,

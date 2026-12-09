@@ -21,6 +21,7 @@ salary_fixed_base = 0
 uploads = ["cv", "cover_letter"]    # cv, cover_letter, portfolio, transcript
 cover_letter = "only_when_required" # only_when_required | never | always
 tailor_cv = "when_bottleneck"       # never | when_bottleneck | always
+approve_tailored_cv = true          # a tailored CV is submitted only after you approve it in the dashboard
 free_text = "auto_from_profile"    # never | draft_for_approval | auto_from_profile
 skip_companies = []
 max_per_run = 50

@@ -356,6 +356,14 @@ describe('settings groups', () => {
     const field = SETTINGS_GROUPS.find((group) => group.title === 'Applying')!.fields.find((f) => f.key === 'apply.autonomy')
     expect(field?.options?.[0]).toEqual(['auto', 'Submit on its own'])
   })
+
+  test('approving a tailored CV is a Title Case switch in Applying, on by default', () => {
+    const field = SETTINGS_GROUPS.find((group) => group.title === 'Applying')!.fields
+      .find((f) => f.key === 'apply.approve_tailored_cv')
+    expect(field?.type).toBe('switch')
+    expect(field?.label).toBe('Approve A Tailored CV Before It Is Submitted')
+    expect(ApplyManifest.parse({}).approve_tailored_cv).toBe(true)
+  })
 })
 
 describe('CV Tailoring tab', () => {
