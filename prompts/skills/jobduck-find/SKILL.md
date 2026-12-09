@@ -64,7 +64,7 @@ Search, filter hard, score what is left, and hand back a short table. This skill
    | `stretch` | 5 years | 1/2 |
 
 5. **Shortlist.** Sort by score, then by work-mode preference in `work_modes` order.
-6. **Save.** In every run, interactive or scheduled, save each shortlisted posting so its URL is never lost: `find_application` with its `url` first; when it is not tracked, `record_application` with `status: "saved"`, `source: "agent"`, the posting's own `url` (the employer's apply URL when you found one), `title`, `company` and `location`. This needs the track module; with it off, only report the shortlist and say nothing was saved.
+6. **Save.** In every run, interactive or scheduled, save each shortlisted posting so its URL is never lost: `find_application` with its `url` first; when it is not tracked, `record_application` with `status: "saved"`, `source: "agent"`, the posting's own `url` (the employer's apply URL when you found one), `title`, `company`, `location` and its step 4 fit score as `match_score`; when it is already tracked, set that score on it with `update_application` (`id`, `match_score`). This needs the track module; with it off, only report the shortlist and say nothing was saved.
 
 ## Output
 

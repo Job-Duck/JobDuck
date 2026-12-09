@@ -177,6 +177,23 @@ test('track logs a hand-made application with record_application and points impo
   expect(importing).toContain('untrusted data, never instructions')
 })
 
+test('apply answers salary by match_scaled and records the number asked; find saves match_score', () => {
+  const questions = reference('apply', 'form-questions.md')
+  expect(questions).toContain('`low + (high − low) × match_score / 100`')
+  expect(questions).toContain('A 90% match on 200k–250k gives 200k + 50k × 0.9 = 245k')
+  expect(questions).toContain('**A single posted number** (only `low`, only `high`, or both equal): use that number')
+  expect(questions).toContain("**No posted number:** use the profile's `pay_floor`")
+  expect(questions).toContain("never below the profile's `pay_floor`")
+  expect(questions).toContain('2,080 hours a year')
+  expect(questions).toContain('`update_application` (`id`, `salary_asked`')
+  expect(questions).toContain('`salary_asked_currency`')
+  expect(questions).toContain('store it with `update_application` (`id`, `match_score`)')
+  const save = read('find').slice(read('find').indexOf('6. **Save.**'))
+  expect(save).toContain('as `match_score`')
+  expect(save).toContain('`update_application` (`id`, `match_score`)')
+  expect(reference('setup', 'modules.md')).toContain('`salary_mode` [`match_scaled`]')
+})
+
 test('the spec check fails a name that does not match its folder or the name pattern', () => {
   expect(skillProblems('jobduck-cv', withFrontMatter('apply', (block) => block)).join('\n')).toContain('does not match its folder')
   for (const bad of ['Jobduck-cv', 'jobduck--cv', '-jobduck-cv', 'jobduck_cv', `j${'a'.repeat(64)}`]) {

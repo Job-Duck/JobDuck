@@ -332,7 +332,7 @@ Job Duck has no background service of its own. The parts of an always-on job-sea
   notes.md             notes the agent keeps between sessions (created on first use)
 ```
 
-Nothing is enabled until you turn a module on in `permissions.toml`; the `setup` skill or the dashboard Settings tab does that for you. The `[apply]` defaults are the safe ones: confirm every submit, every consent off, decline demographic questions, no ATS accounts, salary left blank, no CV tailoring, free text drafted for your approval.
+Nothing is enabled until you turn a module on in `permissions.toml`; the `setup` skill or the dashboard Settings tab does that for you. The `[apply]` defaults are the safe ones: confirm every submit, every consent off, decline demographic questions, no ATS accounts, salary scaled within the posted range by your match score and never below your pay floor, no CV tailoring, free text drafted for your approval.
 
 ## Development
 

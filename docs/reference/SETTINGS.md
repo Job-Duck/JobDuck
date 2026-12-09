@@ -33,7 +33,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 | `tailor_cv` | `never` | `never`, `when_required`, `always` |
 | `agreements` | `ask` | The one setting for the privacy policy, data processing and terms boxes. `accept`: the agent accepts these standard application agreements, or `ask` the user each time. Set in the setup wizard's Common Questions step |
 | `eeo` | `decline` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
-| `salary_mode` | `ask` | How a pay question is answered: `ask` the user, `floor` from the profile, or `skip` when the field is optional |
+| `salary_mode` | `match_scaled` | How a pay question is answered. `match_scaled`: inside the posted range by the application's `match_score`, `low + (high − low) × match_score / 100` rounded to the nearest 1,000 (90% on 200k–250k gives 245k); a single posted number as is; the profile's `pay_floor` when nothing is posted; never below `pay_floor`; in the posting's currency and period, converted at 2,080 hours a year. `posting_range_upper`: the upper part of the posted range, never below `salary_floor`. `fixed`: `salary_fixed_total` or `salary_fixed_base`. `leave_blank`: blank when optional, ask when required. A home with no `salary_mode` reads `match_scaled`; a file that sets one keeps it. Whatever number is entered is stored as the application's `salary_asked` |
 | `marker` | `false` | Whether the application's id may be pasted into a free-text field |
 
 - **Example.** `ats_accounts = "never"`: a posting that needs a new account is held as saved, with that reason.

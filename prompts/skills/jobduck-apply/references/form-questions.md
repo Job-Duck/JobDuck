@@ -32,7 +32,15 @@ Setup does not ask these. Ask each once, on the form that needs it, and save it 
 
 ## Salary and free text
 
-- Salary per `salary_mode`: `posting_range_upper` → the upper part of the posted range, never below `salary_floor`, and when no range is posted use `salary_fixed_total` if set, else ask; `fixed` → `salary_fixed_total` or `salary_fixed_base` as the field asks; `leave_blank` → blank when optional, ask when required.
+- Salary per `salary_mode`: `match_scaled` (the default) → the match-scaled number below; `posting_range_upper` → the upper part of the posted range, never below `salary_floor`, and when no range is posted use `salary_fixed_total` if set, else ask; `fixed` → `salary_fixed_total` or `salary_fixed_base` as the field asks; `leave_blank` → blank when optional, ask when required.
+- **`match_scaled`.** Work out the number from the posting's pay (`get_application` or `find_application`: `pay_min`, `pay_max`, `currency`, `pay_period`) and the application's `match_score`:
+  1. **Match score.** Use the application's stored `match_score`. When it is null, score the posting 0-100 with the find skill's fit rubric (step 4 of `jobduck-find`), then store it with `update_application` (`id`, `match_score`).
+  2. **Posted range** `low` to `high`: `low + (high − low) × match_score / 100`, rounded to the nearest 1,000. A 90% match on 200k–250k gives 200k + 50k × 0.9 = 245k.
+  3. **A single posted number** (only `low`, only `high`, or both equal): use that number.
+  4. **No posted number:** use the profile's `pay_floor`. When `pay_floor` is blank too: blank when the field is optional, ask when it is required.
+  5. **Floor.** The answer is never below the profile's `pay_floor`: raise it to `pay_floor` when it comes out lower.
+  6. **Currency and period.** Answer in the posting's currency and pay period. When the form asks for another period, convert with 2,080 hours a year (52 weeks of 40 hours): hourly × 2,080 = yearly, monthly × 12 = yearly. Compare with `pay_floor` (a yearly amount) in the same period.
+- **Record the number asked.** In every `salary_mode`, whenever a salary number was entered on the form, store it after filling with `update_application` (`id`, `salary_asked`: the whole amount entered, `salary_asked_currency`: its 3-letter code, e.g. `USD`). A field left blank stores nothing.
 - Free text per `free_text`: `never` → stop and ask; `draft_for_approval` → draft from the profile's `summary`, `experience` and `projects` and show it at the gate; `auto_from_profile` → write it, grounded only in the profile, within the character limit.
 
 ## Agreements, consents and attestations
