@@ -39,6 +39,8 @@ flowchart TD
 
 - **Example.** A forward-deployed role gets the user's forward-deployed CV.
 - **Edge case.** Tailoring is switched on. The cv skill writes a new file to `cv/generated/` from accepted facts only, and that file is uploaded.
+- **Edge case.** Fewer than three accepted facts (`MIN_FITTING_FACTS` in the cv skill) fit the posting. The cv skill writes no CV and records the application's `match_score` and `poor_fit_reason`. The run skips the posting, lists it in its report, and later runs skip it too.
+- **Edge case.** A role has no accepted fact that fits the posting. The tailored CV shows it by its title and dates only, and the cv skill says so; when the role has no accepted fact at all, the agent offers to augment it.
 
 ## 4. Fill from the profile, and stop at the unknown
 

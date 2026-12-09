@@ -6,6 +6,17 @@ When the user cannot use a browser, ask each chosen module's questions in a sing
 
 ## Module: cv
 
+The `[cv]` keys live in `permissions.toml`; the user sets them in the dashboard (Settings, CV Tailoring), so point them there first:
+
+- `page_limit` [2]: the most pages a CV may have, 1 to 3.
+- `section_order_mode` [`agent`]: `agent` (the cv skill picks the section order per posting and names its reason in the CV's label) or `rules` (the first `order_rules` entry that matches, else `section_order`).
+- `section_order` [`["summary", "experience", "education", "skills", "projects"]`]: the default order of those five sections.
+- `order_rules` [none]: `[[cv.order_rules]]` entries, each with `title_keywords` (matched against the posting title, ignoring case) and an `order` of the same five sections; the first match wins.
+- `augment_experience` [true]: the augment skill's experience part (accepted facts per role). While on or unset, the agent offers once to augment the roles `get_onboarding_status` lists in `roles_without_facts`.
+- `augment_skills` [true]: the augment skill's skills part (skills researched from the target role's postings, confirmed by the user).
+
+Both `augment_*` keys apply only while the cv module is on.
+
 1. **Page limit** `[cv] page_limit` [2].
 2. **Facts never to change**: titles, dates, metrics, names to copy verbatim → field `fixed_facts`, one per entry.
 3. **Writing style**: tone, length, words to avoid, a sample paragraph they like → field `writing_style`.

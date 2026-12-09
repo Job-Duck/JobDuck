@@ -7,7 +7,7 @@ import { skillFrontMatter } from '../src/adapters/common/skills'
 import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
 import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/engine/common/paths'
 import { HELD_NOTE_MARKER, PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/engine/schedule/run'
-import { SKILLS as EMBEDDED } from '../src/engine/common/assets'
+import { SKILLS as EMBEDDED, TEMPLATES } from '../src/engine/common/assets'
 import { DOCUMENT_KINDS } from '../src/engine/db/application-documents'
 
 const skillsDir = () => join(import.meta.dir, '..', 'prompts', 'skills')
@@ -855,4 +855,56 @@ test('setup documents match_strictness and its three values in the find module',
   const findSection = setup.slice(setup.indexOf('## Module: find'), setup.indexOf('## Module: track'))
   const row = findSection.split('\n').find((line) => line.startsWith('- `match_strictness`'))!
   for (const value of ['`strict`', '`balanced`', '`stretch`']) expect(row).toContain(value)
+})
+
+test('cv picks each role\'s fitting accepted facts, keeps a role with none as title and dates, and stops below MIN_FITTING_FACTS', () => {
+  const cv = read('cv')
+  expect(cv).toContain('**`MIN_FITTING_FACTS` = 3.**')
+  expect(cv).toContain('pick each role\'s best-fitting accepted facts')
+  expect(cv).toContain('keeps its title, employer, location and dates only, with no bullets')
+  expect(cv).toContain('Tell the user which roles were left without bullets')
+  const fit = cv.slice(cv.indexOf('**Check the fit**'), cv.indexOf('**Choose the section order.**'))
+  expect(fit).toContain('fewer than `MIN_FITTING_FACTS` fit')
+  expect(fit).toContain('write no CV, save no file and do not call `create_cv`')
+  expect(fit).toContain('`update_application` with its `id`, `match_score` and `poor_fit_reason`')
+  expect(fit).toContain('never in the note')
+  expect(fit).toContain('the shortfall is a facts gap')
+  expect(reference('cv', 'facts-to-bullets.md')).not.toContain('keeps its `bullets` from the profile')
+})
+
+test('apply skips a posting the cv skill marked a poor fit and lists it in the report', () => {
+  const apply = read('apply')
+  expect(apply).toContain('with a `poor_fit_reason` (the cv skill marked it a poor fit) is skipped')
+  expect(apply).toContain('unless it has a `poor_fit_reason`: then skip it as a poor fit')
+  expect(apply).toContain('**Poor fit.** When the cv skill reports a poor fit')
+  expect(apply).toContain('poor fits (`Company - Title - match_score - poor_fit_reason`')
+})
+
+test('find reads recent poor fits, names the setting that let them through, down-ranks similar postings and changes nothing', () => {
+  const find = read('find')
+  const learn = find.slice(find.indexOf('**Learn from poor fits.**'), find.indexOf('2. **Search.**'))
+  expect(learn).toContain('`list_applications`')
+  expect(learn).toContain('`poor_fit_reason`')
+  expect(learn).toContain('name to the user the setting that let it through')
+  expect(learn).toContain('Never change a setting yourself.')
+  expect(find).toContain('Down-rank a posting similar to a recent poor fit')
+  expect(find).toContain('- Change `target_titles`, a filter or any other setting because of a poor fit')
+})
+
+test('augment takes a list of roles and starts from roles_without_facts when asked to fill gaps; the rules offer it once', () => {
+  const augment = read('augment')
+  expect(augment).toContain('a list of roles (company and title) to limit yourself to')
+  expect(augment).toContain('Given a list of roles, augment only those')
+  expect(augment).toContain('start from `roles_without_facts` and augment only those roles')
+  const rule = TEMPLATES['AGENTS.md']!.split('\n').find((line) => line.includes('`roles_without_facts`'))!
+  expect(rule).toContain('`[cv] augment_experience`')
+  expect(rule).toContain('on or unset')
+  expect(rule).toContain('offer once to augment only those roles with the augment skill')
+})
+
+test('setup lists every [cv] key', () => {
+  const modules = reference('setup', 'modules.md')
+  for (const key of ['page_limit', 'section_order_mode', 'section_order', 'order_rules', 'augment_experience', 'augment_skills']) {
+    expect(modules).toContain(`- \`${key}\``)
+  }
 })

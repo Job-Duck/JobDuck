@@ -19,6 +19,11 @@ flowchart LR
 - **Example.** The profile lists two job sites. The run searches both, and any extra source that is switched on.
 - **Edge case.** A required field is unset. The run says which, carries on with what it has, and flags every posting that depends on it.
 
+**It also reads the recent applications the cv skill marked a poor fit (`poor_fit_reason`). For each, it names to the user the target title or filter that let the posting through, and suggests the change; only the user makes it.**
+
+- **Example.** A Clinical Research Scientist posting was a poor fit: "Asks for trial design and SAS; 1 of 20 accepted facts fit." The run says it came in through the target title "Research Scientist" and suggests narrowing that title.
+- **Edge case.** The user keeps the title. The run never changes the setting; it only down-ranks postings like that one.
+
 ## 2. Search like a person
 
 **The agent searches each site in the browser with the profile's titles, and reads the result lists.**
@@ -47,6 +52,7 @@ flowchart LR
 
 - **Example.** "86: agent tooling and evaluation, both in the last two roles; onsite in a listed city."
 - **Edge case.** A posting passes the filters with a flag, such as "needs a move". It is scored, and the flag stays on its row.
+- **Edge case.** A posting looks like a recent poor fit: the same company and role, or the same must-haves it lacked. Its score drops, and its Gaps say why.
 
 ## 5. Save every fit as it is found
 

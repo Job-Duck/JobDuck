@@ -33,7 +33,7 @@ Call `get_permissions`. If `modules.apply` or `modules.track` is false, stop: "A
 
 **Batch check.** Before the first form of the run, call `get_profile`. When `missing_fields` lists entries whose `skills` include `apply`, ask them all in one message, never one by one: each `label`, its `options` as the choices and its `help` as the hint; never guess their answers. Save the answers with `update_profile` (keys starting with `apply.` go to `permissions.toml` with your file tools), then go on. A yes/no is saved only from the user's explicit answer; one the user skips stays blank, and step 2 holds every posting that needs it. In an unattended run, ask nothing: hold the batch (open no form) and name the missing fields in step 8's report.
 
-Then, before any new work, call `list_applications` with `status: ["pending", "saved"]` and list the `pending` ones first (`ID | Company | Title | pending_reason`), then the `saved` ones (started, not submitted yet). Resume each pending one the user has since cleared (code entered, question answered, approval given) from the step it stopped at; the rest stay pending. Resume the saved ones from step 4 (CV and documents) before any new posting, except a saved one whose note holds `Not submitted:` (step 2 held it): leave it unless the user asks for it by name.
+Then, before any new work, call `list_applications` with `status: ["pending", "saved"]` and list the `pending` ones first (`ID | Company | Title | pending_reason`), then the `saved` ones (started, not submitted yet). Resume each pending one the user has since cleared (code entered, question answered, approval given) from the step it stopped at; the rest stay pending. Resume the saved ones from step 4 (CV and documents) before any new posting, except a saved one whose note holds `Not submitted:` (step 2 held it): leave it unless the user asks for it by name. A saved or pending one with a `poor_fit_reason` (the cv skill marked it a poor fit) is skipped: list it in step 8's report.
 
 ### Stops
 
@@ -62,7 +62,7 @@ Hold, before opening any form, and record the posting `saved` with a note that s
 ### 3. Dedupe
 
 For every candidate, before opening the form:
-1. `find_application` with `url`: `found: true` with status `saved` or `pending` → resume it (started, not submitted) under its `id`, whose marker is `JobDuck-Application-Id: <id>`; any other status → skip as an exact duplicate.
+1. `find_application` with `url`: `found: true` with status `saved` or `pending` → resume it (started, not submitted) under its `id`, whose marker is `JobDuck-Application-Id: <id>`, unless it has a `poor_fit_reason`: then skip it as a poor fit; any other status → skip as an exact duplicate.
 2. `find_application` with `company` and `title`: same as step 1.
 3. Call `list_applications` once per run and compare company plus a near-identical title (same role, different wording or location): show near matches to the user and leave it for their call per Stops.
 4. Nothing found: start it with `record_application` with `status: "saved"` and the posting's fields, then act on the returned `resolution.next`, as [references/recording-a-posting.md](references/recording-a-posting.md) says. Keep the returned `id` and `marker`; `duplicate: true` means dedupe failed: report it.
@@ -72,6 +72,7 @@ Immediately before submitting, repeat step 1: when its status is no longer `save
 
 - Pick the first `cv_files` entry whose `match` regex matches the job title (case-insensitive). None matches → ask the user which file, and offer to add a rule.
 - `tailor_cv`: `never` → stock file; `when_bottleneck` → tailor only when the user would likely get the offer and the stock CV hides a must-have the profile really shows; `always` → tailor. Tailoring runs the cv skill; tell the user every time a tailored CV is used, and why.
+- **Poor fit.** When the cv skill reports a poor fit (too few accepted facts fit the posting, so it recorded `match_score` and `poor_fit_reason` and wrote no CV), skip the posting: open no form, leave its status as it is, and list it in step 8's report with its reason. Never fall back to the stock CV for it.
 - **The CV's id.** Keep the `cv_id` of the CV you upload, for step 7. A tailored CV: the id the cv skill's `create_cv` returned. A stock file: the `list_cvs` entry whose `file_path` is that file; none, and `modules.cv` is true → `create_cv` with `kind: "original"`, `file_path` and `parts` `contact`, `summary`, `experience`, `education`, `skills` (as blocks); `modules.cv` false → no `cv_id` (`record_application` binds the newest original CV).
 - Cover letter per `cover_letter`; write it from the profile's `summary`, `experience` and `projects` in its `writing_style`, `fixed_facts` verbatim, one page, facts only, and save it to the workspace `cover-letters/<slug>.md` (same slug as the cv skill) so the user can find it later. Paste plain text when the form offers a text box.
 - Upload only the kinds listed in `uploads`. If your browser tool can only upload from certain folders, copy the files there first.
@@ -109,7 +110,7 @@ Once a form is done (recorded `applied`, already submitted, declined, or left `p
 
 ### 8. Report
 
-A table: `Company | Title | Location / mode | CV | Submitted | Recorded`. Then: skips (one line each with the reason), borderline roles, every application left `pending` with its `pending_reason`, every answer newly saved to `[apply.answers]`, and in an unattended run held by step 0's batch check, the missing fields' labels.
+A table: `Company | Title | Location / mode | CV | Submitted | Recorded`. Then: skips (one line each with the reason), poor fits (`Company - Title - match_score - poor_fit_reason`, one line each), borderline roles, every application left `pending` with its `pending_reason`, every answer newly saved to `[apply.answers]`, and in an unattended run held by step 0's batch check, the missing fields' labels.
 
 ## Examples
 
@@ -128,6 +129,7 @@ A table: `Company | Title | Location / mode | CV | Submitted | Recorded`. Then: 
 - `agreements` alone covers the privacy policy, data-processing and terms boxes; arbitration, background check, e-signature and marketing opt-in follow their `[apply.consents]` keys; any other kind is a stop to ask. An attestation that no AI was used is never ticked.
 - An emailed code is read only under `email_codes = "auto_from_mail"` and the five conditions; anything else is the same stop as a CAPTCHA.
 - `update_status` with `status: "pending"` works only while the application is still `saved` or `pending`; nothing moves back from `applied`.
+- A poor fit is skipped, not held or declined: its `poor_fit_reason` field, not a note or a status, is what keeps the next run from opening it.
 
 ## Never
 
