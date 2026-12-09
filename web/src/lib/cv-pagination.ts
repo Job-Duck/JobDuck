@@ -18,13 +18,13 @@ export interface CvPage {
 
 const SPAN_ROUNDING_PX = 0.5
 
-const pageHeight = (blocks: PageBlock[], first: number, last: number) => blocks[last].bottom - blocks[first].top
+const pageHeight = (blocks: PageBlock[], first: number, last: number) => blocks[last]!.bottom - blocks[first]!.top
 
 /** Where the page that starts at `start` and overflows at `overflowing` must end: never just after a keep-with-next block. */
 function breakBefore(blocks: PageBlock[], start: number, overflowing: number): number {
   let candidate = overflowing
-  while (candidate - 1 > start && blocks[candidate - 1].keepWithNext) candidate--
-  return blocks[candidate - 1].keepWithNext ? overflowing : candidate
+  while (candidate - 1 > start && blocks[candidate - 1]!.keepWithNext) candidate--
+  return blocks[candidate - 1]!.keepWithNext ? overflowing : candidate
 }
 
 /**
