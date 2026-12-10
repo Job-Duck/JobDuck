@@ -4,7 +4,6 @@ import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { CvSheet } from '@/components/resume/cv-sheet'
 import { PaperSelect, usePaper } from '@/components/resume/paper-select'
 import { PrintCvButton } from '@/components/resume/print-cv-button'
-import { PageSettingsButton } from '@/components/settings/page-settings-button'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
@@ -220,19 +219,7 @@ function CvsHeader({ hint, children }: { hint: string | null; children?: ReactNo
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-sm text-muted-foreground">{hint}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        {children}
-        <PageSettingsButton tab="cvs" />
-      </div>
-    </div>
-  )
-}
-
-function CvsPage({ children }: { children: ReactNode }) {
-  return (
-    <div className="space-y-4">
-      <CvsHeader hint={null} />
-      {children}
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
   )
 }
@@ -281,9 +268,9 @@ export function CvsView({ active }: { active: boolean }) {
     else setSelected(id)
   }
 
-  if (error && !cvs) return <CvsPage><LoadError message={error} onRetry={() => void refresh()} /></CvsPage>
-  if (!cvs) return <CvsPage><LoadSkeleton /></CvsPage>
-  if (cvs.length === 0) return <CvsPage><EmptyState /></CvsPage>
+  if (error && !cvs) return <LoadError message={error} onRetry={() => void refresh()} />
+  if (!cvs) return <LoadSkeleton />
+  if (cvs.length === 0) return <EmptyState />
   const chosen = cvs.find((cv) => cv.id === selected) ?? null
   const running = run.state.status === 'running'
   const parentId = chosen ? comparedParent(chosen, justSaved) : null

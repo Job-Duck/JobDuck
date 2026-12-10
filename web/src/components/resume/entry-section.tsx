@@ -1,4 +1,4 @@
-import { bulletSourceAt, lacksBullets, PROFILE_FACTS_HREF, type Section } from '@/lib/cvs'
+import { bulletSourceAt, lacksBullets, FACTS_HREF, type Section } from '@/lib/cvs'
 import { cvBlock } from '@/lib/cv-pagination'
 import { cn } from '@/lib/utils'
 import { useBulletHighlight } from './bullet-highlight'
@@ -51,7 +51,7 @@ export function EntrySection({ section }: { section: Section }) {
             {hint && (
               <p {...cvBlock()} className="my-1 text-xs text-neutral-500 italic print:invisible">
                 No Bullets Yet ·{' '}
-                <a href={PROFILE_FACTS_HREF} className="underline underline-offset-4 hover:text-neutral-700">Add Experience Facts</a>
+                <a href={FACTS_HREF} className="underline underline-offset-4 hover:text-neutral-700">Add Experience Facts</a>
               </p>
             )}
           </div>

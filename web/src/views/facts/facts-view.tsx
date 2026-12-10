@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button'
 import { useAgentStatus } from '@/hooks/use-agent-status'
 import { deleteJSON, patchJSON } from '@/lib/api'
 import { experienceRoles } from '@/lib/fact-drafts'
-import { hashFor } from '@/lib/routing'
+import { FACTS_HREF } from '@/lib/cvs'
 import type { FactStatus, ProfileFact } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { AgentChatCard } from '@/views/facts/agent-chat-card'
@@ -146,8 +146,6 @@ interface FactsViewProps extends ProfileFacts {
   onProfileSaved: () => void
 }
 
-const FACTS_HASH = hashFor({ view: 'profile', section: 'facts' })
-
 export function FactsView({ facts, loaded, mutate, reorder, refresh, active, experience, draftSetId, onProfileSaved }: FactsViewProps) {
   const [tab, setTab] = useState<FactStatus>('proposed')
   const drafts = useFactDrafts(active, draftSetId)
@@ -159,7 +157,7 @@ export function FactsView({ facts, loaded, mutate, reorder, refresh, active, exp
     void refreshDrafts()
   }, [refresh, refreshDrafts])
   const closeDrafts = useCallback(() => {
-    window.location.hash = FACTS_HASH
+    window.location.hash = FACTS_HREF
   }, [])
   const committed = useCallback(() => {
     void refresh()

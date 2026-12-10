@@ -21,7 +21,7 @@ import { writeProfileFields } from '../src/engine/db/profile-store'
 import { cvView } from '../src/engine/cv/view'
 import { importsPath, markImported, sha256File } from '../src/engine/onboarding/ledger'
 import {
-  PAPERS, PAPER_KEY, PROFILE_FACTS_HREF, bulletSourceAt, contactLine, cvKindLabel, cvTitle, fileName, isPdfFile, lacksBullets, pageContentHeight,
+  FACTS_HREF, PAPERS, PAPER_KEY, bulletSourceAt, contactLine, cvKindLabel, cvTitle, fileName, isPdfFile, lacksBullets, pageContentHeight,
   pageLimitOf, printTitle, readPaper, savePaper, sectionTitle, uploadedCvUrl, contactHref, contactLinkAttributes, contactParts,
 } from '../web/src/lib/cvs'
 import { submissionRows } from '../web/src/lib/submission'
@@ -503,7 +503,7 @@ test('the Applications, Jobs and CVs pages each open their own settings tab in a
   const read = (...path: string[]) => readFileSync(join(web, ...path), 'utf8')
   expect(read('views', 'applications', 'applications-view.tsx')).toContain('<PageSettingsButton tab="applications" />')
   expect(read('views', 'jobs', 'jobs-view.tsx')).toContain('<PageSettingsButton tab="jobs" />')
-  expect(read('views', 'cvs', 'cvs-view.tsx')).toContain('<PageSettingsButton tab="cvs" />')
+  expect(read('views', 'cvs', 'cvs-tabs.tsx')).toContain('<PageSettingsButton tab="cvs" />')
   const button = read('components', 'settings', 'page-settings-button.tsx')
   expect(button).toContain('<SettingsIcon')
   expect(button).toContain('useSettingsForm()')
@@ -541,7 +541,7 @@ test('each bullet\'s source is a quiet marker with a popover that never prints, 
   expect(existsSync(join(web, 'components', 'resume', 'bullets-used.tsx'))).toBe(false)
   const marker = readFileSync(join(web, 'components', 'resume', 'bullet-source-marker.tsx'), 'utf8')
   expect(marker).toContain('print:hidden')
-  expect(marker).toContain('href={PROFILE_FACTS_HREF}')
+  expect(marker).toContain('href={FACTS_HREF}')
   expect(marker).toContain('Revision ${source.revision}')
   expect(marker).toContain('From Your Profile')
   expect(readFileSync(join(web, 'components', 'resume', 'entry-section.tsx'), 'utf8')).toContain('<BulletSourceMarker source={source} />')
@@ -635,12 +635,12 @@ test('an experience entry with no bullets shows No Bullets Yet on screen, linked
   expect(lacksBullets({ type: 'projects' }, entry([]))).toBe(false)
   const profileOnly = { ...entry(['Profile bullet.']), bullet_sources: [{ kind: 'profile' as const }] }
   expect(lacksBullets({ type: 'experience' }, profileOnly)).toBe(false)
-  expect(routeFromHash(PROFILE_FACTS_HREF)).toEqual({ view: 'profile', section: 'facts' })
+  expect(routeFromHash(FACTS_HREF)).toEqual({ view: 'cvs', section: 'facts' })
   const renderer = readFileSync(join(import.meta.dir, '..', 'web', 'src', 'components', 'resume', 'entry-section.tsx'), 'utf8')
   const hint = renderer.slice(renderer.indexOf('lacksBullets(section, entry)'), renderer.indexOf('</p>', renderer.indexOf('No Bullets Yet')))
   expect(hint).toContain('No Bullets Yet')
   expect(hint).toContain('print:invisible')
-  expect(hint).toContain('href={PROFILE_FACTS_HREF}')
+  expect(hint).toContain('href={FACTS_HREF}')
 })
 
 test('the panel shows the submission fields as read-only rows, the confirmation as a link', () => {
@@ -1380,4 +1380,14 @@ test('a page served from localhost:<port> can mutate', async () => {
     expect(refused.status).toBe(403)
     expect(refused.body.error).toBe('cross-origin request refused')
   }
+})
+
+test('the CVs page renders Experience Facts and Skills in its tabs, and Profile renders neither', () => {
+  const web = join(import.meta.dir, '..', 'web', 'src')
+  const read = (...path: string[]) => readFileSync(join(web, ...path), 'utf8')
+  const tabs = read('views', 'cvs', 'cvs-tabs.tsx')
+  for (const part of ['<CvsView', '<FactsView', '<SkillsView', '<TabsTrigger']) expect(tabs).toContain(part)
+  expect(read('App.tsx')).toContain('<CvsTabs')
+  const profile = read('views', 'profile', 'profile-view.tsx')
+  for (const part of ['FactsView', 'SkillsView', 'useProfileFacts', 'useProfileSkills']) expect(profile).not.toContain(part)
 })

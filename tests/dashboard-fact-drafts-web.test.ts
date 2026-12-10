@@ -48,7 +48,7 @@ describe('fact drafts web helpers', () => {
     expect(draftSetIdFromQuery(undefined)).toBeNull()
     for (const bad of ['drafts=0', 'drafts=-1', 'drafts=1.5', 'drafts=abc', 'other=3']) expect(draftSetIdFromQuery(bad)).toBeNull()
     const route = routeFromHash(draftsHref(7))
-    expect(route).toEqual({ view: 'profile', section: 'facts', query: 'drafts=7' })
+    expect(route).toEqual({ view: 'cvs', section: 'facts', query: 'drafts=7' })
     expect(draftSetIdFromQuery(route.query)).toBe(7)
   })
 

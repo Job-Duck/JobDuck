@@ -146,7 +146,22 @@ export const contactLine = (header: ResumeHeader): string => contactParts(header
 export const contactLinkAttributes = (href: string): { href: string; target?: '_blank'; rel?: 'noreferrer' } =>
   /^https?:/.test(href) ? { href, target: '_blank', rel: 'noreferrer' } : { href }
 
-export const PROFILE_FACTS_HREF = hashFor({ view: 'profile', section: 'facts' })
+export const CVS_TABS = [
+  { id: 'cvs', label: 'CVs' },
+  { id: 'facts', label: 'Experience Facts' },
+  { id: 'skills', label: 'Skills' },
+] as const
+export type CvsTab = (typeof CVS_TABS)[number]['id']
+
+/** The CVs page tab a hash section names; the CVs tab when it names none or an unknown one. */
+export const cvsTab = (section: string | null): CvsTab =>
+  CVS_TABS.find((tab) => tab.id === section)?.id ?? 'cvs'
+
+/** The CVs tab has the bare `#cvs`; the others carry their id as the section. */
+export const cvsTabHref = (tab: CvsTab, query?: string): string =>
+  hashFor({ view: 'cvs', section: tab === 'cvs' ? null : tab, query })
+
+export const FACTS_HREF = cvsTabHref('facts')
 
 /** An experience entry with no bullet at all, from a fact or the profile: the screen says so, the printed CV shows its title and dates only. */
 export const lacksBullets = (section: Pick<Section, 'type'>, entry: Pick<Entry, 'bullets'>) =>

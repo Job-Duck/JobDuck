@@ -16,8 +16,14 @@ const RENAMED_SETTINGS_TABS: Readonly<Record<string, string>> = {
   applying: 'applications', form: 'applications', email: 'applications', find: 'jobs', cv: 'cvs',
 }
 
+/** Views whose hash carries a section after a slash, such as `#cvs/facts`. */
+const SECTIONED_VIEWS: readonly View[] = ['cvs', 'profile', 'settings']
+
 const ALIASES = new Map([
-  ['facts', 'profile/facts'],
+  ['facts', 'cvs/facts'],
+  ['skills', 'cvs/skills'],
+  ['profile/facts', 'cvs/facts'],
+  ['profile/skills', 'cvs/skills'],
   ...Object.entries(RENAMED_SETTINGS_TABS).map(([old, tab]) => [`settings/${old}`, `settings/${tab}`] as const),
 ])
 
@@ -26,7 +32,7 @@ export function routeFromHash(hash: string): Route {
   const [name = '', ...rest] = (ALIASES.get(path) ?? path).split('/')
   if (!(VIEWS as readonly string[]).includes(name)) return { view: DEFAULT_VIEW, section: null }
   const view = name as View
-  const section = (view === 'profile' || view === 'settings') && rest.join('/') ? rest.join('/') : null
+  const section = SECTIONED_VIEWS.includes(view) && rest.join('/') ? rest.join('/') : null
   return section !== null && query !== '' ? { view, section, query } : { view, section }
 }
 

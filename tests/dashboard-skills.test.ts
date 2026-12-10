@@ -3,8 +3,9 @@ import {
   CATEGORY_CHOICES, groupSkills, LEVEL_CHOICES, levelFromValue, levelValue, marketShareText, NO_LEVEL, type ProfileSkill,
   SKILL_CATEGORIES, skillPatch,
 } from '../web/src/lib/skills'
-import { PROFILE_SECTIONS, SKILLS_SLUG } from '../web/src/views/profile/profile-sections'
-import { hashFor, routeFromHash } from '../web/src/lib/routing'
+import { PROFILE_SECTIONS } from '../web/src/views/profile/profile-sections'
+import { CVS_TABS, cvsTab, cvsTabHref, FACTS_HREF } from '../web/src/lib/cvs'
+import { routeFromHash } from '../web/src/lib/routing'
 
 const skill = (overrides: Partial<ProfileSkill>): ProfileSkill => ({
   id: 1, name: 'PyTorch', key: 'pytorch', category: 'ML & AI', source: 'market', status: 'proposed', level: null,
@@ -57,12 +58,22 @@ describe('the Skills page helpers', () => {
     expect(skillPatch({ ...saved, level: 'expert' }, { name: 'PyTorch', category: 'ML & AI', level: null })).toEqual({ level: null })
   })
 
-  test('Profile has a Skills page right after Experience Facts, reachable by its hash', () => {
-    const experience = PROFILE_SECTIONS.find((group) => group.label === 'Experience')!
-    expect(experience.items.map((item) => [item.slug, item.label, item.body.kind])).toEqual([
-      ['facts', 'Experience Facts', 'facts'], [SKILLS_SLUG, 'Skills', 'skills'],
-    ])
-    expect(routeFromHash(hashFor({ view: 'profile', section: SKILLS_SLUG }))).toEqual({ view: 'profile', section: SKILLS_SLUG })
-    expect(hashFor({ view: 'profile', section: SKILLS_SLUG })).toBe('#profile/skills')
+  test('the CVs page has the tabs CVs, Experience Facts and Skills, each reachable by its hash', () => {
+    expect(CVS_TABS.map(({ id, label }) => [id, label])).toEqual([['cvs', 'CVs'], ['facts', 'Experience Facts'], ['skills', 'Skills']])
+    expect(CVS_TABS.map(({ id }) => cvsTabHref(id))).toEqual(['#cvs', '#cvs/facts', '#cvs/skills'])
+    for (const { id } of CVS_TABS) expect(cvsTab(routeFromHash(cvsTabHref(id)).section)).toBe(id)
+    expect(FACTS_HREF).toBe('#cvs/facts')
+  })
+
+  test('an unknown CVs page section opens the CVs tab', () => {
+    expect(cvsTab(null)).toBe('cvs')
+    expect(cvsTab('nowhere')).toBe('cvs')
+  })
+
+  test('Profile no longer has Experience Facts or Skills sections', () => {
+    const slugs = PROFILE_SECTIONS.flatMap((group) => group.items.map((item) => item.slug))
+    expect(slugs).not.toContain('facts')
+    expect(slugs).not.toContain('skills')
+    expect(PROFILE_SECTIONS.map((group) => group.label)).not.toContain('Experience')
   })
 })

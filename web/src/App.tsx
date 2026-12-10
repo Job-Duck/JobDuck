@@ -13,7 +13,7 @@ import { guideSeen, markGuideSeen, shouldAutoShowGuide } from '@/lib/getting-sta
 import { hashFor, landingRoute, needsWelcome } from '@/lib/routing'
 import type { PermissionsView, ProfileView as ProfileDoc, Statuses } from '@/lib/types'
 import { ApplicationsView } from '@/views/applications/applications-view'
-import { CvsView } from '@/views/cvs/cvs-view'
+import { CvsTabs } from '@/views/cvs/cvs-tabs'
 import { JobsView } from '@/views/jobs/jobs-view'
 import { ProfileView } from '@/views/profile/profile-view'
 import { SettingsView } from '@/views/settings/settings-view'
@@ -33,6 +33,10 @@ export function App() {
 
   const { load: loadProfile } = profile
   const reloadProfile = useCallback(() => void loadProfile(), [loadProfile])
+  const { dirty: profileDirty } = profile
+  const factsSavedProfile = useCallback(() => {
+    if (!profileDirty) void loadProfile()
+  }, [profileDirty, loadProfile])
 
   const form = view === 'profile' ? profile : view === 'settings' ? settings : null
   const anyDirty = profile.dirty || settings.dirty
@@ -108,10 +112,16 @@ export function App() {
               <JobsView active={view === 'jobs'} statuses={statuses.statuses} />
             </div>
             <div hidden={view !== 'cvs'}>
-              <CvsView active={view === 'cvs'} />
+              <CvsTabs
+                active={view === 'cvs'}
+                section={route.section}
+                query={route.query}
+                experience={profile.view?.fields.experience}
+                onProfileSaved={factsSavedProfile}
+              />
             </div>
             <div hidden={view !== 'profile'}>
-              <ProfileView form={profile} active={view === 'profile'} section={route.section} query={route.query} />
+              <ProfileView form={profile} active={view === 'profile'} section={route.section} />
             </div>
             <div hidden={view !== 'settings'}>
               <SettingsView form={settings} active={view === 'settings'} section={route.section} />

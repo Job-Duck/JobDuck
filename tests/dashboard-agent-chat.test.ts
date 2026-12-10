@@ -285,9 +285,9 @@ describe('chat cards', () => {
     expect(toChatCard('get_profile', FIELD_RESULT)).toBeNull()
   })
 
-  test('the drafts card links to the set on the Experience Facts page', () => {
-    expect(draftsHref(7)).toBe('#profile/facts?drafts=7')
-    expect(routeFromHash(draftsHref(7))).toEqual({ view: 'profile', section: 'facts', query: 'drafts=7' })
+  test('the drafts card links to the set on the Experience Facts tab of the CVs page', () => {
+    expect(draftsHref(7)).toBe('#cvs/facts?drafts=7')
+    expect(routeFromHash(draftsHref(7))).toEqual({ view: 'cvs', section: 'facts', query: 'drafts=7' })
   })
 
   test('tool results add cards to the agent message, and field-saved marks only that field of that message', () => {
@@ -562,6 +562,7 @@ describe('augment starts', () => {
     expect(augmentSkillsBlock({ modules: { cv: true }, cv: {} })).toBeNull()
     expect(augmentSkillsBlock({ modules: { cv: false }, cv: { augment_skills: true } })).toContain('CV module')
     expect(augmentSkillsBlock({ modules: { cv: true }, cv: { augment_skills: false } })).toContain('Augment Skills')
+    expect(augmentSkillsBlock({ modules: { cv: true }, cv: { augment_skills: false } })).toContain('Settings, CVs')
   })
 })
 

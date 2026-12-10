@@ -1,6 +1,6 @@
 import { ApiError, errorMessage, isConflict } from './api'
+import { cvsTabHref } from './cvs'
 import { targetLabel } from './fact-drafts'
-import { hashFor } from './routing'
 
 const DATA_FIELD = 'data:'
 
@@ -98,7 +98,7 @@ export const roleScope = (role: Pick<RoleRef, 'company' | 'title'>) => `role:${r
 /** Why the settings block an Augment Skills run, or null when they allow it; mirrors the server's own check. */
 export function augmentSkillsBlock(permissions: Record<string, Record<string, unknown> | undefined>): string | null {
   if (permissions.modules?.cv !== true) return 'Turn on the CV module in Settings to augment your skills.'
-  if (permissions.cv?.augment_skills === false) return 'Turn on Augment Skills in Settings, CV Tailoring, to research skills.'
+  if (permissions.cv?.augment_skills === false) return 'Turn on Augment Skills in Settings, CVs, to research skills.'
   return null
 }
 
@@ -309,7 +309,7 @@ export interface DraftsCard {
 
 export type ChatCard = FieldRequestCard | DraftsCard
 
-export const draftsHref = (setId: number) => hashFor({ view: 'profile', section: 'facts', query: `drafts=${setId}` })
+export const draftsHref = (setId: number) => cvsTabHref('facts', `drafts=${setId}`)
 
 export function toChatCard(name: string, result: Record<string, unknown>): ChatCard | null {
   if (name === 'request_profile_field') {

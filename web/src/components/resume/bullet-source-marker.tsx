@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
-import { type BulletSource, PROFILE_FACTS_HREF } from '@/lib/cvs'
+import { type BulletSource, FACTS_HREF } from '@/lib/cvs'
 import { cn } from '@/lib/utils'
 
 const HOVER_DELAY_MS = 150
@@ -47,7 +47,7 @@ export function BulletSourceMarker({ source }: { source: BulletSource }) {
           <PopoverDescription>{text}</PopoverDescription>
         </PopoverHeader>
         {source.kind === 'fact' && (
-          <a href={PROFILE_FACTS_HREF} className="text-xs font-medium text-primary underline underline-offset-4">
+          <a href={FACTS_HREF} className="text-xs font-medium text-primary underline underline-offset-4">
             Open in Profile Facts
           </a>
         )}

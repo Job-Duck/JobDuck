@@ -39,8 +39,10 @@ describe('routeFromHash', () => {
     expect(routeFromHash('#profile/')).toEqual({ view: 'profile', section: null })
   })
 
-  test('only Profile and Settings have sections', () => {
+  test('only CVs, Profile and Settings have sections', () => {
     expect(routeFromHash('#settings/applications')).toEqual({ view: 'settings', section: 'applications' })
+    expect(routeFromHash('#cvs/skills')).toEqual({ view: 'cvs', section: 'skills' })
+    expect(routeFromHash('#cvs')).toEqual({ view: 'cvs', section: null })
     expect(routeFromHash('#jobs/experience')).toEqual({ view: 'jobs', section: null })
   })
 
@@ -52,21 +54,25 @@ describe('routeFromHash', () => {
     expect(routeFromHash('#settings/general')).toEqual({ view: 'settings', section: 'general' })
   })
 
-  test('#facts redirects to the Experience facts section of Profile', () => {
-    expect(routeFromHash('#facts')).toEqual({ view: 'profile', section: 'facts' })
-    expect(hashFor(routeFromHash('#facts'))).toBe('#profile/facts')
+  test('#facts, #skills and the old Profile sections redirect to the CVs page tabs', () => {
+    expect(routeFromHash('#facts')).toEqual({ view: 'cvs', section: 'facts' })
+    expect(routeFromHash('#skills')).toEqual({ view: 'cvs', section: 'skills' })
+    expect(hashFor(routeFromHash('#profile/facts'))).toBe('#cvs/facts')
+    expect(hashFor(routeFromHash('#profile/skills'))).toBe('#cvs/skills')
+    expect(hashFor(routeFromHash('#profile/facts?drafts=7'))).toBe('#cvs/facts?drafts=7')
+    expect(routeFromHash('#profile/contact')).toEqual({ view: 'profile', section: 'contact' })
   })
 
   test('a section may carry a query, which hashFor keeps', () => {
-    expect(routeFromHash('#profile/facts?drafts=7')).toEqual({ view: 'profile', section: 'facts', query: 'drafts=7' })
-    expect(hashFor(routeFromHash('#profile/facts?drafts=7'))).toBe('#profile/facts?drafts=7')
-    expect(routeFromHash('#profile/facts?')).toEqual({ view: 'profile', section: 'facts' })
+    expect(routeFromHash('#cvs/facts?drafts=7')).toEqual({ view: 'cvs', section: 'facts', query: 'drafts=7' })
+    expect(hashFor(routeFromHash('#cvs/facts?drafts=7'))).toBe('#cvs/facts?drafts=7')
+    expect(routeFromHash('#cvs/facts?')).toEqual({ view: 'cvs', section: 'facts' })
     expect(routeFromHash('#jobs?drafts=7')).toEqual({ view: 'jobs', section: null })
     expect(hashFor({ view: 'jobs', section: null, query: 'drafts=7' })).toBe('#jobs')
   })
 
   test('hashFor round-trips', () => {
-    for (const hash of ['#applications', '#profile', '#profile/cv-files', '#settings', '#welcome']) {
+    for (const hash of ['#applications', '#cvs', '#cvs/facts', '#cvs/skills', '#profile', '#profile/cv-files', '#settings', '#welcome']) {
       expect(hashFor(routeFromHash(hash))).toBe(hash)
     }
   })
@@ -104,8 +110,9 @@ describe('landingRoute', () => {
     expect(hashFor(landingRoute('#profile/experience', named))).toBe('#profile/experience')
   })
 
-  test('a #facts load lands on #profile/facts', () => {
-    expect(hashFor(landingRoute('#facts', targeted))).toBe('#profile/facts')
+  test('a #facts or #profile/skills load lands on the CVs page tab', () => {
+    expect(hashFor(landingRoute('#facts', targeted))).toBe('#cvs/facts')
+    expect(hashFor(landingRoute('#profile/skills', targeted))).toBe('#cvs/skills')
   })
 
   test('a failed profile load keeps the requested view', () => {
