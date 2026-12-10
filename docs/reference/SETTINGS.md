@@ -113,9 +113,12 @@ A rule matches when the posting title contains one of its `title_keywords`, igno
 | `mode` | `find_only` | `find_only`, or `apply`: find, then apply to what is open |
 | `timeout_minutes` | `60` | The one limit for the whole run |
 | `max_turns` | `150` | The turn limit of each session |
+| `sort_mail` | `false` | Whether the daily run also sorts job mail with the sort-mail skill, once at its end. The dashboard's **Sort Mail Daily** switch, under Settings → Applications → Email Tracking |
 
 - **Example.** `mode = "apply"` with `autonomy = "confirm_each"` runs find only: an unattended run cannot ask.
 - **Edge case.** `enabled = false` while the system's job is installed. Each run is recorded as skipped.
+- **Example.** `sort_mail = true`: after find, or after apply in apply mode, the run sorts the Inbox through the agent's mail connector. The sort's result never changes the run's exit code.
+- **Edge case.** The agent has no mail connector, or it is not signed in. The sort is recorded as "no mail tool" with the connector's state, for example `claude.ai Gmail: needs-auth`, and the rest of the run is unaffected.
 
 ## 8. `[feedback]`
 

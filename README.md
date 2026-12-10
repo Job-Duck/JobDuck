@@ -283,7 +283,7 @@ jobduck schedule remove              # delete the OS job and set [schedule] enab
 jobduck schedule run                 # one scheduled run now (what the OS job calls)
 ```
 
-`schedule` uses the home of the current folder, or of `--workspace <dir>`, and works in that workspace. Its settings are `[schedule]` in `permissions.toml` (Settings, Scheduled runs, shown while the find module is on): `enabled` (default `false`), `time` (`HH:MM`, local time, default `08:00`), `mode` (`find_only`, the default, or `apply`) and `host` (`claude`, `codex` or `gemini`; unset means the first host registered for the workspace, else `claude`). `install` takes `--time`, `--mode` and `--host` to change them as it installs, and writes the host it chose.
+`schedule` uses the home of the current folder, or of `--workspace <dir>`, and works in that workspace. Its settings are `[schedule]` in `permissions.toml` (Settings, Scheduled runs, shown while the find module is on): `enabled` (default `false`), `time` (`HH:MM`, local time, default `08:00`), `mode` (`find_only`, the default, or `apply`) `host` (`claude`, `codex` or `gemini`; unset means the first host registered for the workspace, else `claude`) and `sort_mail` (default `false`: the daily run also sorts job mail; the **Sort Mail Daily** switch). `install` takes `--time`, `--mode` and `--host` to change them as it installs, and writes the host it chose.
 
 `install` adds one job per Job Duck home, named with a short hash of the home path, that runs `jobduck schedule run --workspace <workspace>` daily at `time` with `JOBDUCK_HOME` set and the installing shell's `PATH`:
 
@@ -303,7 +303,7 @@ Job Duck has no background service of its own. The parts of an always-on job-sea
 
 | Piece | In Job Duck |
 |---|---|
-| Inbox watcher | None runs on its own. The opt-in `sort-mail` skill sorts job mail through your host's mail tool when you ask ([Mail outcomes](#mail-outcomes)). The mail stays in your mailbox. |
+| Inbox watcher | None runs on its own. The opt-in `sort-mail` skill sorts job mail through your host's mail connector when you ask: in chat, from the Applications page's **Sort Mail** button, or daily with `[schedule] sort_mail` ([CLI.md](docs/reference/CLI.md#5-dashboard)). The mail stays in your mailbox. |
 | Deferred approval | With `auto_apply_interview_signals = false` (the Hands-On mode), interview, assessment and offer emails wait in the dashboard's "Possible updates" list until you **Confirm** or **Dismiss** them; by default they are recorded at once. Unmatched ones wait in "Needs a match". |
 | Timer for runs | [`jobduck schedule`](#schedule) adds a daily OS job (launchd, a systemd user timer or crontab, Task Scheduler) that runs find, or apply, unattended with your agent host; the Applications tab shows the last run. |
 

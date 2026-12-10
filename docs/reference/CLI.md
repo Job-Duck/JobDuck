@@ -84,6 +84,13 @@ Its **CVs** page lists every saved CV (`list_cvs`) and renders the one picked fr
 
 Its **Settings** page edits `permissions.toml` in tabs that match the pages: **General**, **Applications**, **Jobs** and **CVs**. The Applications, Jobs and CVs pages each have a **Settings** button that opens their tab's settings in a side sheet. The **Mode** card (Full Auto, Balanced, Hands-On, Custom) sits at the top of the **Applications** tab and of the Applications page's sheet. The **CVs** tab's CV Tailoring card, shown while the cv module is on, holds Max Pages (1, 2 or 3) and a Section Order toggle between **Let the Agent Decide** and **Use My Rules**. In rules mode it adds a Default Order and Order Rules. Each rule has comma-separated title keywords and its own order, and every order is sorted with up and down buttons. **Save** writes the `[cv]` keys in [SETTINGS.md](SETTINGS.md) section 6.
 
+Its **Applications** page has a **Sort Mail** button. It runs the sort-mail skill once, headless, on the `[schedule] host` agent, through the agent's mail connector, never a browser. Then it shows how many threads moved to Applications, how many moved to Rejections and how many were left untouched.
+
+- **No connector:** the page names the agent and gives a **How To Connect** link to that agent's guide, and the button reads **Mail Not Connected** until a sort succeeds. For Claude Code, run `claude` in a terminal, type `/mcp`, then sign in to claude.ai Gmail. Job Duck never asks for a mail password.
+- **Signed out:** the page says to run `claude auth login`.
+
+The daily run's switch is `[schedule] sort_mail` ([SETTINGS.md](SETTINGS.md) section 7).
+
 - **Example.** `jobduck dashboard` prints the address and serves until stopped.
 - **Edge case.** The dashboard listens on this machine only. No option exposes it to the network.
 
@@ -93,6 +100,8 @@ Its **Settings** page edits `permissions.toml` in tabs that match the pages: **G
 | --- | --- | --- |
 | `--time <HH:MM>` | `install` | The local time of the daily run; written to the settings |
 | `--dry-run` | `run` | Prints the sessions a run would start and the applications apply would receive; starts nothing |
+
+`schedule status` also shows the last mail sort: its counts, or why it did not sort. Its `--json` adds `last_mail_sort`. When the agent is signed out, a scheduled run fails with `the agent host is signed out: <fix>`. A sign-in that ends soon is reported, and the run goes on.
 
 - **Example.** `jobduck schedule run --dry-run` is free and safe at any time.
 - **Edge case.** The schedule is installed but `[schedule] enabled` is false. The run records itself as skipped and exits with zero.
