@@ -331,6 +331,18 @@ describe('settings groups', () => {
     expect(Object.keys(Permissions.parse({}).cv)).toEqual(expect.arrayContaining(keys))
   })
 
+  test('Email Tracking holds a Sort Mail Daily switch for [schedule] sort_mail, shown with the group while track is on', () => {
+    const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Email Tracking')!
+    const field = group.fields.find((candidate) => candidate.key === 'schedule.sort_mail')!
+    expect([field.label, field.type, field.when]).toEqual(['Sort Mail Daily', 'switch', undefined])
+    expect(field.help).toContain('scheduled runs on')
+    expect(field.help).toContain('mail connector')
+    expect(group.when!({ modules: { track: false } })).toBe(false)
+    expect(group.when!({ modules: { track: true } })).toBe(true)
+    expect(Object.keys(Permissions.parse({}).schedule)).toContain('sort_mail')
+    expect(withField({ schedule: { enabled: true } }, field, true)).toEqual({ schedule: { enabled: true, sort_mail: true } })
+  })
+
   test('Job Sites offers a checkbox per default job board, shown only while the find module is on', () => {
     const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Job Sites')!
     const [field] = group.fields

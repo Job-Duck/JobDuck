@@ -1,0 +1,90 @@
+import { ApiError, fetchJSON, isConflict, postJSON } from './api'
+import { stamp } from './format'
+
+export const MAIL_SORT_PATH = '/api/mail/sort'
+export const MAIL_SORT_POLL_MS = 3000
+
+export type MailSortOutcome = 'sorted' | 'no_mail_tool' | 'signed_out' | 'failed'
+
+export interface MailSortRow {
+  id: number
+  started_at: string
+  finished_at: string | null
+  source: 'dashboard' | 'schedule'
+  host: string
+  outcome: MailSortOutcome | null
+  applications: number | null
+  rejections: number | null
+  untouched: number | null
+  detail: string | null
+  error: string | null
+}
+
+export interface MailSortView {
+  status: { last: MailSortRow | null; connected: boolean | null }
+  lastSorted: MailSortRow | null
+  running: boolean
+  host: { id: string; label: string }
+  connectGuide: { url: string; steps: string } | null
+  summary: string | null
+  signInFix: string | null
+  signInWarning: string | null
+}
+
+export const fetchMailSort = () => fetchJSON<MailSortView>(MAIL_SORT_PATH)
+
+/** Starts a sort; a 409 means one is already running, and its body is the same view. */
+export async function startMailSort(): Promise<MailSortView> {
+  try {
+    return await postJSON<MailSortView>(MAIL_SORT_PATH)
+  } catch (error) {
+    if (isConflict(error)) return (error as ApiError).data as MailSortView
+    throw error
+  }
+}
+
+export const SORT_MAIL_LABEL = 'Sort Mail'
+export const SORTING_MAIL_LABEL = 'Sorting Mail…'
+export const MAIL_NOT_CONNECTED_LABEL = 'Mail Not Connected'
+
+export function sortMailButtonLabel(view: MailSortView | null, starting: boolean): string {
+  if (starting || view?.running) return SORTING_MAIL_LABEL
+  if (view?.status.connected === false) return MAIL_NOT_CONNECTED_LABEL
+  return SORT_MAIL_LABEL
+}
+
+export const sortMailBusy = (view: MailSortView | null, starting: boolean) => starting || view?.running === true
+
+export function sortedCountsLine(sort: MailSortRow): string {
+  return `Moved ${sort.applications ?? 0} to Applications, ${sort.rejections ?? 0} to Rejections, left ${sort.untouched ?? 0} untouched`
+}
+
+export const sortedWhen = (sort: MailSortRow) => `Last sorted ${stamp(sort.finished_at ?? sort.started_at)}`
+
+export type MailSortNotice =
+  | { kind: 'no_mail_tool'; message: string; detail: string | null; guide: MailSortView['connectGuide'] }
+  | { kind: 'signed_out'; message: string }
+  | { kind: 'failed'; message: string }
+
+/** What the page says about the last finished sort when it did not sort; null after a sorted run or while one runs. */
+export function mailSortNotice(view: MailSortView): MailSortNotice | null {
+  const last = view.status.last
+  if (view.running || !last || last.finished_at === null) return null
+  const agent = view.host.label
+  if (last.outcome === 'no_mail_tool') {
+    return {
+      kind: 'no_mail_tool',
+      message: `${agent} has no mail connector, so Job Duck can't sort your mail.`,
+      detail: last.detail,
+      guide: view.connectGuide,
+    }
+  }
+  if (last.outcome === 'signed_out') {
+    return { kind: 'signed_out', message: [`${agent} is signed out, so Job Duck can't sort your mail.`, view.signInFix].filter(Boolean).join(' ') }
+  }
+  if (last.outcome === 'failed') return { kind: 'failed', message: `Last mail sort: ${view.summary ?? 'failed'}` }
+  return null
+}
+
+export const signInWarningLine = (view: MailSortView) =>
+  view.signInWarning ? `${view.host.label}'s sign-in ends soon. ${view.signInWarning}` : null

@@ -29,6 +29,7 @@ import {
   addBullet, canEditCv, cleanDocument, cvEditsPath, moveBullet, moveItem, removeBullet, sameDocument, sectionHeading, setBullet,
 } from '../web/src/lib/cv-edit'
 import { VIEWS, routeFromHash } from '../web/src/lib/routing'
+import { SETTINGS_GROUPS, withField } from '../web/src/lib/forms'
 import { CLAUDE_GMAIL_CONNECTOR, CLAUDE_SIGN_IN_FIX } from '../src/adapters/claude-code'
 import { startMailSort } from '../src/engine/db/mail-sorts'
 import { RESULT_MARKER } from '../src/engine/mail/sort-mail'
@@ -1002,6 +1003,17 @@ test('permissions: PUT saves, rejects unknown keys and stale revisions, and need
   const unknown = await mutate('PUT', '/api/permissions', { permissions: { ...next, modules: { ...next.modules, fly: true } } })
   expect(unknown.res.status).toBe(400)
   expect((await get('/api/permissions')).body.permissions.modules.track).toBe(true)
+})
+
+test('the Sort Mail Daily switch saves [schedule] sort_mail through PUT /api/permissions', async () => {
+  const first = await get('/api/permissions')
+  expect(first.body.permissions.schedule.sort_mail).toBe(false)
+  const field = SETTINGS_GROUPS.find((group) => group.title === 'Email Tracking')!.fields.find((each) => each.key === 'schedule.sort_mail')!
+  const next = withField(structuredClone(first.body.permissions), field, true)
+  const saved = await mutate('PUT', '/api/permissions', { permissions: next, revision: first.body.revision })
+  expect(saved.res.status).toBe(200)
+  expect(saved.body.permissions.schedule.sort_mail).toBe(true)
+  expect(readFileSync(permissionsPath(box.home), 'utf8')).toMatch(/^sort_mail = true/m)
 })
 
 test('wizard payloads save targets and modules through PUT /api/profile and /api/permissions', () => {

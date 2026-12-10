@@ -34,6 +34,7 @@ import { OutcomeItem } from '@/views/applications/outcome-item'
 import { SignalItem } from '@/views/applications/signal-item'
 import { ScheduleCard } from '@/views/applications/schedule-card'
 import { SelectionToolbar } from '@/views/applications/selection-toolbar'
+import { SortMailButton, SortMailStatus, useMailSort } from '@/views/applications/sort-mail-button'
 import { StatusDialog, type StatusDialogRequest, sendStatus } from '@/views/applications/status-dialog'
 import { NOT_SUBMITTED_REASON } from '../../../../src/engine/applications/pending-reasons'
 
@@ -158,6 +159,8 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
   useRefreshOnActive(refresh, active)
 
   useVisiblePoll(refresh, active)
+
+  const mailSort = useMailSort(active, refresh)
 
   useEffect(() => {
     const timer = setTimeout(() => setQ(search.trim()), SEARCH_DEBOUNCE_MS)
@@ -346,9 +349,11 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
               Applied Today: <span className="font-medium text-foreground tabular-nums">{summary.applied_today}</span>
             </p>
           )}
+          <SortMailButton state={mailSort} />
           <PageSettingsButton tab="applications" />
         </div>
       </div>
+      <SortMailStatus view={mailSort.view} />
       <OnboardingBanner page="applications" active={active} />
       <FollowUpsCard data={followUps} onOpen={setSelected} />
       <ScheduleCard status={schedule} />

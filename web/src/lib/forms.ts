@@ -296,6 +296,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     when: flag('modules.track'),
     fields: [
       { key: 'track.auto_apply_interview_signals', label: 'Record Interview, Assessment And Offer Emails Without Asking', type: 'checkbox', help: 'Off: each one waits on the Applications tab for you to confirm or dismiss.' },
+      { key: 'schedule.sort_mail', label: 'Sort Mail Daily', type: 'switch', help: "The daily scheduled run sorts your job mail after its other work. It needs scheduled runs on and your agent's mail connector." },
     ],
   },
   {

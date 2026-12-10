@@ -22,7 +22,9 @@ test('a date-only scheduled_at shows that calendar day, and null shows nothing',
   expect(scheduledLabel('2026-10-08T15:00:00Z')).toBe(new Date('2026-10-08T15:00:00Z').toLocaleString())
 })
 
-test('Email Tracking offers only the auto_apply_interview_signals checkbox', () => {
+test('Email Tracking offers the auto_apply_interview_signals checkbox and the Sort Mail Daily switch', () => {
   const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Email Tracking')!
-  expect(group.fields.map((field) => [field.key, field.type])).toEqual([['track.auto_apply_interview_signals', 'checkbox']])
+  expect(group.fields.map((field) => [field.key, field.type])).toEqual([
+    ['track.auto_apply_interview_signals', 'checkbox'], ['schedule.sort_mail', 'switch'],
+  ])
 })
