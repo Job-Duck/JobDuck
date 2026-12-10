@@ -67,6 +67,7 @@ job_sites = ["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"] # job 
 enabled = false                     # set by jobduck schedule install / remove; false pauses scheduled runs
 time = "08:00"                      # HH:MM, local time
 mode = "find_only"                  # find_only | apply
+sort_mail = false                   # true: the daily scheduled run also sorts job mail with the sort-mail skill
 # host = "claude"                   # claude | codex | gemini: your agent, for scheduled runs and dashboard chats; unset: the first host registered for the workspace, else claude (dashboard chats: the first that can run them)
 
 [agent.augment]

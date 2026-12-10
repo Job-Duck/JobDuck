@@ -64,6 +64,12 @@ export interface MailSortPlan {
   signInFix: string
 }
 
+/** How to read a host's run output for a sign-in problem, and the one fix to show for it. */
+export interface HostSignIn {
+  problem(output: string): SignInProblem | null
+  fix: string
+}
+
 export interface HostDirectory {
   ids: readonly [string, ...string[]]
   hosts: readonly HostSummary[]
@@ -73,6 +79,8 @@ export interface HostDirectory {
   headlessArgv(hostId: string, prompt: string): string[]
   /** The host's sort-mail plan; null for an unknown host or one that cannot sort mail. */
   mailSort(hostId: string): MailSortPlan | null
+  /** Reads any headless session's output for a sign-in problem; null for an unknown host. */
+  signIn(hostId: string): HostSignIn | null
 }
 
 let provided: HostDirectory | undefined

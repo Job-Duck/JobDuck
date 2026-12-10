@@ -53,6 +53,8 @@ const hostSummary = (adapter: HostAdapter) => ({
   efforts: adapter.efforts ?? [],
 })
 
+const mailSortOf = (hostId: string) => allAdapters().find((adapter) => adapter.id === hostId)?.mailSort ?? null
+
 export const HOST_DIRECTORY: HostDirectory = {
   ids: HOST_IDS,
   hosts: allAdapters().map(hostSummary),
@@ -62,5 +64,9 @@ export const HOST_DIRECTORY: HostDirectory = {
   },
   defaultHostId: (location) => defaultHostId({ ...location, dryRun: true }),
   headlessArgv: (hostId, prompt) => adapterById(hostId).headless.command({ prompt }).argv,
-  mailSort: (hostId) => allAdapters().find((adapter) => adapter.id === hostId)?.mailSort ?? null,
+  mailSort: (hostId) => mailSortOf(hostId),
+  signIn: (hostId) => {
+    const plan = mailSortOf(hostId)
+    return plan ? { problem: plan.signInProblem, fix: plan.signInFix } : null
+  },
 }

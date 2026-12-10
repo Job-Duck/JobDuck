@@ -1,8 +1,8 @@
 import { chmodSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { MIGRATIONS } from '../common/assets'
-import { BACKUPS_DIR, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from '../common/paths'
-import { type Db, nowIso, one, transaction } from './client'
+import { BACKUPS_DIR, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, storePath } from '../common/paths'
+import { type Db, nowIso, one, openDb, transaction } from './client'
 import { syncCvStore } from './cvs'
 import { syncProfileSkills } from './profile-skills'
 import { readProfile } from './profile-store'
@@ -166,4 +166,17 @@ function applyPending(db: Db, migrations: Migration[]): number[] {
     applied.push(migration.version)
   }
   return applied
+}
+
+/** Opens the home's store, creating the home when missing, and brings its schema up to date. */
+export function openMigratedStore(home: string): Db {
+  mkdirSync(home, { recursive: true, mode: PRIVATE_DIR_MODE })
+  const db = openDb(storePath(home))
+  try {
+    migrate(db)
+  } catch (error) {
+    db.close()
+    throw error
+  }
+  return db
 }

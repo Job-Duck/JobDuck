@@ -1,0 +1,158 @@
+import type { HostRunOptions, HostRunResult, HostRunner } from '../schedule/system'
+import { type MailInit, type MailSortPlan, hostDirectory } from '../common/host-directory'
+import { MS_PER_MINUTE } from '../common/time'
+import { type MailSort, type MailSortResult, finishMailSort, startMailSort } from '../db/mail-sorts'
+import { openMigratedStore } from '../db/migrate'
+import { type MailSortSource, readSortMailOutcome, sortMailPrompt, sortMailSystemNote } from './sort-mail'
+
+/** The precheck only waits for the host's init line, which comes before the model's first turn. */
+export const MAIL_PRECHECK_TIMEOUT_MS = MS_PER_MINUTE
+const SORT_MAIL_TIMEOUT_MINUTES = 15
+export const SORT_MAIL_TIMEOUT_MS = SORT_MAIL_TIMEOUT_MINUTES * MS_PER_MINUTE
+
+export interface RunSortMailOptions {
+  home: string
+  workspace: string
+  source: MailSortSource
+  host: string
+  runHost: HostRunner
+  env?: Record<string, string | undefined>
+  now?: () => Date
+  timeoutMs?: number
+  /** Receives Job Duck's own lines about the run, never the agent's text. */
+  log?: (line: string) => void
+}
+
+export interface SortMailRun {
+  sort: MailSort
+  connectGuide: MailSortPlan['connectGuide'] | null
+  signInFix: string | null
+  /** The sign-in fix when the host warned that its sign-in ends soon, else null. */
+  signInWarning: string | null
+}
+
+export type RunSortMailResult = { inFlight: MailSort } | SortMailRun
+
+export const cannotSortMailError = (host: string) => `the host ${host} cannot run the sort-mail skill`
+export const NO_INIT_ERROR = 'the mail precheck ended before the host reported its tools'
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+function runFailure(result: HostRunResult, timeoutMs: number): string | null {
+  if (result.timedOut) return `the sort-mail run timed out after ${Math.round(timeoutMs / MS_PER_MINUTE)} min and was stopped`
+  if (result.exitCode === null) return 'the sort-mail run was killed by a signal'
+  if (result.exitCode !== 0) return `the sort-mail run exited with code ${result.exitCode}`
+  return null
+}
+
+type Spawned = { result: HostRunResult } | { error: string }
+
+async function spawn(runHost: HostRunner, argv: string[], options: HostRunOptions): Promise<Spawned> {
+  try {
+    return { result: await runHost(argv, options) }
+  } catch (spawnError) {
+    return { error: `could not start ${argv[0] ?? 'the host'}: ${message(spawnError)}` }
+  }
+}
+
+interface Sorting {
+  outcome: MailSortResult
+  /** The host's raw output, read here for sign-in problems only. */
+  outputs: string[]
+}
+
+const failed = (error: string, outputs: string[]): Sorting => ({ outcome: { outcome: 'failed', error }, outputs })
+
+/**
+ * The precheck when the host has one, then the sort itself. No log path is passed to the host runner, so the host's
+ * output, which may hold email content, never reaches the disk.
+ */
+async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeoutMs: number): Promise<Sorting> {
+  const base = { cwd: options.workspace, env: plan.childEnv({ ...(options.env ?? process.env), JOBDUCK_HOME: options.home }) }
+  const outputs: string[] = []
+  const signedOut = (output: string) => plan.signInProblem(output) === 'signed_out'
+  const signedOutSorting = (): Sorting => ({ outcome: { outcome: 'signed_out', detail: null }, outputs })
+  let allowedTools: string[] | null = null
+
+  if (plan.precheck) {
+    const { precheck } = plan
+    const seen: { init: MailInit | null } = { init: null }
+    const checked = await spawn(options.runHost, precheck.argv(), {
+      ...base,
+      timeoutMs: Math.min(timeoutMs, MAIL_PRECHECK_TIMEOUT_MS),
+      onLine: (line) => {
+        seen.init = precheck.readInit(line)
+        return seen.init ? 'stop' : undefined
+      },
+    })
+    if ('error' in checked) return failed(checked.error, outputs)
+    outputs.push(checked.result.output)
+    if (seen.init === null) return signedOut(checked.result.output) ? signedOutSorting() : failed(NO_INIT_ERROR, outputs)
+    const access = plan.mailAccess(seen.init)
+    if (!access.ok) return { outcome: { outcome: 'no_mail_tool', detail: access.detail }, outputs }
+    allowedTools = access.allowedTools
+  }
+
+  const command = plan.command({ prompt: sortMailPrompt(options.source), systemNote: sortMailSystemNote(), allowedTools })
+  const ran = await spawn(options.runHost, command.argv, {
+    ...base, timeoutMs, ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
+  })
+  if ('error' in ran) return failed(ran.error, outputs)
+  outputs.push(ran.result.output)
+  if (signedOut(ran.result.output)) return signedOutSorting()
+  const failure = runFailure(ran.result, timeoutMs)
+  if (failure) return failed(failure, outputs)
+  const { text, denials } = plan.readOutput(ran.result.stdout)
+  for (const tool of denials) options.log?.(`sort-mail: the host denied the tool ${tool}`)
+  return { outcome: readSortMailOutcome(text), outputs }
+}
+
+/**
+ * One sort-mail run on the host, recorded in mail_sorts and refused while another is in flight. The host's output is
+ * read for the result line and sign-in problems only; it is never stored, logged or returned.
+ */
+export async function runSortMail(options: RunSortMailOptions): Promise<RunSortMailResult> {
+  const now = options.now ?? (() => new Date())
+  const timeoutMs = options.timeoutMs ?? SORT_MAIL_TIMEOUT_MS
+  let db = openMigratedStore(options.home)
+  let started: MailSort
+  try {
+    const start = startMailSort(db, { source: options.source, host: options.host, now: now() })
+    if ('inFlight' in start) return start
+    started = start.started
+  } finally {
+    db.close()
+  }
+  options.log?.(`mail sort #${started.id}: source ${options.source}, host ${options.host}`)
+
+  const plan = hostDirectory().mailSort(options.host)
+  const sorting = plan ? await sortWith(plan, options, timeoutMs) : failed(cannotSortMailError(options.host), [])
+  const expiring = plan !== null && sorting.outputs.some((output) => plan.signInProblem(output) === 'expiring')
+
+  db = openMigratedStore(options.home)
+  let sort: MailSort
+  try {
+    sort = finishMailSort(db, started.id, { finishedAt: now().toISOString(), outcome: sorting.outcome })
+  } finally {
+    db.close()
+  }
+  return {
+    sort,
+    connectGuide: plan?.connectGuide ?? null,
+    signInFix: plan?.signInFix ?? null,
+    signInWarning: expiring ? plan.signInFix : null,
+  }
+}
+
+const counted = (count: number | null, one: string, many: string) => `${count ?? 0} ${count === 1 ? one : many}`
+
+/** One line about a mail sort, from its row only: the outcome with its counts, or its detail or error. */
+export function describeMailSort(sort: MailSort): string {
+  if (sort.finished_at === null) return 'still running'
+  if (sort.outcome === 'sorted') {
+    return `sorted ${counted(sort.applications, 'application', 'applications')}, `
+      + `${counted(sort.rejections, 'rejection', 'rejections')}, ${sort.untouched ?? 0} untouched`
+  }
+  const why = sort.detail ?? sort.error
+  return `${sort.outcome ?? 'unknown'}${why ? `: ${why}` : ''}`
+}

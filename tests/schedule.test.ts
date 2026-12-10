@@ -485,7 +485,7 @@ describe('run', () => {
       createApplication(db, { postingId: posting(3).id, status: 'pending', pendingReason: 'Solve the CAPTCHA, then tell me to continue.' })
       setStatus(db, second.id, 'applied')
       db.close()
-      return { exitCode: 0, timedOut: false }
+      return { exitCode: 0, timedOut: false, output: '', stdout: '' }
     }
     const { options } = runOptions(runHost)
     expect(await runScheduleRun(options)).toBe(0)
@@ -515,7 +515,7 @@ describe('run', () => {
     const { options } = runOptions(async (argv) => {
       expect(argv.slice(0, 2)).toEqual(['codex', 'exec'])
       prompt = argv[2]!
-      return { exitCode: 0, timedOut: false }
+      return { exitCode: 0, timedOut: false, output: '', stdout: '' }
     })
     expect(await runScheduleRun(options)).toBe(0)
     expect(prompt).toContain('Job Duck scheduled run, mode: find_only')
@@ -540,7 +540,7 @@ describe('run', () => {
       const prompts: string[] = []
       const runHost: HostRunner = async (argv) => {
         prompts.push(argv.at(-1)!)
-        return { exitCode: exitCodes[prompts.length - 1] ?? 0, timedOut: false }
+        return { exitCode: exitCodes[prompts.length - 1] ?? 0, timedOut: false, output: '', stdout: '' }
       }
       return { prompts, runHost }
     }
@@ -659,7 +659,7 @@ describe('run', () => {
       const runHost: HostRunner = async (argv) => {
         prompts.push(argv.at(-1)!)
         writeFileSync(permissionsPath(box.home), '[apply\nmax_per_run = ')
-        return { exitCode: 0, timedOut: false }
+        return { exitCode: 0, timedOut: false, output: '', stdout: '' }
       }
       const { options, err } = runOptions(runHost)
       expect(await runScheduleRun(options)).toBe(1)
@@ -685,7 +685,7 @@ describe('run', () => {
       const runHost: HostRunner = async (_argv, options) => {
         budgets.push(options.timeoutMs)
         advance(30 * 60 * 1000)
-        return { exitCode: 0, timedOut: false }
+        return { exitCode: 0, timedOut: false, output: '', stdout: '' }
       }
       const { options } = runOptions(runHost, { now, timeoutMs: 45 * 60 * 1000 })
       expect(await runScheduleRun(options)).toBe(0)
@@ -700,7 +700,7 @@ describe('run', () => {
       const runHost: HostRunner = async () => {
         calls++
         advance(45 * 60 * 1000)
-        return { exitCode: 0, timedOut: false }
+        return { exitCode: 0, timedOut: false, output: '', stdout: '' }
       }
       const { options } = runOptions(runHost, { now, timeoutMs: 45 * 60 * 1000 })
       expect(await runScheduleRun(options)).toBe(1)
@@ -783,7 +783,7 @@ describe('run', () => {
     let called = 0
     const host: HostRunner = async () => {
       called++
-      return { exitCode: 0, timedOut: false }
+      return { exitCode: 0, timedOut: false, output: '', stdout: '' }
     }
     const { options, err } = runOptions(host)
     expect(await runScheduleRun(options)).toBe(1)
@@ -813,9 +813,9 @@ describe('run', () => {
 
   test('a timeout and a non-zero exit are recorded as errors', async () => {
     setSchedule({ enabled: true, host: 'claude' })
-    const timedOut = runOptions(async () => ({ exitCode: 143, timedOut: true }), { timeoutMs: 45 * 60 * 1000 })
+    const timedOut = runOptions(async () => ({ exitCode: 143, timedOut: true, output: '', stdout: '' }), { timeoutMs: 45 * 60 * 1000 })
     expect(await runScheduleRun(timedOut.options)).toBe(1)
-    const failed = runOptions(async () => ({ exitCode: 2, timedOut: false }))
+    const failed = runOptions(async () => ({ exitCode: 2, timedOut: false, output: '', stdout: '' }))
     expect(await runScheduleRun(failed.options)).toBe(1)
     const [first, second] = runs()
     expect(first).toMatchObject({ exit_code: 143, error: 'timed out after 45 min and was stopped' })
@@ -826,7 +826,7 @@ describe('run', () => {
     let called = false
     const { options, out } = runOptions(async () => {
       called = true
-      return { exitCode: 0, timedOut: false }
+      return { exitCode: 0, timedOut: false, output: '', stdout: '' }
     })
     expect(await runScheduleRun(options)).toBe(0)
     expect(called).toBe(false)
