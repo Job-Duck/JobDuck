@@ -40,6 +40,9 @@ export function claudeChildEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env
 }
 
+/** Loads the schemas of deferred tool-server tools; grants no tool by itself. */
+export const CLAUDE_TOOL_SEARCH = 'ToolSearch'
+
 export const CLAUDE_FILE_TOOLS = ['Read', 'Write', 'Edit', 'Glob'] as const
 export const CLAUDE_COST_CAP_SUBTYPE = 'error_max_budget_usd'
 export const CLAUDE_TURN_LIMIT_SUBTYPE = 'error_max_turns'
@@ -60,7 +63,7 @@ const CHROME_TOOLS = [
 export const CLAUDE_CHROME: ClaudeBrowserOption = {
   id: 'chrome',
   argv: ['--chrome'],
-  tools: ['ToolSearch', ...CHROME_TOOLS.map((tool) => toolServerTool(CHROME_TOOL_SERVER, tool))],
+  tools: [CLAUDE_TOOL_SEARCH, ...CHROME_TOOLS.map((tool) => toolServerTool(CHROME_TOOL_SERVER, tool))],
   systemNote: [
     "The browser is the user's own Chrome, which they keep using for other things.",
     'Work only in tabs you create with tabs_create_mcp in this session; never read, switch to, navigate or close any other tab.',

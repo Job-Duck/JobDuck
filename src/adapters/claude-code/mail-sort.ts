@@ -1,7 +1,7 @@
 import type { HostRunTrace } from '../../engine/common/host-directory'
 import type { MailAccess, MailInit, MailSortRun, SignInProblem } from '../host-adapter'
 import {
-  CLAUDE_BINARY, CLAUDE_FLAGS, CLAUDE_NEVER_ASK_MODE, CLAUDE_STREAM_OUTPUT, claudeChildEnv, claudeStreamed, readClaudeInit,
+  CLAUDE_BINARY, CLAUDE_FLAGS, CLAUDE_NEVER_ASK_MODE, CLAUDE_STREAM_OUTPUT, CLAUDE_TOOL_SEARCH, claudeChildEnv, claudeStreamed, readClaudeInit,
 } from './headless'
 
 export const CLAUDE_MAIL_CONNECT_GUIDE = {
@@ -31,7 +31,7 @@ export const CLAUDE_MAIL_CONNECTORS: readonly MailConnector[] = [CLAUDE_GMAIL_CO
 export const CLAUDE_SUBAGENT_TOOLS = ['Agent', 'Task'] as const
 
 // Unverified until the user's first real run: --tools takes built-in names only, and an unknown one may fail the run, so Task stays out.
-export const CLAUDE_MAIL_BUILT_IN_TOOLS = ['Agent'] as const
+export const CLAUDE_MAIL_BUILT_IN_TOOLS = ['Agent', CLAUDE_TOOL_SEARCH] as const
 
 /** Built-ins denied outright, since the user's own settings load into the run and may allow them. */
 export const CLAUDE_MAIL_DENIED_BUILTINS = ['Bash', 'Write', 'Edit', 'WebFetch'] as const

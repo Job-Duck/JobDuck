@@ -75,7 +75,8 @@ test('mail access denies every other tool of the connected server plus the risky
   expect(CLAUDE_MAIL_DENIED_BUILTINS).toEqual(['Bash', 'Write', 'Edit', 'WebFetch'])
   const { argv } = claudeMail.command({ prompt: 'sort', systemNote: 'note', allowedTools: access.allowedTools, deniedTools: access.deniedTools })
   expect(argv[argv.indexOf(CLAUDE_FLAGS.disallowedTools) + 1]).toBe(access.deniedTools.join(','))
-  expect(argv[argv.indexOf(CLAUDE_FLAGS.tools) + 1]).toBe('Agent')
+  expect(argv[argv.indexOf(CLAUDE_FLAGS.tools) + 1]).toBe('Agent,ToolSearch')
+  expect(argv[argv.indexOf(CLAUDE_FLAGS.disallowedTools) + 1]?.split(',')).not.toContain('ToolSearch')
   expect(argv.filter((arg) => arg === CLAUDE_FLAGS.tools)).toHaveLength(1)
 })
 
