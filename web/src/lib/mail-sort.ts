@@ -52,13 +52,19 @@ export const SORTING_MAIL_TOOLTIP =
   'Your agent is sorting your job mail in the background. It usually takes a few minutes. You can keep using the dashboard, and your inbox updates as threads move.'
 
 const SECONDS_PER_MINUTE = 60
+const MINUTES_PER_HOUR = 60
 const MS_PER_SECOND = 1000
 
-/** Elapsed time as m:ss, counting from 0:00 and never below it. */
+const twoDigits = (value: number) => String(value).padStart(2, '0')
+
+/** Elapsed time as m:ss, or h:mm:ss from an hour on, counting from 0:00 and never below it. */
 export function elapsedClock(elapsedMs: number): string {
-  const seconds = Math.max(0, Math.floor(elapsedMs / MS_PER_SECOND))
-  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE)
-  return `${minutes}:${String(seconds % SECONDS_PER_MINUTE).padStart(2, '0')}`
+  const totalSeconds = Math.max(0, Math.floor(elapsedMs / MS_PER_SECOND))
+  const seconds = totalSeconds % SECONDS_PER_MINUTE
+  const totalMinutes = Math.floor(totalSeconds / SECONDS_PER_MINUTE)
+  const hours = Math.floor(totalMinutes / MINUTES_PER_HOUR)
+  if (hours === 0) return `${totalMinutes}:${twoDigits(seconds)}`
+  return `${hours}:${twoDigits(totalMinutes % MINUTES_PER_HOUR)}:${twoDigits(seconds)}`
 }
 
 export const sortingElapsed = (startedAt: string | null, now: number) =>
@@ -72,8 +78,10 @@ export function sortMailButtonLabel(view: MailSortView | null, starting: boolean
 
 export const sortMailBusy = (view: MailSortView | null, starting: boolean) => starting || view?.running === true
 
+/** The counts of a sorted run, then its detail, which says when more mail was left for the next sort. */
 export function sortedCountsLine(sort: MailSortRow): string {
-  return `Moved ${sort.applications ?? 0} to Applications, ${sort.rejections ?? 0} to Rejections, left ${sort.untouched ?? 0} untouched`
+  const counts = `Moved ${sort.applications ?? 0} to Applications, ${sort.rejections ?? 0} to Rejections, left ${sort.untouched ?? 0} untouched`
+  return sort.detail ? `${counts}. ${sort.detail}` : counts
 }
 
 /** The line shown under the buttons while a sort runs, with its start in the browser's local short time. */

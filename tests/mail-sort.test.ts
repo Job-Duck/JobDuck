@@ -7,9 +7,10 @@ import {
   startMailSort,
 } from '../src/engine/db/mail-sorts'
 import {
-  NO_MAIL_TOOL_SENTENCE, NO_RESULT_LINE_ERROR, RESULT_MARKER, SORT_MAIL_SKILL, readSortMailOutcome, sortMailPrompt,
+  MORE_MAIL_LEFT, NO_MAIL_TOOL_SENTENCE, NO_RESULT_LINE_ERROR, RESULT_MARKER, SORT_MAIL_SKILL, readSortMailOutcome, sortMailPrompt,
   sortMailSystemNote,
 } from '../src/engine/mail/sort-mail'
+import { MAIL_PRECHECK_TIMEOUT_MS, MAX_THREADS_PER_SORT, SORT_MAIL_TIMEOUT_MS } from '../src/engine/mail/sort-mail-budget'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 
 const HOST = 'claude'
@@ -27,12 +28,20 @@ describe('readSortMailOutcome', () => {
       `${RESULT_MARKER} {"applications":-1,"rejections":2,"untouched":7}`,
       `${RESULT_MARKER} not json`,
     ].join('\n')
-    expect(readSortMailOutcome(text)).toEqual({ outcome: 'sorted', applications: 3, rejections: 2, untouched: 7 })
+    expect(readSortMailOutcome(text)).toEqual({ outcome: 'sorted', applications: 3, rejections: 2, untouched: 7, more: false })
   })
 
   test('accepts zero counts and ignores extra keys', () => {
     expect(readSortMailOutcome(`${RESULT_MARKER} {"applications":0,"rejections":0,"untouched":0,"note":"x"}`))
-      .toEqual({ outcome: 'sorted', applications: 0, rejections: 0, untouched: 0 })
+      .toEqual({ outcome: 'sorted', applications: 0, rejections: 0, untouched: 0, more: false })
+  })
+
+  test('reads "more" leniently: only true is true, and missing or anything else is false', () => {
+    const line = (more: string) => `${RESULT_MARKER} {"applications":1,"rejections":0,"untouched":249${more}}`
+    expect(readSortMailOutcome(line(',"more":true'))).toEqual({ outcome: 'sorted', applications: 1, rejections: 0, untouched: 249, more: true })
+    for (const more of ['', ',"more":false', ',"more":"true"', ',"more":1', ',"more":null']) {
+      expect(readSortMailOutcome(line(more))).toMatchObject({ outcome: 'sorted', more: false })
+    }
   })
 
   test('rejects fractional, missing or string counts', () => {
@@ -63,7 +72,7 @@ describe('the sort-mail prompt and skill', () => {
     for (const source of ['dashboard', 'schedule'] as const) {
       const prompt = sortMailPrompt(source, 7)
       expect(prompt).toContain(SORT_MAIL_SKILL)
-      expect(prompt).toContain(`${RESULT_MARKER} {"applications":<n>,"rejections":<n>,"untouched":<n>}`)
+      expect(prompt).toContain(`${RESULT_MARKER} {"applications":<n>,"rejections":<n>,"untouched":<n>,"more":true|false}`)
       expect(prompt).toContain(NO_MAIL_TOOL_SENTENCE)
       expect(prompt).toContain('never a browser')
       expect(prompt).toContain('never ask a question')
@@ -84,6 +93,18 @@ describe('the sort-mail prompt and skill', () => {
     expect(prompt).toContain('body_not_read')
     expect(prompt).toContain('Record every thread you read with record_mail_threads')
     expect(prompt).toContain('counting only the threads you read this run')
+  })
+
+  test('the prompt caps the threads a run reads at MAX_THREADS_PER_SORT and says the next sort continues', () => {
+    const prompt = sortMailPrompt('schedule', 3)
+    expect(prompt).toContain(`The thread limit for this run is ${MAX_THREADS_PER_SORT}`)
+    expect(prompt).toContain(`once you have read ${MAX_THREADS_PER_SORT} threads, read no new ones`)
+    expect(prompt).toContain('the next sort continues with the rest')
+    expect(prompt).toContain('"more" is true when threads check_mail_threads returned were left unread at the limit')
+  })
+
+  test('the skill tells the agent to stop at a thread limit the run gives', () => {
+    expect(SKILLS[SORT_MAIL_SKILL]![SKILL_FILE]).toContain('When the run gives a thread limit, stop reading new threads once you reach it; the next sort continues with the rest.')
   })
 
   test('the system note is the skill without its front matter', () => {
@@ -138,6 +159,24 @@ describe('mail_sorts store', () => {
     })
     expect(lastMailSort(db)).toEqual(finished)
     expect(lastSuccessfulMailSort(db)).toEqual(finished)
+  })
+
+  test('a sort that left more mail keeps MORE_MAIL_LEFT as its detail; one that did not keeps none', () => {
+    const more = finishMailSort(db, start(T0).id, {
+      finishedAt: later(MS_PER_SECOND).toISOString(),
+      outcome: { outcome: 'sorted', applications: 1, rejections: 0, untouched: 249, more: true },
+    })
+    expect(more).toMatchObject({ outcome: 'sorted', untouched: 249, detail: MORE_MAIL_LEFT, error: null })
+    expect(MORE_MAIL_LEFT).toBe('More mail left: sort again to continue')
+    const done = finishMailSort(db, start(later(2 * MS_PER_SECOND)).id, {
+      finishedAt: later(3 * MS_PER_SECOND).toISOString(),
+      outcome: { outcome: 'sorted', applications: 0, rejections: 0, untouched: 4, more: false },
+    })
+    expect(done.detail).toBeNull()
+  })
+
+  test('a sort stays in flight for longer than its precheck and run can take', () => {
+    expect(MAIL_SORT_IN_FLIGHT_MS).toBeGreaterThan(MAIL_PRECHECK_TIMEOUT_MS + SORT_MAIL_TIMEOUT_MS)
   })
 
   test('records a failed sort with its error and no counts', () => {

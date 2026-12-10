@@ -9,11 +9,9 @@ import { readStoredPermissions } from '../permissions/permissions'
 import {
   MAIL_SORT_COUNT_KEYS, type MailSortCounts, type MailSortSource, readSortMailOutcome, sortMailPrompt, sortMailSystemNote,
 } from './sort-mail'
+import { MAIL_PRECHECK_TIMEOUT_MS, SORT_MAIL_TIMEOUT_MS } from './sort-mail-budget'
 
-/** The precheck only waits for the host's init line, which comes before the model's first turn. */
-export const MAIL_PRECHECK_TIMEOUT_MS = MS_PER_MINUTE
-const SORT_MAIL_TIMEOUT_MINUTES = 15
-export const SORT_MAIL_TIMEOUT_MS = SORT_MAIL_TIMEOUT_MINUTES * MS_PER_MINUTE
+export { MAIL_PRECHECK_TIMEOUT_MS, SORT_MAIL_TIMEOUT_MS }
 
 export interface RunSortMailOptions {
   home: string
@@ -56,8 +54,23 @@ function trackModuleOn(home: string): boolean {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-function runFailure(result: HostRunResult, timeoutMs: number): string | null {
-  if (result.timedOut) return `the sort-mail run timed out after ${Math.round(timeoutMs / MS_PER_MINUTE)} min and was stopped`
+function recordedThreads(home: string, sortId: number): number {
+  const db = openMigratedStore(home)
+  try {
+    const counts = countThreadsForSort(db, sortId)
+    return MAIL_SORT_COUNT_KEYS.reduce((total, key) => total + counts[key], 0)
+  } finally {
+    db.close()
+  }
+}
+
+export function sortTimedOutError(timeoutMs: number, recorded: number): string {
+  return `the sort-mail run timed out after ${Math.round(timeoutMs / MS_PER_MINUTE)} min and was stopped; `
+    + `it recorded ${recorded} ${recorded === 1 ? 'thread' : 'threads'}, and the next sort continues from there`
+}
+
+function runFailure(result: HostRunResult, timeoutMs: number, recorded: () => number): string | null {
+  if (result.timedOut) return sortTimedOutError(timeoutMs, recorded())
   if (result.exitCode === null) return 'the sort-mail run was killed by a signal'
   if (result.exitCode !== 0) return `the sort-mail run exited with code ${result.exitCode}`
   return null
@@ -161,7 +174,7 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
   const trace = hostRunTrace(ran.result)
   traces.push(trace)
   if (signedOut(trace)) return signedOutSorting()
-  const failure = runFailure(ran.result, timeoutMs)
+  const failure = runFailure(ran.result, timeoutMs, () => recordedThreads(options.home, sortId))
   if (failure) return failed(failure, traces)
   const { text, denials } = plan.readOutput(ran.result.stdout)
   for (const tool of denials) options.log?.(`sort-mail: the host denied the tool ${tool}`)
@@ -213,8 +226,9 @@ const counted = (count: number | null, one: string, many: string) => `${count ??
 export function describeMailSort(sort: MailSort): string {
   if (sort.finished_at === null) return 'still running'
   if (sort.outcome === 'sorted') {
-    return `sorted ${counted(sort.applications, 'application', 'applications')}, `
+    const counts = `sorted ${counted(sort.applications, 'application', 'applications')}, `
       + `${counted(sort.rejections, 'rejection', 'rejections')}, ${sort.untouched ?? 0} untouched`
+    return sort.detail ? `${counts}. ${sort.detail}` : counts
   }
   const why = sort.detail ?? sort.error
   return `${sort.outcome ?? 'unknown'}${why ? `: ${why}` : ''}`

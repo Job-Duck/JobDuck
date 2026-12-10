@@ -1,5 +1,6 @@
 import { SKILL_FILE, SKILLS } from '../common/assets'
 import { FRONT_MATTER } from '../common/skill-front-matter'
+import { MAX_THREADS_PER_SORT } from './sort-mail-budget'
 
 export const SORT_MAIL_SKILL = 'jobduck-sort-mail'
 
@@ -17,8 +18,17 @@ export type MailSortSource = (typeof MAIL_SORT_SOURCES)[number]
 export const MAIL_SORT_COUNT_KEYS = ['applications', 'rejections', 'untouched'] as const
 export type MailSortCounts = Record<(typeof MAIL_SORT_COUNT_KEYS)[number], number>
 
+/** Whether threads were left unread when the agent stopped at the thread limit. */
+export const MORE_MAIL_KEY = 'more'
+
+/** A sorted row's detail when the agent stopped with threads left, shown as is on the dashboard. */
+export const MORE_MAIL_LEFT = 'More mail left: sort again to continue'
+
+/** `more` missing means no threads were left. */
+export type SortedMail = MailSortCounts & { more?: boolean }
+
 export type SortMailOutcome =
-  | ({ outcome: 'sorted' } & MailSortCounts)
+  | ({ outcome: 'sorted' } & SortedMail)
   | { outcome: 'no_mail_tool'; detail: string | null }
   | { outcome: 'failed'; error: string }
 
@@ -26,7 +36,9 @@ export const NO_RESULT_LINE_ERROR = `the sort-mail run ended without a ${RESULT_
 
 const COUNT_PLACEHOLDER = '<n>'
 
-export const RESULT_LINE_TEMPLATE = `${RESULT_MARKER} {${MAIL_SORT_COUNT_KEYS.map((key) => `"${key}":${COUNT_PLACEHOLDER}`).join(',')}}`
+export const RESULT_LINE_TEMPLATE = `${RESULT_MARKER} {${[
+  ...MAIL_SORT_COUNT_KEYS.map((key) => `"${key}":${COUNT_PLACEHOLDER}`), `"${MORE_MAIL_KEY}":true|false`,
+].join(',')}}`
 
 const WHY_NOW: Record<MailSortSource, string> = {
   dashboard: 'The user asked for this run from the Job Duck dashboard just now.',
@@ -46,7 +58,8 @@ export function sortMailPrompt(source: MailSortSource, sortId: number): string {
     'Search the whole Inbox page by page, with no date window, and call check_mail_threads on each page; read only the threads it returns.',
     'Read every thread body with the get_thread tool in PLAIN_TEXT before classifying it; the subject and snippet never decide a label, and a thread whose body you could not read stays untouched with reason body_not_read.',
     'Record every thread you read with record_mail_threads, moved or untouched.',
-    `End your answer with exactly one last line: ${RESULT_LINE_TEMPLATE}, counting only the threads you read this run: labelled as applications, labelled as rejections and left untouched.`,
+    `The thread limit for this run is ${MAX_THREADS_PER_SORT}: once you have read ${MAX_THREADS_PER_SORT} threads, read no new ones and end as below; the next sort continues with the rest.`,
+    `End your answer with exactly one last line: ${RESULT_LINE_TEMPLATE}, counting only the threads you read this run: labelled as applications, labelled as rejections and left untouched; "${MORE_MAIL_KEY}" is true when threads check_mail_threads returned were left unread at the limit, else false.`,
     `When step 1 of the skill stops, end with its sentence instead: ${NO_MAIL_TOOL_SENTENCE}`,
   ].join('\n')
 }
@@ -68,7 +81,7 @@ export function sortMailSystemNote(): string {
 
 const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
 
-function parseCounts(json: string): MailSortCounts | null {
+function parseSorted(json: string): SortedMail | null {
   let parsed: unknown
   try {
     parsed = JSON.parse(json)
@@ -78,22 +91,23 @@ function parseCounts(json: string): MailSortCounts | null {
   if (typeof parsed !== 'object' || parsed === null) return null
   const record = parsed as Record<string, unknown>
   if (!MAIL_SORT_COUNT_KEYS.every((key) => isCount(record[key]))) return null
-  return Object.fromEntries(MAIL_SORT_COUNT_KEYS.map((key) => [key, record[key]])) as MailSortCounts
+  const counts = Object.fromEntries(MAIL_SORT_COUNT_KEYS.map((key) => [key, record[key]])) as MailSortCounts
+  return { ...counts, more: record[MORE_MAIL_KEY] === true }
 }
 
-function lastResultCounts(text: string): MailSortCounts | null {
+function lastResult(text: string): SortedMail | null {
   const resultLines = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.startsWith(RESULT_MARKER))
   for (const line of resultLines.reverse()) {
-    const counts = parseCounts(line.slice(RESULT_MARKER.length).trim())
-    if (counts) return counts
+    const sorted = parseSorted(line.slice(RESULT_MARKER.length).trim())
+    if (sorted) return sorted
   }
   return null
 }
 
 /** Reads a run's final answer. Nothing from the agent's text is copied out: it may hold email content. */
 export function readSortMailOutcome(text: string): SortMailOutcome {
-  const counts = lastResultCounts(text)
-  if (counts) return { outcome: 'sorted', ...counts }
+  const sorted = lastResult(text)
+  if (sorted) return { outcome: 'sorted', ...sorted }
   if (text.includes(NO_MAIL_TOOL_SENTENCE)) return { outcome: 'no_mail_tool', detail: null }
   return { outcome: 'failed', error: NO_RESULT_LINE_ERROR }
 }

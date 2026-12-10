@@ -14,8 +14,10 @@ import { SORT_MAIL_TIMEOUT_MS, describeMailSort, runSortMail } from '../mail/run
 import { readSchedule } from './settings'
 import { type HostRunner, hostRunTrace } from './system'
 
-export const DEFAULT_TIMEOUT_MINUTES = 45
-export const DEFAULT_TIMEOUT_MS = DEFAULT_TIMEOUT_MINUTES * MS_PER_MINUTE
+/** The find and apply sessions' share of a run, before the mail sort that follows them. */
+const SESSIONS_BUDGET_MINUTES = 30
+export const DEFAULT_TIMEOUT_MS = SESSIONS_BUDGET_MINUTES * MS_PER_MINUTE + SORT_MAIL_TIMEOUT_MS
+export const DEFAULT_TIMEOUT_MINUTES = Math.ceil(DEFAULT_TIMEOUT_MS / MS_PER_MINUTE)
 /** find's default `posted_within_days`, and the most a scheduled run looks back. */
 export const MAX_WINDOW_DAYS = 7
 

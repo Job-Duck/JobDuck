@@ -6,17 +6,23 @@ import {
   CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_MAIL_JOBDUCK_TOOLS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SIGN_IN_FIX, CLAUDE_SUBAGENT_TOOLS,
 } from '../src/adapters/claude-code'
 import { HOST_DIRECTORY } from '../src/adapters/registry'
+import { BYTES_PER_MIB } from '../src/engine/common/bytes'
+import { MS_PER_MINUTE, MS_PER_SECOND } from '../src/engine/common/time'
+import {
+  MAX_THREADS_PER_SORT, MEASURED_SECONDS_PER_THREAD, PER_THREAD_SAFETY_FACTOR, SORT_MAIL_SETUP_SECONDS,
+} from '../src/engine/mail/sort-mail-budget'
+import { DEFAULT_TIMEOUT_MS } from '../src/engine/schedule/run'
 import { type MailSort, finishMailSort, startMailSort } from '../src/engine/db/mail-sorts'
 import { countThreadsForSort } from '../src/engine/db/mail-threads'
 import {
-  MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, SORT_MAIL_STOPPED_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError,
+  MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, sortTimedOutError, SORT_MAIL_STOPPED_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError,
   describeMailSort, runSortMail,
 } from '../src/engine/mail/run-sort-mail'
-import { type MailSortCounts, type MailSortSource } from '../src/engine/mail/sort-mail'
+import { MORE_MAIL_LEFT, type MailSortCounts, type MailSortSource } from '../src/engine/mail/sort-mail'
 import { permissionsPath } from '../src/engine/common/paths'
 import { readStoredPermissions, writePermissions } from '../src/engine/permissions/permissions'
 import { NO_RESULT_LINE_ERROR, RESULT_MARKER } from '../src/engine/mail/sort-mail'
-import { type HostRunOptions, type HostRunner, spawnHost } from '../src/engine/schedule/system'
+import { HOST_OUTPUT_TAIL_BYTES, type HostRunOptions, type HostRunner, spawnHost } from '../src/engine/schedule/system'
 
 let box: Sandbox
 beforeEach(() => {
@@ -240,11 +246,51 @@ describe('main run', () => {
   test('a timeout, a non-zero exit and a spawn error record failed with Job Duck\'s reason', async () => {
     const timedOut = finished((await sortMail('claude', fakeHost([connected, { stdout: resultLine(SORTED), timedOut: true, exitCode: null }]),
       { timeoutMs: 15 * 60 * 1000 })).result)
-    expect(timedOut.sort).toMatchObject({ outcome: 'failed', error: 'the sort-mail run timed out after 15 min and was stopped', applications: null })
+    expect(timedOut.sort).toMatchObject({
+      outcome: 'failed', applications: null,
+      error: 'the sort-mail run timed out after 15 min and was stopped; it recorded 16 threads, and the next sort continues from there',
+    })
     const exited = finished((await sortMail('claude', fakeHost([connected, { stdout: resultLine(SORTED), exitCode: 3 }]))).result)
     expect(exited.sort).toMatchObject({ outcome: 'failed', error: 'the sort-mail run exited with code 3' })
     const missing = finished((await sortMail('claude', fakeHost([{ throws: 'claude is not on PATH' }]))).result)
     expect(missing.sort).toMatchObject({ outcome: 'failed', error: 'could not start claude: claude is not on PATH' })
+  })
+
+  test('a timed-out run names how many threads it recorded for this sort before it was stopped', async () => {
+    const host = fakeHost([connected, { stdout: 'partial work', timedOut: true, exitCode: null, recorded: { applications: 5, rejections: 2, untouched: 113 } }])
+    const run = finished((await sortMail('claude', host)).result)
+    expect(run.sort).toMatchObject({ outcome: 'failed', applications: null, error: sortTimedOutError(SORT_MAIL_TIMEOUT_MS, 120) })
+    expect(run.sort.error).toBe('the sort-mail run timed out after 27 min and was stopped; it recorded 120 threads, and the next sort continues from there')
+    expect(sortTimedOutError(SORT_MAIL_TIMEOUT_MS, 1)).toContain('it recorded 1 thread,')
+    const none = finished((await sortMail('claude', fakeHost([connected, { stdout: 'nothing', timedOut: true, exitCode: null }]))).result)
+    expect(none.sort.error).toContain('it recorded 0 threads')
+  })
+
+  test('a result line saying more mail is left records the sort with MORE_MAIL_LEFT, and the summary says to sort again', async () => {
+    const more = `${RESULT_MARKER} {"applications":4,"rejections":1,"untouched":245,"more":true}`
+    const run = finished((await sortMail('claude', fakeHost([connected, { stdout: resultLine(more) }]))).result)
+    expect(run.sort).toMatchObject({ outcome: 'sorted', applications: 4, rejections: 1, untouched: 245, detail: MORE_MAIL_LEFT, error: null })
+    expect(describeMailSort(run.sort)).toBe('sorted 4 applications, 1 rejection, 245 untouched. More mail left: sort again to continue')
+  })
+
+  test('output far past the kept tail still yields the result line and its counts', async () => {
+    const partial = JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'x'.repeat(400) } } })
+    const lines = Math.ceil((2 * BYTES_PER_MIB) / (partial.length + 1))
+    const final = resultLine(SORTED)
+    const code = `const line = ${JSON.stringify(partial)}; const out = []; for (let i = 0; i < ${lines}; i++) out.push(line); `
+      + `out.push(${JSON.stringify(final)}); await Bun.write(Bun.stdout, out.join("\\n") + "\\n")`
+    let mainStdoutBytes = 0
+    const runHost: HostRunner = async (argv, options) => {
+      if (options.onLine) return fakeHost([connected])(argv, options)
+      const result = await spawnHost([process.execPath, '-e', code], options)
+      mainStdoutBytes = result.stdout.length
+      recordReportedThreads(options.env.JOBDUCK_HOME, result.stdout)
+      return result
+    }
+    const run = finished((await sortMail('claude', runHost)).result)
+    expect(lines * partial.length).toBeGreaterThan(BYTES_PER_MIB)
+    expect(mainStdoutBytes).toBeLessThanOrEqual(HOST_OUTPUT_TAIL_BYTES)
+    expect(run.sort).toMatchObject({ outcome: 'sorted', applications: 3, rejections: 1, untouched: 12, error: null })
   })
 
   test('no result line records failed; the agent\'s no-mail-tool sentence records no_mail_tool with no detail', async () => {
@@ -361,6 +407,19 @@ describe('stopping a sort', () => {
 
 test('the track-module-off error names where to turn it on', () => {
   expect(TRACK_MODULE_OFF_ERROR).toBe('the track module is off: turn it on in Settings, General, Modules')
+})
+
+describe('the sort-mail time budget', () => {
+  test('the timeout is derived from the measured time per thread, the safety factor, the thread cap and the setup', () => {
+    expect(MEASURED_SECONDS_PER_THREAD).toBe(1.5)
+    const perThreadSeconds = MEASURED_SECONDS_PER_THREAD * PER_THREAD_SAFETY_FACTOR
+    expect(SORT_MAIL_TIMEOUT_MS).toBe((SORT_MAIL_SETUP_SECONDS + MAX_THREADS_PER_SORT * perThreadSeconds) * MS_PER_SECOND)
+    expect(SORT_MAIL_TIMEOUT_MS).toBeGreaterThan(MAX_THREADS_PER_SORT * MEASURED_SECONDS_PER_THREAD * MS_PER_SECOND)
+  })
+
+  test('the scheduled run\'s default timeout holds the whole sort on top of the find and apply sessions', () => {
+    expect(DEFAULT_TIMEOUT_MS - SORT_MAIL_TIMEOUT_MS).toBeGreaterThanOrEqual(30 * MS_PER_MINUTE)
+  })
 })
 
 test('describeMailSort reads only the row', () => {
