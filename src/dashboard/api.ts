@@ -19,7 +19,7 @@ import {
   APPLICATION_STATUSES, type ApplicationFields, PAY_FIELDS, PENDING_REASON_ONLY_PENDING, PENDING_REASON_REQUIRED,
   PendingReasonSchema, type PayField, TERMINAL_STATUSES, countAppliedToday, deleteEvent, getApplication,
   POSTING_STATUS_FILTERS, getApplicationWithPosting, getEvent, listApplicationsWithPostings, listEvents,
-  POSTINGS_PAGE_MAX_LIMIT, listPostingsPage, setStatus, softDeleteApplication,
+  POSTINGS_PAGE_MAX_LIMIT, listPostingsPage, ReopenConflict, setStatus, softDeleteApplication,
   type ApplicationWithPosting, updateApplicationFields, updateEvent,
 } from '../engine/db/applications'
 import { type Db, transaction } from '../engine/db/client'
@@ -485,7 +485,8 @@ function saving<T>(fn: () => T): T {
   try {
     return fn()
   } catch (error) {
-    if (error instanceof RevisionConflict || error instanceof SlugConflict || error instanceof SkillKeyConflict) throw new ApiError(HTTP_CONFLICT, error.message)
+    if (error instanceof RevisionConflict || error instanceof SlugConflict || error instanceof SkillKeyConflict
+      || error instanceof ReopenConflict) throw new ApiError(HTTP_CONFLICT, error.message)
     if (error instanceof Error && !(error instanceof ApiError) && !('code' in error)) throw new ApiError(HTTP_BAD_REQUEST, error.message)
     throw error
   }

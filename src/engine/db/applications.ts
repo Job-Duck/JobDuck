@@ -24,6 +24,14 @@ export const STATUS_RANK: Record<ApplicationStatus, number> = {
   saved: 0, pending: 0, applied: 1, interviewing: 2, offered: 3,
   accepted: 4, deny_by_employer: 4, deny_by_candidate: 4, no_response: 4,
 }
+/** Undoing a closing entry would reopen an application while a newer one on the same posting is open. */
+export class ReopenConflict extends Error {
+  constructor(applicationId: number, openApplicationId: number) {
+    super(`application ${applicationId} cannot be reopened while application ${openApplicationId} on the same posting is open; `
+      + `close or delete application ${openApplicationId} first`)
+  }
+}
+
 export const UNDO_LATEST_ONLY = 'only the latest status entry can be undone'
 
 export const PENDING_REASON_MAX = 500
@@ -287,6 +295,12 @@ export function updateEvent(db: Db, eventId: number, patch: EventPatch): Applica
   })
 }
 
+function refuseSecondOpen(db: Db, application: Application): void {
+  const newest = getLiveApplicationForPosting(db, application.posting_id)
+  if (newest && newest.id !== application.id && !isTerminal(newest.status)) throw new ReopenConflict(application.id, newest.id)
+}
+
+/** Must run inside the transaction that removed the event, so a ReopenConflict rolls the removal back. */
 export function revertRemovedEvent(db: Db, removed: ApplicationEvent): void {
   const application = getApplication(db, removed.application_id)
   if (!application) throw new Error(`application ${removed.application_id} not found`)
@@ -301,6 +315,7 @@ export function revertRemovedEvent(db: Db, removed: ApplicationEvent): void {
         WHERE application_id = ? AND kind IS NULL ORDER BY id DESC LIMIT 1`), application.id)?.to_status ?? 'saved'
   const status = from === 'pending' ? 'saved' : from
   const leavingTerminal = isTerminal(application.status) && !isTerminal(status)
+  if (leavingTerminal) refuseSecondOpen(db, application)
   db.prepare(`UPDATE applications
       SET status = ?, pending_reason = NULL,
         closed_at = CASE WHEN ? THEN NULL ELSE closed_at END,
