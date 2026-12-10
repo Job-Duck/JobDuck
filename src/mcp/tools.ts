@@ -51,6 +51,9 @@ import { SKILL_CATEGORIES, SKILL_LEVELS, SKILL_STATUSES } from '../engine/profil
 import { workspaceCvFile } from '../engine/cv/file'
 import { approvalRequired, baseCvView, cvSummary, cvView, listCvSummaries } from '../engine/cv/view'
 import { PROFILE_BLOCKS } from '../engine/profile/profile-blocks'
+import {
+  MAIL_THREAD_REASONS, MAIL_THREAD_RESULTS, recordMailThreads, threadsToRead,
+} from '../engine/db/mail-threads'
 import { resolutionView, resolveForPosting, withFullDescription } from './resolution'
 
 export interface ToolDeps {
@@ -73,6 +76,7 @@ export const TOOL_NAMES = [
   'list_profile_skills', 'propose_skills', 'update_profile_skill',
   'create_cv', 'edit_cv', 'get_cv', 'get_base_cv', 'list_cvs',
   'get_onboarding_status', 'mark_imported',
+  'check_mail_threads', 'record_mail_threads',
 ] as const
 
 export const MAX_CV_PARTS = 200
@@ -80,6 +84,10 @@ export const MAX_CV_LABEL_LENGTH = 200
 const CREATABLE_CV_KINDS = CV_KINDS.filter((kind) => kind !== 'backfilled') as ['original', 'tailored']
 
 export const MAX_MARK_FILES = 50
+
+/** One page of the mail connector's thread search. */
+export const MAX_MAIL_THREADS = 100
+export const MAX_MAIL_ID_LENGTH = 200
 
 export const TRACK_DISABLED = 'track module is disabled in permissions.toml; run the setup skill'
 export const CV_DISABLED = 'cv module is disabled in permissions.toml; run the setup skill'
@@ -962,4 +970,40 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'null when not) and part_count.',
     annotations: { readOnlyHint: true },
   }, () => run(() => ({ cvs: listCvSummaries(db) })))
+
+  const NO_MAIL_TEXT = 'Pass only Gmail\'s opaque thread and message ids: never any email text, sender or subject.'
+  const MailId = z.string().min(1).max(MAX_MAIL_ID_LENGTH)
+  const mailThreadRef = { thread_id: MailId, latest_message_id: MailId.describe('the id of the thread\'s newest message') }
+
+  server.registerTool('check_mail_threads', {
+    description: `Filter one page (at most ${MAX_MAIL_THREADS}) of mail search results down to the threads to read `
+      + '(requires the track module): to_read holds those never checked and those whose newest message changed since '
+      + `their last verdict, in the order given. Skip every other thread. ${NO_MAIL_TEXT}`,
+    inputSchema: { threads: z.array(z.object(mailThreadRef)).max(MAX_MAIL_THREADS) },
+    annotations: { readOnlyHint: true },
+  }, ({ threads }) => run(() => {
+    requireTrack()
+    return { to_read: threadsToRead(db, threads) }
+  }))
+
+  server.registerTool('record_mail_threads', {
+    description: 'Record each checked thread\'s verdict, replacing its earlier one (requires the track module). '
+      + 'result is applications or rejections for a thread moved there, else untouched. A moved thread needs '
+      + 'body_read true and no reason; a thread whose body was not read stays untouched with reason body_not_read. '
+      + `An untouched thread needs a reason: ${MAIL_THREAD_REASONS.join(', ')}. sort_id is the mail sort this run `
+      + `records, omitted in a chat run. Nothing is recorded when any thread is invalid. ${NO_MAIL_TEXT}`,
+    inputSchema: {
+      sort_id: Id.optional(),
+      threads: z.array(z.object({
+        ...mailThreadRef,
+        result: z.enum(MAIL_THREAD_RESULTS),
+        reason: z.enum(MAIL_THREAD_REASONS).optional(),
+        body_read: z.boolean(),
+      })).min(1).max(MAX_MAIL_THREADS),
+    },
+    annotations: { idempotentHint: true },
+  }, ({ sort_id: sortId, threads }) => run(() => {
+    requireTrack()
+    return { recorded: recordMailThreads(db, sortId ?? null, threads) }
+  }))
 }
