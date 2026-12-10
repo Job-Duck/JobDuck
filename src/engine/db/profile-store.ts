@@ -2,11 +2,14 @@ import { RevisionConflict, parseOrExplain, revisionOf } from '../common/files'
 import { PROFILE_SPECS, Profile, ProfileUpdate, storedFieldSchema } from '../profile/profile'
 import { fieldValue } from '../profile/profile-fields'
 import { type Db, nowIso, transaction } from './client'
+import { type BlockVersion, recordBlockVersions } from './profile-block-versions'
+import { acceptProfileSkillNames } from './profile-skills'
 
 export const PROFILE_KEY_PREFIX = 'profile.'
 
 const PROFILE_ERROR_PREFIX = 'profile field'
-const PROFILE_CHANGED = 'the profile changed since it was loaded; reload to see the latest version'
+const SKILLS_FIELD = 'skills'
+const PROFILE_CHANGED ='the profile changed since it was loaded; reload to see the latest version'
 
 export interface StoredProfile {
   profile: Profile
@@ -95,7 +98,16 @@ export function writeProfileFields(db: Db, { fields, revision }: ProfileWrite): 
     if (revision !== undefined && revision !== profileRevision(db)) throw new RevisionConflict(PROFILE_CHANGED)
     const changes = parseOrExplain(ProfileUpdate, fields, PROFILE_ERROR_PREFIX)
     const merged = parseOrExplain(Profile, mergeGroups(answeredProfile(db), changes), PROFILE_ERROR_PREFIX)
-    for (const key of changedFieldKeys(changes)) putSetting(db, rowKey(key), JSON.stringify(fieldValue(merged, key)))
-    return readProfile(db)
+    const changedKeys = changedFieldKeys(changes)
+    for (const key of changedKeys) putSetting(db, rowKey(key), JSON.stringify(fieldValue(merged, key)))
+    const stored = readProfile(db)
+    if (changedKeys.includes(SKILLS_FIELD)) acceptProfileSkillNames(db, stored.profile.skills)
+    recordBlockVersions(db, stored.profile)
+    return stored
   })
+}
+
+/** Saves a version of every block whose stored content has no matching latest version yet. */
+export function ensureBlockVersions(db: Db): BlockVersion[] {
+  return recordBlockVersions(db, readProfile(db).profile)
 }

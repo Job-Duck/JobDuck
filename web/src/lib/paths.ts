@@ -2,6 +2,8 @@ type Tree = Record<string, unknown>
 
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
+export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
 export const getPath = (obj: unknown, path: string): unknown =>
   path.split('.').reduce<unknown>((node, key) => (node == null ? undefined : (node as Tree)[key]), obj)
 

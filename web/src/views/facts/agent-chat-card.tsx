@@ -1,32 +1,33 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { BotIcon, LoaderCircleIcon, MessageSquarePlusIcon, SendIcon, SquareIcon, WrenchIcon } from 'lucide-react'
 import { CopyPromptButton } from '@/components/composed/copy-prompt-button'
+import { MarkdownText } from '@/components/composed/markdown-text'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { useAgentChat } from '@/hooks/use-agent-chat'
+import { useAgentStatus } from '@/hooks/use-agent-status'
 import {
-  AGENT_STATUS_PATH,
   COPY_PROMPT,
+  FACTS_CHAT_SCOPE,
   MAX_MESSAGE_CHARS,
-  chatErrorMessage,
-  chatReducer,
-  initialChat,
-  streamAugment,
   type AgentMessage,
   type AgentStatus,
   type ChatMessage,
+  type OpenedSession,
 } from '@/lib/agent-chat'
-import { fetchJSON } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { DraftsLink, FieldRequest } from '@/views/facts/chat-cards'
+import { ContinueInTerminalButton, OpenSessionButton } from '@/views/facts/session-actions'
 
 const STICK_PX = 48
 
-function AgentReply({ message }: { message: AgentMessage }) {
+function AgentReply({ message, onFieldSaved }: { message: AgentMessage; onFieldSaved: (key: string) => void }) {
   const waiting = message.pending && message.text === ''
   return (
-    <div className="flex max-w-[90%] flex-col gap-1.5 self-start">
+    <div className="flex w-full max-w-[90%] flex-col gap-1.5 self-start">
       {message.tools.length > 0 && (
         <ul aria-label="Tools used" className="flex flex-wrap gap-1">
           {message.tools.map((label) => (
@@ -40,15 +41,18 @@ function AgentReply({ message }: { message: AgentMessage }) {
         </ul>
       )}
       {(message.text !== '' || waiting) && (
-        <div className="rounded-lg bg-muted px-3 py-2 text-sm break-words whitespace-pre-wrap text-foreground">
+        <div className="rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
           {waiting ? (
             <span className="inline-flex items-center gap-1.5 text-muted-foreground">
               <LoaderCircleIcon className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
               Thinking…
             </span>
-          ) : message.text}
+          ) : <MarkdownText text={message.text} />}
         </div>
       )}
+      {message.cards.map((card) => card.kind === 'field'
+        ? <FieldRequest key={`field-${card.key}`} card={card} onSaved={() => onFieldSaved(card.key)} />
+        : <DraftsLink key={`drafts-${card.setId}`} card={card} />)}
       {message.denials.length > 0 && (
         <p className="text-xs text-muted-foreground">Blocked in this chat: {message.denials.join(', ')}.</p>
       )}
@@ -66,7 +70,14 @@ function AgentReply({ message }: { message: AgentMessage }) {
   )
 }
 
-function Transcript({ messages, running }: { messages: ChatMessage[]; running: boolean }) {
+interface TranscriptProps {
+  messages: ChatMessage[]
+  opened: OpenedSession | null
+  running: boolean
+  onFieldSaved: (message: number, key: string) => void
+}
+
+function Transcript({ messages, opened, running, onFieldSaved }: TranscriptProps) {
   const ref = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
 
@@ -90,45 +101,45 @@ function Transcript({ messages, running }: { messages: ChatMessage[]; running: b
       onScroll={onScroll}
       className="flex max-h-96 flex-col gap-3 overflow-y-auto overscroll-contain rounded-lg border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
+      {opened && (
+        <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
+          Continuing <span className="font-medium text-foreground">{opened.title}</span>. Its earlier turns live in that session and are not shown here.
+        </p>
+      )}
       {messages.map((message, index) => message.role === 'user' ? (
         <p key={index} className="max-w-[90%] self-end rounded-lg bg-primary px-3 py-2 text-sm break-words whitespace-pre-wrap text-primary-foreground">
           <span className="sr-only">You: </span>
           {message.text}
         </p>
-      ) : <AgentReply key={index} message={message} />)}
+      ) : <AgentReply key={index} message={message} onFieldSaved={(key) => onFieldSaved(index, key)} />)}
     </div>
   )
 }
 
-function Chat({ status, onDone }: { status: AgentStatus; onDone: () => void }) {
-  const [state, dispatch] = useReducer(chatReducer, initialChat)
+interface ChatProps {
+  status: AgentStatus
+  scope: string
+  placeholder?: string
+  onDone: () => void
+  onProfileSaved: () => void
+}
+
+function Chat({ status, scope, placeholder = 'Augment my profile…', onDone, onProfileSaved }: ChatProps) {
+  const { store, state } = useAgentChat(scope)
   const [draft, setDraft] = useState('')
-  const controller = useRef<AbortController | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
+  const inputId = useId()
 
-  useEffect(() => () => controller.current?.abort(), [])
+  useEffect(() => store.onDone(onDone), [store, onDone])
 
-  const send = useCallback(async () => {
+  const send = async () => {
     const message = draft.trim()
     if (message === '' || state.running) return
-    const abort = new AbortController()
-    controller.current = abort
     setDraft('')
-    dispatch({ type: 'send', message })
     input.current?.focus()
-    try {
-      await streamAugment({ message, sessionId: state.sessionId }, (event) => {
-        dispatch({ type: 'event', event })
-        if (event.type === 'done') onDone()
-      }, abort.signal)
-      dispatch({ type: 'end' })
-    } catch (error) {
-      dispatch(abort.signal.aborted ? { type: 'stopped' } : { type: 'fail', message: chatErrorMessage(error) })
-    } finally {
-      if (controller.current === abort) controller.current = null
-      if (document.activeElement === document.body) input.current?.focus()
-    }
-  }, [draft, state.running, state.sessionId, onDone])
+    await store.send(message)
+    if (document.activeElement === document.body) input.current?.focus()
+  }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -142,32 +153,45 @@ function Chat({ status, onDone }: { status: AgentStatus; onDone: () => void }) {
   }
 
   const reset = () => {
-    dispatch({ type: 'reset' })
+    store.reset()
+    setDraft('')
+    input.current?.focus()
+  }
+
+  const fieldSaved = (message: number, key: string) => {
+    store.fieldSaved(message, key)
+    onProfileSaved()
+  }
+
+  const openSession = (session: OpenedSession) => {
+    store.openSession(session)
     setDraft('')
     input.current?.focus()
   }
 
   return (
     <div className="flex flex-col gap-3">
-      {state.messages.length > 0 && <Transcript messages={state.messages} running={state.running} />}
+      {(state.messages.length > 0 || state.opened) && (
+        <Transcript messages={state.messages} opened={state.opened} running={state.running} onFieldSaved={fieldSaved} />
+      )}
       <form onSubmit={submit} className="flex flex-col gap-2">
-        <label htmlFor="agent-chat-message" className="sr-only">Message to {status.label}</label>
+        <label htmlFor={inputId} className="sr-only">Message to {status.label}</label>
         <Textarea
           ref={input}
-          id="agent-chat-message"
+          id={inputId}
           name="message"
           value={draft}
           maxLength={MAX_MESSAGE_CHARS}
           rows={2}
           autoComplete="off"
-          placeholder="Augment my profile…"
+          placeholder={placeholder}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
           className="max-h-48"
         />
         <div className="flex flex-wrap items-center gap-2">
           {state.running ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => controller.current?.abort()}>
+            <Button type="button" variant="outline" size="sm" onClick={store.stop}>
               <SquareIcon data-icon="inline-start" aria-hidden="true" />
               Stop
             </Button>
@@ -177,10 +201,12 @@ function Chat({ status, onDone }: { status: AgentStatus; onDone: () => void }) {
               Send
             </Button>
           )}
-          <Button type="button" variant="ghost" size="sm" disabled={state.running || state.messages.length === 0} onClick={reset}>
+          <Button type="button" variant="ghost" size="sm" disabled={state.running || (state.messages.length === 0 && !state.opened)} onClick={reset}>
             <MessageSquarePlusIcon data-icon="inline-start" aria-hidden="true" />
             New Chat
           </Button>
+          {status.canListSessions && <OpenSessionButton label={status.label} disabled={state.running} onOpen={openSession} />}
+          {status.canResume && state.sessionId && !state.running && <ContinueInTerminalButton sessionId={state.sessionId} />}
           <CopyPromptButton prompt={COPY_PROMPT} />
           <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">Enter to send, Shift+Enter for a new line</span>
         </div>
@@ -200,19 +226,22 @@ function Fallback() {
   )
 }
 
-export function AgentChatCard({ onDone }: { onDone: () => void }) {
-  const [status, setStatus] = useState<AgentStatus | null>(null)
+interface AgentChatCardProps {
+  onDone: () => void
+  onProfileSaved: () => void
+  scope?: string
+  title?: string
+  description?: string
+  placeholder?: string
+}
 
-  useEffect(() => {
-    let live = true
-    fetchJSON<AgentStatus>(AGENT_STATUS_PATH)
-      .then((next) => live && setStatus(next))
-      .catch(() => live && setStatus({ available: false, host: '', label: '' }))
-    return () => {
-      live = false
-    }
-  }, [])
+const FACTS_DESCRIPTION =
+  'Chat with your agent to turn your Experience into facts. Drafts it writes open on Review Drafts for you to edit and save.'
 
+export function AgentChatCard({
+  onDone, onProfileSaved, scope = FACTS_CHAT_SCOPE, title = 'Ask Your Agent', description = FACTS_DESCRIPTION, placeholder,
+}: AgentChatCardProps) {
+  const status = useAgentStatus()
   const available = status?.available === true
 
   return (
@@ -220,12 +249,10 @@ export function AgentChatCard({ onDone }: { onDone: () => void }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <BotIcon className="size-4 text-primary" aria-hidden="true" />
-          <h2>Ask Your Agent</h2>
+          <h2>{title}</h2>
         </CardTitle>
         <CardDescription>
-          {available
-            ? 'Chat with your agent to turn your Experience into facts. Facts it saves appear below as Proposed for you to review.'
-            : 'Have your agent read your Experience and propose facts for you to review.'}
+          {available ? description : 'Have your agent read your Experience and propose facts for you to review.'}
         </CardDescription>
         {available && (
           <CardAction>
@@ -234,7 +261,11 @@ export function AgentChatCard({ onDone }: { onDone: () => void }) {
         )}
       </CardHeader>
       <CardContent>
-        {status === null ? <Skeleton className="h-16 w-full" /> : available ? <Chat status={status} onDone={onDone} /> : <Fallback />}
+        {status === null
+          ? <Skeleton className="h-16 w-full" />
+          : available
+            ? <Chat status={status} scope={scope} placeholder={placeholder} onDone={onDone} onProfileSaved={onProfileSaved} />
+            : <Fallback />}
       </CardContent>
     </Card>
   )

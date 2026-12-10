@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react'
+import { FieldControl } from '@/components/fields/field-control'
 import { SegmentedToggle } from '@/components/fields/segmented-toggle'
 import { TagInput } from '@/components/fields/tag-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { choicesWith, fromYesNo, profileField, YES_NO, yesNoOf } from '@/lib/forms'
+import { choicesWith, fromYesNo, profileField, visibleFields, YES_NO, yesNoOf, type Group } from '@/lib/forms'
 import { cn } from '@/lib/utils'
 import {
-  AGREEMENT_CHOICES, COMMON_COPY, commonMissing, SPONSORSHIP_KEYS, type CommonAnswers, type ResidenceKey,
+  AGREEMENT_CHOICES, COMMON_COPY, commonMissing, ELIGIBILITY_KEYS, SPONSORSHIP_KEYS, type CommonAnswers, type ResidenceKey,
 } from '@/lib/wizard-common'
 import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
 
@@ -22,6 +23,8 @@ interface CommonStepProps {
 
 const START_DATE = profileField('start_date')
 const NON_COMPETE = profileField('non_compete')
+const FORM_NAME = 'wizard'
+const ELIGIBILITY: Group = { title: COMMON_COPY.eligibility, fields: ELIGIBILITY_KEYS.map(profileField) }
 
 const labelOf = (key: string) => (key === 'start_date' ? COMMON_COPY.startDate : profileField(key).label)
 
@@ -63,6 +66,22 @@ function StartDateSelect({ value, onChange }: { value?: string; onChange: (value
         {options.map(([option, label]) => <SelectItem key={option} value={option}>{label}</SelectItem>)}
       </SelectContent>
     </Select>
+  )
+}
+
+function Eligibility({ answers, onChange }: { answers: CommonAnswers; onChange: (answers: CommonAnswers) => void }) {
+  return (
+    <section className="space-y-4" aria-label={COMMON_COPY.eligibility}>
+      {visibleFields(ELIGIBILITY, { ...answers }).map((field) => (
+        <FieldControl
+          key={field.key}
+          formName={FORM_NAME}
+          field={field}
+          value={answers[field.key as keyof CommonAnswers]}
+          onChange={(value) => onChange({ ...answers, [field.key]: value })}
+        />
+      ))}
+    </section>
   )
 }
 
@@ -117,6 +136,7 @@ export function CommonStep({ answers, residence, sponsorship, onChange, onSkip, 
           const field = profileField(key)
           return <YesNoQuestion key={key} label={field.label} help={field.help} value={answers[key]} onChange={set(key)} />
         })}
+        <Eligibility answers={answers} onChange={onChange} />
         <Residence answers={answers} residence={residence} onChange={onChange} />
         <Question id="wizard-languages" label={COMMON_COPY.languages} help="Press Enter after each one.">
           <TagInput

@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { type Db, openDb } from '../engine/db/client'
+import { runSourceFromEnv } from '../engine/db/fact-drafts'
 import { migrate } from '../engine/db/migrate'
 import { importLegacyProfile } from '../engine/db/profile-migration'
 import { type FetchLike, PACKAGE_VERSION } from '../engine/sources/freehire/client'
@@ -15,6 +16,8 @@ export interface CreateServerOptions {
   lookup?: LookupLike
   db?: Db
   sleep?: (ms: number) => Promise<void>
+  env?: NodeJS.ProcessEnv
+  now?: () => Date
 }
 
 export interface JobduckServer {
@@ -45,7 +48,9 @@ export function createServer(options: CreateServerOptions = {}): JobduckServer {
   const workspace = options.workspace ?? workspaceOf(home)
   const instructions = startupInstructions(db, home, workspace)
   const server = new McpServer({ name: 'jobduck', version: PACKAGE_VERSION }, instructions ? { instructions } : undefined)
-  registerTools(server, { db, home, workspace, fetch: options.fetch, lookup: options.lookup, sleep: options.sleep })
+  registerTools(server, { db, home, workspace, fetch: options.fetch, lookup: options.lookup, sleep: options.sleep,
+    runSource: runSourceFromEnv(options.env ?? process.env), now: options.now,
+  })
   let closed = false
   return {
     server,

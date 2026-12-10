@@ -5,9 +5,9 @@ import { errorMessage, fetchJSON, isConflict, putJSON } from '@/lib/api'
 import { PROFILE_DOC, SETTINGS_DOC } from '@/lib/docs'
 import { MODULES } from '@/lib/forms'
 import { clone } from '@/lib/paths'
-import type { InboxUpload, PermissionsView, ProfileFields, ProfileView } from '@/lib/types'
+import type { InboxUpload, OnboardingStatus, PermissionsView, ProfileFields, ProfileView } from '@/lib/types'
 import { uploadToInbox } from '@/lib/upload'
-import { careerDna, companyStages, DEFAULT_QUIZ, modeOf, WIZARD_STEPS, workModesOf, type Quiz } from '@/lib/wizard'
+import { DEFAULT_QUIZ, moduleChanges, quizChanges, WIZARD_STEPS, type Quiz } from '@/lib/wizard'
 import {
   BASICS_CONFLICT_MESSAGE, basicsQuestionnaires, latestRevisions, permissionsChanged, profileChanges, type BasicsRevisions,
   type CountryQuestionnaire,
@@ -17,7 +17,8 @@ import {
   type ResidenceKey,
 } from '@/lib/wizard-common'
 import { doneSummary, NOTHING_SAVED, type SavedSteps } from '@/lib/wizard-done'
-import { targetChanges, targetsMissing, targetsOf, type Targets } from '@/lib/wizard-targets'
+import { ONBOARDING_URL, wizardStart, type WizardStart } from '@/lib/wizard-start'
+import { targetsMissing, targetsOf, targetWrites, type Targets } from '@/lib/wizard-targets'
 import { cn } from '@/lib/utils'
 import { BasicsStep, type WizardStores } from '@/views/welcome/basics-step'
 import { CommonStep } from '@/views/welcome/common-step'
@@ -95,6 +96,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const [file, setFile] = useState<File | null>(null)
   const [uploaded, setUploaded] = useState<InboxUpload | null>(null)
   const [noInbox, setNoInbox] = useState(false)
+  const [start, setStart] = useState<WizardStart | null>(null)
   const [quiz, setQuiz] = useState<Quiz>(DEFAULT_QUIZ)
   const [targets, setTargets] = useState<Targets | null>(null)
   const [storedFields, setStoredFields] = useState<ProfileFields>({})
@@ -115,14 +117,18 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
 
   const open = useCallback(async () => {
     try {
-      const [profile, permissions] = await Promise.all([
+      const [profile, permissions, status] = await Promise.all([
         fetchJSON<ProfileView>(PROFILE_DOC.url),
         fetchJSON<PermissionsView>(SETTINGS_DOC.url),
+        fetchJSON<OnboardingStatus>(ONBOARDING_URL),
       ])
-      setTargets(targetsOf(profile.fields))
+      const opened = wizardStart(profile, permissions, status)
+      setStart(opened)
+      setQuiz(opened.quiz)
+      setTargets(opened.targets)
       setStoredFields(profile.fields)
-      setHasBasics(basicsQuestionnaires(list(profile.fields.locations)).length > 0)
-      setModules({ ...permissions.permissions.modules })
+      setHasBasics(opened.hasBasics)
+      setModules(opened.modules)
       if (stepRef.current === DONE_STEP) {
         stepRef.current = WELCOME_STEP
         setStep(WELCOME_STEP)
@@ -133,8 +139,6 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
         setBasics(null)
         setMissing([])
       }
-      const mode = modeOf(list(profile.fields.work_modes))
-      if (mode) setQuiz((prev) => ({ ...prev, mode }))
       setReady(true)
     } catch (error) {
       flash(errorMessage(error), true)
@@ -206,20 +210,22 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   }
 
   const saveQuiz = () => guarded(async () => {
-    const profile = await saveProfile({
-      work_modes: workModesOf(quiz.mode),
-      company_stages: companyStages(quiz.risk),
-      career_dna: careerDna(quiz),
-    })
-    setTargets(targetsOf(profile.fields))
-    setStoredFields(profile.fields)
-    setSaved((prev) => ({ ...prev, quiz: true }))
+    const changes = start ? quizChanges(start.quiz, quiz) : {}
+    if (Object.keys(changes).length > 0) {
+      const profile = await saveProfile(changes)
+      setStart((prev) => prev && { ...prev, quiz, targets: targetsOf(profile.fields) })
+      setTargets(targetsOf(profile.fields))
+      setStoredFields(profile.fields)
+      setSaved((prev) => ({ ...prev, quiz: true }))
+    }
     goTo(TARGETS_STEP)
   })
 
   const saveTargets = () => guarded(async () => {
-    if (targets) {
-      const profile = await saveProfile(targetChanges(targets))
+    const changes = start && targets ? targetWrites(start.targets, targets) : {}
+    if (targets && Object.keys(changes).length > 0) {
+      const profile = await saveProfile(changes)
+      setStart((prev) => prev && { ...prev, targets })
       setStoredFields(profile.fields)
       setHasBasics(basicsQuestionnaires(targets.locations).length > 0)
       setSaved((prev) => ({ ...prev, targets: true }))
@@ -228,12 +234,16 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   })
 
   const saveModules = () => guarded(async () => {
-    const current = await fetchJSON<PermissionsView>(SETTINGS_DOC.url)
-    const permissions = clone(current.permissions)
-    permissions.modules = { ...permissions.modules, ...modules }
-    await putJSON<PermissionsView>(SETTINGS_DOC.url, { permissions, revision: current.revision })
-    onSettingsSaved()
-    setSaved((prev) => ({ ...prev, modules: true }))
+    const changes = start && modules ? moduleChanges(start.modules, modules) : {}
+    if (Object.keys(changes).length > 0) {
+      const current = await fetchJSON<PermissionsView>(SETTINGS_DOC.url)
+      const permissions = clone(current.permissions)
+      permissions.modules = { ...permissions.modules, ...changes }
+      await putJSON<PermissionsView>(SETTINGS_DOC.url, { permissions, revision: current.revision })
+      onSettingsSaved()
+      setStart((prev) => prev && { ...prev, modules: { ...prev.modules, ...changes } })
+      setSaved((prev) => ({ ...prev, modules: true }))
+    }
     await enterCommon()
   })
 
@@ -286,7 +296,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
       onSettingsSaved()
       setSaved((prev) => ({ ...prev, basics: true }))
     }
-    const changes = profileChanges(questionnaires, current)
+    const changes = profileChanges(questionnaires, initial, current)
     if (Object.keys(changes).length === 0) return finish(await fetchJSON<ProfileView>(PROFILE_DOC.url))
     const profile = await saveProfile(changes, basics.profileRevision)
     setSaved((prev) => ({ ...prev, basics: true }))
@@ -304,7 +314,14 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
         {ready && (
           <div key={step}>
             {step === WELCOME_STEP && (
-              <WelcomeStep file={file} noInbox={noInbox} onFile={setFile} onSkip={() => goTo(QUIZ_STEP)} onContinue={uploadAndContinue} />
+              <WelcomeStep
+                file={file}
+                noInbox={noInbox}
+                profileFilled={start?.profileFilled ?? false}
+                onFile={setFile}
+                onSkip={() => goTo(QUIZ_STEP)}
+                onContinue={uploadAndContinue}
+              />
             )}
             {step === QUIZ_STEP && <QuizStep quiz={quiz} onChange={setQuiz} onContinue={saveQuiz} />}
             {step === TARGETS_STEP && targets && (
@@ -346,6 +363,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
                   saved,
                   modulesOn: MODULES.filter(([key]) => modules?.[key]).length,
                   missing,
+                  profileFilled: start?.profileFilled ?? false,
                 })}
               />
             )}

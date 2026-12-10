@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { buildSearchUrl, type FetchLike, type FreehireJob, getJob, searchJobs, USER_AGENT } from '../src/engine/sources/freehire/client'
-import { stripUtmSource, toPostingInput } from '../src/engine/sources/freehire/map'
+import { postingUrl, stripUtmSource, toPostingInput } from '../src/engine/sources/freehire/map'
 
 interface FixturePage { headers: Record<string, string>; body: { data: FreehireJob[]; meta: Record<string, number> } }
 const fixture = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'freehire-search.json'), 'utf8')) as { pages: FixturePage[] }
@@ -178,6 +178,17 @@ test('maps a job to a posting and strips utm_source only', () => {
   expect(toPostingInput({ ...second!, location: 'Remote - United States' }).location).toBe('Remote - United States')
   expect(stripUtmSource('https://x.io/a?utm_source=freehire.me#top')).toBe('https://x.io/a#top')
   expect(stripUtmSource('https://x.io/a')).toBe('https://x.io/a')
+})
+
+test('postingUrl prefers url, falls back to apply_url without src, else is empty', () => {
+  const base = { ...fixture.pages[0]!.body.data[0]! }
+  const applyUrl = 'https://freehire.me/api/v1/go/acme-1?src=web'
+  expect(postingUrl({ ...base, url: '', apply_url: applyUrl })).toBe('https://freehire.me/api/v1/go/acme-1')
+  expect(postingUrl({ ...base, url: '  ', apply_url: applyUrl })).toBe('https://freehire.me/api/v1/go/acme-1')
+  expect(postingUrl({ ...base, url: 'https://example.com/jobs/1', apply_url: applyUrl })).toBe('https://example.com/jobs/1')
+  expect(postingUrl({ ...base, url: '', apply_url: null })).toBe('')
+  expect(postingUrl({ ...base, url: '' })).toBe('')
+  expect(toPostingInput({ ...base, url: '', apply_url: applyUrl }).url).toBe('https://freehire.me/api/v1/go/acme-1')
 })
 
 test('getJob reads one job by public slug through the injected fetch', async () => {

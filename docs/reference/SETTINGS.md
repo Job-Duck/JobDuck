@@ -1,10 +1,10 @@
 # Settings
 
-Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, the schedule and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
+Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, the job sites find searches, the schedule and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
 
 Planned (issue: Make the first-time setup comprehensive): the keys that describe the user, such as pay figures, standing answers, self-identification answers and companies to skip, move from this file into the [profile](PROFILE_FIELDS.md). This page lists the file as it will be.
 
-An unknown key, or a value outside the ones listed, is an error that `jobduck doctor` names. Every default is the strictest choice.
+Only a file that is not valid TOML is an error. An unknown key is ignored. A value outside the ones listed, such as one written by a newer version, reads as that key's default: `jobduck doctor` shows a `warn` naming the key, the value and the default used, the MCP server logs the same line to stderr, and the next save keeps the stored value unless the user changes that setting. The dashboard refuses to save an unknown key or a value outside the ones listed. Every module starts off; once on, the `[apply]` and `[track]` defaults are the Full Auto mode (section 10).
 
 ## 1. `[modules]`
 
@@ -23,25 +23,30 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 
 | Key | Default | Values |
 | --- | --- | --- |
-| `autonomy` | `confirm_each` | `confirm_each`: the user approves every application. `confirm_batch`: the user approves a list once. `auto_after_approvals`: the agent submits alone after enough approved ones |
+| `autonomy` | `auto` | `auto`: the agent submits with no approval. `confirm_each`: the user approves every application. `confirm_batch`: the user approves a list once. `auto_after_approvals`: the agent submits alone after enough approved ones |
 | `approvals_before_auto` | `10` | How many approved applications `auto_after_approvals` waits for |
-| `max_per_run` | `10` | The cap on applications in one run |
-| `ats_accounts` | `never` | `never`, `reuse` an account the user already has, `create` one |
-| `email_codes` | `ask` | `ask` the user for a code sent by mail, or `auto_from_mail`: read it through the mail connector |
-| `free_text` | `draft_for_approval` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
-| `cover_letter` | `never` | `never`, `when_required`, `always` |
-| `tailor_cv` | `never` | `never`, `when_required`, `always` |
-| `agreements` | `ask` | The one setting for the privacy policy, data processing and terms boxes. `accept`: the agent accepts these standard application agreements, or `ask` the user each time. Set in the setup wizard's Common Questions step |
-| `eeo` | `decline` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
-| `salary_mode` | `ask` | How a pay question is answered: `ask` the user, `floor` from the profile, or `skip` when the field is optional |
+| `max_per_run` | `50` | The cap on applications in one run |
+| `reapply_after_days` | `90` | Days after an application closed as `deny_by_employer`, `deny_by_candidate` or `no_response` before its role can be applied to again; `accepted` never reopens |
+| `ats_accounts` | `reuse` | `never`, `reuse` an account the user already has, `create` one |
+| `email_codes` | `auto_from_mail` | `ask` the user for a code sent by mail, or `auto_from_mail`: read it through the mail connector |
+| `free_text` | `auto_from_profile` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
+| `cover_letter` | `only_when_required` | `only_when_required`, `never`, `always` |
+| `tailor_cv` | `when_bottleneck` | `never`, `when_bottleneck`: only when the stock CV hides a must-have, `always` |
+| `approve_tailored_cv` | `true` | `true`: a CV the agent tailored is submitted only after the user approves it on the dashboard CVs page (`get_cv` reports `approval_required`); an edit after approval is a new CV that needs its own approval. `false`: a tailored CV is submitted without approval. Unset reads `true`. Set on Settings → Applying; no mode changes it |
+| `uploads` | `["cv", "cover_letter"]` | Any of `cv`, `cover_letter`, `portfolio`, `transcript` |
+| `agreements` | `accept` | The one setting for the privacy policy, data processing and terms boxes. `accept`: the agent accepts these standard application agreements, or `ask` the user each time. Set in the setup wizard's Common Questions step |
+| `eeo` | `from_profile` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
+| `salary_mode` | `match_scaled` | How a pay question is answered. `match_scaled`: inside the posted range by the application's `match_score`, `low + (high − low) × match_score / 100` rounded to the nearest 1,000 (90% on 200k–250k gives 245k); a single posted number as is; the profile's `pay_floor` when nothing is posted; never below `pay_floor`; in the posting's currency and period, converted at 2,080 hours a year. `fixed`: `salary_fixed_total` or `salary_fixed_base`. `leave_blank`: blank when optional, ask when required. A home with no `salary_mode` reads `match_scaled`; a file that sets one keeps it. An older file's `posting_range_upper` reads as `match_scaled`, and its `salary_floor` is ignored and dropped on the next write: the profile's `pay_floor` is the floor. Whatever number is entered is stored as the application's `salary_asked` |
 | `marker` | `false` | Whether the application's id may be pasted into a free-text field |
+| `interview_accommodations` | `"No"` | Free text typed into "Do you need accommodations for interviews?", e.g. `"Yes, a quiet room"`. Set on Settings → Applications, Standard Answers; no mode changes it |
+| `knows_employee` | `"No"` | Free text typed into "Do you know or are you related to anyone who works here?". Set on Settings → Applications, Standard Answers; no mode changes it |
 
-- **Example.** `ats_accounts = "never"`: a posting that needs a new account is held as saved, with that reason.
+- **Example.** `ats_accounts = "never"` (Hands-On): a posting that needs a new account is held as saved, with that reason.
 - **Edge case.** `autonomy = "auto_after_approvals"` and nine approved so far. The tenth still asks.
 
 ## 3. `[apply.consents]`
 
-**Each legal consent beyond the standard agreements is its own key, `false` until the user allows it by name.** The privacy policy, data processing and terms boxes are not here: `agreements` (section 2) is the one setting for them. An older file's `privacy_policy` and `terms` keys still read: both `true` with no `agreements` reads as `agreements = "accept"`, and the next write drops them.
+**Each legal consent beyond the standard agreements is its own key.** Each defaults to `true`, as in Full Auto; `false` makes the agent stop and ask. The privacy policy, data processing and terms boxes are not here: `agreements` (section 2) is the one setting for them. An older file's `privacy_policy` and `terms` keys still read: both `true` with no `agreements` reads as `agreements = "accept"`, and the next write drops them.
 
 | Key | Allows the agent to tick |
 | --- | --- |
@@ -55,7 +60,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 
 ## 4. `[apply.self_id]`
 
-**The user's answers to the voluntary self-identification questions US application forms ask, stored as stable ids.** The dashboard's US Application Form page sets them; every one defaults to `decline`. They stay on this computer, and the agent uses them only to fill in the same questions on application forms.
+**The user's answers to the voluntary self-identification questions US application forms ask, stored as stable ids.** The dashboard's US Application Form card (Settings, **Applications**) sets them; every one defaults to `decline`. They stay on this computer, and the agent uses them only to fill in the same questions on application forms.
 
 | Key | Default | Values |
 | --- | --- | --- |
@@ -71,6 +76,7 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 
 | Key | Default | Values |
 | --- | --- | --- |
+| `auto_apply_interview_signals` | `true` | Record matched interview, assessment and offer emails without asking; `false` leaves each waiting on the Applications tab |
 | `mail` | `ask` | What the agent does with matched mail: `off`, `ask` before each change, or `auto` for receipts and plain rejections |
 | `interview_signals` | `ask` | `ask` before recording an interview, an assessment or an offer from mail, or `auto` |
 | `follow_up_wait_days` | `5` | Working days with no reply before a follow-up is due |
@@ -81,9 +87,23 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 
 ## 6. `[cv]`
 
+The dashboard writes these from Settings, **CVs** (or the CVs page's **Settings** button). The cv skill reads them with `get_permissions`.
+
 | Key | Default | Values |
 | --- | --- | --- |
-| `page_limit` | `2` | The most pages a generated CV may have |
+| `page_limit` | `2` | The most pages a generated CV may have: `1`, `2` or `3` |
+| `section_order_mode` | `agent` | `agent`: the cv skill picks the section order for each posting and names its reason in the CV's label; `rules`: the first matching `[[cv.order_rules]]`, else `section_order` |
+| `section_order` | `["summary", "experience", "education", "skills", "projects"]` | The default order: each of `summary`, `experience`, `education`, `skills` and `projects` exactly once |
+| `[[cv.order_rules]]` | none | Each rule has `title_keywords`, a non-empty list of words, and `order`, a list shaped like `section_order` |
+| `augment_experience` | `true` | The augment skill's Experience part, which breaks each role into facts a CV picks its bullets from |
+| `augment_skills` | `true` | The augment skill's Skills part, which researches the target titles' postings and proposes skills; `propose_skills` refuses while it is `false` |
+
+The two `augment_` keys sit under **Profile Augmentation** on the Settings CVs tab (also behind the Settings button on the CVs page), and apply only while the `cv` module is on. A value that is not a boolean reads as `true`, with a warning. Only skills the user accepts on the CVs page's **Skills** tab (or in chat) reach a CV.
+
+A rule matches when the posting title contains one of its `title_keywords`, ignoring case. The first matching rule wins. The `create_cv` parts follow the chosen order, so a saved CV keeps it.
+
+- **Example.** With `section_order_mode = "rules"` and a rule of `title_keywords = ["scientist"]` and `order = ["summary", "education", "experience", "projects", "skills"]`, a CV for "Research Scientist" puts education before experience. A CV for "Data Engineer" uses `section_order`.
+- **Edge case.** A rule with no keywords, or an order that misses or repeats a section, makes the whole `order_rules` list read as empty, with a warning. The next save keeps the stored rules unless the user changes them.
 
 ## 7. `[schedule]`
 
@@ -94,9 +114,12 @@ An unknown key, or a value outside the ones listed, is an error that `jobduck do
 | `mode` | `find_only` | `find_only`, or `apply`: find, then apply to what is open |
 | `timeout_minutes` | `60` | The one limit for the whole run |
 | `max_turns` | `150` | The turn limit of each session |
+| `sort_mail` | `false` | Whether the daily run also sorts job mail with the sort-mail skill, once at its end. The dashboard's **Sort Mail Daily** switch, under Settings → Applications → Email Tracking |
 
 - **Example.** `mode = "apply"` with `autonomy = "confirm_each"` runs find only: an unattended run cannot ask.
 - **Edge case.** `enabled = false` while the system's job is installed. Each run is recorded as skipped.
+- **Example.** `sort_mail = true`: after find, or after apply in apply mode, the run sorts the Inbox through the agent's mail connector. The sort's result never changes the run's exit code.
+- **Edge case.** The agent has no mail connector, or it is not signed in. The sort is recorded as "no mail tool" with the connector's state, for example `claude.ai Gmail: needs-auth`, and the rest of the run is unaffected.
 
 ## 8. `[feedback]`
 
@@ -117,3 +140,57 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 
 - **Example.** `host = "claude"`: commands that need the host use the Claude Code adapter.
 - **Edge case.** `host` names a host with no adapter in this build. Every command that needs the host says so and names the hosts it has.
+
+## 10. Modes
+
+**A mode is a preset over the `[apply]` and `[track]` settings below.** Picking one in the Mode card, at the top of Settings → Applications and of the Applications page's Settings sheet, writes its values into the draft, and the Save bar saves them. No mode key is stored: the dashboard shows the mode whose every value matches, else Custom. A new home starts as Full Auto. The modes are `SETTINGS_MODES` in `src/engine/permissions/modes.ts`.
+
+| Setting | Full Auto | Balanced | Hands-On |
+| --- | --- | --- | --- |
+| `apply.autonomy` | `auto` | `auto_after_approvals`, with `approvals_before_auto = 10` | `confirm_each` |
+| `apply.max_per_run` | `50` | `25` | `10` |
+| `apply.ats_accounts` | `reuse` | `reuse` | `never` |
+| `apply.email_codes` | `auto_from_mail` | `auto_from_mail` | `ask` |
+| `apply.salary_mode` | `match_scaled` | `match_scaled` | `leave_blank` |
+| `apply.free_text` | `auto_from_profile` | `auto_from_profile` | `draft_for_approval` |
+| `apply.cover_letter` | `only_when_required` | `only_when_required` | `only_when_required` |
+| `apply.tailor_cv` | `when_bottleneck` | `when_bottleneck` | `always` |
+| `apply.uploads` | `["cv", "cover_letter"]` | `["cv", "cover_letter"]` | `["cv"]` |
+| `apply.agreements` | `accept` | `accept` | `ask` |
+| `apply.consents.background_check`, `e_signature` | `true` | `true` | `false` |
+| `apply.consents.arbitration` | `true` | `false` | `false` |
+| `apply.consents.marketing_opt_in` | `true` | `false` | `false` |
+| `apply.eeo` | `from_profile` | `decline` | `decline` |
+| `track.auto_apply_interview_signals` | `true` | `true` | `false` |
+
+No mode touches `approve_tailored_cv`, `skip_companies`, `reapply_after_days`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]`, `[find]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
+
+- **Example.** A Balanced home sets `max_per_run = 30`. The dashboard shows Custom until a mode is picked again.
+- **Edge case.** `uploads = ["cover_letter", "cv"]` still matches Full Auto: the order of uploads does not count.
+
+## 11. `[find]`
+
+The dashboard writes it from Settings, **Jobs** (or the Jobs page's **Settings** button), shown while the find module is on. The find skill reads it with `get_permissions`.
+
+| Key | Default | Values |
+| --- | --- | --- |
+| `job_sites` | `["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]` | The job board hosts the find skill searches in the browser beside freehire: the Greenhouse, Lever and Ashby boards. The **Jobs** tab has a checkbox for each; clearing one removes it from the list |
+
+A home whose file has no `job_sites`, because it was made before this key or never saved it, reads the three defaults. A list the user saved is kept as it is, an empty one included, and a host the dashboard has no checkbox for stays in it. A list that is not all non-empty text reads as the defaults, with a warning, and the next save keeps the stored value unless the user changes it.
+
+- **Example.** The user clears Lever. The file then holds `job_sites = ["boards.greenhouse.io", "jobs.ashbyhq.com"]`, and a later version that adds a board does not add it to this list.
+- **Edge case.** `job_sites = []`. Find searches freehire and the profile's own job sites only.
+
+## 12. `[agent]`
+
+The dashboard writes it from Settings, **General**, **Agent And Scheduled Runs**, under the **Agent** select. The agent is `[schedule] host`: the one agent for scheduled runs and the dashboard's own chats. A dashboard chat runs on it when it can stream a chat, else on the first registered agent that can. `[agent]` holds, per workflow, the model and reasoning effort for that agent. The only workflow today is `augment`, which covers a role's **Augment** and **Augment Skills**; the workflow names live in `AGENT_WORKFLOWS` (`src/engine/permissions/permissions.ts`).
+
+| Key | Default | Values |
+| --- | --- | --- |
+| `[agent.augment] model` | `""` | A model the agent offers (for Claude Code `fable`, `opus`, `sonnet` or `haiku`). Blank: the augment skill's tier |
+| `[agent.augment] effort` | `""` | An effort level the agent offers (for Claude Code `low`, `medium`, `high`, `xhigh` or `max`). Blank: the agent's default |
+
+The choices come from the agent's adapter, through `GET /api/agent`; Settings shows only what the selected agent offers and hides both selects for an agent that offers none. Saving a model or effort the agent does not offer is refused. A chat runs with the saved values when it starts and keeps them for its follow-ups, even when Settings change mid-chat.
+
+- **Example.** `[schedule] host = "claude"` with `model = "fable"` and `effort = "high"`: the next augment chat runs `claude` with `--model fable --effort high`.
+- **Edge case.** A hand-edited `effort = "turbo"`, or a model the agent does not offer, reads as blank, with a warning, and never fails the file.

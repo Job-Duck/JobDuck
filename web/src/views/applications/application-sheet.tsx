@@ -17,17 +17,22 @@ import { POLL_MS, isVisible } from '@/hooks/use-visible-poll'
 import { type SaveResult, deleteJSON, errorMessage, fetchJSON, isConflict, patchJSON, postJSON } from '@/lib/api'
 import { applicationName } from '@/lib/display-name'
 import { jobDescriptionOf } from '@/lib/documents'
-import { postingPay, safeUrl } from '@/lib/format'
+import { matchScoreText, postingPay, safeUrl, salaryAskedText } from '@/lib/format'
 import {
   type DialogScope, type StatusEntry, groupTimeline, isTimelineGroup, statusRequest, timelineLabel, undoableEntryId,
 } from '@/lib/status-entries'
 import type { ApplicationEvent, ApplicationRow, Stage, StageTypes } from '@/lib/types'
 import { AddStageForm } from '@/views/applications/add-stage-form'
+import { CvSection } from '@/views/applications/cv-section'
 import { JobDescriptionSection } from '@/views/applications/job-description-section'
 import { PAY_FIELDS, type PayKey, PaySection } from '@/views/applications/pay-section'
 import { StageCard } from '@/views/applications/stage-card'
+import { CheckSubmissionActions } from '@/views/applications/check-submission-actions'
 import { StatusActionsMenu } from '@/views/applications/status-actions-menu'
+import { CHECK_SUBMISSION_HELP, CONFIRM_SUBMITTED } from '@/lib/board'
+import { CHECK_SUBMISSION, NOT_SUBMITTED_REASON, pendingReasonText } from '../../../../src/engine/applications/pending-reasons'
 import { StatusDialog, type StatusDialogRequest, sendStatus } from '@/views/applications/status-dialog'
+import { SubmissionFields } from '@/views/applications/submission-fields'
 import { TimelineEntry } from '@/views/applications/timeline-entry'
 import { TimelineGroup } from '@/views/applications/timeline-group'
 
@@ -220,6 +225,10 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
   const undoable = detail ? undoableEntryId(detail.events) : null
   const jobDescription = app ? jobDescriptionOf(app) : null
   const name = app ? applicationName(app) : null
+  const asked = app
+    ? [['Match Score', matchScoreText(app.match_score)], ['Salary Asked', salaryAskedText(app.salary_asked, app.salary_asked_currency)]]
+      .filter((entry): entry is [string, string] => entry[1] !== null)
+    : []
 
   return (
     <Sheet open={id !== null} onOpenChange={(open) => { if (!open) onClose() }}>
@@ -250,11 +259,22 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
                     <HourglassIcon className="size-4" />
                     Waiting on you
                   </p>
-                  <Button type="button" variant="ghost" size="xs" onClick={() => setReason(app.pending_reason ?? '')}>
+                  <Button type="button" variant="ghost" size="xs" onClick={() => setReason(app.pending_reason === CHECK_SUBMISSION ? '' : (app.pending_reason ?? ''))}>
                     Edit
                   </Button>
                 </div>
-                <p className="whitespace-pre-wrap">{app.pending_reason}</p>
+                <p className="whitespace-pre-wrap">{pendingReasonText(app.pending_reason)}</p>
+                {app.pending_reason === CHECK_SUBMISSION && (
+                  <>
+                    <p className="text-muted-foreground">{CHECK_SUBMISSION_HELP}</p>
+                    <CheckSubmissionActions
+                      className="pt-1"
+                      busy={false}
+                      onMarkApplied={() => setStatusDialog({ target: CONFIRM_SUBMITTED.target, title: CONFIRM_SUBMITTED.label, subject: applicationName(app).company })}
+                      onNotSubmitted={() => void patch({ status: 'pending', pending_reason: NOT_SUBMITTED_REASON }, 'Marked Not Submitted.')}
+                    />
+                  </>
+                )}
               </div>
             )}
             <section className="space-y-1.5" aria-labelledby="f-status">
@@ -279,6 +299,16 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
                 <p className="text-xs text-muted-foreground">Closed. To reopen it, Undo its latest entry in the Timeline.</p>
               )}
             </section>
+            {asked.length > 0 && (
+              <dl className="grid grid-cols-2 gap-3">
+                {asked.map(([label, value]) => (
+                  <div key={label} className="space-y-1">
+                    <dt className="text-sm text-muted-foreground">{label}</dt>
+                    <dd className="font-medium tabular-nums">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             {jobDescription && (
               <JobDescriptionSection
                 applicationId={app.id}
@@ -286,6 +316,9 @@ export function ApplicationSheet({ id, terminal, onClose, onChanged }: Applicati
                 onMissing={() => void enqueue(() => load(app.id, 'poll')).catch(() => undefined)}
               />
             )}
+            <SubmissionFields app={app} />
+            <CvSection cvId={app.cv_id} postingId={app.posting_id} />
+            <Separator />
             <div className="space-y-1.5">
               <Label htmlFor="f-note">Note</Label>
               <Textarea

@@ -2,11 +2,21 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { agentsPointer } from '../common/agents-file'
 import { applyChanges, planChange } from '../common/files'
+import { promptOnlyMailSort } from '../common/mail-sort'
 import { hasJsonMcpServer, mergeMcpServersJson, unregisterJsonMcpServer } from '../common/json-tool-server'
 import { onPath } from '../common/path-lookup'
 import { contextBinary, mcpServer, toolServerName } from '../common/tool-server'
 import { isWorkspaceLocal, userHomeOf } from '../common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../host-adapter'
+
+export const GEMINI_MAIL_CONNECT_GUIDE = {
+  url: 'https://geminicli.com/docs/tools/mcp-server/',
+  steps: 'Add your mail server under mcpServers in settings.json, then add a policy allow rule for its tools so unattended runs can use them.',
+} as const
+
+export const GEMINI_SIGN_IN_FIX = 'Run gemini in a terminal and sign in, then try again.'
+
+const geminiPrompt = (prompt: string) => ['gemini', '-p', prompt]
 
 const globalSettingsJson = (ctx: HostContext) => join(userHomeOf(ctx), '.gemini', 'settings.json')
 const settingsJson = (ctx: HostContext) =>
@@ -38,10 +48,11 @@ export const gemini: HostAdapter<'gemini'> = {
   browse: null,
   headless: {
     supports: ['prompt'],
-    command: ({ prompt }) => ({ argv: ['gemini', '-p', prompt] }),
+    command: ({ prompt }) => ({ argv: geminiPrompt(prompt) }),
     readResult: null,
     toolNames: null,
     streamed: null,
   },
+  mailSort: promptOnlyMailSort({ label: 'Gemini CLI', connectGuide: GEMINI_MAIL_CONNECT_GUIDE, argv: geminiPrompt, signInFix: GEMINI_SIGN_IN_FIX }),
   whatIsLeft: () => [],
 }

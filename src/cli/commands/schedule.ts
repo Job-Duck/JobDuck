@@ -4,6 +4,8 @@ import { resolve } from 'node:path'
 import { ScheduleSettings, readStoredPermissions, writePermissions } from '../../engine/permissions/permissions'
 import { type Db, openDb } from '../../engine/db/client'
 import { type ScheduledRun, lastRun, lastSuccessfulRun } from '../../engine/db/scheduled-runs'
+import { type MailSort, lastMailSort } from '../../engine/db/mail-sorts'
+import { describeMailSort } from '../../engine/mail/run-sort-mail'
 import { adapterById } from '../../adapters/registry'
 import { NoHomeError, discoverHome, permissionsPath, resolveWorkspace, storePath } from '../../engine/common/paths'
 import {
@@ -276,6 +278,7 @@ export interface ScheduleStatus {
   job: { kind: JobKind | null; name: string | null; installed: boolean; current: boolean | null; error?: string }
   next_run_at: string | null
   last_run: ScheduledRun | null
+  last_mail_sort: MailSort | null
 }
 
 function jobState(ctx: Context, schedule: EffectiveSchedule): ScheduleStatus['job'] {
@@ -322,6 +325,7 @@ function readRuns<T>(home: string, read: (db: Db) => T | undefined): T | null {
 }
 
 const readLastRun = (home: string) => readRuns(home, lastRun)
+const readLastMailSort = (home: string) => readRuns(home, lastMailSort)
 const readLastSuccess = (home: string, before: string) => readRuns(home, (db) => lastSuccessfulRun(db, before)?.started_at)
 
 function runLine(run: ScheduledRun): string {
@@ -332,6 +336,10 @@ function runLine(run: ScheduledRun): string {
   return `Last run: #${run.id} started ${started} (${run.mode}, ${run.host}${exit})${counts}${run.error ? `; ${run.error}` : ''}`
 }
 
+const mailSortLine = (sort: MailSort | null) => (sort
+  ? `Last mail sort: ${describeMailSort(sort)} (${sort.source}, ${localStamp(new Date(sort.started_at))})`
+  : 'Last mail sort: none yet')
+
 export async function runScheduleStatus(options: ScheduleOptions = {}): Promise<number> {
   const ctx = contextOrReport(options)
   if (ctx === null) return 1
@@ -339,7 +347,9 @@ export async function runScheduleStatus(options: ScheduleOptions = {}): Promise<
   const settings = effectiveSchedule(stored.permissions.schedule, ctx.workspace, ctx.home, ctx.userHome)
   const job = jobState(ctx, settings)
   const next = job.installed && settings.enabled ? nextRunAt(settings.time, ctx.now()) : null
-  const status: ScheduleStatus = { settings, job, next_run_at: next?.toISOString() ?? null, last_run: readLastRun(ctx.home) }
+  const status: ScheduleStatus = {
+    settings, job, next_run_at: next?.toISOString() ?? null, last_run: readLastRun(ctx.home), last_mail_sort: readLastMailSort(ctx.home),
+  }
   if (options.json) {
     ctx.out(JSON.stringify(status, null, 2))
     return 0
@@ -351,6 +361,7 @@ export async function runScheduleStatus(options: ScheduleOptions = {}): Promise<
   if (job.current === false) ctx.out('The installed job differs from [schedule]: run jobduck schedule install again to update it.')
   ctx.out(`Next run: ${next ? localStamp(next) : 'none'}`)
   ctx.out(status.last_run ? runLine(status.last_run) : 'Last run: none yet')
+  ctx.out(mailSortLine(status.last_mail_sort))
   return 0
 }
 

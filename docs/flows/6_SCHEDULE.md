@@ -12,6 +12,7 @@ flowchart LR
     M -- no --> E["Run recorded: result and cost"]
     M -- yes --> A["Apply: a second fresh session, given only the open applications"]
     A --> E
+    E -. "[schedule] sort_mail" .-> S["Sort mail: one more session, through the mail connector"]
 ```
 
 ## 1. The system's own scheduler starts it
@@ -26,7 +27,7 @@ flowchart LR
 **A scheduled run is the host's own headless session, started by the adapter, under the user's own login.**
 
 - **Example.** The engine builds the prompt and the list of tools the run may use; the adapter builds the host's command.
-- **Edge case.** The host is signed out. The run is recorded as failed with that reason, and the next attended session says so first.
+- **Edge case.** The host is signed out. The run is recorded as failed with that reason (`the agent host is signed out: <fix>`), and the next attended session says so first. A sign-in that ends soon is logged and shown, and the run goes on.
 
 ## 3. Two fresh sessions, never one long one
 
@@ -34,6 +35,7 @@ flowchart LR
 
 - **Example.** Find saves six postings. Apply receives those six and yesterday's two that are still open, and nothing of find's conversation.
 - **Edge case.** An application is held with a reason. It is not handed to apply again until the reason changes.
+- **Edge case.** `[schedule] sort_mail` is on. One more session sorts job mail once, at the end of the run, whatever find or apply returned. Before it, a precheck reads which mail connector the host has, and it may use only that connector's labelling tools. Its result is recorded on its own and never changes the run's outcome.
 
 ## 4. No one to ask means hold
 

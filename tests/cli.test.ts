@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Sandbox, sandbox, snapshot } from './helpers'
+import { type Sandbox, closeWithoutWalFiles, sandbox, snapshot } from './helpers'
+import { openDb } from '../src/engine/db/client'
+import { writeProfileFields } from '../src/engine/db/profile-store'
 import { BROWSER_SITE_PERMISSION_STEP, claudeCode } from '../src/adapters/claude-code'
 import { CODEX_TRUST_NOTE, codex } from '../src/adapters/codex'
 import { gemini } from '../src/adapters/gemini'
@@ -10,7 +12,7 @@ import { allAdapters } from '../src/adapters/registry'
 import { TODO_HEADING, runDoctor } from '../src/cli/commands/doctor'
 import { runInit } from '../src/cli/commands/init'
 import { DASHBOARD_VIEWS } from '../src/dashboard/server'
-import { PACKAGE_VERSION, installSkills } from '../src/engine/common/paths'
+import { PACKAGE_VERSION, dbPath, installSkills, permissionsPath } from '../src/engine/common/paths'
 
 const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'setup', 'sort-mail', 'track']
 
@@ -123,7 +125,7 @@ test('init --yes creates the home, migrates, and registers hosts; doctor then pa
   lines = []
   expect(runDoctor({ ...doctorBase(), json: true })).toBe(0)
   const report = JSON.parse(lines.join('\n'))
-  expect(report.checks.find((c: { name: string }) => c.name === 'database').detail).toBe('migration version 12')
+  expect(report.checks.find((c: { name: string }) => c.name === 'database').detail).toBe('migration version 26')
   expect(report.checks.find((c: { name: string }) => c.name === 'runtime').detail).toBe(`jobduck ${PACKAGE_VERSION} on bun ${Bun.version}`)
   expect(report.checks.find((c: { name: string }) => c.name === 'path').detail).toBe(`jobduck found at ${join(box.root, 'bin', 'jobduck')}`)
   expect(report.checks.some((c: { name: string }) => c.name === 'node')).toBe(false)
@@ -162,6 +164,20 @@ test('a re-run of init replaces the old one-line pointers in place and removes t
   }
 })
 
+test('init on an existing home keeps permissions.toml and jobduck.db byte for byte', async () => {
+  expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
+  const permissions = permissionsPath(box.home)
+  writeFileSync(permissions, `${readFileSync(permissions, 'utf8').replace(/^cv = false$/m, 'cv = true')}\n# kept by the user\n`)
+  const db = openDb(dbPath(box.home))
+  writeProfileFields(db, { fields: { name: '<your name>', target_titles: ['Engineer'] } })
+  closeWithoutWalFiles(db, box.home)
+  const before = { permissions: readFileSync(permissions), db: readFileSync(dbPath(box.home)) }
+
+  expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
+  expect(readFileSync(permissions).equals(before.permissions)).toBe(true)
+  expect(readFileSync(dbPath(box.home)).equals(before.db)).toBe(true)
+})
+
 test('doctor lists what is left for each registered host under For you to do, after the host lines', async () => {
   process.env.JOBDUCK_HOME = join(box.workspace, '.jobduck')
   expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
@@ -195,9 +211,9 @@ test('doctor on a fresh home reports skills as not installed without failing', (
   expect(lines).toContain('ok   skills: 0 installed (run jobduck init to install)')
 })
 
-test('doctor fails when permissions.toml is invalid', async () => {
+test('doctor fails when permissions.toml is not valid TOML', async () => {
   expect(runDoctor({ ...doctorBase() })).toBe(0)
-  writeFileSync(join(box.home, 'permissions.toml'), '[modules]\nteleport = true\n')
+  writeFileSync(join(box.home, 'permissions.toml'), '[modules\nteleport = true\n')
   lines = []
   expect(runDoctor({ ...doctorBase() })).toBe(1)
   expect(lines.some((line) => line.startsWith('FAIL permissions.toml'))).toBe(true)

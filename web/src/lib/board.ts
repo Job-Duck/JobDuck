@@ -62,6 +62,15 @@ const MARK_APPLIED: StatusAction = {
   hint: 'You pick the date you applied.',
 }
 
+export const CONFIRM_SUBMITTED: StatusAction = {
+  label: 'Mark Applied',
+  target: 'applied',
+  hint: 'The submit went through. You pick the date you applied.',
+}
+
+export const CHECK_SUBMISSION_HELP =
+  'Your agent submitted this application but saw no confirmation. Check your email or the job site: Mark Applied if it went through, Not Submitted to have your agent apply again.'
+
 const ADVANCE: Record<string, StatusAction> = {
   saved: MARK_APPLIED,
   pending: MARK_APPLIED,

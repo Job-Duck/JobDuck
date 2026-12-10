@@ -9,6 +9,7 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 | Field | Type | Required | Used by |
 | --- | --- | --- | --- |
 | `name` | Text | For apply | cv, apply |
+| `middle_name` | Text; blank means none, so the apply skill leaves a middle-name field empty, or writes "N/A" when the form requires it | No | apply |
 | `preferred_name` | Text; asked in the setup wizard's Common Questions step | No | apply |
 | `pronouns` | Text; asked in the Common Questions step | No | apply |
 | `email` | Email | For apply | cv, apply |
@@ -23,12 +24,15 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 
 | Field | Type | Required | Used by |
 | --- | --- | --- | --- |
-| `work_authorization` | Text: the user's status, in their words; asked by apply on a form that needs it | No | find, apply |
+| `citizenship` | List of ISO codes, the same as `countries`; a dual citizen lists both. Asked in the Common Questions step | Yes | find, apply |
+| `work_authorization` | Text: the right to work in each searched country, e.g. `US: H-1B, needs sponsorship; Canada: citizen` | Yes | find, apply |
 | `sponsorship_required` | Yes or no | Yes | find, apply |
 | `sponsorship_required_future` | Yes or no | Yes | find, apply |
-| `us_person` | Yes or no; asked by apply on a form that needs it | No | find, apply |
-| `relocation` | `yes`, `no`, `ask`; kept for reading, never asked | No | find, apply |
-| `relocation_locations` | List; kept for reading, never asked | No | find, apply |
+| `visa_type` | `none_needed`, `h1b`, `h1b_transfer`, `f1_opt`, `f1_stem_opt`, `o1`, `tn`, `l1`, `green_card_pending`, `other`; shown as None Needed, H-1B, H-1B Transfer, F-1 OPT, F-1 STEM OPT, O-1, TN, L-1, Green Card Pending, Other. Asked in the Common Questions step | When `sponsorship_required` is yes | find, apply |
+| `visa_note` | Text: what a form may ask about the visa that the type does not say, such as an end date. Asked in the Common Questions step | No | apply |
+| `us_person` | Yes or no | Yes | find, apply |
+| `relocation` | `yes`, `no`, `ask` | Yes | find, apply |
+| `relocation_locations` | List: where the user would relocate; empty means anywhere. Asked when `relocation` is `yes` | When `relocation` is `yes` | find, apply |
 | `start_date` | `immediately`, `2_weeks`, `1_month`, `2_plus_months`; asked in the Common Questions step | For apply | apply |
 | `notice_period` | Text | No | apply |
 | `non_compete` | Yes or no: bound by a non-compete or non-solicitation agreement; asked in the Common Questions step | For apply | apply |
@@ -37,9 +41,12 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 | `years_experience` | Number: set from the imported work history | No | find, apply |
 
 - **Example.** `start_date = 2_weeks`: a form that asks "When can you start?" gets two weeks.
-- **Relocation is derived, not stored.** The targeted `locations` are where the user will work. A form that asks about relocating gets yes when the posting is inside them and outside the home metro of `location`, and not applicable when the posting is remote or in the home metro.
+- **Relocation is a stored answer.** A form that asks about relocating gets not applicable when the posting is remote or in the home metro of `location`. Otherwise `relocation = yes` answers yes for the places in `relocation_locations`, or anywhere when the list is empty, and no elsewhere; `no` answers no; `ask` stops to ask the user each time.
 - **Sponsorship without a US target.** The Common Questions step asks `sponsorship_required` and `sponsorship_required_future` when the US Application Form step is skipped, so they are never left for the Profile page.
-- **Edge case.** `us_person` is unset and a posting is export-controlled. The application is held, and the note names the field.
+- **Asked in the setup wizard.** The Common Questions step asks `citizenship`, `work_authorization`, `us_person` and `relocation`, and `relocation_locations` when `relocation` is `yes`, so the Done screen no longer lists them as Still Needed. Any still blank after a resume import is in `missing_fields`, and the setup and apply skills ask them in one message.
+- **Visa type is required only with sponsorship.** `visa_type` has `required` and a `requiredWhen` condition on `sponsorship_required` in `src/engine/profile/profile-fields.ts`, the same mechanism as `currency` on `pay_floor`: it is in `missing_fields` only while `sponsorship_required` is yes and the find or apply module is on. Unlike `currency`, it stays shown in the wizard and on the Profile page whatever the answer, so a student on OPT who needs sponsorship only later can still record it.
+- **Citizenship answers citizenship questions.** A form's citizenship, nationality or "are you a citizen of X?" question is answered from `citizenship`. A "US person" question is yes when `citizenship` includes `US`, and otherwise reads `us_person`. The find skill skips a posting that requires a citizenship the list does not hold.
+- **Edge case.** A form asks "Can you work in Canada?" and `work_authorization` does not name Canada. The application stops and asks; the agent never guesses.
 
 ## 3. Search
 
@@ -88,7 +95,7 @@ The user's standing answers to questions forms often ask.
 | `career_dna` | Text: what the user wants from their next role | No | find |
 | `experience` | Records: `company`, `title`, `start`, `end`, `location`, `highlights` | For cv | cv, apply, interview |
 | `projects` | Records: `name`, `role`, `url`, `highlights` | No | cv, apply, interview |
-| `education` | Records: `school`, `degree`, `field`, `start`, `end` | No | cv, apply |
+| `education` | Records: `degree`, `institution`, `start`, `end`, `gpa` (optional text, e.g. `3.8/4.0`; the apply skill answers a GPA question from the matching entry and stops only when the form requires one and it is blank) | No | cv, apply |
 | `skills` | List | No | cv, find, apply |
 | `writing_style` | Text: how drafts should sound | No | cv, apply |
 | `fixed_facts` | List: statements no draft may change | No | cv, apply |

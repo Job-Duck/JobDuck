@@ -8,7 +8,7 @@ Every tool checks its module's switch first and refuses, with the reason, when t
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `get_onboarding_status` | Says what setup has done, what is left, which files wait in `inbox/`, and which applications added in the dashboard have a posting no agent has read yet (`postings_to_read`: application id, company and title (empty until read), URL or null, job-description absolute path or null) | Nothing |
+| `get_onboarding_status` | Says what setup has done, what is left, which files wait in `inbox/`, and which applications added in the dashboard have a posting no agent has read yet (`postings_to_read`: application id, company and title (empty until read), URL or null, job-description absolute path or null), and which experience entries no accepted fact covers (`roles_without_facts`: company, title, start and end, matched as a CV places its bullets: by company, and by role when the fact names one) | Nothing |
 | `mark_imported` | Records that a file in `inbox/` has been imported | A file that is not in `inbox/` |
 
 - **Example.** The user adds Acme's role in the dashboard with only a PDF, and no company or title. `postings_to_read` lists it with the PDF's path, and the server's start-up instructions name it, until the agent reads the PDF and passes its text, with the company and title as quoted fields, to `resolve_posting`.
@@ -19,6 +19,7 @@ Every tool checks its module's switch first and refuses, with the reason, when t
 | --- | --- | --- |
 | `get_profile` | Returns the profile, or the fields one skill needs, with the required fields still unset | Nothing |
 | `update_profile` | Writes validated fields | An unknown field; a value of the wrong type; a call from a skill other than setup that the user did not ask for |
+| `request_profile_field` | Asks the user to fill in one profile field: returns `{ key, label, reason }` so the dashboard can show that field, and writes nothing. Input: `{ key, reason }` | A key that is not a profile field; an empty reason |
 
 - **Example.** `get_profile` for the apply skill returns the eligibility fields and "unset: notice_period".
 - **Edge case.** An agent tries to store a guess. The tool cannot tell, so the rule is in the skills: write only what the user said or confirmed.
@@ -42,12 +43,22 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `find_application` | Finds the application for a posting, a company or a marker, with its documents | Nothing |
-| `record_application` | Records a posting and an application on it, as saved or applied | A second live application on one posting; applied without a quoted confirmation; a posting with no URL |
-| `list_applications` | Lists applications, filtered by status, with the ones waiting on the user marked | Nothing |
-| `get_application` | Returns one application with its events and its documents, each with its absolute path and whether the file exists | An unknown id |
-| `update_application` | Edits an application's fields: the note, the CV used, the score, the flags | A change of status: that is `update_status` |
+| `find_application` | Finds the application for a posting, a company or a marker, with its documents, its `cv_id`, `match_score`, `poor_fit_reason`, `salary_asked`, `salary_asked_currency` and submission fields. For the posting's newest application it adds `can_reapply` (true when that application is closed and the reapply window has passed) and, while it is closed, `reapply_after` (the date the role opens again, or null once it has) | Nothing |
+| `record_application` | Records a posting and an application on it, as saved or applied, with the CV submitted (`cv_id`), an optional `match_score` (0 to 100, how well the posting fits the profile), `poor_fit_reason` (why the cv skill wrote no CV for it: too few accepted facts fit), `salary_asked` and `salary_asked_currency` (the salary asked on the form), and the submission fields. Without `cv_id` the application gets the newest original CV, or a new original CV built from the current profile blocks | A `match_score` outside 0 to 100; an empty `poor_fit_reason`; an unknown `cv_id`; a second open application on one posting; a new application on a posting whose application closed less than `reapply_after_days` ago (the refusal names the date it opens again); any application on a posting with an `accepted` one; applied without a quoted confirmation; a posting with no URL |
+| `list_applications` | Lists applications, filtered by status, with the ones waiting on the user marked and each one's `cv_id`, `match_score`, `poor_fit_reason`, `salary_asked` and `salary_asked_currency` | Nothing |
+| `get_application` | Returns one application with its `cv_id`, `match_score`, `poor_fit_reason` and a summary of that CV (`id`, `kind`, `label`, `posting_id`, `parent_id`, `file_path`, `created_at`, `part_count`), its events and its documents, each with its absolute path and whether the file exists | An unknown id |
+| `update_application` | Edits an application's fields: the note, the CV submitted (`cv_id`, never cleared), the score, the flags, `match_score`, `poor_fit_reason` (null clears it), `salary_asked`, `salary_asked_currency` and the submission fields | A change of status: that is `update_status`; a `match_score` outside 0 to 100; an empty `poor_fit_reason`; an unknown `cv_id` |
 | `update_status` | Changes the status, with the evidence; adds a note on an open application | A change the [statuses](STATUSES.md) do not allow; a change with no evidence |
+
+The submission fields say how an application was sent; each is optional, and null clears it.
+
+| Field | Holds |
+| --- | --- |
+| `applied_via` | The ATS or channel, such as `ashby`, `greenhouse`, `email` or `manual` |
+| `approval` | The autonomy mode used and who approved the submit, such as `ask_before_submit: user` |
+| `approved_at` | The date (`YYYY-MM-DD`) or time the submit was approved |
+| `confirmation_url` | The confirmation page, an absolute `http(s)` URL |
+| `confirmation_ref` | The confirmation or reference number the site showed |
 
 - **Example.** `record_application` on a URL the store already has returns the existing application and says so; nothing is duplicated.
 - **Edge case.** A held application: `update_status` keeps it saved and stores the note starting `Not submitted:`.
@@ -64,17 +75,31 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 | `record_follow_up` | Records that a note was sent, by the user | A note with no round or application |
 | `set_follow_up_wait` | Sets how long to wait before a follow-up is due, for one application or as the default | A wait below one day |
 
-## 7. Profile facts
+## 7. Profile facts and CVs
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `list_profile_facts` | Lists facts, by state: proposed, accepted, archived | Nothing |
+| `list_profile_facts` | Lists facts, by state: proposed, accepted, archived, each with `revision_id`, the id of its current text | Nothing |
 | `save_profile_facts` | Saves proposed facts, each with its source in the profile | A fact with no source |
 | `update_profile_fact` | Edits a fact, or accepts or archives it on the user's word | An unknown fact |
 | `delete_profile_fact` | Removes a fact | An unknown fact |
+| `save_fact_drafts` | Saves draft facts for one role, for the user to review on Review Drafts (cv module). Opens a draft set when `set_id` is missing, with `source` `agent`, and returns `{ set_id, set }`. Input: `{ set_id?, role: { company, title, experience_index? }, target?, note?, mode?, drafts }`; `target` is `fill_gaps` (the default) or `expand:N`, N drafts in all; `mode` `append` (the default) adds after the set's drafts, `replace` swaps them all; each draft is a fact's content (`project`, `category`, `action`, `outcome`, `metrics`, `skills`, `tools`, `basis`, `confidence`, `rationale`) and optional `selected`, true unless set. `target` and `note` are kept from the set when `set_id` is given | A set that is unknown, closed, or for another role (company and title, ignoring case); a bad target; a set over 100 drafts; every draft when one is invalid |
+| `list_fact_drafts` | Lists draft sets newest first, each with its drafts in order (cv module). Input: optional `status` (`open`, `saved` or `discarded`) | Nothing |
+| `list_profile_skills` | Lists profile skills in their order, each with `id`, `name`, `key`, `category`, `source`, `status`, `level`, `market_share`, `target_title`, `evidence_fact_ids` and `revision_id`, the id of its current name, category and level. Input: optional `status` (`proposed`, `accepted` or `rejected`, one or an array) | Nothing |
+| `propose_skills` | Saves skills found in postings as proposed (cv module and `[cv] augment_skills`, on unless set to false) and returns `{ added, updated, skipped }`, each skipped one `{ name, key, reason, id }` with `reason` `accepted`, `rejected` or `duplicate`. Input: `{ target_title, skills: [{ name, category, market_share }] }`, `category` one of `Languages`, `ML & AI`, `Data`, `Cloud & Infra`, `Tools`, `Domain` or `Other`, `market_share` from 0 to 1. Names are deduplicated by key, so `Node.js`, `node js` and `NodeJS` are one skill; a key still proposed gets the new share and target title | An unknown category, a share outside 0 to 1, a name with no letter or digit; every skill when one is invalid |
+| `update_profile_skill` | Changes one skill (cv module). Input: `id` and any of `status`, `level` (`familiar`, `proficient`, `expert`, or null to clear), `category`, `name`. A new name, category or level adds a revision | An unknown skill; a name whose key another skill has |
+| `create_cv` | Saves a CV (cv module) as ordered parts and returns `{ cv, reused, resume }`. Input: `kind` (`original` or `tailored`), optional `posting_id`, `parent_id`, `label`, `file_path` (relative to the workspace; Job Duck stores it with its SHA-256), and `parts`, each `{ block, version? }` (`contact`, `summary`, `experience`, `education` or `skills`; the latest version when `version` is omitted), `{ fact_revision_id }` or `{ skill_revision_id }` (a `revision_id` from `list_profile_skills`). Skill parts make the Skills section, grouped by category in part order, in place of the skills block. The same parts in the same order with the same file return the CV already saved, with `reused` true | A `file_path` outside the workspace or naming no file; an unknown block version, fact revision, skill revision, parent or posting; a skill that is not accepted; a block with no saved version |
+| `get_cv` | Returns one CV exactly as saved: `cv`, `parts` (each with its block content or fact text), `resume` (the `ResumeJSON` built from the parts: `{ schema_version: "1.0", header, sections }`) and `file` (`path`, `sha256`, `absolute_path`, `exists`, `unchanged`), or null. `cv` carries `is_base`, `approved_at` (null when not approved) and `edited_by`; `approval_required` is true for a `tailored` CV not yet approved while `[apply] approve_tailored_cv` is on | An unknown id |
+| `list_cvs` | Lists saved CVs, newest first, with `kind`, `label`, `posting_id`, `parent_id`, `file_path`, `created_at`, `edited_by`, `is_base`, `approved_at` and `part_count` | Nothing |
+| `get_base_cv` | Returns the Base CV the user marked in the dashboard, the way `get_cv` does, or `{ cv: null }` when none is marked. Agents tailor only from it | Nothing |
+| `edit_cv` | Saves the agent's edit of a saved CV as a new CV with `edited_by` `agent` (cv module) and returns `{ cv, resume }`. Input: `id` (the CV edited), `document` (the whole edited `ResumeJSON`), optional `label` and `posting_id`, which makes the new CV `tailored` for that posting with `parent_id` `id`. The agent may reorder, drop or reword bullets that keep their fact or profile source, and reword the summary. No tool approves a CV: the user approves it on the dashboard (`POST /api/cvs/<id>/approve`) | An invalid document; a bullet with source `user` or no source; a fact or profile bullet the CV edited does not have, or one used more often; any other change to the header, an entry or a section item; an unknown CV or posting |
 
-- **Example.** The cv skill draws only from accepted facts and the profile's history.
-- **Edge case.** A fact is edited after a CV used it. The CV file is unchanged; the next one uses the new wording.
+- **Example 1.** The cv skill draws only from accepted facts and the profile's history.
+- **Example 2.** A CV made of contact version 1, education version 2 and the fact revisions 3, 5 and 9, in that order, builds the same `ResumeJSON` every time `get_cv` reads it.
+- **Example 3.** The augment skill saves five drafts for Acme's Data Engineer role with `save_fact_drafts`. The user unticks one, rewords another and moves it first on Review Drafts, then saves: the four ticked drafts become accepted facts in that order, after the role's facts, and the set is closed.
+- **Example 4.** The user marks the Current Profile as the Base CV. The agent reads it with `get_base_cv`, drops two bullets and rewords the summary for Acme, and saves it with `edit_cv` and Acme's `posting_id`. `get_cv` reports `approval_required` true until the user approves it on the dashboard.
+- **Edge case 1.** A fact is edited after a CV used it. The edit adds a revision; the CV keeps the old one, so `get_cv` still shows the old wording, and the next CV uses the new one.
+- **Edge case 2.** The user rejects a skill, or renames it, after a CV used it. The CV keeps the revision it was saved with, so its Skills section does not change; a rejected skill can go on no new CV.
 
 ## 8. Permits
 

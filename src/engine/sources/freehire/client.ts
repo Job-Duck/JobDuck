@@ -21,6 +21,7 @@ const nullableString = z.string().nullish()
 export const FreehireJob = z.looseObject({
   external_id: z.string(),
   url: z.string(),
+  apply_url: nullableString,
   title: z.string(),
   company: z.string(),
   company_slug: nullableString,

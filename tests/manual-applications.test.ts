@@ -6,7 +6,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 import type { Db } from '../src/engine/db/client'
 import {
-  getApplicationWithPosting, listEvents, listPostingsWithApplications, softDeleteApplication, updateApplicationFields,
+  getApplication, getApplicationWithPosting, listEvents, listPostingsWithApplications, setStatus, softDeleteApplication,
+  updateApplicationFields,
 } from '../src/engine/db/applications'
 import { getPosting, upsertPosting } from '../src/engine/db/postings'
 import {
@@ -92,6 +93,40 @@ describe('createManualApplication', () => {
     const again = createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://acme.example.com/jobs/1', status: 'saved' })
     expect(again.posting_id).toBe(row.posting_id)
     expect(network).toEqual([])
+  })
+
+  test('refuses a role closed as deny_by_employer 89 days ago, naming the old id and reopen date, and reapplies at 91', () => {
+    const url = 'https://acme.example.com/jobs/1'
+    const first = createManualApplication(db, { company: 'Acme', title: 'Engineer', url, status: 'applied' })
+    const closed = setStatus(db, first.id, 'deny_by_employer', { occurredAt: '2026-01-01' })
+    const events = listEvents(db, first.id)
+    const add = (days: number) => createManualApplication(db, { company: 'Acme', title: 'Engineer', url, status: 'applied' },
+      { reapplyAfterDays: 90, now: new Date(2026, 0, 1 + days, 12) })
+
+    let error: unknown
+    try {
+      add(89)
+    } catch (caught) {
+      error = caught
+    }
+    expect(error).toBeInstanceOf(DuplicateApplicationError)
+    expect((error as DuplicateApplicationError).applicationId).toBe(first.id)
+    expect((error as Error).message).toContain(`application ${first.id}`)
+    expect((error as Error).message).toContain('2026-04-01')
+
+    const again = add(91)
+    expect(again).toMatchObject({ posting_id: first.posting_id, status: 'applied', reapplied_from: first.id })
+    expect(getApplication(db, first.id)).toEqual(closed)
+    expect(listEvents(db, first.id)).toEqual(events)
+    expect(() => add(200)).toThrow(`already has a live application, #${again.id}`)
+  })
+
+  test('an accepted application never lets the same URL be added again', () => {
+    const url = 'https://acme.example.com/jobs/2'
+    const first = createManualApplication(db, { company: 'Acme', title: 'Engineer', url, status: 'applied' })
+    setStatus(db, first.id, 'accepted', { occurredAt: '2026-01-01' })
+    expect(() => createManualApplication(db, { url, status: 'saved' }, { reapplyAfterDays: 0, now: new Date(2030, 0, 1) }))
+      .toThrow(DuplicateApplicationError)
   })
 
   test('saves an application with no company or title, both stored empty until read', () => {
@@ -247,6 +282,10 @@ describe('postings to read', () => {
     const withUrl = createManualApplication(db, { company: 'Globex', title: 'Analyst', url: 'https://globex.example.com/jobs/2', status: 'saved' })
     const resolved = createManualApplication(db, { company: 'Initech', title: 'Designer', status: 'saved' })
     db.prepare('UPDATE postings SET resolved_at = ? WHERE id = ?').run('2026-12-01T00:00:00.000Z', resolved.posting_id)
+    const untitled = createManualApplication(db, { company: 'Hanso', title: '', status: 'saved' })
+    db.prepare('UPDATE postings SET resolved_at = ? WHERE id = ?').run('2026-12-01T00:00:00.000Z', untitled.posting_id)
+    const unnamed = createManualApplication(db, { company: '', title: 'Pilot', status: 'saved' })
+    db.prepare('UPDATE postings SET resolved_at = ? WHERE id = ?').run('2026-12-01T00:00:00.000Z', unnamed.posting_id)
     const deleted = createManualApplication(db, { company: 'Umbrella', title: 'Chemist', status: 'saved' })
     softDeleteApplication(db, deleted.id)
     upsertPosting(db, { source: 'freehire', url: 'https://hooli.example.com/jobs/3', title: 'Engineer', company: 'Hooli' })
@@ -254,6 +293,8 @@ describe('postings to read', () => {
     const expected = [
       { application_id: withPdf.id, company: 'Acme', title: 'Engineer', url: null, job_description_path: document.absolute_path },
       { application_id: withUrl.id, company: 'Globex', title: 'Analyst', url: 'https://globex.example.com/jobs/2', job_description_path: null },
+      { application_id: untitled.id, company: 'Hanso', title: '', url: null, job_description_path: null },
+      { application_id: unnamed.id, company: '', title: 'Pilot', url: null, job_description_path: null },
     ]
     expect(postingsToRead(db, box.workspace)).toEqual(expected)
     const status = onboardingStatus(db, box.home, box.workspace)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GettingStartedDialog } from '@/components/getting-started-dialog'
 import { AppShell } from '@/components/layout/app-shell'
+import { SettingsFormContext } from '@/components/settings/settings-form-context'
 import { Main } from '@/components/layout/main'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDocForm } from '@/hooks/use-doc-form'
@@ -12,6 +13,7 @@ import { guideSeen, markGuideSeen, shouldAutoShowGuide } from '@/lib/getting-sta
 import { hashFor, landingRoute, needsWelcome } from '@/lib/routing'
 import type { PermissionsView, ProfileView as ProfileDoc, Statuses } from '@/lib/types'
 import { ApplicationsView } from '@/views/applications/applications-view'
+import { CvsTabs } from '@/views/cvs/cvs-tabs'
 import { JobsView } from '@/views/jobs/jobs-view'
 import { ProfileView } from '@/views/profile/profile-view'
 import { SettingsView } from '@/views/settings/settings-view'
@@ -31,6 +33,10 @@ export function App() {
 
   const { load: loadProfile } = profile
   const reloadProfile = useCallback(() => void loadProfile(), [loadProfile])
+  const { dirty: profileDirty } = profile
+  const factsSavedProfile = useCallback(() => {
+    if (!profileDirty) void loadProfile()
+  }, [profileDirty, loadProfile])
 
   const form = view === 'profile' ? profile : view === 'settings' ? settings : null
   const anyDirty = profile.dirty || settings.dirty
@@ -95,7 +101,7 @@ export function App() {
   }
 
   return (
-    <>
+    <SettingsFormContext value={settings}>
       <div hidden={view === 'welcome'}>
         <AppShell view={view} profile={profile.view} onOpenGuide={openGuide}>
           <Main>
@@ -105,11 +111,20 @@ export function App() {
             <div hidden={view !== 'jobs'}>
               <JobsView active={view === 'jobs'} statuses={statuses.statuses} />
             </div>
+            <div hidden={view !== 'cvs'}>
+              <CvsTabs
+                active={view === 'cvs'}
+                section={route.section}
+                query={route.query}
+                experience={profile.view?.fields.experience}
+                onProfileSaved={factsSavedProfile}
+              />
+            </div>
             <div hidden={view !== 'profile'}>
               <ProfileView form={profile} active={view === 'profile'} section={route.section} />
             </div>
             <div hidden={view !== 'settings'}>
-              <SettingsView form={settings} active={view === 'settings'} />
+              <SettingsView form={settings} active={view === 'settings'} section={route.section} />
             </div>
           </Main>
         </AppShell>
@@ -118,6 +133,6 @@ export function App() {
         <WelcomeView active={view === 'welcome'} onProfileSaved={reloadProfile} onSettingsSaved={settings.invalidate} />
       </div>
       <GettingStartedDialog open={guideOpen && view !== 'welcome'} onOpenChange={onGuideOpenChange} />
-    </>
+    </SettingsFormContext>
   )
 }

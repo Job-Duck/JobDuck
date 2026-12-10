@@ -35,6 +35,16 @@ export interface ApplicationRow {
   country_override: string | null
   state_override: string | null
   city_override: string | null
+  match_score: number | null
+  salary_asked: number | null
+  salary_asked_currency: string | null
+  cv_id: number
+  posting_id: number
+  applied_via: string | null
+  approval: string | null
+  approved_at: string | null
+  confirmation_url: string | null
+  confirmation_ref: string | null
   posting_title: string
   posting_company: string
   posting_location: string | null
@@ -144,6 +154,7 @@ export interface ScheduleStatus {
 export interface Summary {
   counts: Record<string, number>
   needs_match: number
+  applied_today: number
 }
 
 export interface PostingRow {

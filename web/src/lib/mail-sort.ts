@@ -1,0 +1,121 @@
+import { ApiError, fetchJSON, isConflict, postJSON } from './api'
+import { stamp } from './format'
+
+export const MAIL_SORT_PATH = '/api/mail/sort'
+export const MAIL_SORT_POLL_MS = 3000
+
+export type MailSortOutcome = 'sorted' | 'no_mail_tool' | 'signed_out' | 'failed'
+
+export interface MailSortRow {
+  id: number
+  started_at: string
+  finished_at: string | null
+  source: 'dashboard' | 'schedule'
+  host: string
+  outcome: MailSortOutcome | null
+  applications: number | null
+  rejections: number | null
+  untouched: number | null
+  detail: string | null
+  error: string | null
+}
+
+export interface MailSortView {
+  status: { last: MailSortRow | null; connected: boolean | null }
+  lastSorted: MailSortRow | null
+  running: boolean
+  startedAt: string | null
+  host: { id: string; label: string }
+  connectGuide: { url: string; steps: string } | null
+  summary: string | null
+  signInFix: string | null
+  signInWarning: string | null
+}
+
+export const fetchMailSort = () => fetchJSON<MailSortView>(MAIL_SORT_PATH)
+
+/** Starts a sort; a 409 means one is already running, and its body is the same view. */
+export async function startMailSort(): Promise<MailSortView> {
+  try {
+    return await postJSON<MailSortView>(MAIL_SORT_PATH)
+  } catch (error) {
+    if (isConflict(error)) return (error as ApiError).data as MailSortView
+    throw error
+  }
+}
+
+export const SORT_MAIL_LABEL = 'Sort Mail'
+export const SORTING_MAIL_LABEL = 'Sorting…'
+export const MAIL_NOT_CONNECTED_LABEL = 'Mail Not Connected'
+export const MAIL_SORT_TICK_MS = 1000
+export const SORTING_MAIL_TOOLTIP =
+  'Your agent is sorting your job mail in the background. It usually takes a few minutes. You can keep using the dashboard, and your inbox updates as threads move.'
+
+const SECONDS_PER_MINUTE = 60
+const MINUTES_PER_HOUR = 60
+const MS_PER_SECOND = 1000
+
+const twoDigits = (value: number) => String(value).padStart(2, '0')
+
+/** Elapsed time as m:ss, or h:mm:ss from an hour on, counting from 0:00 and never below it. */
+export function elapsedClock(elapsedMs: number): string {
+  const totalSeconds = Math.max(0, Math.floor(elapsedMs / MS_PER_SECOND))
+  const seconds = totalSeconds % SECONDS_PER_MINUTE
+  const totalMinutes = Math.floor(totalSeconds / SECONDS_PER_MINUTE)
+  const hours = Math.floor(totalMinutes / MINUTES_PER_HOUR)
+  if (hours === 0) return `${totalMinutes}:${twoDigits(seconds)}`
+  return `${hours}:${twoDigits(totalMinutes % MINUTES_PER_HOUR)}:${twoDigits(seconds)}`
+}
+
+export const sortingElapsed = (startedAt: string | null, now: number) =>
+  elapsedClock(startedAt === null ? 0 : now - Date.parse(startedAt))
+
+export function sortMailButtonLabel(view: MailSortView | null, starting: boolean, now: number = Date.now()): string {
+  if (starting || view?.running) return `${SORTING_MAIL_LABEL} ${sortingElapsed(view?.startedAt ?? null, now)}`
+  if (view?.status.connected === false) return MAIL_NOT_CONNECTED_LABEL
+  return SORT_MAIL_LABEL
+}
+
+export const sortMailBusy = (view: MailSortView | null, starting: boolean) => starting || view?.running === true
+
+/** The counts of a sorted run, then its detail, which says when more mail was left for the next sort. */
+export function sortedCountsLine(sort: MailSortRow): string {
+  const counts = `Moved ${sort.applications ?? 0} to Applications, ${sort.rejections ?? 0} to Rejections, left ${sort.untouched ?? 0} untouched`
+  return sort.detail ? `${counts}. ${sort.detail}` : counts
+}
+
+/** The line shown under the buttons while a sort runs, with its start in the browser's local short time. */
+export function sortingStatusLine(startedAt: string, locale?: string, timeZone?: string): string {
+  const time = new Date(startedAt).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', timeZone })
+  return `Sorting Your Job Mail · Started ${time}`
+}
+
+export const sortedWhen = (sort: MailSortRow) => `Last sorted ${stamp(sort.finished_at ?? sort.started_at)}`
+
+export type MailSortNotice =
+  | { kind: 'no_mail_tool'; message: string; detail: string | null; guide: MailSortView['connectGuide'] }
+  | { kind: 'signed_out'; message: string }
+  | { kind: 'failed'; message: string }
+
+/** What the page says about the last finished sort when it did not sort; null after a sorted run or while one runs. */
+export function mailSortNotice(view: MailSortView): MailSortNotice | null {
+  const last = view.status.last
+  if (view.running || !last || last.finished_at === null) return null
+  const agent = view.host.label
+  if (last.outcome === 'no_mail_tool') {
+    return {
+      kind: 'no_mail_tool',
+      message: `${agent} has no mail connector, so Job Duck can't sort your mail.`,
+      detail: last.detail,
+      guide: view.connectGuide,
+    }
+  }
+  if (last.outcome === 'signed_out') {
+    return { kind: 'signed_out', message: [`${agent} is signed out, so Job Duck can't sort your mail.`, view.signInFix].filter(Boolean).join(' ') }
+  }
+  if (last.outcome === 'failed') return { kind: 'failed', message: `Last mail sort: ${view.summary ?? 'failed'}` }
+  return null
+}
+
+export const signInWarningLine = (view: MailSortView) =>
+  view.signInWarning ? `${view.host.label}'s sign-in ends soon. ${view.signInWarning}` : null

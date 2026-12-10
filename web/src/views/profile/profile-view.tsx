@@ -5,7 +5,6 @@ import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { OnboardingBanner, PROFILE_FORM_ID } from '@/components/onboarding-banner'
 import { PendingImportModal } from '@/components/pending-import-modal'
 import { SaveBar } from '@/components/save-bar'
-import { Badge } from '@/components/ui/badge'
 import type { DocForm } from '@/hooks/use-doc-form'
 import { usePendingImport } from '@/hooks/use-pending-import'
 import { type Draft, type Group, visibleFields, withField } from '@/lib/forms'
@@ -13,20 +12,17 @@ import { getPath } from '@/lib/paths'
 import { hashFor, profileSection } from '@/lib/routing'
 import type { ProfileView as ProfileDoc } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { FactsView } from '@/views/facts/facts-view'
-import { useProfileFacts, type ProfileFacts } from '@/views/facts/use-profile-facts'
 import { STILL_NEEDED } from '@/lib/wizard-done'
-import { FACTS_SLUG, neededLinks, PROFILE_FORM_NAME, PROFILE_SECTIONS, type NeededLink, type SectionBody, type SectionGroup, type SectionItem } from '@/views/profile/profile-sections'
+import { neededLinks, PROFILE_FORM_NAME, PROFILE_SECTIONS, type NeededLink, type SectionGroup, type SectionItem } from '@/views/profile/profile-sections'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
-const sectionDirty = (body: SectionBody, draft: Draft, original: Draft): boolean =>
-  body.kind === 'fields' && body.group.fields.some((field) => !same(getPath(draft, field.key), getPath(original, field.key)))
+const sectionDirty = (group: Group, draft: Draft, original: Draft): boolean =>
+  group.fields.some((field) => !same(getPath(draft, field.key), getPath(original, field.key)))
 
 interface NavProps {
   groups: SectionGroup[]
   active: string
-  proposed: number
   dirty: Set<string>
 }
 
@@ -39,10 +35,9 @@ function DirtyDot({ className }: { className: string }) {
   )
 }
 
-function SectionLink({ item, active, proposed, dirty, className, dotClassName }: {
+function SectionLink({ item, active, dirty, className, dotClassName }: {
   item: SectionItem
   active: boolean
-  proposed: number
   dirty: boolean
   className: string
   dotClassName: string
@@ -59,16 +54,11 @@ function SectionLink({ item, active, proposed, dirty, className, dotClassName }:
     >
       {item.label}
       {dirty && <DirtyDot className={dotClassName} />}
-      {item.slug === FACTS_SLUG && proposed > 0 && (
-        <Badge variant="secondary" className="ml-1.5 align-middle tabular-nums">
-          {proposed}<span className="sr-only"> proposed</span>
-        </Badge>
-      )}
     </a>
   )
 }
 
-function SectionNav({ groups, active, proposed, dirty }: NavProps) {
+function SectionNav({ groups, active, dirty }: NavProps) {
   return (
     <nav aria-label="Profile sections" className="hidden lg:block w-48 shrink-0 space-y-4 lg:sticky lg:top-6 lg:self-start">
       {groups.map((group) => (
@@ -80,7 +70,6 @@ function SectionNav({ groups, active, proposed, dirty }: NavProps) {
                 <SectionLink
                   item={item}
                   active={item.slug === active}
-                  proposed={proposed}
                   dirty={dirty.has(item.slug)}
                   className="block w-full px-2 py-1.5 text-left"
                   dotClassName="ml-1.5"
@@ -94,7 +83,7 @@ function SectionNav({ groups, active, proposed, dirty }: NavProps) {
   )
 }
 
-function SectionPills({ groups, active, proposed, dirty }: NavProps) {
+function SectionPills({ groups, active, dirty }: NavProps) {
   return (
     <nav aria-label="Profile sections" className="relative overflow-x-auto lg:hidden">
       <div className="flex min-w-max items-center gap-1 pb-2">
@@ -106,7 +95,6 @@ function SectionPills({ groups, active, proposed, dirty }: NavProps) {
                 key={item.slug}
                 item={item}
                 active={item.slug === active}
-                proposed={proposed}
                 dirty={dirty.has(item.slug)}
                 className="shrink-0 px-2.5 py-1"
                 dotClassName="ml-1"
@@ -178,23 +166,13 @@ function StillNeeded({ missing, onPick }: { missing: readonly MissingField[]; on
   )
 }
 
-interface BodyProps {
-  body: SectionBody
-  draft: Draft
-  onChange: (draft: Draft) => void
-  facts: ProfileFacts
+interface ProfileViewProps {
+  form: DocForm<ProfileDoc>
+  active: boolean
+  section: string | null
 }
 
-function SectionContent({ body, draft, onChange, facts }: BodyProps) {
-  switch (body.kind) {
-    case 'fields':
-      return <FieldsSection group={body.group} draft={draft} onChange={onChange} />
-    case 'facts':
-      return <FactsView {...facts} />
-  }
-}
-
-export function ProfileView({ form, active, section }: { form: DocForm<ProfileDoc>; active: boolean; section: string | null }) {
+export function ProfileView({ form, active, section }: ProfileViewProps) {
   const { loaded, load, view, draft, original, version, setDraft, loadError } = form
 
   useEffect(() => {
@@ -205,7 +183,7 @@ export function ProfileView({ form, active, section }: { form: DocForm<ProfileDo
   const current = profileSection(section, SECTION_ITEMS.map((item) => item.slug))
   const item = SECTION_ITEMS.find((candidate) => candidate.slug === current)!
   const dirty = useMemo(
-    () => new Set(draft && original ? SECTION_ITEMS.filter((entry) => sectionDirty(entry.body, draft, original)).map((entry) => entry.slug) : []),
+    () => new Set(draft && original ? SECTION_ITEMS.filter((entry) => sectionDirty(entry.group, draft, original)).map((entry) => entry.slug) : []),
     [draft, original],
   )
 
@@ -220,13 +198,7 @@ export function ProfileView({ form, active, section }: { form: DocForm<ProfileDo
     else pendingFocus.current = link.focusId
   }
 
-  const facts = useProfileFacts(active, active && current === FACTS_SLUG)
-  const proposed = facts.facts.filter((fact) => fact.status === 'proposed').length
-  const refreshFacts = facts.refresh
-  const imported = useCallback(() => {
-    void load()
-    void refreshFacts()
-  }, [load, refreshFacts])
+  const imported = useCallback(() => void load(), [load])
   const pending = usePendingImport(active, imported)
 
   return (
@@ -240,17 +212,15 @@ export function ProfileView({ form, active, section }: { form: DocForm<ProfileDo
       {loadError && <LoadError message={loadError} onRetry={() => void load()} />}
 
       {!view || !draft ? (!loadError && <LoadSkeleton />) : (
-        <div key={version} className="space-y-4">
+        <div className="space-y-4">
           <OnboardingBanner page="profile" active={active} refreshKey={view.revision} />
           <StillNeeded missing={view.missing_fields} onPick={pick} />
           <div className="flex flex-col gap-6 lg:flex-row">
-            <SectionNav groups={PROFILE_SECTIONS} active={current} proposed={proposed} dirty={dirty} />
-            <SectionPills groups={PROFILE_SECTIONS} active={current} proposed={proposed} dirty={dirty} />
+            <SectionNav groups={PROFILE_SECTIONS} active={current} dirty={dirty} />
+            <SectionPills groups={PROFILE_SECTIONS} active={current} dirty={dirty} />
             <div id={PROFILE_FORM_ID} className="min-w-0 flex-1 space-y-4">
-              <SectionContent body={item.body} draft={draft} onChange={setDraft} facts={facts} />
-              {item.body.kind !== 'facts' && (
-                <SaveBar {...form} onSave={() => void form.save()} onDiscard={() => void load()} />
-              )}
+              <FieldsSection key={version} group={item.group} draft={draft} onChange={setDraft} />
+              <SaveBar {...form} onSave={() => void form.save()} onDiscard={() => void load()} />
             </div>
           </div>
         </div>

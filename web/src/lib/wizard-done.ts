@@ -13,6 +13,7 @@ export interface DoneInput {
   saved: SavedSteps
   modulesOn: number
   missing?: readonly string[]
+  profileFilled?: boolean
 }
 
 export interface NextStep {
@@ -43,7 +44,7 @@ export function nextStep(uploaded: string | null): NextStep {
   }
 }
 
-export function doneSummary({ uploaded, saved, modulesOn, missing = [] }: DoneInput): DoneSummary {
+export function doneSummary({ uploaded, saved, modulesOn, missing = [], profileFilled = false }: DoneInput): DoneSummary {
   const next = nextStep(uploaded)
   const items = [
     uploaded !== null && 'your resume',
@@ -53,6 +54,15 @@ export function doneSummary({ uploaded, saved, modulesOn, missing = [] }: DoneIn
     saved.common && 'your answers to common questions',
     saved.basics && 'your application basics',
   ].filter((item): item is string => Boolean(item))
+
+  if (items.length === 0 && profileFilled) {
+    return {
+      title: 'Nothing Changed.',
+      body: 'Your profile and settings are as they were. Change anything later in Profile or Settings.',
+      next,
+      missing,
+    }
+  }
 
   if (items.length === 0) {
     return {

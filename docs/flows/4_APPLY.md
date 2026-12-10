@@ -39,6 +39,8 @@ flowchart TD
 
 - **Example.** A forward-deployed role gets the user's forward-deployed CV.
 - **Edge case.** Tailoring is switched on. The cv skill writes a new file to `cv/generated/` from accepted facts only, and that file is uploaded.
+- **Edge case.** Fewer than three accepted facts (`MIN_FITTING_FACTS` in the cv skill) fit the posting. The cv skill writes no CV and records the application's `match_score` and `poor_fit_reason`. The run skips the posting, lists it in its report, and later runs skip it too.
+- **Edge case.** A role has no accepted fact that fits the posting. The tailored CV shows it by its title and dates only, and the cv skill says so; when the role has no accepted fact at all, the agent offers to augment it.
 
 ## 4. Fill from the profile, and stop at the unknown
 
@@ -72,9 +74,9 @@ flowchart TD
 
 ## 7. Applied means confirmed
 
-**The application becomes applied only when the site shows its confirmation. The note quotes it, with the CV used and the answers given.**
+**The application becomes applied only when the site shows its confirmation. It records the exact CV submitted (`cv_id`) and how it went in, each in its own field: `applied_via`, `approval`, `approved_at`, `confirmation_url` and `confirmation_ref`. The note is left for what the user should double-check.**
 
-- **Example.** "Applied on the employer's page. CV: senior-engineer.pdf. Confirmation: 'Thanks, we have your application.'"
+- **Example.** Applied through Greenhouse with the tailored Acme CV: `cv_id` names that CV, `applied_via` is `greenhouse`, `approval` is `confirm_each: as filled`, and `confirmation_url` is the thank-you page. The dashboard's application panel shows these rows and the CV itself, with the bullets it used.
 - **Edge case.** Submit returns an error or a blank page. The application stays saved, with what was seen, for the user to check.
 
 ## 8. The run ends with a table

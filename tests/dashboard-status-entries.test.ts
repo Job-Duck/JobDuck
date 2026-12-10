@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import { handleApi } from '../src/dashboard/api'
 import type { Db } from '../src/engine/db/client'
-import { createApplication, getApplication, listEvents } from '../src/engine/db/applications'
+import { createApplication, getApplication, listEvents, setStatus } from '../src/engine/db/applications'
 import { INTERVIEW_STAGES, OFFER_STAGES, STAGE_OUTCOMES } from '../src/engine/db/interviews'
 import { recordFollowUp } from '../src/engine/db/follow-ups'
 import { upsertPosting } from '../src/engine/db/postings'
@@ -318,6 +318,20 @@ describe('requests the dialog builds are accepted by the API', () => {
     expect(undo).toBe(denied.id)
     expect(call('DELETE', `/api/events/${undo}`, { expected_updated_at: getApplication(db, id)!.updated_at }).status).toBe(200)
     expect(getApplication(db, id)!.status).toBe('interviewing')
+  })
+
+  test('undoing a closing entry while a reapplication on the same posting is open answers 409 and changes nothing', () => {
+    const posting = upsertPosting(db, { source: 'manual', url: 'https://acme.com/jobs/5', title: 'Engineer', company: 'Acme' })
+    const { id } = createApplication(db, { postingId: posting.id, status: 'applied' })
+    setStatus(db, id, 'deny_by_employer')
+    const reapplied = createApplication(db, { postingId: posting.id, status: 'applied', reappliedFrom: id })
+    const before = { old: getApplication(db, id), events: listEvents(db, id), reapplied: getApplication(db, reapplied.id) }
+
+    const undo = undoableEntryId(listEvents(db, id) as ApplicationEvent[])!
+    const response = call('DELETE', `/api/events/${undo}`, { expected_updated_at: getApplication(db, id)!.updated_at })
+    expect(response.status).toBe(409)
+    expect(JSON.stringify(response.body)).toContain(`close or delete application ${reapplied.id} first`)
+    expect({ old: getApplication(db, id), events: listEvents(db, id), reapplied: getApplication(db, reapplied.id) }).toEqual(before)
   })
 
   test('No response from the close dialog is accepted without a date', () => {

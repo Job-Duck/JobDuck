@@ -51,17 +51,23 @@ flowchart LR
 - **Example 2.** `jobduck profile export` writes the whole profile as one JSON file for backup or editing by hand; `jobduck profile import` validates it and loads it back.
 - **Edge case 1.** A field with no safe default is unset until the user answers. A report of unset required fields is part of every profile read, so a skill can tell the user what is missing.
 - **Edge case 2.** An older workspace has a `profile.md`. It is imported once, kept beside the store as a backup copy, and never read again.
+- **Edge case 3.** New facts an agent writes for one role are drafts first, never facts. They wait in a draft set until the user reviews them, in the two tables below.
+
+| Table | Holds | Changes |
+| --- | --- | --- |
+| `fact_draft_sets` | One row per augment run for one role: `company`, `title`, `experience_index`, `target` (`fill_gaps` or `expand:N`), `note`, `status` (`open`, `saved` or `discarded`), `source` (`dashboard` or `agent`), `created_at` and `closed_at` | Open until the user saves or discards it; a closed set refuses every edit |
+| `fact_drafts` | The set's drafts in `sort_order`, each a fact's content and `selected`, deleted with their set | Edited, reordered, ticked or deleted while the set is open. Saving turns the ticked drafts into accepted facts in draft order, after the role's facts, and closes the set as `saved`, in one transaction |
 
 ## 3. A posting is its URL when it has one, and an application is the user's relation to it
 
-**One posting per URL. A posting with no known URL is identified by its application's job description. At most one live application per posting.**
+**One posting per URL. A posting with no known URL is identified by its application's job description. At most one open application per posting. A closed one blocks a new application only for `[apply] reapply_after_days` (default 90).**
 
 The user adds an application in the dashboard from a job URL or a job-description PDF, chosen with a toggle; only the chosen one is sent. The dashboard asks for no company or title, saves the URL or the file, and reads neither. The posting keeps an empty company and title, and stays unresolved, until the agent reads it: at its next session start, the onboarding status lists it, and the agent reads the PDF with its file tools or opens the URL in the browser, then fills the posting's fields with `resolve_posting`, the company and title included. A company or title already set is never replaced. Until then, the dashboard shows the URL's host or the PDF's file name in their place, with an **Agent Will Read** badge, never a blank.
 
 - **Example 1.** A find run meets a posting it has seen before. The lookup by URL finds it, and nothing is recorded twice.
 - **Example 2.** The same job appears on a job board and on the employer's own site. They are two URLs; the lookup by company and title finds the first, and the agent links them and keeps one application.
 - **Example 3.** A recruiter mails the user a PDF of a role that is not posted anywhere. The user picks **Job Description PDF** in the dashboard and adds the file. The board shows the file's name with an **Agent Will Read** badge. The posting has no URL; at the next session the agent reads the PDF and fills in the company, the title, the location, the work mode and the pay.
-- **Edge case 1.** The user withdrew and applies again a year later. The old application is closed, so a new one is allowed.
+- **Edge case 1.** The employer said no, and the role is still open 3 months later. The old application closed as `deny_by_employer`, `deny_by_candidate` or `no_response` more than `reapply_after_days` ago, so a new one is allowed, linked to it by `reapplied_from`; the old row and its events are kept. Inside the window the new one is refused with the date the role opens again. An `accepted` application never reopens its posting.
 - **Edge case 2.** The user adds a job with a URL that already has a live application. The dashboard refuses and links to the existing one.
 
 ## 4. A status changes only on evidence
@@ -118,7 +124,9 @@ Planned (issue: Side-by-side binaries per channel): an older build showing a sta
 | **Copied first.** The whole store is written to a snapshot file (SQLite's `VACUUM INTO`) before the first pending migration runs | A wrong migration is undone by restoring one file |
 | **Additive only.** A migration adds tables, columns or rows. It never drops, renames or changes the meaning of anything a supported release reads | Every binary opens the same store, so an older build must still read what a newer one wrote |
 | **Removal waits.** A column is dropped only by a later migration, once no supported release reads it (expand, then contract) | The same reason, over time |
+| **Required columns carry a default.** A NOT NULL column added later always has a default, such as `applications.cv_id` defaulting to the placeholder CV 0 that a trigger and the next open rebind to a real CV | An older build's INSERT leaves the column out and must still succeed |
 | **Recorded by number and name.** A build that finds its number applied under another name refuses to open the store | Two branches that both add a migration 010 cannot pass each other silently |
+| **Applied by set difference.** A build applies, in number order, each of its migrations whose number the store has not recorded, even one below the store's highest. A store that records a number above the build's highest is newer, and the build applies nothing | Two branches' migrations can merge in either order without one's lower numbers being skipped |
 
 Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) section 1), so a migration still under review is never tested with a branch or local build against a workspace that holds real data.
 
@@ -128,3 +136,29 @@ Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) sect
 - **Edge case 2.** A migration widens a CHECK constraint, such as a new status. SQLite can do that only by rebuilding the table, so the migration copies every row into the new table unchanged. An older build that meets a status or kind it does not know shows it as it is and does not change it.
 - **Edge case 3.** A migration fails. It runs in a transaction, so the store is left as it was; the error names the snapshot, and nothing else runs until `jobduck doctor` passes.
 - **Edge case 4.** The user asks for a profile question to be removed everywhere, such as whether a visa can be transferred. A migration deletes that field's stored answers, which are rows, not a column; an older build that still has the field reads it as unanswered.
+
+## 9. A CV is a fixed list of versioned parts, and every application names its CV
+
+**The profile's blocks and facts are versioned, a CV is an ordered list of those versions, and nothing in it changes once saved. Every application points at the CV submitted.**
+
+| Table | Holds | Changes |
+| --- | --- | --- |
+| `profile_block_versions` | One row per version of a profile block: `contact` (name, middle name, email, phone, location, links), `summary`, `experience` (the roles without their bullets), `education`, `skills`; the content as JSON with its SHA-256, unique on block and version | A profile write whose block content has a new SHA-256 adds the next version; an unchanged write adds none. Rows are never updated or deleted |
+| `profile_fact_revisions` | One row per revision of a profile fact: its text and tags, unique on fact and revision | An edit that changes a fact's content adds the next revision; a change of status or order adds none. Rows are never updated or deleted, and outlive a deleted fact |
+| `cvs` | One row per CV: `kind` (`original`, `tailored` or `backfilled`), the posting it was tailored for, the CV it came from, a label, and the file in the workspace with its SHA-256 | Never updated or deleted |
+| `profile_skills` | One row per skill the profile may claim: `name`, `key` (the name normalized for dedup, unique), `category`, `source` (`profile`, `market` or `user`), `status` (`proposed`, `accepted` or `rejected`), `level` (`familiar`, `proficient` or `expert`, or none), `market_share` (0 to 1, the share of researched postings that mention it), `target_title`, `evidence_fact_ids` and `sort_order` | Market research only proposes; the user accepts or rejects. A proposed key gets the newest share and target title; an accepted or rejected key is never proposed again |
+| `profile_skill_revisions` | One row per revision of a skill: its name, category and level, unique on skill and revision | A change of name, category or level adds the next revision; a change of status adds none. Rows are never updated or deleted |
+| `cv_parts` | The CV's parts, by position: each holds exactly one of a block version, a fact revision (under `experience`) or a skill revision (under `skills`) | Written once, with the CV; never updated or deleted |
+| `cv_seals` | Marks a CV whose parts are written; no part may be added to a sealed CV | Written once |
+| `cv_approvals` | The user's approval of a CV exactly as saved, from the dashboard only: `cv_id` (one approval per CV), the `posting_id` it was tailored for and `approved_at`. An edit after approval is a new CV with no approval | Written once; never updated or deleted |
+| `applications` | `cv_id`, never null, the CV submitted; and how it was submitted: `applied_via`, `approval`, `approved_at`, `confirmation_url`, `confirmation_ref` | `cv_id` can point at another CV, never at none |
+
+The block each profile field belongs to is one constant, `PROFILE_BLOCK_FIELDS` in `src/engine/profile/profile-blocks.ts`. `buildResume` in `src/engine/cv/resume.ts` turns a CV's parts into the `ResumeJSON` the dashboard renders, and reads nothing from the store. A CV with skill parts gets its Skills section from them, grouped by category in part order; a CV with none keeps the skills block version it names. Only an accepted skill can become a part. The skill categories, statuses, levels and the key rule (`skillKey`, with its aliases in `SKILL_KEY_ALIASES`) are one file, `src/engine/profile/profile-skill-schema.ts`, shared with the dashboard.
+
+The Base CV, the one CV agents tailor from, is the user's data: the setting `cv.base_id` in `settings`, set and cleared with `PUT` and `DELETE /api/cvs/base`. Marking the Current Profile seals it first and stores the sealed CV's id; an uploaded resume has no parts and cannot be the base.
+
+- **Example 1.** The user tailors a CV for Acme. It is saved as contact version 1, education version 2 and fact revisions 3, 5 and 9. A month later the user rewords fact 5: the fact gets revision 2, and the Acme CV still shows the old wording.
+- **Example 2.** The agent records an application without naming a CV. It is bound to the newest original CV, or, when there is none, to a new original CV made of the latest version of each block.
+- **Edge case 1.** A store from before CVs has applications. Migration 014 binds them all to one `backfilled` CV, so `cv_id` is never null. That CV's parts are written, and the CV sealed, the first time the store is opened after the migration: the latest version of each block, with the accepted facts' latest revisions under experience.
+- **Edge case 2.** Adding a NOT NULL column means rebuilding `applications`, so migration 014 copies every row into the new table unchanged, as section 8's second edge case describes.
+- **Edge case 3.** Migration 016 adds `skill_revision_id` to `cv_parts` by rebuilding it: every row is copied unchanged, and its three triggers (no update, no delete, no part added to a sealed CV) are dropped and recreated in the same migration, the one place they are. It also leaves a marker that the first open after it uses to split the profile's skills list into `profile_skills` rows, `source` `profile`, `status` `accepted`, category `Other` and revision 1, then removes; the split needs the key rule, which lives in code. Skills added to the profile list later are not imported again.

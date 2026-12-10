@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { type Db, openDb } from '../src/engine/db/client'
 import { migrate } from '../src/engine/db/migrate'
 import { dbPath } from '../src/engine/common/paths'
+import { recordMailThreads } from '../src/engine/db/mail-threads'
+import { MAIL_SORT_COUNT_KEYS, type MailSortCounts, readSortMailOutcome } from '../src/engine/mail/sort-mail'
 
 export interface Sandbox {
   root: string
@@ -64,4 +66,42 @@ export type Json = any
 
 export function omit<T extends object, K extends keyof T>(value: T, keys: readonly K[]): Omit<T, K> {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key as K))) as Omit<T, K>
+}
+
+/** The text a fake host's stdout reports: each stream-json result event's result, else the raw line. */
+function reportedText(stdout: string): string {
+  return stdout.split('\n').map((line) => {
+    try {
+      const event = JSON.parse(line) as { type?: unknown; result?: unknown } | null
+      return event?.type === 'result' && typeof event.result === 'string' ? event.result : line
+    } catch {
+      return line
+    }
+  }).join('\n')
+}
+
+/**
+ * Plays a faithful sort-mail agent: records one thread per counted result for the sort in flight, so the run's
+ * cross-check against the reported counts holds. `counts` overrides what is recorded.
+ */
+export function recordReportedThreads(home: string | undefined, stdout: string, counts?: MailSortCounts): void {
+  if (home === undefined) throw new Error('the fake host got no JOBDUCK_HOME')
+  const reported = readSortMailOutcome(reportedText(stdout))
+  const recorded = counts ?? (reported.outcome === 'sorted' ? reported : null)
+  if (recorded === null) return
+  const db = migratedDb(home)
+  try {
+    const open = db.prepare('SELECT id FROM mail_sorts WHERE finished_at IS NULL ORDER BY id DESC LIMIT 1').get() as { id: number } | null
+    if (!open) return
+    const rows = MAIL_SORT_COUNT_KEYS.flatMap((result) => Array.from({ length: recorded[result] }, (_, n) => ({
+      thread_id: `t-${open.id}-${result}-${n}`,
+      latest_message_id: `m-${n}`,
+      result,
+      reason: result === 'untouched' ? 'not_job_mail' : null,
+      body_read: true,
+    })))
+    if (rows.length > 0) recordMailThreads(db, open.id, rows)
+  } finally {
+    db.close()
+  }
 }

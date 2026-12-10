@@ -24,6 +24,7 @@ import type { ApplicationRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { JobDescriptionMark } from '@/views/applications/job-description-mark'
 import { ColumnDndContext, DragAlongCell, SortableHeaderCell } from '@/views/applications/sortable-header-cell'
+import { pendingReasonText } from '../../../../src/engine/applications/pending-reasons'
 
 declare module '@tanstack/react-table' {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- a module augmentation must repeat the library's type parameters
@@ -119,8 +120,8 @@ export function ApplicationList({
           <div className="max-w-56">
             <TitleLine row={row.original} />
             {row.original.pending_reason && (
-              <span className="block truncate text-xs text-amber-700 dark:text-amber-400" title={row.original.pending_reason}>
-                {row.original.pending_reason}
+              <span className="block truncate text-xs text-amber-700 dark:text-amber-400" title={pendingReasonText(row.original.pending_reason)}>
+                {pendingReasonText(row.original.pending_reason)}
               </span>
             )}
           </div>

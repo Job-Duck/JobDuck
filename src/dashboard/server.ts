@@ -11,10 +11,27 @@ import {
   HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK,
   HTTP_PAYLOAD_TOO_LARGE,
 } from '../engine/common/http-status'
-import { dbPath, ensureHome, jobduckHome } from '../engine/common/paths'
-import { AGENT_PATH, AUGMENT_PATH, type Agent, type AgentEvent, type AgentOptions, createAgent, parseAugmentBody } from './agent'
+import { dbPath, ensureHome, jobduckHome, permissionsPath } from '../engine/common/paths'
+import type { Db } from '../engine/db/client'
+import { readProfile } from '../engine/db/profile-store'
+import { hostDirectory } from '../engine/common/host-directory'
+import { readStoredPermissions } from '../engine/permissions/permissions'
+import {
+  AGENT_PATH, AGENT_SESSIONS_PATH, AUGMENT_PATH, RESUME_COMMAND_PATH, RUN_EFFORT_HEADER, RUN_MODEL_HEADER, type Agent, type AgentEvent,
+  type AgentOptions, type RunChoice, createAgent, parseAugmentBody,
+} from './agent'
+import { type AugmentContext, augmentPrompt } from './augment-prompt'
+import {
+  CV_AGENT_PATH, CV_MODULE_OFF_MESSAGE, type CvAgentContext, type CvAgentEvent, type CvAgentRequest, cvAgentPrompt, cvAgentTurn,
+  cvResult, parseCvAgentBody,
+} from './cv-agent-prompt'
+import { defaultCvId, getBaseCvId, getCv, listCvs } from '../engine/db/cvs'
+import { getPosting } from '../engine/db/postings'
+import { CURRENT_CV_ID } from '../engine/cv/view'
 import { ApiError, BODY_LIMITS, InlineFile, errorBody, handleApi } from './api'
 import { type LaunchExec, launchDetached } from './reveal'
+import { MAIL_SORT_PATH, type MailSortOptions, createMailSorter } from './mail-sort'
+import { workspaceOf } from '../engine/onboarding/status'
 
 export const DASHBOARD_HOST = '127.0.0.1'
 export const DASHBOARD_HEADER = 'x-jobduck-dashboard'
@@ -32,9 +49,11 @@ export interface DashboardOptions {
   agent?: AgentOptions
   exec?: LaunchExec
   platform?: NodeJS.Platform
+  /** Runs the agent host for Sort Mail; defaults to spawning the real host. */
+  mailSort?: MailSortOptions
 }
 
-export const DASHBOARD_VIEWS = ['applications', 'profile', 'facts', 'settings', 'welcome'] as const
+export const DASHBOARD_VIEWS = ['applications', 'cvs', 'profile', 'facts', 'settings', 'welcome'] as const
 export type DashboardView = (typeof DASHBOARD_VIEWS)[number]
 
 export const pageUrl = (origin: string, view?: DashboardView) => (view ? `${origin}/#${view}` : origin)
@@ -98,6 +117,7 @@ function sendInlineFile(res: ServerResponse, file: InlineFile): void {
   }
   res.writeHead(HTTP_OK, {
     ...SECURITY_HEADERS,
+    'X-Frame-Options': 'SAMEORIGIN',
     'Content-Type': file.type,
     'Content-Disposition': `inline; filename="${file.name}"`,
     'Content-Length': body.byteLength,
@@ -137,12 +157,28 @@ function parseJson(raw: string): unknown {
 
 const TERMINAL_EVENTS = new Set<AgentEvent['type']>(['done', 'error'])
 
-async function streamAugment(req: IncomingMessage, res: ServerResponse, agent: Agent): Promise<void> {
-  // Bun 1.3 unhooks client-abort detection when a fully read request auto-destroys, so keep it open until the turn ends.
-  (req as unknown as { _readableState: { autoDestroy: boolean } })._readableState.autoDestroy = false
-  const turn = parseAugmentBody(parseJson(await readBody(req, MAX_BODY_BYTES)))
-  if (agent.busy) return sendJson(res, HTTP_CONFLICT, { error: 'an agent turn is already running' })
-  res.writeHead(HTTP_OK, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' })
+function augmentContext(db: Db, home: string): AugmentContext {
+  const { permissions } = readStoredPermissions(permissionsPath(home))
+  return {
+    experience: readProfile(db).profile.experience,
+    cvEnabled: permissions.modules.cv,
+    augmentSkillsEnabled: permissions.cv.augment_skills,
+  }
+}
+
+function savedRunChoice(home: string): RunChoice {
+  const { model, effort } = readStoredPermissions(permissionsPath(home)).permissions.agent.augment
+  return { model, effort }
+}
+
+type StreamEmit<E> = (event: E) => void
+
+/** Keeps the request open until the run ends, streams each event as an SSE frame, and aborts the run when the client leaves. */
+async function streamRun<E extends { type: string }>(
+  req: IncomingMessage, res: ServerResponse, headers: Record<string, string>,
+  run: (emit: StreamEmit<E>, signal: AbortSignal) => Promise<void>,
+): Promise<void> {
+  res.writeHead(HTTP_OK, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive', ...headers })
   res.flushHeaders()
   const controller = new AbortController()
   const abort = () => {
@@ -151,10 +187,10 @@ async function streamAugment(req: IncomingMessage, res: ServerResponse, agent: A
   res.on('close', abort)
   req.socket.on('close', abort)
   try {
-    await agent.run(turn, (event) => {
+    await run((event) => {
       if (res.writableEnded || controller.signal.aborted) return
       res.write(`data: ${JSON.stringify(event)}\n\n`)
-      if (TERMINAL_EVENTS.has(event.type)) res.end()
+      if (TERMINAL_EVENTS.has(event.type as AgentEvent['type'])) res.end()
     }, controller.signal)
   } finally {
     req.socket.off('close', abort)
@@ -163,9 +199,78 @@ async function streamAugment(req: IncomingMessage, res: ServerResponse, agent: A
   }
 }
 
-function handleAgent(req: IncomingMessage, res: ServerResponse, method: string, path: string, agent: Agent): Promise<void> | void {
-  if (path === AGENT_PATH) return method === 'GET' ? sendJson(res, HTTP_OK, agent.status()) : methodNotAllowed(res)
-  return method === 'POST' ? streamAugment(req, res, agent) : methodNotAllowed(res)
+/** Bun 1.3 unhooks client-abort detection when a fully read request auto-destroys, so keep it open until the turn ends. */
+const keepRequestOpen = (req: IncomingMessage) => {
+  (req as unknown as { _readableState: { autoDestroy: boolean } })._readableState.autoDestroy = false
+}
+
+async function streamAugment(
+  req: IncomingMessage, res: ServerResponse, agent: Agent, home: string, context: () => AugmentContext,
+): Promise<void> {
+  keepRequestOpen(req)
+  const request = parseAugmentBody(parseJson(await readBody(req, MAX_BODY_BYTES)))
+  const choice = agent.runChoice(request, savedRunChoice(home))
+  const turn = { ...augmentPrompt(request, context), ...choice }
+  if (agent.busy) return sendJson(res, HTTP_CONFLICT, { error: 'an agent turn is already running' })
+  await streamRun<AgentEvent>(req, res, { [RUN_MODEL_HEADER]: choice.model, [RUN_EFFORT_HEADER]: choice.effort },
+    (emit, signal) => agent.run(turn, emit, signal))
+}
+
+const newestCvId = (db: Db) => listCvs(db).reduce((newest, cv) => Math.max(newest, cv.id), 0)
+
+/** The saved CV a run starts from: the one named for a polish, else the Base CV, else the Current Profile sealed now. */
+function cvRunContext(db: Db, home: string, request: CvAgentRequest): CvAgentContext {
+  const { permissions } = readStoredPermissions(permissionsPath(home))
+  if (!permissions.modules.cv) throw new ApiError(HTTP_BAD_REQUEST, CV_MODULE_OFF_MESSAGE)
+  const posting = request.mode === 'tailor' ? getPosting(db, request.postingId) : undefined
+  if (request.mode === 'tailor' && !posting) throw new ApiError(HTTP_NOT_FOUND, `posting ${request.postingId} not found`)
+  const requested = request.mode === 'polish' ? request.cvId : getBaseCvId(db) ?? CURRENT_CV_ID
+  if (typeof requested === 'number' && !getCv(db, requested)) throw new ApiError(HTTP_NOT_FOUND, `CV ${requested} not found`)
+  const cv = getCv(db, requested === CURRENT_CV_ID ? defaultCvId(db) : requested)!
+  return {
+    source: { id: cv.id, label: cv.label, base: cv.is_base },
+    pageLimit: permissions.cv.page_limit,
+    ...(posting
+      ? { posting: { id: posting.id, title: posting.title, company: posting.company, location: posting.location, description: posting.description } }
+      : {}),
+  }
+}
+
+async function streamCvAgent(req: IncomingMessage, res: ServerResponse, agent: Agent, db: Db, home: string): Promise<void> {
+  keepRequestOpen(req)
+  const request = parseCvAgentBody(parseJson(await readBody(req, MAX_BODY_BYTES)))
+  const context = cvRunContext(db, home, request)
+  if (agent.busy) return sendJson(res, HTTP_CONFLICT, { error: 'an agent turn is already running' })
+  const turn = cvAgentTurn(cvAgentPrompt(request, context))
+  const run = { newerThan: newestCvId(db), parentId: context.source.id, ...(context.posting ? { postingId: context.posting.id } : {}) }
+  await streamRun<CvAgentEvent>(req, res, {}, async (emit, signal) => {
+    let lastMessage = ''
+    await agent.runSession(turn, (event) => {
+      if (event.type === 'tool') lastMessage = ''
+      if (event.type === 'text') lastMessage += event.text
+      if (event.type === 'done') emit(cvResult(listCvs(db), run, lastMessage))
+      emit(event)
+    }, signal)
+  })
+}
+
+const AGENT_PATHS = new Set([AGENT_PATH, AUGMENT_PATH, CV_AGENT_PATH, AGENT_SESSIONS_PATH, RESUME_COMMAND_PATH])
+
+function handleAgent(
+  req: IncomingMessage, res: ServerResponse, method: string, url: URL, agent: Agent, db: Db, home: string,
+): Promise<void> | void {
+  if (url.pathname === AUGMENT_PATH) {
+    return method === 'POST' ? streamAugment(req, res, agent, home, () => augmentContext(db, home)) : methodNotAllowed(res)
+  }
+  if (url.pathname === CV_AGENT_PATH) return method === 'POST' ? streamCvAgent(req, res, agent, db, home) : methodNotAllowed(res)
+  if (method !== 'GET') return methodNotAllowed(res)
+  if (url.pathname === AGENT_SESSIONS_PATH) return sendJson(res, HTTP_OK, { sessions: agent.listSessions() })
+  if (url.pathname === RESUME_COMMAND_PATH) return sendJson(res, HTTP_OK, { command: agent.resumeCommand(url.searchParams.get('sessionId')) })
+  return sendJson(res, HTTP_OK, {
+    ...agent.status(),
+    hosts: hostDirectory().hosts,
+    augment: agent.runChoice({}, savedRunChoice(home)),
+  })
 }
 
 export function openBrowser(url: string, onError: () => void = () => undefined): void {
@@ -190,6 +295,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
   migrate(db)
   importLegacyProfile(db, home)
   const agent = createAgent({ workspace: options.workspace ?? process.cwd(), options: options.agent })
+  const mailSorter = createMailSorter({ db, home, workspace: options.workspace ?? workspaceOf(home), options: options.mailSort, out })
 
   let origin = ''
   let allowedHosts = new Set<string>()
@@ -214,7 +320,12 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
         const requestOrigin = req.headers.origin
         if (requestOrigin !== undefined && !allowedOrigins.has(requestOrigin)) return sendJson(res, HTTP_FORBIDDEN, { error: 'cross-origin request refused' })
       }
-      if (url.pathname === AGENT_PATH || url.pathname === AUGMENT_PATH) return await handleAgent(req, res, method, url.pathname, agent)
+      if (AGENT_PATHS.has(url.pathname)) return await handleAgent(req, res, method, url, agent, db, home)
+      if (url.pathname === MAIL_SORT_PATH) {
+        if (method !== 'GET' && method !== 'POST') return methodNotAllowed(res)
+        const result = method === 'POST' ? mailSorter.start() : mailSorter.view()
+        return sendJson(res, result.status, result.body)
+      }
       const limit = BODY_LIMITS[url.pathname] ?? MAX_BODY_BYTES
       const body = MUTATIONS.has(method) ? parseJson(await readBody(req, limit)) : undefined
       const result = handleApi(
@@ -259,8 +370,10 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
       closed = true
       agent.stop()
       server.close(() => {
-        db.close()
-        resolve()
+        void mailSorter.stop().then(() => {
+          db.close()
+          resolve()
+        })
       })
       server.closeAllConnections?.()
     }),

@@ -14,6 +14,7 @@ export const CLAUDE_FLAGS = {
   toolServerConfig: '--mcp-config',
   settingSources: '--setting-sources',
   allowedTools: '--allowedTools',
+  disallowedTools: '--disallowedTools',
   maxTurns: '--max-turns',
   maxCost: '--max-budget-usd',
   appendSystemPrompt: '--append-system-prompt',
@@ -21,6 +22,7 @@ export const CLAUDE_FLAGS = {
   endOfOptions: '--',
   includePartialMessages: '--include-partial-messages',
   model: '--model',
+  effort: '--effort',
   permissionMode: '--permission-mode',
   tools: '--tools',
 } as const
@@ -29,6 +31,18 @@ export const CLAUDE_JSON_OUTPUT = 'json'
 export const CLAUDE_STREAM_OUTPUT = 'stream-json'
 export const CLAUDE_NEVER_ASK_MODE = 'dontAsk'
 export const CLAUDE_ISOLATED_SETTING_SOURCES = 'project'
+/** Variables a running Claude Code session sets for its children; a spawned run that kept them would record that session's entry point. */
+export const CLAUDE_PARENT_SESSION_VARS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT'] as const
+
+export function claudeChildEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env = { ...parent }
+  for (const name of CLAUDE_PARENT_SESSION_VARS) delete env[name]
+  return env
+}
+
+/** Loads the schemas of deferred tool-server tools; grants no tool by itself. */
+export const CLAUDE_TOOL_SEARCH = 'ToolSearch'
+
 export const CLAUDE_FILE_TOOLS = ['Read', 'Write', 'Edit', 'Glob'] as const
 export const CLAUDE_COST_CAP_SUBTYPE = 'error_max_budget_usd'
 export const CLAUDE_TURN_LIMIT_SUBTYPE = 'error_max_turns'
@@ -49,7 +63,7 @@ const CHROME_TOOLS = [
 export const CLAUDE_CHROME: ClaudeBrowserOption = {
   id: 'chrome',
   argv: ['--chrome'],
-  tools: ['ToolSearch', ...CHROME_TOOLS.map((tool) => toolServerTool(CHROME_TOOL_SERVER, tool))],
+  tools: [CLAUDE_TOOL_SEARCH, ...CHROME_TOOLS.map((tool) => toolServerTool(CHROME_TOOL_SERVER, tool))],
   systemNote: [
     "The browser is the user's own Chrome, which they keep using for other things.",
     'Work only in tabs you create with tabs_create_mcp in this session; never read, switch to, navigate or close any other tab.',
@@ -92,7 +106,7 @@ const OUTPUT_EXCERPT_CHARS = 500
 const asString = (value: unknown) => typeof value === 'string' ? value : ''
 const asNumber = (value: unknown) => typeof value === 'number' ? value : 0
 
-function readInit(message: Message | undefined): HeadlessSessionInit | undefined {
+export function readClaudeInit(message: Message | undefined): HeadlessSessionInit | undefined {
   if (!message) return undefined
   const skills = Array.isArray(message.skills) ? message.skills.map(String) : []
   const servers = Array.isArray(message.mcp_servers) ? message.mcp_servers as Message[] : []
@@ -115,7 +129,7 @@ export function readClaudeResult(stdout: string): HeadlessResult {
   const messages = (Array.isArray(parsed) ? parsed : [parsed]) as Message[]
   const result = [...messages].reverse().find((message) => message.type === 'result')
   if (!result) throw new Error('the host printed no result message')
-  const init = readInit(messages.find((message) => message.type === 'system' && message.subtype === 'init'))
+  const init = readClaudeInit(messages.find((message) => message.type === 'system' && message.subtype === 'init'))
   const isError = result.is_error === true
   return {
     sessionId: asString(result.session_id),
@@ -129,14 +143,20 @@ export function readClaudeResult(stdout: string): HeadlessResult {
 }
 
 const STREAMED_FIELDS: readonly StreamedField[] = [
-  'prompt', 'promptOnStdin', 'timeoutMs', 'modelTier', 'neverAsk', 'isolateSettings', 'toolServers', 'builtInTools', 'allowedTools',
+  'prompt', 'promptOnStdin', 'timeoutMs', 'modelTier', 'model', 'effort', 'neverAsk', 'isolateSettings', 'toolServers', 'builtInTools', 'allowedTools',
   'systemNote', 'resumeSessionId',
 ]
+
+function modelOptions(request: StreamedRequest): string[] {
+  if (request.model !== undefined) return [CLAUDE_FLAGS.model, request.model]
+  return request.modelTier === undefined ? [] : [CLAUDE_FLAGS.model, CLAUDE_MODELS[request.modelTier]]
+}
 
 function streamedOptions(request: StreamedRequest): string[] {
   return [
     CLAUDE_FLAGS.outputFormat, CLAUDE_STREAM_OUTPUT, CLAUDE_FLAGS.verbose, CLAUDE_FLAGS.includePartialMessages,
-    ...(request.modelTier === undefined ? [] : [CLAUDE_FLAGS.model, CLAUDE_MODELS[request.modelTier]]),
+    ...modelOptions(request),
+    ...(request.effort === undefined ? [] : [CLAUDE_FLAGS.effort, request.effort]),
     ...(request.neverAsk ? [CLAUDE_FLAGS.permissionMode, CLAUDE_NEVER_ASK_MODE] : []),
     ...(request.isolateSettings ? [CLAUDE_FLAGS.settingSources, CLAUDE_ISOLATED_SETTING_SOURCES] : []),
     ...(request.toolServers === undefined
@@ -151,6 +171,12 @@ function streamedOptions(request: StreamedRequest): string[] {
 
 const isRecord = (value: unknown): value is Message =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function toolResultText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.flatMap((part) => (isRecord(part) && part.type === 'text' && typeof part.text === 'string' ? [part.text] : [])).join('')
+}
 
 export function readClaudeStreamLine(line: string, toolServer: string): SessionEvent[] | null {
   let data: unknown
@@ -174,8 +200,18 @@ export function readClaudeStreamLine(line: string, toolServer: string): SessionE
     case 'assistant': {
       const content = isRecord(data.message) && Array.isArray(data.message.content) ? data.message.content : []
       const tools = content.flatMap((block): SessionEvent[] =>
-        isRecord(block) && block.type === 'tool_use' && typeof block.name === 'string' ? [{ type: 'tool', name: bareTool(block.name) }] : [])
+        isRecord(block) && block.type === 'tool_use' && typeof block.name === 'string'
+          ? [{ type: 'tool', name: bareTool(block.name), ...(typeof block.id === 'string' ? { id: block.id } : {}) }]
+          : [])
       return tools.length > 0 ? tools : null
+    }
+    case 'user': {
+      const content = isRecord(data.message) && Array.isArray(data.message.content) ? data.message.content : []
+      const outputs = content.flatMap((block): SessionEvent[] =>
+        isRecord(block) && block.type === 'tool_result' && typeof block.tool_use_id === 'string'
+          ? [{ type: 'tool_output', id: block.tool_use_id, isError: block.is_error === true, text: toolResultText(block.content) }]
+          : [])
+      return outputs.length > 0 ? outputs : null
     }
     case 'result': {
       const denials = Array.isArray(data.permission_denials)
@@ -200,6 +236,7 @@ export const claudeStreamed: StreamedRun = {
     ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
   }),
   readLine: readClaudeStreamLine,
+  childEnv: claudeChildEnv,
 }
 
 export const claudeHeadless: HeadlessRun = {

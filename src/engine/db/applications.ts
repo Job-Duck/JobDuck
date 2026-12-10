@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { type Db, nowIso, one, transaction } from './client'
-import { checkEventDate } from './dates'
+import { defaultCvId, getCv } from './cvs'
+import { checkEventDate, eventDateMessage, ISO_DATE_LENGTH, isEventDate } from './dates'
+import { localDate, MS_PER_DAY } from '../common/time'
 import type { FollowUpKind } from './follow-ups'
 
 export const APPLICATION_STATUSES = [
@@ -10,6 +12,8 @@ export const APPLICATION_STATUSES = [
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number]
 
 export const TERMINAL_STATUSES = ['accepted', 'deny_by_employer', 'deny_by_candidate', 'no_response'] as const
+/** Closed statuses that free their posting for a new application once the reapply window has passed; accepted never does. */
+export const REOPENING_STATUSES = ['deny_by_employer', 'deny_by_candidate', 'no_response'] as const
 export const EVENT_SOURCES = ['agent', 'dashboard', 'sync', 'user'] as const
 export type EventSource = (typeof EVENT_SOURCES)[number]
 
@@ -20,6 +24,14 @@ export const STATUS_RANK: Record<ApplicationStatus, number> = {
   saved: 0, pending: 0, applied: 1, interviewing: 2, offered: 3,
   accepted: 4, deny_by_employer: 4, deny_by_candidate: 4, no_response: 4,
 }
+/** Undoing a closing entry would reopen an application while a newer one on the same posting is open. */
+export class ReopenConflict extends Error {
+  constructor(applicationId: number, openApplicationId: number) {
+    super(`application ${applicationId} cannot be reopened while application ${openApplicationId} on the same posting is open; `
+      + `close or delete application ${openApplicationId} first`)
+  }
+}
+
 export const UNDO_LATEST_ONLY = 'only the latest status entry can be undone'
 
 export const PENDING_REASON_MAX = 500
@@ -65,6 +77,17 @@ export interface Application {
   country_override: string | null
   state_override: string | null
   city_override: string | null
+  match_score: number | null
+  salary_asked: number | null
+  salary_asked_currency: string | null
+  poor_fit_reason: string | null
+  cv_id: number
+  applied_via: string | null
+  approval: string | null
+  approved_at: string | null
+  confirmation_url: string | null
+  confirmation_ref: string | null
+  reapplied_from: number | null
   created_at: string
   updated_at: string
   deleted_at: string | null
@@ -96,8 +119,14 @@ export interface CreateApplicationInput {
   note?: string
   extracted?: unknown
   closedBy?: string
+  asked?: AskedFields
+  /** The CV submitted; the newest original CV when omitted, or a new one from the current profile blocks. */
+  cvId?: number
+  submission?: SubmissionFields
   /** One creation event straight to the status, instead of a saved event followed by the move. */
   singleEvent?: boolean
+  /** The closed application on the same posting this one applies again after. */
+  reappliedFrom?: number
 }
 
 export interface SetStatusOptions {
@@ -158,16 +187,22 @@ export function listEvents(db: Db, applicationId: number): ApplicationEvent[] {
 export function createApplication(db: Db, input: CreateApplicationInput): Application {
   const status = input.status ?? 'saved'
   const pendingReason = checkPendingReason(status, input.pendingReason)
+  const asked = parseAskedFields(input.asked ?? {})
+  const submission = parseSubmissionFields(input.submission ?? {})
   const source = input.source ?? 'agent'
   const now = nowIso()
   const note = input.note ?? null
   const terminal = isTerminal(status)
+  const stored = [...ASKED_FIELDS, ...SUBMISSION_FIELDS] as const
+  const storedValues = { ...asked, ...submission }
   return transaction(db, () => {
+    const cvId = input.cvId === undefined ? defaultCvId(db) : requireCv(db, input.cvId)
     const saved = one<Application>(db.prepare(`INSERT INTO applications
-        (posting_id, status, note, extracted, created_at, updated_at)
-        VALUES (?, 'saved', ?, ?, ?, ?)
+        (posting_id, status, note, extracted, cv_id, reapplied_from, ${stored.join(', ')}, created_at, updated_at)
+        VALUES (?, 'saved', ?, ?, ?, ?, ${stored.map(() => '?').join(', ')}, ?, ?)
         RETURNING *`),
-      input.postingId, note, toJson(input.extracted), now, now)
+      input.postingId, note, toJson(input.extracted), cvId, input.reappliedFrom ?? null,
+      ...stored.map((key) => storedValues[key] ?? null), now, now)
     if (!saved) throw new Error('createApplication returned no row')
     if (status === 'saved') {
       insertEvent(db, saved.id, null, 'saved', source, note, undefined, now)
@@ -260,6 +295,12 @@ export function updateEvent(db: Db, eventId: number, patch: EventPatch): Applica
   })
 }
 
+function refuseSecondOpen(db: Db, application: Application): void {
+  const newest = getLiveApplicationForPosting(db, application.posting_id)
+  if (newest && newest.id !== application.id && !isTerminal(newest.status)) throw new ReopenConflict(application.id, newest.id)
+}
+
+/** Must run inside the transaction that removed the event, so a ReopenConflict rolls the removal back. */
 export function revertRemovedEvent(db: Db, removed: ApplicationEvent): void {
   const application = getApplication(db, removed.application_id)
   if (!application) throw new Error(`application ${removed.application_id} not found`)
@@ -274,6 +315,7 @@ export function revertRemovedEvent(db: Db, removed: ApplicationEvent): void {
         WHERE application_id = ? AND kind IS NULL ORDER BY id DESC LIMIT 1`), application.id)?.to_status ?? 'saved'
   const status = from === 'pending' ? 'saved' : from
   const leavingTerminal = isTerminal(application.status) && !isTerminal(status)
+  if (leavingTerminal) refuseSecondOpen(db, application)
   db.prepare(`UPDATE applications
       SET status = ?, pending_reason = NULL,
         closed_at = CASE WHEN ? THEN NULL ELSE closed_at END,
@@ -317,6 +359,21 @@ export function listApplications(db: Db, filter: ListApplicationsFilter = {}): A
     .all(...params) as Application[]
 }
 
+/** The local calendar date an `applied_at` falls on: a bare date is that date, a timestamp is read in this computer's time zone. */
+export const appliedLocalDate = (appliedAt: string): string =>
+  appliedAt.length === ISO_DATE_LENGTH ? appliedAt : localDate(new Date(appliedAt))
+
+/** A UTC date at least a day before any timestamp whose local date is `now`'s, so the query only narrows the rows. */
+const appliedFloor = (now: Date) => new Date(now.getTime() - 2 * MS_PER_DAY).toISOString().slice(0, ISO_DATE_LENGTH)
+
+/** Live applications submitted on `now`'s local date, by `applied_at`: a later edit never moves one into today. */
+export function countAppliedToday(db: Db, now: Date = new Date()): number {
+  const today = localDate(now)
+  const rows = db.prepare('SELECT applied_at FROM applications WHERE deleted_at IS NULL AND applied_at >= ?')
+    .all(appliedFloor(now)) as { applied_at: string }[]
+  return rows.filter((row) => appliedLocalDate(row.applied_at) === today).length
+}
+
 export const PAY_FIELDS = [
   'salary_min', 'salary_max', 'salary_offered', 'rsu', 'options', 'bonus', 'sign_on', 'relocation_fee',
 ] as const
@@ -326,20 +383,78 @@ export const TEXT_FIELDS = [
   'currency', 'country_override', 'state_override', 'city_override',
 ] as const
 export type TextField = (typeof TEXT_FIELDS)[number]
-export const EDITABLE_FIELDS = [...TEXT_FIELDS, ...PAY_FIELDS] as const
+export const ASKED_FIELDS = ['match_score', 'salary_asked', 'salary_asked_currency', 'poor_fit_reason'] as const
+export const SUBMISSION_FIELDS = ['applied_via', 'approval', 'approved_at', 'confirmation_url', 'confirmation_ref'] as const
+export type SubmissionField = (typeof SUBMISSION_FIELDS)[number]
+export const EDITABLE_FIELDS = [...TEXT_FIELDS, ...PAY_FIELDS, ...ASKED_FIELDS, ...SUBMISSION_FIELDS, 'cv_id'] as const
 export type EditableField = (typeof EDITABLE_FIELDS)[number]
-export type ApplicationFields = Partial<Record<TextField, string | null> & Record<PayField, number | null>>
+export interface AskedFields {
+  match_score?: number | null
+  salary_asked?: number | null
+  salary_asked_currency?: string | null
+  poor_fit_reason?: string | null
+}
+export type SubmissionFields = Partial<Record<SubmissionField, string | null>>
+export type ApplicationFields = Partial<Record<TextField, string | null> & Record<PayField, number | null>> & AskedFields
+  & SubmissionFields & { cv_id?: number }
 
 const CURRENCY_CODE_LENGTH = 3
+export const MATCH_SCORE_MAX = 100
 
 const pay = z.number().int('must be a whole number').nonnegative('must be 0 or more').nullable().optional()
 const textField = z.string().nullable().optional()
+
+export const MatchScoreSchema = z.number().int('must be a whole number')
+  .min(0, 'must be 0 or more').max(MATCH_SCORE_MAX, `must be at most ${MATCH_SCORE_MAX}`)
+export const CurrencyCodeSchema = z.string()
+  .regex(new RegExp(`^[A-Z]{${CURRENCY_CODE_LENGTH}}$`), `must be a ${CURRENCY_CODE_LENGTH}-letter uppercase currency code`)
+
+export const SUBMISSION_TEXT_MAX = 500
+export const POOR_FIT_REASON_MAX = 500
+
+const askedShape = {
+  match_score: MatchScoreSchema.nullable().optional(),
+  salary_asked: pay,
+  salary_asked_currency: CurrencyCodeSchema.nullable().optional(),
+  poor_fit_reason: z.string().trim().min(1, 'must not be empty; pass null to clear it').max(POOR_FIT_REASON_MAX)
+    .nullable().optional(),
+}
+export const CONFIRMATION_URL_ERROR = 'must be an absolute http(s) URL'
+
+const submissionText = z.string().trim().min(1, 'must not be empty').max(SUBMISSION_TEXT_MAX)
+const submissionShape = {
+  applied_via: submissionText.nullable().optional(),
+  approval: submissionText.nullable().optional(),
+  approved_at: z.string().refine(isEventDate, eventDateMessage('approved_at')).nullable().optional(),
+  confirmation_url: z.url({ protocol: /^https?$/, error: CONFIRMATION_URL_ERROR }).nullable().optional(),
+  confirmation_ref: submissionText.nullable().optional(),
+}
+
+function parseSubmissionFields(fields: SubmissionFields): SubmissionFields {
+  const parsed = z.object(submissionShape).strict().safeParse(fields)
+  if (!parsed.success) throw new Error(formatIssues(parsed.error))
+  return parsed.data
+}
+
+function requireCv(db: Db, cvId: number): number {
+  if (!getCv(db, cvId)) throw new Error(`CV ${cvId} not found; list them with list_cvs or save one with create_cv`)
+  return cvId
+}
+
+function parseAskedFields(fields: AskedFields): AskedFields {
+  const parsed = z.object(askedShape).strict().safeParse(fields)
+  if (!parsed.success) throw new Error(formatIssues(parsed.error))
+  return parsed.data
+}
 
 export const ApplicationFieldsSchema = z.object({
   ...Object.fromEntries(TEXT_FIELDS.map((key) => [key, textField])) as Record<TextField, typeof textField>,
   ...Object.fromEntries(PAY_FIELDS.map((key) => [key, pay])) as Record<PayField, typeof pay>,
   currency: z.string().length(CURRENCY_CODE_LENGTH, `must be a ${CURRENCY_CODE_LENGTH}-letter currency code`).nullable().optional(),
   country_override: z.string().regex(/^[A-Z]{2}$/, 'must be 2 uppercase letters (ISO country code)').nullable().optional(),
+  ...askedShape,
+  ...submissionShape,
+  cv_id: z.number().int().positive().optional(),
 }).strict()
 
 export function formatIssues(error: z.ZodError): string {
@@ -354,6 +469,7 @@ export function updateApplicationFields(db: Db, id: number, fields: ApplicationF
   const keys = EDITABLE_FIELDS.filter((key) => valid[key] !== undefined)
   const assignments = [...keys.map((key) => `${key} = ?`), 'updated_at = ?']
   return transaction(db, () => {
+    if (valid.cv_id !== undefined) requireCv(db, valid.cv_id)
     const row = one<Application>(db.prepare(`UPDATE applications SET ${assignments.join(', ')}
         WHERE id = ? AND deleted_at IS NULL
         RETURNING *`),
@@ -370,9 +486,57 @@ export function softDeleteApplication(db: Db, id: number): boolean {
   return Number(result.changes) > 0
 }
 
+/** The posting's newest application that is not deleted, open or closed. */
 export function getLiveApplicationForPosting(db: Db, postingId: number): Application | undefined {
-  return one<Application>(db.prepare('SELECT * FROM applications WHERE posting_id = ? AND deleted_at IS NULL'), postingId)
+  return one<Application>(db.prepare('SELECT * FROM applications WHERE posting_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1'),
+    postingId)
 }
+
+/**
+ * Whether the role may be applied to again. reapply_after is absent while the application is open, the local date the
+ * role opens again while a closed one is inside the window, and null once it is closed and free or closed as accepted.
+ */
+export interface ReapplyState {
+  can_reapply: boolean
+  reapply_after?: string | null
+}
+
+const isReopening = (status: ApplicationStatus) => (REOPENING_STATUSES as readonly string[]).includes(status)
+
+/** When the event that moved the application to its closed status happened. */
+function closingTime(db: Db, application: Application): string {
+  const event = one<{ at: string }>(db.prepare(`SELECT COALESCE(occurred_at, created_at) AS at FROM application_events
+      WHERE application_id = ? AND kind IS NULL AND to_status = ? ORDER BY id DESC LIMIT 1`), application.id, application.status)
+  return event?.at ?? application.closed_at ?? application.updated_at
+}
+
+const addDays = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * MS_PER_DAY).toISOString().slice(0, ISO_DATE_LENGTH)
+
+export function reapplyState(db: Db, application: Application, reapplyAfterDays: number, now: Date = new Date()): ReapplyState {
+  if (!isTerminal(application.status)) return { can_reapply: false }
+  if (!isReopening(application.status)) return { can_reapply: false, reapply_after: null }
+  const reopensOn = addDays(appliedLocalDate(closingTime(db, application)), reapplyAfterDays)
+  return localDate(now) >= reopensOn ? { can_reapply: true, reapply_after: null } : { can_reapply: false, reapply_after: reopensOn }
+}
+
+export type PostingApplicationCheck =
+  | { kind: 'new' }
+  | { kind: 'reapply'; previous: Application }
+  | { kind: 'blocked'; existing: Application; reapply: ReapplyState }
+
+/** Whether a new application may be created on the posting: none yet, a reapplication after a closed one, or blocked. */
+export function checkPostingApplication(db: Db, postingId: number, reapplyAfterDays: number, now: Date = new Date()): PostingApplicationCheck {
+  const existing = getLiveApplicationForPosting(db, postingId)
+  if (!existing) return { kind: 'new' }
+  const reapply = reapplyState(db, existing, reapplyAfterDays, now)
+  return reapply.can_reapply ? { kind: 'reapply', previous: existing } : { kind: 'blocked', existing, reapply }
+}
+
+/** The refusal for a closed application still inside its reapply window. */
+export const reapplyFrozenMessage = (existing: Application, reopensOn: string) =>
+  `application ${existing.id} on this posting closed as ${existing.status}; the role opens again on ${reopensOn} `
+  + '([apply] reapply_after_days)'
 
 export interface FindApplicationQuery {
   company?: string
@@ -416,11 +580,14 @@ export interface ApplicationWithPosting extends Application {
 }
 
 export type ApplicationSummary = Pick<ApplicationWithPosting,
-  'id' | 'status' | 'pending_reason' | 'title' | 'company' | 'location' | 'url' | 'applied_at' | 'closed_at' | 'updated_at' | 'note'>
+  'id' | 'status' | 'pending_reason' | 'title' | 'company' | 'location' | 'url' | 'applied_at' | 'closed_at' | 'updated_at' | 'note'
+  | 'match_score' | 'salary_asked' | 'salary_asked_currency' | 'poor_fit_reason' | 'cv_id'>
 
 export const summarizeApplication = (row: ApplicationWithPosting): ApplicationSummary => ({
   id: row.id, status: row.status, pending_reason: row.pending_reason, title: row.title, company: row.company, location: row.location, url: row.url,
   applied_at: row.applied_at, closed_at: row.closed_at, updated_at: row.updated_at, note: row.note,
+  match_score: row.match_score, salary_asked: row.salary_asked, salary_asked_currency: row.salary_asked_currency,
+  poor_fit_reason: row.poor_fit_reason, cv_id: row.cv_id,
 })
 
 export interface ListApplicationsWithPostingsFilter extends ListApplicationsFilter {
@@ -502,7 +669,8 @@ export interface ListPostingsWithApplicationsFilter {
 
 const POSTINGS_LIST_DEFAULT_LIMIT = 500
 
-const POSTINGS_FROM = 'FROM postings p LEFT JOIN applications a ON a.posting_id = p.id AND a.deleted_at IS NULL'
+const POSTINGS_FROM = `FROM postings p LEFT JOIN applications a ON a.id = (SELECT MAX(id) FROM applications
+    WHERE posting_id = p.id AND deleted_at IS NULL)`
 const JOB_DESCRIPTION_JOIN = "LEFT JOIN application_documents d ON d.application_id = a.id AND d.kind = 'job_description'"
 
 function postingsWhere(status: PostingStatusFilter | undefined): { clause: string; params: unknown[] } {

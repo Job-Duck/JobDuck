@@ -3,7 +3,7 @@ import {
   type CountryQuestionnaire, type FieldStores, type Question, type QuestionChoice, type QuestionWrite,
 } from '../../../src/engine/profile/profile-fields'
 import { targetCountries } from './locations'
-import { setPath } from './paths'
+import { sameValue, setPath } from './paths'
 import type { Permissions, PermissionsView, ProfileView } from './types'
 
 export type { CountryQuestionnaire, Question }
@@ -38,13 +38,16 @@ export function withAnswer<S extends BasicsStores>(stores: S, question: Question
   )
 }
 
-export function profileChanges(questionnaires: readonly CountryQuestionnaire[], current: BasicsStores): Record<string, unknown> {
+export function profileChanges(
+  questionnaires: readonly CountryQuestionnaire[], initial: BasicsStores, current: BasicsStores,
+): Record<string, unknown> {
   let changes: Record<string, unknown> = {}
   for (const write of questionnaires.flatMap((questionnaire) => questionnaire.questions)
     .flatMap((question) => question.choices)
     .flatMap((choice) => [...choice.answer, ...(choice.alsoWrites ?? [])])) {
     const value = fieldValue(current.profile, write.key)
-    if (write.store === 'profile' && isAnswered(value)) changes = setPath(changes, write.key, value)
+    const unchanged = sameValue(value, fieldValue(initial.profile, write.key))
+    if (write.store === 'profile' && isAnswered(value) && !unchanged) changes = setPath(changes, write.key, value)
   }
   return changes
 }

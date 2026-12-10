@@ -1,5 +1,6 @@
 import {
-  AGREEMENT_MODES, AGREEMENT_OPTIONS, AGREEMENTS_DEFAULT, fieldValue, isAnswered, type AgreementMode,
+  AGREEMENT_MODES, AGREEMENT_OPTIONS, AGREEMENTS_DEFAULT, conditionHolds, fieldValue, isAnswered, PROFILE_FIELDS, type AgreementMode,
+  type FieldCondition,
 } from '../../../src/engine/profile/profile-fields'
 import { setPath } from './paths'
 import type { Permissions, ProfileFields } from './types'
@@ -14,6 +15,13 @@ export interface CommonAnswers {
   pronouns: string
   sponsorship_required?: boolean
   sponsorship_required_future?: boolean
+  citizenship: string[]
+  work_authorization: string
+  visa_type?: string
+  visa_note: string
+  us_person?: boolean
+  relocation?: string
+  relocation_locations: string[]
   agreements: AgreementMode
 }
 
@@ -21,9 +29,14 @@ export const RESIDENCE_KEYS = ['location', 'postal_code'] as const
 export type ResidenceKey = (typeof RESIDENCE_KEYS)[number]
 
 export const SPONSORSHIP_KEYS = ['sponsorship_required', 'sponsorship_required_future'] as const
-const ALWAYS_REQUIRED = ['start_date', 'non_compete'] as const
+export const ELIGIBILITY_KEYS = [
+  'citizenship', 'work_authorization', 'visa_type', 'visa_note', 'us_person', 'relocation', 'relocation_locations',
+] as const
+const ELIGIBILITY_REQUIRED = ['citizenship', 'work_authorization', 'us_person', 'relocation'] as const
+const ALWAYS_REQUIRED = ['start_date', 'non_compete', ...ELIGIBILITY_REQUIRED] as const
 const PROFILE_KEYS = [
-  ...ALWAYS_REQUIRED, ...RESIDENCE_KEYS, 'languages', 'preferred_name', 'pronouns', ...SPONSORSHIP_KEYS,
+  'start_date', 'non_compete', ...RESIDENCE_KEYS, 'languages', 'preferred_name', 'pronouns', ...SPONSORSHIP_KEYS,
+  ...ELIGIBILITY_KEYS,
 ] as const satisfies readonly (keyof CommonAnswers)[]
 const AGREEMENTS_KEY = 'apply.agreements'
 
@@ -37,6 +50,7 @@ export const COMMON_COPY = {
   residence: 'Where You Live',
   languages: 'Languages You Speak',
   sponsorship: 'Visa Sponsorship',
+  eligibility: 'Work Eligibility',
   agreements: 'Standard Application Agreements',
   agreementsHelp: 'The privacy policy, data processing consent and terms boxes of the application.',
 } as const
@@ -63,6 +77,13 @@ const profileAnswersOf = (fields: ProfileFields): ProfileAnswers => ({
   pronouns: text(fields.pronouns),
   sponsorship_required: bool(fields.sponsorship_required),
   sponsorship_required_future: bool(fields.sponsorship_required_future),
+  citizenship: list(fields.citizenship),
+  work_authorization: text(fields.work_authorization),
+  visa_type: choice(fields.visa_type),
+  visa_note: text(fields.visa_note),
+  us_person: bool(fields.us_person),
+  relocation: choice(fields.relocation),
+  relocation_locations: list(fields.relocation_locations),
 })
 
 export const commonAnswersOf = (fields: ProfileFields, permissions: Permissions): CommonAnswers => ({
@@ -74,9 +95,21 @@ export const residenceAsked = (fields: ProfileFields): ResidenceKey[] => RESIDEN
 
 export const asksSponsorship = (hasApplicationForm: boolean) => !hasApplicationForm
 
+const CONDITIONALLY_REQUIRED = PROFILE_FIELDS.flatMap((spec) => {
+  const condition: FieldCondition | undefined = 'requiredWhen' in spec ? spec.requiredWhen : undefined
+  return spec.required && condition && (ELIGIBILITY_KEYS as readonly string[]).includes(spec.key)
+    ? [{ key: spec.key as keyof CommonAnswers, condition }]
+    : []
+})
+
+const NO_MODULES = { modules: {} }
+
 export function commonMissing(answers: CommonAnswers, sponsorship: boolean): string[] {
   const required: readonly (keyof CommonAnswers)[] = sponsorship ? [...ALWAYS_REQUIRED, ...SPONSORSHIP_KEYS] : ALWAYS_REQUIRED
-  return required.filter((key) => !isAnswered(answers[key]))
+  const conditional = CONDITIONALLY_REQUIRED
+    .filter(({ condition }) => conditionHolds(condition, { profile: answers, permissions: NO_MODULES }))
+    .map(({ key }) => key)
+  return [...required, ...conditional].filter((key) => !isAnswered(answers[key]))
 }
 
 const normalized = (value: unknown) => (typeof value === 'string' ? value.trim() : value)
