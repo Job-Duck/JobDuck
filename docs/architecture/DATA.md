@@ -60,14 +60,14 @@ flowchart LR
 
 ## 3. A posting is its URL when it has one, and an application is the user's relation to it
 
-**One posting per URL. A posting with no known URL is identified by its application's job description. At most one live application per posting.**
+**One posting per URL. A posting with no known URL is identified by its application's job description. At most one open application per posting. A closed one blocks a new application only for `[apply] reapply_after_days` (default 90).**
 
 The user adds an application in the dashboard from a job URL or a job-description PDF, chosen with a toggle; only the chosen one is sent. The dashboard asks for no company or title, saves the URL or the file, and reads neither. The posting keeps an empty company and title, and stays unresolved, until the agent reads it: at its next session start, the onboarding status lists it, and the agent reads the PDF with its file tools or opens the URL in the browser, then fills the posting's fields with `resolve_posting`, the company and title included. A company or title already set is never replaced. Until then, the dashboard shows the URL's host or the PDF's file name in their place, with an **Agent Will Read** badge, never a blank.
 
 - **Example 1.** A find run meets a posting it has seen before. The lookup by URL finds it, and nothing is recorded twice.
 - **Example 2.** The same job appears on a job board and on the employer's own site. They are two URLs; the lookup by company and title finds the first, and the agent links them and keeps one application.
 - **Example 3.** A recruiter mails the user a PDF of a role that is not posted anywhere. The user picks **Job Description PDF** in the dashboard and adds the file. The board shows the file's name with an **Agent Will Read** badge. The posting has no URL; at the next session the agent reads the PDF and fills in the company, the title, the location, the work mode and the pay.
-- **Edge case 1.** The user withdrew and applies again a year later. The old application is closed, so a new one is allowed.
+- **Edge case 1.** The employer said no, and the role is still open 3 months later. The old application closed as `deny_by_employer`, `deny_by_candidate` or `no_response` more than `reapply_after_days` ago, so a new one is allowed, linked to it by `reapplied_from`; the old row and its events are kept. Inside the window the new one is refused with the date the role opens again. An `accepted` application never reopens its posting.
 - **Edge case 2.** The user adds a job with a URL that already has a live application. The dashboard refuses and links to the existing one.
 
 ## 4. A status changes only on evidence

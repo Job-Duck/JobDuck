@@ -26,6 +26,7 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 | `autonomy` | `auto` | `auto`: the agent submits with no approval. `confirm_each`: the user approves every application. `confirm_batch`: the user approves a list once. `auto_after_approvals`: the agent submits alone after enough approved ones |
 | `approvals_before_auto` | `10` | How many approved applications `auto_after_approvals` waits for |
 | `max_per_run` | `50` | The cap on applications in one run |
+| `reapply_after_days` | `90` | Days after an application closed as `deny_by_employer`, `deny_by_candidate` or `no_response` before its role can be applied to again; `accepted` never reopens |
 | `ats_accounts` | `reuse` | `never`, `reuse` an account the user already has, `create` one |
 | `email_codes` | `auto_from_mail` | `ask` the user for a code sent by mail, or `auto_from_mail`: read it through the mail connector |
 | `free_text` | `auto_from_profile` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
@@ -162,7 +163,7 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 | `apply.eeo` | `from_profile` | `decline` | `decline` |
 | `track.auto_apply_interview_signals` | `true` | `true` | `false` |
 
-No mode touches `approve_tailored_cv`, `skip_companies`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]`, `[find]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
+No mode touches `approve_tailored_cv`, `skip_companies`, `reapply_after_days`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]`, `[find]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
 
 - **Example.** A Balanced home sets `max_per_run = 30`. The dashboard shows Custom until a mode is picked again.
 - **Edge case.** `uploads = ["cover_letter", "cv"]` still matches Full Auto: the order of uploads does not count.
