@@ -5,7 +5,7 @@ import { parse } from 'smol-toml'
 import { type Sandbox, sandbox } from './helpers'
 import {
   AGENT_WORKFLOWS, ApplyManifest, MODULES, Permissions, describeFallback, isModuleEnabled, loadPermissions, parsePermissions, readPermissions,
-  readStoredPermissions, sectionOrderFor, serializePermissions,
+  DEFAULT_REAPPLY_AFTER_DAYS, readStoredPermissions, sectionOrderFor, serializePermissions,
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
 import {
@@ -104,6 +104,15 @@ test('apply manifest accepts the final schema', () => {
   expect(ok.apply.answers).toEqual({ non_compete: 'No' })
   expect(ok.apply.marker).toBe(false)
   expect(ok.apply.tailor_cv).toBe('when_bottleneck')
+})
+
+test('[apply] reapply_after_days defaults to 90 and takes any whole number of days from 0', () => {
+  expect(DEFAULT_APPLY.reapply_after_days).toBe(DEFAULT_REAPPLY_AFTER_DAYS)
+  for (const days of [0, 1, 365]) {
+    const read = readPermissions(`[apply]\nreapply_after_days = ${days}\n`)
+    expect(read.warnings).toEqual([])
+    expect(read.permissions.apply.reapply_after_days).toBe(days)
+  }
 })
 
 test('apply manifest input rejects unknown keys and bad values, and a file holding one reads it as the default', () => {

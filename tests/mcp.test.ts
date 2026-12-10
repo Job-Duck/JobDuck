@@ -58,8 +58,8 @@ beforeEach(async () => {
   await connect({})
 })
 
-async function connect(env: NodeJS.ProcessEnv) {
-  jobduck = createServer({ home: box.home, fetch: fixtureFetch, lookup: refusingLookup, sleep: async () => {}, env })
+async function connect(env: NodeJS.ProcessEnv, now?: () => Date) {
+  jobduck = createServer({ home: box.home, fetch: fixtureFetch, lookup: refusingLookup, sleep: async () => {}, env, now })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   client = new Client({ name: 'jobduck-test', version: '0.0.0' })
   await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
@@ -104,6 +104,55 @@ const inspect = (fn: (db: Db) => void) => {
 }
 
 const application = { url: 'https://jobs.lever.co/acme/abc-123/apply', title: 'Staff Engineer', company: 'Acme', status: 'applied' }
+
+const reconnectOn = async (date: Date) => {
+  await client.close()
+  await jobduck.close()
+  await connect({}, () => date)
+}
+const daysAfterNewYear = (days: number) => new Date(2026, 0, 1 + days, 12)
+const resolvedPosting = { ...application, url: 'https://acme.example.com/jobs/9', location: 'Remote', status: 'applied',
+  text: 'Staff Engineer at Acme. Remote. Pay $150,000 - $200,000 a year. Full-time.' }
+
+test('record_application refuses a role closed 89 days ago, naming the old id and reopen date, and reapplies at 91 days', async () => {
+  enableTrack()
+  const first = await data('record_application', resolvedPosting)
+  await data('update_status', { id: first.application.id, status: 'deny_by_employer', date: '2026-01-01' })
+  let events: unknown[] = []
+  inspect((db) => { events = listEvents(db, first.application.id) })
+
+  await reconnectOn(daysAfterNewYear(89))
+  const refused = await call('record_application', resolvedPosting)
+  expect(refused.isError).toBe(true)
+  expect(refused.content[0]?.text).toContain(`application ${first.application.id}`)
+  expect(refused.content[0]?.text).toContain('2026-04-01')
+  const frozen = await data('find_application', { url: resolvedPosting.url })
+  expect(frozen.application).toMatchObject({ id: first.application.id, status: 'deny_by_employer', can_reapply: false, reapply_after: '2026-04-01' })
+
+  await reconnectOn(daysAfterNewYear(91))
+  const free = await data('find_application', { company: 'Acme', title: 'Staff Engineer' })
+  expect(free.application).toMatchObject({ id: first.application.id, can_reapply: true, reapply_after: null })
+  const again = await data('record_application', resolvedPosting)
+  expect(again.application).toMatchObject({ status: 'applied', reapplied_from: first.application.id })
+  expect(again.application.id).not.toBe(first.application.id)
+  inspect((db) => expect(listEvents(db, first.application.id)).toEqual(events as never))
+
+  const newest = await data('find_application', { url: resolvedPosting.url })
+  expect(newest.application).toMatchObject({ id: again.application.id, can_reapply: false })
+  expect(newest.application).not.toHaveProperty('reapply_after')
+  expect((await data('find_application', { company: 'Acme', title: 'Staff Engineer' })).application.id).toBe(again.application.id)
+  const duplicate = await data('record_application', resolvedPosting)
+  expect(duplicate).toMatchObject({ duplicate: true, application: { id: again.application.id, can_reapply: false } })
+})
+
+test('record_application never reapplies after an accepted application', async () => {
+  enableTrack()
+  const first = await data('record_application', resolvedPosting)
+  await data('update_status', { id: first.application.id, status: 'accepted', date: '2026-01-01' })
+  await reconnectOn(daysAfterNewYear(1000))
+  const duplicate = await data('record_application', resolvedPosting)
+  expect(duplicate).toMatchObject({ duplicate: true, application: { id: first.application.id, can_reapply: false, reapply_after: null } })
+})
 
 test('tools/list returns every tool', async () => {
   const { tools } = await client.listTools()

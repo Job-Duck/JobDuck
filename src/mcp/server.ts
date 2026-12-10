@@ -17,6 +17,7 @@ export interface CreateServerOptions {
   db?: Db
   sleep?: (ms: number) => Promise<void>
   env?: NodeJS.ProcessEnv
+  now?: () => Date
 }
 
 export interface JobduckServer {
@@ -48,7 +49,7 @@ export function createServer(options: CreateServerOptions = {}): JobduckServer {
   const instructions = startupInstructions(db, home, workspace)
   const server = new McpServer({ name: 'jobduck', version: PACKAGE_VERSION }, instructions ? { instructions } : undefined)
   registerTools(server, { db, home, workspace, fetch: options.fetch, lookup: options.lookup, sleep: options.sleep,
-    runSource: runSourceFromEnv(options.env ?? process.env),
+    runSource: runSourceFromEnv(options.env ?? process.env), now: options.now,
   })
   let closed = false
   return {

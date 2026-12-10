@@ -154,6 +154,14 @@ describe('settings apply fields', () => {
     expect(field?.type).toBe('select')
     expect(field?.options).toEqual([['ask', 'Stop and ask me'], ['auto_from_mail', 'Read the code from my mail']])
   })
+
+  test('apply.reapply_after_days is a number of at least 0 on the Applications tab Applying card', () => {
+    const applying = SETTINGS_GROUPS.find((group) => group.title === 'Applying')!
+    expect(applying.tab).toBe('applications')
+    const field = applying.fields.find((f) => f.key === 'apply.reapply_after_days')
+    expect(field).toMatchObject({ label: 'Reapply After (Days)', type: 'number', min: 0 })
+    expect(field?.help).toContain('applied to again after this many days')
+  })
 })
 
 describe('profile middle name and GPA', () => {
