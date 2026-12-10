@@ -2,6 +2,7 @@ import {
   cleanString, fillFields, finiteNumber, type JobType, normalizeCurrency, normalizeJobType, normalizeMoment,
   normalizePayPeriod, normalizeSkills, normalizeWorkMode, type PostingFields,
 } from './fields'
+import { isPlainObject } from '../common/guards'
 import { countryCode, regionOf } from './places'
 import { extractPay, parseLocation, type Place } from './text'
 
@@ -85,7 +86,6 @@ export function readJsonValue(source: string, from: number): unknown {
 }
 
 type Json = Record<string, unknown>
-const isRecord = (value: unknown): value is Json => value !== null && typeof value === 'object' && !Array.isArray(value)
 const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value])
 
 const MONTHS_PER_YEAR = 12
@@ -112,7 +112,7 @@ export function jsonLdPostings(html: string): Json[] {
   const postings: Json[] = []
   const visit = (node: unknown) => {
     if (Array.isArray(node)) node.forEach(visit)
-    else if (isRecord(node)) {
+    else if (isPlainObject(node)) {
       if (hasType(node, 'JobPosting')) postings.push(node)
       if (node['@graph'] !== undefined) visit(node['@graph'])
     }
@@ -123,7 +123,7 @@ export function jsonLdPostings(html: string): Json[] {
 }
 
 const nameOf = (value: unknown): string | undefined =>
-  cleanString(value) ?? (isRecord(value) ? cleanString(value.name) : undefined)
+  cleanString(value) ?? (isPlainObject(value) ? cleanString(value.name) : undefined)
 
 export function placeFields(place: Place, location?: string): PostingFields {
   const fields: PostingFields = {}
@@ -158,10 +158,10 @@ function employmentType(value: unknown): JobType | undefined {
 }
 
 function salaryFields(baseSalary: unknown): PostingFields {
-  const salary = asArray(baseSalary).find(isRecord)
+  const salary = asArray(baseSalary).find(isPlainObject)
   if (!salary) return {}
   const value = salary.value
-  const quantity = isRecord(value) ? value : { value }
+  const quantity = isPlainObject(value) ? value : { value }
   const min = finiteNumber(quantity.minValue) ?? finiteNumber(quantity.value)
   const max = finiteNumber(quantity.maxValue) ?? finiteNumber(quantity.value)
   if (min === undefined && max === undefined) return {}
@@ -182,8 +182,8 @@ export function jsonLdFields(posting: Json): PostingFields {
   }
   set('title', cleanString(posting.title))
   set('company', nameOf(posting.hiringOrganization))
-  const address = asArray(posting.jobLocation).filter(isRecord)
-    .map((location) => (isRecord(location.address) ? location.address : location)).find((item) => item.addressLocality || item.addressCountry || item.addressRegion)
+  const address = asArray(posting.jobLocation).filter(isPlainObject)
+    .map((location) => (isPlainObject(location.address) ? location.address : location)).find((item) => item.addressLocality || item.addressCountry || item.addressRegion)
   if (address) Object.assign(fields, addressFields(address))
   if (asArray(posting.jobLocationType).some((type) => String(type).toUpperCase() === 'TELECOMMUTE')) {
     fields.work_mode = 'remote'
@@ -194,11 +194,11 @@ export function jsonLdFields(posting: Json): PostingFields {
   set('posted_at', normalizeMoment(posting.datePosted))
   set('closed_at', normalizeMoment(posting.validThrough))
   set('description', richText(posting.description))
-  const experience = asArray(posting.experienceRequirements).find(isRecord)
+  const experience = asArray(posting.experienceRequirements).find(isPlainObject)
   const months = finiteNumber(experience?.monthsOfExperience)
   if (months !== undefined) fields.min_experience_years = Math.round((months / MONTHS_PER_YEAR) * TENTHS) / TENTHS
   const education = asArray(posting.educationRequirements)[0]
-  set('education_level', cleanString(education) ?? (isRecord(education) ? cleanString(education.credentialCategory) : undefined))
+  set('education_level', cleanString(education) ?? (isPlainObject(education) ? cleanString(education.credentialCategory) : undefined))
   set('skills', normalizeSkills(posting.skills))
   return fields
 }
@@ -266,7 +266,7 @@ const payFields = (text: string): PostingFields => {
 export function metaCareersRead(html: string): SiteRead | undefined {
   const key = '"public_compensation":'
   const at = html.indexOf(key)
-  const entries = at < 0 ? [] : asArray(readJsonValue(html, at + key.length)).filter(isRecord)
+  const entries = at < 0 ? [] : asArray(readJsonValue(html, at + key.length)).filter(isPlainObject)
   entries.sort((a, b) => Number(a.country_code !== 'US') - Number(b.country_code !== 'US'))
   for (const entry of entries) {
     const low = cleanString(entry.compensation_amount_minimum)
@@ -282,9 +282,9 @@ function appleJobs(html: string): Json | undefined {
   if (!match) return undefined
   try {
     const data: unknown = JSON.parse(JSON.parse(match[1]!) as string)
-    const jobs = isRecord(data) && isRecord(data.loaderData) && isRecord(data.loaderData.jobDetails)
+    const jobs = isPlainObject(data) && isPlainObject(data.loaderData) && isPlainObject(data.loaderData.jobDetails)
       ? data.loaderData.jobDetails.jobsData : undefined
-    return isRecord(jobs) ? jobs : undefined
+    return isPlainObject(jobs) ? jobs : undefined
   } catch {
     return undefined
   }
@@ -293,13 +293,13 @@ function appleJobs(html: string): Json | undefined {
 export function appleRead(html: string): SiteRead | undefined {
   const jobs = appleJobs(html)
   if (!jobs) return undefined
-  const footers = asArray(jobs.postingFooters).filter(isRecord).flatMap((footer) =>
-    Object.values(isRecord(footer.localizations) ? footer.localizations : {}).flatMap(asArray).filter(isRecord)
+  const footers = asArray(jobs.postingFooters).filter(isPlainObject).flatMap((footer) =>
+    Object.values(isPlainObject(footer.localizations) ? footer.localizations : {}).flatMap(asArray).filter(isPlainObject)
       .map((entry) => richText(entry.content)).filter((text): text is string => text !== undefined))
   const fields: PostingFields = { company: 'Apple' }
   const title = cleanString(jobs.postingTitle)
   if (title) fields.title = title
-  const location = asArray(jobs.locations).find(isRecord)
+  const location = asArray(jobs.locations).find(isPlainObject)
   if (location) {
     const city = cleanString(location.city) ?? cleanString(location.name)
     const region = cleanString(location.stateProvince)
@@ -338,9 +338,9 @@ export function microsoftRead(position: Json): SiteRead | undefined {
 function microsoftPageRead(html: string, url: URL): SiteRead | undefined {
   const match = /<code\b[^>]*id\s*=\s*["']smartApplyData["'][^>]*>([\s\S]*?)<\/code\s*>/i.exec(html)
   const data = match ? parseJsonLoosely(decodeEntities(match[1]!)) : undefined
-  if (!isRecord(data)) return undefined
+  if (!isPlainObject(data)) return undefined
   const id = /\/job\/(\d+)/.exec(url.pathname)?.[1]
-  const positions = asArray(data.positions).filter(isRecord)
+  const positions = asArray(data.positions).filter(isPlainObject)
   const position = positions.find((item) => String(item.id) === id) ?? positions[0] ?? data
   return microsoftRead(position)
 }

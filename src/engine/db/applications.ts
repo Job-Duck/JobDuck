@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { formatIssues } from '../common/zod'
 import { type Db, nowIso, one, transaction } from './client'
 import { checkEventDate } from './dates'
 import type { FollowUpKind } from './follow-ups'
@@ -341,11 +342,6 @@ export const ApplicationFieldsSchema = z.object({
   currency: z.string().length(CURRENCY_CODE_LENGTH, `must be a ${CURRENCY_CODE_LENGTH}-letter currency code`).nullable().optional(),
   country_override: z.string().regex(/^[A-Z]{2}$/, 'must be 2 uppercase letters (ISO country code)').nullable().optional(),
 }).strict()
-
-export function formatIssues(error: z.ZodError): string {
-  return error.issues.map((issue) => (issue.path.length > 0 ? `${issue.path.join('.')}: ${issue.message}` : issue.message))
-    .join('; ')
-}
 
 export function updateApplicationFields(db: Db, id: number, fields: ApplicationFields): Application {
   const parsed = ApplicationFieldsSchema.safeParse(fields)

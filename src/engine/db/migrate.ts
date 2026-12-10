@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { MIGRATIONS } from '../common/assets'
+import { errorMessage } from '../common/errors'
 import { BACKUPS_DIR, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from '../common/paths'
 import { type Db, nowIso, one, transaction } from './client'
 
@@ -71,9 +72,8 @@ export class MigrationMismatchError extends Error {
 
 export class MigrationFailedError extends Error {
   constructor(readonly migration: string, readonly snapshot: string | undefined, override readonly cause: unknown) {
-    const reason = cause instanceof Error ? cause.message : String(cause)
     const restore = snapshot === undefined ? '' : `; the store before migrating is saved at ${snapshot}`
-    super(`migration ${migration} failed: ${reason}${restore}`)
+    super(`migration ${migration} failed: ${errorMessage(cause)}${restore}`)
     this.name = 'MigrationFailedError'
   }
 }

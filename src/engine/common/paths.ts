@@ -1,8 +1,9 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import pkg from '../../../package.json'
 import { SKILL_EVALS_DIR, SKILLS, TEMPLATES } from './assets'
+import { isInside } from './files'
 
 export const HOME_DIR = '.jobduck'
 export const DB_FILE = 'jobduck.db'
@@ -57,8 +58,7 @@ export function resolveWorkspace(start: string, userHome = homedir()): string {
   if (home === undefined) return folder
   const holder = dirname(home)
   if (basename(home) !== HOME_DIR || holder === resolve(userHome)) return folder
-  const rel = relative(holder, folder)
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) ? holder : folder
+  return isInside(holder, folder) ? holder : folder
 }
 
 export const storePath = (home = jobduckHome()): string => join(home, DB_FILE)

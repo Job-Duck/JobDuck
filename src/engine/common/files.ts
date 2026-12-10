@@ -1,16 +1,35 @@
 import { createHash } from 'node:crypto'
-import type { z } from 'zod'
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { isAbsolute, relative, sep } from 'node:path'
 import { PRIVATE_FILE_MODE } from './paths'
+
+export { parseOrExplain } from './zod'
 
 export class RevisionConflict extends Error {}
 
 const REVISION_LENGTH = 16
 
-export const revisionOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, REVISION_LENGTH)
+export const sha256Hex = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex')
+
+export const revisionOf = (text: string) => sha256Hex(text).slice(0, REVISION_LENGTH)
 
 export function readOr(path: string, fallback: string): string {
   return existsSync(path) ? readFileSync(path, 'utf8') : fallback
+}
+
+export function readIfExists(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return undefined
+    throw error
+  }
+}
+
+export function isInside(root: string, path: string, { includeRoot = true } = {}): boolean {
+  const rel = relative(root, path)
+  if (rel === '') return includeRoot
+  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
 export function checkRevision(file: string, text: string, revision: string | undefined): void {
@@ -24,12 +43,4 @@ export function writePrivateFile(path: string, content: string | Uint8Array): vo
   writeFileSync(temp, content, { mode: PRIVATE_FILE_MODE })
   chmodSync(temp, PRIVATE_FILE_MODE)
   renameSync(temp, path)
-}
-
-export function parseOrExplain<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
-  const result = schema.safeParse(value)
-  if (result.success) return result.data
-  const issue = result.error.issues[0]!
-  const keys = 'keys' in issue && Array.isArray(issue.keys) ? `: ${issue.keys.join(', ')}` : ''
-  throw new Error(`${what} ${issue.path.join('.') || 'value'}: ${issue.message}${keys}`)
 }

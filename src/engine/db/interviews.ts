@@ -1,7 +1,9 @@
 import { z } from 'zod'
+import { isPlainObject } from '../common/guards'
+import { parseJsonOr } from '../common/json'
+import { formatIssues } from '../common/zod'
 import {
-  type Application, type ApplicationEvent, type EventSource, formatIssues, getApplication, revertRemovedEvent,
-  STATUS_RANK,
+  type Application, type ApplicationEvent, type EventSource, getApplication, revertRemovedEvent, STATUS_RANK,
 } from './applications'
 import { type Db, nowIso, one, transaction } from './client'
 import { checkEventDate, EVENT_DATE, eventDateMessage } from './dates'
@@ -104,13 +106,8 @@ function checkContacts(contacts: ContactInput[]): Contact[] {
 }
 
 function parseMetadata(metadata: string | null): Record<string, unknown> {
-  if (metadata === null) return {}
-  try {
-    const parsed: unknown = JSON.parse(metadata)
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
-  } catch {
-    return {}
-  }
+  const parsed = parseJsonOr(metadata, {})
+  return isPlainObject(parsed) ? parsed : {}
 }
 
 export function parseContacts(metadata: string | null): Contact[] {

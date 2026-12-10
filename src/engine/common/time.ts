@@ -5,3 +5,5 @@ export const HOURS_PER_DAY = 24
 export const MS_PER_MINUTE = SECONDS_PER_MINUTE * MS_PER_SECOND
 export const MS_PER_HOUR = MINUTES_PER_HOUR * MS_PER_MINUTE
 export const MS_PER_DAY = HOURS_PER_DAY * MS_PER_HOUR
+
+export const nowIso = () => new Date().toISOString()
