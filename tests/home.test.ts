@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
 import { type Json, type Sandbox, migratedDb, preserveEnv, sandbox, snapshot } from './helpers'
+import { captureOutput } from './fixtures/output'
 import { openDb } from '../src/engine/db/client'
 import { BINARY_NAME_ENV, binaryIdentity } from '../src/engine/common/binary'
 import { runDashboard } from '../src/cli/commands/dashboard'
@@ -24,17 +25,13 @@ import {
 
 let box: Sandbox
 let restoreEnv: () => void
-let lines: string[]
-let errors: string[]
-const out = (line: string) => { lines.push(line) }
-const err = (line: string) => { errors.push(line) }
+const { lines, errors, out, err, clear } = captureOutput()
 
 beforeEach(() => {
   restoreEnv = preserveEnv('JOBDUCK_HOME', BINARY_NAME_ENV)
   box = sandbox()
   delete process.env.JOBDUCK_HOME
-  lines = []
-  errors = []
+  clear()
 })
 afterEach(() => {
   box.cleanup()
@@ -117,8 +114,7 @@ test('init outside a dedicated folder without --home or JOBDUCK_HOME refuses, pr
   writeFileSync(join(box.workspace, 'package.json'), '{}')
   const before = snapshot(box.root)
   for (const workspace of [box.workspace, box.userHome]) {
-    lines = []
-    errors = []
+    clear()
     const code = await runInit({
       workspace, userHome: box.userHome, pathEnv: '', isTTY: false, yes: true, out, err, hosts: ['claude', 'codex', 'gemini'],
     })
@@ -160,7 +156,7 @@ test('init in a dedicated folder keeps the home and every host config in the wor
   expect(agents).not.toContain('{{home}}')
   expect(readFileSync(join(box.workspace, '.agents', 'skills', 'jobduck-cv', 'SKILL.md'), 'utf8')).toBe(SKILLS['jobduck-cv']!['SKILL.md']!)
 
-  lines = []
+  clear()
   expect(await runInit({
     workspace: box.workspace, userHome: box.userHome, pathEnv: '', dryRun: true, out, hosts: ['claude', 'codex', 'gemini'],
   })).toBe(0)
@@ -168,7 +164,7 @@ test('init in a dedicated folder keeps the home and every host config in the wor
 
   const deep = join(box.workspace, 'cv', 'deep')
   mkdirSync(deep, { recursive: true })
-  lines = []
+  clear()
   runDoctor({ workspace: deep, userHome: box.userHome, pathEnv: '', json: true, out })
   expect(JSON.parse(lines.join('\n')).home).toBe(home)
   expect(readdirSync(box.userHome)).toEqual([])
@@ -292,13 +288,13 @@ test('init and doctor from a subfolder of a workspace home use the folder that h
   expect(lines.some((line) => line.includes('~/'))).toBe(false)
   expect(lines.some((line) => line.includes('cv/'))).toBe(false)
 
-  lines = []
+  clear()
   runDoctor({ workspace: cv, userHome: box.userHome, pathEnv: '', json: true, out })
   const hosts = JSON.parse(lines.join('\n')).hosts as Array<{ id: string; config: string }>
   expect(hosts.find((host) => host.id === 'codex')!.config).toBe(join(box.workspace, '.codex', 'config.toml'))
   expect(hosts.find((host) => host.id === 'gemini')!.config).toBe(join(box.workspace, '.gemini', 'settings.json'))
 
-  lines = []
+  clear()
   runDoctor({ workspace: cv, userHome: box.userHome, pathEnv: '', out })
   expect(lines[0]).toBe(`Workspace: ${box.workspace} (holds .jobduck/)`)
 })
@@ -312,7 +308,7 @@ test('doctor without a home reports a failing home check and still prints its ot
   expect(lines.filter((line) => line.startsWith('     host '))).toHaveLength(3)
   expect(snapshot(box.root)).toEqual(before)
 
-  lines = []
+  clear()
   expect(runDoctor({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', json: true, out })).toBe(1)
   const report = JSON.parse(lines.join('\n'))
   expect(report.ok).toBe(false)
@@ -436,7 +432,7 @@ test('doctor looks for the running binary\'s own name on PATH', () => {
   mkdirSync(bin)
   writeFileSync(join(bin, 'jobduck'), '', { mode: 0o755 })
   const pathCheck = (name: string) => {
-    lines = []
+    clear()
     runDoctor({ workspace: box.workspace, userHome: box.userHome, pathEnv: bin, json: true, binary: identityOf(name), out })
     return (JSON.parse(lines.join('\n')).checks as { name: string; ok: boolean; detail: string }[]).find((c) => c.name === 'path')!
   }

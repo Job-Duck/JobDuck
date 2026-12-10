@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { seedPosting, seedPostings } from './fixtures/seed'
 import type { Db } from '../src/engine/db/client'
 import {
   createApplication, listApplications, listEvents, listPostingsPage, listPostingsWithApplications, setStatus,
@@ -17,9 +18,7 @@ afterEach(() => {
   box.cleanup()
 })
 
-const posting = () => upsertPosting(db, {
-  source: 'manual', url: 'https://www.acme.com/jobs/1/', title: 'AI Engineer', company: 'Acme', location: 'Remote',
-})
+const posting = () => seedPosting(db, { url: 'https://www.acme.com/jobs/1/', title: 'AI Engineer', location: 'Remote' })
 
 test('upsertPosting dedupes on url_key, keeps known fields and replaces them only from an equal or higher source', () => {
   const first = posting()
@@ -152,19 +151,8 @@ test('setStatus refuses a saved repeat without a note and any repeat of a submit
   expect(listEvents(db, app.id)).toHaveLength(3)
 })
 
-const seedPostings = (count: number) => {
-  const base = Date.parse('2026-01-01T00:00:00.000Z')
-  for (let i = 0; i < count; i++) {
-    const id = upsertPosting(db, {
-      source: 'manual', url: `https://jobs.example.com/${i}`, title: `Engineer ${i}`, company: 'Acme',
-      posted_at: new Date(base + i * 60_000).toISOString(),
-    }).id
-    if (i % 2 === 0) createApplication(db, { postingId: id, status: 'applied' })
-  }
-}
-
 test('listPostingsPage counts every posting and reaches the oldest past 500', () => {
-  seedPostings(520)
+  seedPostings(db, 520)
   const all = listPostingsWithApplications(db, { limit: 1000 }).map((row) => row.id)
   expect(all).toHaveLength(520)
   const first = listPostingsPage(db)
@@ -180,7 +168,7 @@ test('listPostingsPage counts every posting and reaches the oldest past 500', ()
 })
 
 test('listPostingsPage applies a status filter to total and to every page', () => {
-  seedPostings(520)
+  seedPostings(db, 520)
   for (const status of ['not_applied', 'applied'] as const) {
     const expected = listPostingsWithApplications(db, { status, limit: 1000 }).map((row) => row.id)
     expect(expected).toHaveLength(260)
@@ -196,7 +184,7 @@ test('listPostingsPage applies a status filter to total and to every page', () =
 })
 
 test('listPostingsPage caps limit at 200', () => {
-  seedPostings(520)
+  seedPostings(db, 520)
   const page = listPostingsPage(db, { limit: 1000 })
   expect(page.limit).toBe(200)
   expect(page.postings).toHaveLength(200)

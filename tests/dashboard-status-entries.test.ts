@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { seedApplication } from './fixtures/seed'
 import { handleApi } from '../src/dashboard/api'
 import type { Db } from '../src/engine/db/client'
-import { createApplication, getApplication, listEvents } from '../src/engine/db/applications'
+import { getApplication, listEvents } from '../src/engine/db/applications'
 import { INTERVIEW_STAGES, OFFER_STAGES, STAGE_OUTCOMES } from '../src/engine/db/interviews'
 import { recordFollowUp } from '../src/engine/db/follow-ups'
-import { upsertPosting } from '../src/engine/db/postings'
 import { statusActions } from '../web/src/lib/board'
 import {
   BULK_TARGETS, CLOSE_TARGETS, type DialogScope, type TimelineItem, dialogScope, effectiveDate, entryDraft, entryLabel,
@@ -280,8 +280,7 @@ describe('requests the dialog builds are accepted by the API', () => {
     handleApi({ db, home: box.home }, { method, path, query: new URLSearchParams(), body })
 
   test('Mark applied, Move to interviewing, Mark offer and Reject each record the chosen date', () => {
-    const posting = upsertPosting(db, { source: 'manual', url: 'https://acme.com/jobs/1', title: 'Engineer', company: 'Acme' })
-    const { id } = createApplication(db, { postingId: posting.id })
+    const { id } = seedApplication(db, { url: 'https://acme.com/jobs/1' })
     const steps: [string, string, string][] = [
       ['applied', 'applied', '2026-03-01'],
       ['interviewing', 'technical', '2026-03-05'],
@@ -303,8 +302,7 @@ describe('requests the dialog builds are accepted by the API', () => {
   })
 
   test('after a recorded follow-up, undo targets the newest status entry and the API accepts it', () => {
-    const posting = upsertPosting(db, { source: 'manual', url: 'https://acme.com/jobs/3', title: 'Engineer', company: 'Acme' })
-    const { id } = createApplication(db, { postingId: posting.id, status: 'applied' })
+    const { id } = seedApplication(db, { url: 'https://acme.com/jobs/3' }, { status: 'applied' })
     for (const [target, choice, date] of [['interviewing', 'technical', '2026-05-01'], ['deny_by_employer', 'deny_by_employer', '2026-05-04']]) {
       const request = statusRequest(id, dialogScope(target!, types), { choice: choice!, date: date!, note: '' }, getApplication(db, id)!.updated_at)
       expect(call(request.method, request.path, request.body).status).toBe(200)
@@ -321,8 +319,7 @@ describe('requests the dialog builds are accepted by the API', () => {
   })
 
   test('No response from the close dialog is accepted without a date', () => {
-    const posting = upsertPosting(db, { source: 'manual', url: 'https://acme.com/jobs/4', title: 'Engineer', company: 'Acme' })
-    const { id } = createApplication(db, { postingId: posting.id, status: 'applied' })
+    const { id } = seedApplication(db, { url: 'https://acme.com/jobs/4' }, { status: 'applied' })
     const request = statusRequest(id, dialogScope('no_response', types), { choice: 'no_response', date: '', note: '' },
       getApplication(db, id)!.updated_at)
     expect(call(request.method, request.path, request.body).status).toBe(200)
@@ -331,8 +328,7 @@ describe('requests the dialog builds are accepted by the API', () => {
   })
 
   test('a bulk status change to interviewing PATCHes with occurred_at', () => {
-    const posting = upsertPosting(db, { source: 'manual', url: 'https://acme.com/jobs/2', title: 'Engineer', company: 'Acme' })
-    const { id } = createApplication(db, { postingId: posting.id, status: 'applied' })
+    const { id } = seedApplication(db, { url: 'https://acme.com/jobs/2' }, { status: 'applied' })
     const request = statusRequest(id, dialogScope('interviewing', types, true), { choice: 'interviewing', date: '2026-04-02', note: '' },
       getApplication(db, id)!.updated_at)
     expect(request.method).toBe('PATCH')

@@ -12,6 +12,7 @@ import { hashPassword } from '../test-sites/engine/flow'
 import { type SubmissionStore, createMemoryStore } from '../test-sites/engine/store'
 import type { Applicant, FlowSpec, Posting, SiteConfig } from '../test-sites/engine/types'
 import { CLIENT_NOT_BUILT_MESSAGE, type TestSitesServer, createTestSitesServer } from '../test-sites/server'
+import { testSitesClient } from './fixtures/test-sites'
 
 const T0 = Date.UTC(2026, 11, 2)
 const PASSWORD = 'correct-horse'
@@ -125,27 +126,7 @@ afterEach(async () => {
   rmSync(publicDir, { recursive: true, force: true })
 })
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Json = any
-
-async function call(path: string, init: RequestInit = {}): Promise<{ status: number; body: Json; headers: Headers }> {
-  const response = await fetch(`${server.url}${path}`, init)
-  const text = await response.text()
-  let body: Json = text
-  try {
-    body = JSON.parse(text)
-  } catch {
-    // plain-text responses stay as text
-  }
-  return { status: response.status, body, headers: response.headers }
-}
-
-const post = (path: string, body: unknown, cookie?: string) => call(path, {
-  method: 'POST', body: JSON.stringify(body),
-  headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
-})
-
-const get = (path: string, cookie?: string) => call(path, cookie ? { headers: { Cookie: cookie } } : {})
+const { call, get, post } = testSitesClient(() => server.url, { textBodies: true })
 
 async function signIn(siteId: string): Promise<string> {
   const { status, headers } = await post(`/${siteId}/api/sign-in`, { email: applicant.email, password: PASSWORD })

@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { captureOutput } from './fixtures/output'
 import { runProfileExport, runProfileImport } from '../src/cli/commands/profile'
 import type { Db } from '../src/engine/db/client'
 import { answeredProfile, readProfile, writeProfileFields } from '../src/engine/db/profile-store'
@@ -27,15 +28,13 @@ const ANSWERED = {
 
 let box: Sandbox
 let db: Db
-let lines: string[]
-let errors: string[]
+const { lines, errors, out, err, clear } = captureOutput()
 
 beforeEach(() => {
   box = sandbox()
   ensureHome(box.home)
   db = migratedDb(box.home)
-  lines = []
-  errors = []
+  clear()
 })
 
 afterEach(() => {
@@ -43,7 +42,7 @@ afterEach(() => {
   box.cleanup()
 })
 
-const io = () => ({ home: box.home, out: (line: string) => lines.push(line), err: (line: string) => errors.push(line) })
+const io = () => ({ home: box.home, out, err })
 const file = (name: string) => join(box.root, name)
 
 test('export prints every answered field as JSON and leaves unanswered fields out', () => {
@@ -65,7 +64,7 @@ test('export --out then import into an empty profile round-trips every answered 
   const other = sandbox()
   try {
     ensureHome(other.home)
-    lines = []
+    clear()
     expect(runProfileImport({ ...io(), home: other.home, file: path })).toBe(0)
     expect(lines[0]).toStartWith('imported 12 field(s): name, email')
     const imported = migratedDb(other.home)
@@ -90,7 +89,7 @@ test('import rejects an invalid file without writing anything', () => {
     ['{not json', /not valid JSON/],
   ]
   for (const [text, error] of cases) {
-    errors = []
+    clear()
     writeFileSync(file('bad.json'), text)
     expect(runProfileImport({ ...io(), file: file('bad.json') })).toBe(1)
     expect(errors.join('\n')).toMatch(error)

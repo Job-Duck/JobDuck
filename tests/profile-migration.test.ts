@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { startTestDashboard } from './fixtures/dashboard'
+import { captureOutput } from './fixtures/output'
 import { runDoctor } from '../src/cli/commands/doctor'
 import type { Db } from '../src/engine/db/client'
 import {
@@ -11,7 +13,6 @@ import {
 } from '../src/engine/db/profile-migration'
 import { readProfile, writeProfileFields } from '../src/engine/db/profile-store'
 import { runInit } from '../src/cli/commands/init'
-import { startDashboard } from '../src/dashboard/server'
 import { createServer } from '../src/mcp/server'
 import { onboardingStatus } from '../src/engine/onboarding/status'
 import { dbPath, ensureHome } from '../src/engine/common/paths'
@@ -147,15 +148,15 @@ describe('an import that cannot finish', () => {
     writeFileSync(legacyPath(), MALFORMED_FRONT_MATTER)
     const jobduck = createServer({ home: box.home, workspace: box.workspace })
     await jobduck.close()
-    const dashboard = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined })
+    const dashboard = await startTestDashboard({ home: box.home, workspace: box.workspace })
     await dashboard.close()
     const init = await runInit({
       workspace: box.workspace, home: box.home, hosts: ['claude'], yes: true, isTTY: false, dashboard: false,
       userHome: box.userHome, pathEnv: '', out: () => undefined,
     })
     expect(init).toBe(0)
-    const lines: string[] = []
-    runDoctor({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', out: (line) => lines.push(line) })
+    const { lines, out } = captureOutput()
+    runDoctor({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', out })
     const profileLine = lines.find((line) => line.includes(' profile: '))!
     expect(profileLine).not.toStartWith('ok  ')
     expect(profileLine).toContain(`could not import ${legacyPath()}`)
@@ -268,8 +269,8 @@ describe('template placeholders', () => {
 describe('the migration report', () => {
   test('get_onboarding_status shows profile_migration once; doctor prints it', async () => {
     placeLegacy()
-    const lines: string[] = []
-    expect(runDoctor({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', out: (line) => lines.push(line) })).toBe(1)
+    const { lines, out } = captureOutput()
+    expect(runDoctor({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', out })).toBe(1)
     const profileLine = lines.find((line) => line.includes(' profile: '))!
     expect(profileLine).toStartWith('ok  ')
     expect(profileLine).toContain(`imported ${legacyPath()}`)
