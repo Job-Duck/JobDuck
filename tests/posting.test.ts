@@ -1,39 +1,22 @@
 import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import type { FetchLike, FreehireJob } from '../src/engine/sources/freehire/client'
+import type { FreehireJob } from '../src/engine/sources/freehire/client'
 import { atsEndpoint } from '../src/engine/posting/ats'
 import { acceptAgentFields } from '../src/engine/posting/evidence'
-import type { LookupLike } from '../src/engine/posting/fetch'
 import { missingCore } from '../src/engine/posting/fields'
 import { freehireFields } from '../src/engine/posting/freehire'
 import { appleRead, metaCareersRead } from '../src/engine/posting/html'
 import { resolvePosting } from '../src/engine/posting/resolve'
+import { anyHostLookup, html, jsonText, postingFixture, routes } from './fixtures/fetch'
 
-const fixture = (name: string) => readFileSync(join(import.meta.dir, 'fixtures', 'postings', name), 'utf8')
-const job = (name: string) => JSON.parse(fixture(name)) as FreehireJob
+const job = (name: string) => JSON.parse(postingFixture(name)) as FreehireJob
 
-const lookup: LookupLike = async () => [{ address: '93.184.215.14', family: 4 }]
-
-function routes(map: Record<string, () => Response>): { fetch: FetchLike; calls: string[] } {
-  const calls: string[] = []
-  const fetch: FetchLike = async (url) => {
-    calls.push(url)
-    const route = map[url]
-    if (!route) throw new Error(`unexpected URL ${url}`)
-    return route()
-  }
-  return { fetch, calls }
-}
-
-const html = (body: string, status = 200) => () => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } })
-const json = (body: string) => () => new Response(body, { headers: { 'content-type': 'application/json' } })
+const lookup = anyHostLookup()
 
 const GREENHOUSE_API = 'https://boards-api.greenhouse.io/v1/boards/acme/jobs/7002?pay_transparency=true'
 
 describe('resolvePosting', () => {
   test('a complete freehire record needs no fetch', async () => {
-    const { fetch, calls } = routes({})
+    const { fetch, urls: calls } = routes({})
     const record = job('freehire-full.json')
     const result = await resolvePosting({ url: record.url, freehire: record }, { fetch, lookup })
     expect(calls).toEqual([])
@@ -53,7 +36,7 @@ describe('resolvePosting', () => {
   })
 
   test('a freehire record without work mode or pay fetches the ATS API once', async () => {
-    const { fetch, calls } = routes({ [GREENHOUSE_API]: json(fixture('greenhouse-7002.json')) })
+    const { fetch, urls: calls } = routes({ [GREENHOUSE_API]: jsonText(postingFixture('greenhouse-7002.json')) })
     const record = job('freehire-gaps.json')
     const result = await resolvePosting({ url: record.url, freehire: record }, { fetch, lookup })
     expect(calls).toEqual([GREENHOUSE_API])
@@ -70,7 +53,7 @@ describe('resolvePosting', () => {
 
   test('a career page with JSON-LD fills every core field', async () => {
     const url = 'https://careers.example.com/jobs/data-engineer'
-    const { fetch, calls } = routes({ [url]: html(fixture('page-jsonld.html')) })
+    const { fetch, urls: calls } = routes({ [url]: html(postingFixture('page-jsonld.html')) })
     const result = await resolvePosting({ url }, { fetch, lookup })
     expect(calls).toEqual([url])
     expect(result.fields).toMatchObject({
@@ -85,7 +68,7 @@ describe('resolvePosting', () => {
 
   test('a captcha page is blocked and hands off to the agent browser', async () => {
     const url = 'https://careers.example.com/jobs/2'
-    const { fetch, calls } = routes({ [url]: html(fixture('captcha.html')) })
+    const { fetch, urls: calls } = routes({ [url]: html(postingFixture('captcha.html')) })
     const result = await resolvePosting({ url }, { fetch, lookup })
     expect(calls).toEqual([url])
     expect(result).toMatchObject({ quality: 'blocked', next: 'agent_browser', pay_stated: null })
@@ -98,14 +81,14 @@ describe('resolvePosting', () => {
     expect((await resolvePosting({ url }, { fetch: denied.fetch, lookup })).next).toBe('agent_browser')
     const internal = routes({})
     const result = await resolvePosting({ url: 'http://10.0.0.8/jobs/3' }, { fetch: internal.fetch, lookup })
-    expect(internal.calls).toEqual([])
+    expect(internal.urls).toEqual([])
     expect(result).toMatchObject({ quality: 'blocked', next: 'agent_browser', fetched: ['http://10.0.0.8/jobs/3'] })
   })
 
   test('html the agent supplies is read without any fetch', async () => {
-    const { fetch, calls } = routes({})
+    const { fetch, urls: calls } = routes({})
     const result = await resolvePosting(
-      { url: 'https://careers.example.com/jobs/data-engineer', html: fixture('page-jsonld.html') },
+      { url: 'https://careers.example.com/jobs/data-engineer', html: postingFixture('page-jsonld.html') },
       { fetch, lookup },
     )
     expect(calls).toEqual([])
@@ -116,7 +99,7 @@ describe('resolvePosting', () => {
 
   test('an earlier layer wins when the page disagrees', async () => {
     const url = 'https://careers.example.com/jobs/data-engineer'
-    const { fetch, calls } = routes({ [url]: html(fixture('page-jsonld.html')) })
+    const { fetch, urls: calls } = routes({ [url]: html(postingFixture('page-jsonld.html')) })
     const record = { ...job('freehire-gaps.json'), url }
     const result = await resolvePosting({ url, freehire: record }, { fetch, lookup })
     expect(calls).toEqual([url])
@@ -129,7 +112,7 @@ describe('resolvePosting', () => {
   })
 
   test('agent proposals fill gaps only with evidence from the posting text', async () => {
-    const { fetch, calls } = routes({})
+    const { fetch, urls: calls } = routes({})
     const record = job('freehire-gaps.json')
     const text = `${'Acme builds services behind example.com. '.repeat(6)}You will work from our Austin office on Tuesdays and Thursdays and from home the rest of the week. Cash compensation sits between 150000 and 170000 dollars.`
     const result = await resolvePosting({
@@ -155,7 +138,7 @@ describe('resolvePosting', () => {
   })
 
   test('a remote US posting with country, work mode and pay resolves without city or state', async () => {
-    const { fetch, calls } = routes({})
+    const { fetch, urls: calls } = routes({})
     const known = {
       fields: { title: 'Platform Engineer', company: 'Acme', country: 'US', work_mode: 'remote' as const, pay_min: 100000 },
       sources: {},

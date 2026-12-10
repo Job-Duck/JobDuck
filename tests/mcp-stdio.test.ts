@@ -10,11 +10,10 @@ import { TOOL_NAMES } from '../src/mcp/tools'
 const root = join(import.meta.dir, '..')
 const binary = join(root, 'dist', process.platform === 'win32' ? 'jobduck.exe' : 'jobduck')
 const built = existsSync(binary)
-if (!built) process.stderr.write(`mcp-stdio.test.ts: ${binary} is missing, testing the source only; run \`bun run build\` to cover it\n`)
 
 const launchers = [
-  { label: 'bun src/cli/index.ts mcp', command: 'bun', args: [join(root, 'src', 'cli', 'index.ts'), 'mcp'] },
-  ...(built ? [{ label: 'dist/jobduck mcp', command: binary, args: ['mcp'] }] : []),
+  { label: 'bun src/cli/index.ts mcp', command: 'bun', args: [join(root, 'src', 'cli', 'index.ts'), 'mcp'], skip: false },
+  { label: built ? 'dist/jobduck mcp' : 'dist/jobduck mcp (skipped: run `bun run build` first)', command: binary, args: ['mcp'], skip: !built },
 ]
 
 let box: Sandbox
@@ -24,7 +23,7 @@ afterEach(() => box.cleanup())
 const env = () => ({ ...getDefaultEnvironment(), JOBDUCK_HOME: box.home, HOME: box.userHome })
 
 for (const launcher of launchers) {
-  test(`${launcher.label} answers initialize and tools/list over stdio`, async () => {
+  test.skipIf(launcher.skip)(`${launcher.label} answers initialize and tools/list over stdio`, async () => {
     const transport = new StdioClientTransport({
       command: launcher.command, args: launcher.args, env: env(), cwd: box.workspace, stderr: 'pipe',
     })
@@ -43,7 +42,7 @@ for (const launcher of launchers) {
     expect(existsSync(join(box.home, 'jobduck.db'))).toBe(true)
   }, 20_000)
 
-  test(`${launcher.label}: stdout carries only JSON-RPC and the process exits 0 when stdin closes`, () => {
+  test.skipIf(launcher.skip)(`${launcher.label}: stdout carries only JSON-RPC and the process exits 0 when stdin closes`, () => {
     const requests = [
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'raw', version: '0' } } },
       { jsonrpc: '2.0', method: 'notifications/initialized' },

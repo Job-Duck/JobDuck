@@ -3,20 +3,21 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { dashboardClient, startTestDashboard } from './fixtures/dashboard'
+import { captureOutput } from './fixtures/output'
 import { type DashboardRecord, launchDashboard, liveDashboard, restartDashboard, runDashboard } from '../src/cli/commands/dashboard'
 import { allAdapters } from '../src/adapters/registry'
-import { DEFAULT_PORT, startDashboard } from '../src/dashboard/server'
+import { DEFAULT_PORT } from '../src/dashboard/server'
 import { binaryIdentity } from '../src/engine/common/binary'
 import { dashboardStatePath, ensureHome } from '../src/engine/common/paths'
 
 let box: Sandbox
-let lines: string[]
-const out = (line: string) => { lines.push(line) }
+const { lines, errors, out, err, clear } = captureOutput()
 const quiet = () => undefined
 
 beforeEach(() => {
   box = sandbox()
-  lines = []
+  clear()
 })
 afterEach(() => box.cleanup())
 
@@ -54,13 +55,13 @@ test('a foreground dashboard runs its chat on the first adapter with a streamed 
   const running = runDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, stop: stopped, out, err: quiet })
   const record = await waitForRecord(box.home)
   const streaming = allAdapters().find((adapter) => adapter.headless.streamed !== null)!
-  expect(await (await fetch(`${record.url}/api/agent`)).json()).toMatchObject({ host: streaming.id, label: streaming.label })
+  expect((await dashboardClient(() => record.url).get('/api/agent')).body).toMatchObject({ host: streaming.id, label: streaming.label })
   stop()
   expect(await running).toBe(0)
 })
 
 test('--background reuses a live recorded dashboard without spawning', async () => {
-  const dash = await startDashboard({ home: box.home, port: 0, open: false, out: quiet })
+  const dash = await startTestDashboard({ home: box.home })
   try {
     const record: DashboardRecord = { pid: 1, port: dash.port, url: dash.url, workspace: box.workspace }
     writeFileSync(dashboardStatePath(box.home), JSON.stringify(record))
@@ -80,7 +81,7 @@ test('--background reuses a live recorded dashboard without spawning', async () 
 })
 
 test('--background --no-open reuses the dashboard without opening a browser', async () => {
-  const dash = await startDashboard({ home: box.home, port: 0, open: false, out: quiet })
+  const dash = await startTestDashboard({ home: box.home })
   try {
     writeFileSync(dashboardStatePath(box.home), JSON.stringify({ pid: 1, port: dash.port, url: dash.url, workspace: box.workspace }))
     const opened: string[] = []
@@ -98,12 +99,11 @@ test('--background --no-open reuses the dashboard without opening a browser', as
 
 test('--background restarts a live dashboard that serves another workspace', async () => {
   const other = join(box.root, 'other-workspace')
-  const old = await startDashboard({ home: box.home, workspace: other, port: 0, open: false, out: quiet })
+  const old = await startTestDashboard({ home: box.home, workspace: other })
   const stale: DashboardRecord = { pid: 1, port: old.port, url: old.url, workspace: other }
   writeFileSync(dashboardStatePath(box.home), JSON.stringify(stale))
   const { stop, stopped } = stopper()
   const stoppedRecords: DashboardRecord[] = []
-  const errors: string[] = []
   let child: Promise<number> | undefined
   const code = await runDashboard({
     home: box.home, workspace: box.workspace, background: true, openBrowser: quiet,
@@ -113,7 +113,7 @@ test('--background restarts a live dashboard that serves another workspace', asy
       child = runDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, stop: stopped, out: quiet, err: quiet })
       return { pid: process.pid }
     },
-    out, err: (line) => { errors.push(line) },
+    out, err,
   })
   try {
     expect(code).toBe(0)
@@ -129,7 +129,7 @@ test('--background restarts a live dashboard that serves another workspace', asy
 
 test('a dashboard for another workspace that will not stop fails the launch instead of spawning a second one', async () => {
   const other = join(box.root, 'other-workspace')
-  const old = await startDashboard({ home: box.home, workspace: other, port: 0, open: false, out: quiet })
+  const old = await startTestDashboard({ home: box.home, workspace: other })
   try {
     writeFileSync(dashboardStatePath(box.home), JSON.stringify({ pid: 1, port: old.port, url: old.url, workspace: other }))
     let spawned = 0
@@ -176,9 +176,8 @@ test('--background starts a detached dashboard when none is live and waits for i
 }, 10_000)
 
 test('--background fails when the spawned dashboard never answers', async () => {
-  const errors: string[] = []
   const code = await runDashboard({
-    home: box.home, background: true, spawn: () => ({ pid: 123 }), openBrowser: quiet, out, err: (line) => { errors.push(line) },
+    home: box.home, background: true, spawn: () => ({ pid: 123 }), openBrowser: quiet, out, err,
   })
   expect(code).toBe(1)
   expect(errors[0]).toContain('did not start within 5s')
@@ -247,7 +246,7 @@ test('restartDashboard does nothing when no dashboard is live', async () => {
 })
 
 test('restartDashboard stops the live dashboard and respawns it on the same workspace and port', async () => {
-  const old = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: quiet })
+  const old = await startTestDashboard({ home: box.home, workspace: box.workspace })
   const live: DashboardRecord = { pid: 1, port: old.port, url: old.url, workspace: box.workspace }
   writeFileSync(dashboardStatePath(box.home), JSON.stringify(live))
   const { stop, stopped } = stopper()
@@ -282,7 +281,7 @@ describe('every build shares the home\'s one dashboard record', () => {
   })
 
   test('with jobduck serving the workspace, jobduck-local opens that dashboard instead of starting another', async () => {
-    const dash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: quiet })
+    const dash = await startTestDashboard({ home: box.home, workspace: box.workspace })
     try {
       writeFileSync(dashboardStatePath(box.home), JSON.stringify({ pid: 1, port: dash.port, url: dash.url, workspace: box.workspace }))
       const spawns: NodeJS.ProcessEnv[] = []

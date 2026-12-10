@@ -1,55 +1,30 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { type TempRepo, tempRepo } from './fixtures/git'
 
 const GATE = join(import.meta.dir, '..', 'scripts', 'release-gate.ts')
-const ENV = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: '/dev/null',
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_AUTHOR_NAME: 'Test',
-  GIT_AUTHOR_EMAIL: 'test@example.com',
-  GIT_COMMITTER_NAME: 'Test',
-  GIT_COMMITTER_EMAIL: 'test@example.com',
-  RELEASE_DEV_REF: 'dev',
-  RELEASE_MAIN_REF: 'main',
-}
 
-let repo: string
+let repo: TempRepo
 
-function git(...args: string[]): string {
-  const result = Bun.spawnSync(['git', ...args], { cwd: repo, env: ENV })
-  if (result.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.toString()}`)
-  return result.stdout.toString().trim()
-}
-
-function commit(files: Record<string, string>, message: string): void {
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(join(repo, path, '..'), { recursive: true })
-    writeFileSync(join(repo, path), text)
-  }
-  git('add', '-A')
-  git('commit', '-q', '-m', message)
-}
+const git = (...args: string[]) => repo.git(...args)
+const commit = (files: Record<string, string>, message: string) => repo.commit(files, message)
 
 const pkg = (version: string, extra = '') => `{\n  "name": "jobduck",\n  "version": "${version}",${extra}\n  "type": "module"\n}\n`
 
 function gate(tag: string): { code: number; out: string; err: string } {
-  const result = Bun.spawnSync(['bun', GATE, tag], { cwd: repo, env: ENV })
+  const result = Bun.spawnSync(['bun', GATE, tag], { cwd: repo.dir, env: repo.env })
   return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() }
 }
 
 beforeEach(() => {
-  repo = mkdtempSync(join(tmpdir(), 'jobduck-gate-'))
-  git('init', '-q', '-b', 'dev')
+  repo = tempRepo({ prefix: 'jobduck-gate-', env: { RELEASE_DEV_REF: 'dev', RELEASE_MAIN_REF: 'main' } })
   commit({ 'package.json': pkg('0.1.0'), 'src.ts': 'one' }, 'first')
   git('tag', 'v0.1.0-rc.1')
   git('tag', 'v0.1.0')
   commit({ 'package.json': pkg('0.2.0-rc.1'), 'src.ts': 'two' }, 'feature')
   git('tag', 'v0.2.0-rc.1')
 })
-afterEach(() => rmSync(repo, { recursive: true, force: true }))
+afterEach(() => repo.cleanup())
 
 test('an rc tag on dev ships as a prerelease', () => {
   expect(gate('v0.2.0-rc.1')).toEqual({ code: 0, out: 'channel=rc\n', err: '' })

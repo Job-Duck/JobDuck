@@ -15,10 +15,7 @@ beforeEach(() => {
   lines = []
 })
 
-afterEach(() => {
-  box.cleanup()
-  delete process.env.JOBDUCK_HOME
-})
+afterEach(() => box.cleanup())
 
 interface DatabaseCheck { ok: boolean; warn?: boolean; detail: string }
 

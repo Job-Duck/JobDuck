@@ -14,20 +14,11 @@ import {
   sameOrder,
   writeColumnOrder,
 } from '../web/src/lib/column-order'
+import { memoryStorage } from './fixtures/storage'
 
 const DEFAULTS = ['select', 'company', 'title', 'status', 'location', 'appliedAt', 'updatedAt']
 const PINNED = { start: ['select'] }
 const terminal = [...TERMINAL_STATUSES]
-
-function memoryStorage() {
-  const items = new Map<string, string>()
-  return {
-    items,
-    getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => void items.set(key, value),
-    removeItem: (key: string) => void items.delete(key),
-  }
-}
 
 describe('columnDefIds', () => {
   test('prefers id, falls back to accessorKey, skips neither', () => {

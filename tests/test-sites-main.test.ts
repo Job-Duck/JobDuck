@@ -8,6 +8,8 @@ import { type SubmissionStore, createMemoryStore } from '../test-sites/engine/st
 import { createRegistryServer, needsSignIn } from '../test-sites/main'
 import type { TestSitesServer } from '../test-sites/server'
 import { SITES } from '../test-sites/sites'
+import type { Json } from './helpers'
+import { testSitesClient } from './fixtures/test-sites'
 
 const NEW_PASSWORD = 'stepwise-password-01'
 
@@ -26,18 +28,7 @@ afterAll(async () => {
   rmSync(publicDir, { recursive: true, force: true })
 })
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Json = any
-
-async function call(path: string, init: RequestInit = {}): Promise<{ status: number; body: Json; headers: Headers }> {
-  const response = await fetch(`${server.url}${path}`, init)
-  return { status: response.status, body: await response.json(), headers: response.headers }
-}
-
-const post = (path: string, body: unknown, cookie?: string) => call(path, {
-  method: 'POST', body: JSON.stringify(body),
-  headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
-})
+const { call, post } = testSitesClient(() => server.url)
 
 test('every registry site answers /api/site', async () => {
   expect(SITES).toHaveLength(15)
