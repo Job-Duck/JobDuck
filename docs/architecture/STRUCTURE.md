@@ -53,13 +53,15 @@ JobDuck/
 | `engine/profile/` | The profile's one schema, its validation, its import and export |
 | `engine/posting/` | Postings: URL identity, the fields read from a page |
 | `engine/cv/` | CVs: building the `ResumeJSON` from a CV's parts (`buildResume`, pure, no store), the CV file in the workspace |
-| `engine/application/` | Applications: statuses, events, the marker, dedupe |
+| `engine/applications/` | Applications: statuses, events, the marker, dedupe. Today it holds the hand-added applications and their documents; the rest is still in `engine/db/` |
 | `engine/permissions/` | Modules and gates: reading `permissions.toml`, answering "may this run?" |
 | `engine/schedule/` | Scheduled runs: the plan for a run, the record of each run |
 | `engine/onboarding/` | What setup has done and what is left |
 | `engine/sources/` | Extra sources of postings beside browsing |
+| `engine/release/` | Job Duck's own releases: channels, versions, the release lookup and the checked binary swap |
+| `engine/common/` | Helpers every engine folder uses: paths and the home, embedded assets, file writes, time and bytes |
 
-- **Example.** "Is this posting already applied to?" is one function in `engine/application/`. The find skill's tool, the apply skill's tool and the dashboard all call it.
+- **Example.** "Is this posting already applied to?" is one function in the engine's applications code. The find skill's tool, the apply skill's tool and the dashboard all call it.
 - **Edge case.** A helper is used by two engine folders. It moves to the lower one, or to `engine/common/`; it is never copied.
 
 ## 3. Which part may depend on which
@@ -69,14 +71,15 @@ JobDuck/
 | Part | May import | Never imports |
 | --- | --- | --- |
 | `engine/` | Itself | `adapters/`, `mcp/`, `cli/`, `dashboard/`, `web/` |
-| `adapters/` | `engine/`, `adapters/common/` | Another vendor's adapter folder |
-| `mcp/`, `dashboard/` | `engine/` | `adapters/`, each other |
-| `cli/` | `engine/`, `adapters/` (through the registry), `mcp/`, `dashboard/` (to start them) | A vendor's folder directly |
-| `web/` | Nothing from `src/`: it talks to `dashboard/` over HTTP | `engine/` |
+| `adapters/` | `engine/`, itself | `cli/`, `mcp/`, `dashboard/`, `web/` |
+| A vendor's folder, such as `adapters/claude-code/` | `engine/`, the rest of `adapters/` | Another vendor's folder; `adapters/registry`, which imports every vendor |
+| `mcp/`, `dashboard/` | `engine/` | `adapters/`, `cli/`, `web/`, each other |
+| `cli/` | `engine/`; `adapters/registry`, `adapters/host-adapter`, `adapters/headless` and `adapters/common/`; `mcp/`, `dashboard/` (to start them) | A vendor's folder |
+| `web/` | Nothing from `src/` but the two schema files named above: it talks to `dashboard/` over HTTP | The rest of `src/` |
 
 - **Example.** `jobduck schedule run` asks the adapter registry for the workspace's host and calls its headless run. The command never mentions a vendor.
-- **Edge case.** `web/` and `dashboard/` must agree on the API's types. The types live in one file that both read, and it holds types only.
-- **Enforced by code.** A lint rule fails the build on an import that breaks this table.
+- **Edge case.** `web/` and `dashboard/` must agree on the API's types. Planned: the types live in one file that both read, and it holds types only. Today `web/src/lib/types.ts` declares its own copy of the response types, apart from `src/dashboard/api.ts`.
+- **Enforced by code.** The `jobduck/import-boundaries` lint rule (`scripts/lib/import-boundary-rule.js`) fails the build on an import that breaks this table. Its rows are `IMPORT_BOUNDARIES` in `eslint.config.js`, with the vendor folders read from `src/adapters/`; `tests/import-boundaries.test.ts` proves each row.
 
 ## 4. What ships
 

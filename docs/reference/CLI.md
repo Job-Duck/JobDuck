@@ -19,7 +19,7 @@ flowchart LR
 | `jobduck doctor` | Checks the workspace and says how to fix each problem |
 | `jobduck dashboard` | Starts the dashboard on this machine and opens it |
 | `jobduck mcp` | Runs the tool server. The host starts it; the user does not |
-| `jobduck profile export [file]` | Writes the whole profile as one JSON file |
+| `jobduck profile export [--out <file>]` | Prints every answered profile field as JSON, or writes it to a file |
 | `jobduck profile import <file>` | Validates a profile file and loads it into the store |
 | `jobduck schedule install` | Adds the daily run to the system's scheduler |
 | `jobduck schedule remove` | Removes it |
@@ -27,8 +27,6 @@ flowchart LR
 | `jobduck schedule run` | Runs the scheduled work once, now |
 | `jobduck upgrade [version]` | Installs a newer build of this binary, or another channel's or branch's binary beside it: [RELEASE.md](../contributing/RELEASE.md) sections 1 and 5 |
 | `jobduck-<branch> uninstall` | Removes a branch or local build: its binary and its tool-server entry, never a store file |
-
-Planned (issue: Make the first-time setup comprehensive): `profile export` and `profile import`.
 
 Planned (issue: Feedback command: auto-submit workflow violations to our issue board when the user opts in): `feedback`. Its flow is in [7_FEEDBACK.md](../flows/7_FEEDBACK.md).
 
@@ -47,7 +45,7 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 **A command runs in a workspace, prints what is now true, and exits with zero only on success.**
 
 - **Example.** `jobduck doctor` exits non-zero when any check fails, so a script can rely on it.
-- **Edge case.** A command is run outside a workspace. It says so and names `jobduck init`; it never searches parent folders and guesses.
+- **Edge case.** A command is run outside a workspace. The home is `JOBDUCK_HOME`, else the nearest `.jobduck/` from the working folder upward that holds `jobduck.db` or `permissions.toml`, skipping one directly in the user's home folder. With none found, the command says so and names `jobduck init` and `JOBDUCK_HOME`.
 
 | Option | On | Does |
 | --- | --- | --- |
@@ -57,14 +55,20 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 
 ## 3. init
 
-**`jobduck init` sets up a workspace for one host and changes nothing it finds already there.**
+**`jobduck init` sets up a workspace for the hosts it finds, or the ones named, and changes nothing it finds already there.**
 
 | Option | Does |
 | --- | --- |
-| `--host <id>` | The host to set up for. Without it, the one host found on the machine is used |
+| `--hosts <list>` | Comma-separated hosts to set up for: `claude`, `codex`, `gemini`. Without it, every host found on the machine |
+| `--home <dir>` | The Job Duck home to use. Without it: `JOBDUCK_HOME`, else an existing home, else `<workspace>/.jobduck` in a dedicated folder |
+| `--workspace <dir>` | The workspace folder. Without it, the current folder |
+| `--dry-run` | Prints the plan and writes nothing |
+| `--diff` | Also prints a unified diff of every file the plan touches |
+| `--yes` | Applies without asking |
+| `--no-dashboard` | Does not open the setup wizard afterwards |
 
 - **Example.** In an empty folder with Claude Code installed, `jobduck init` ends by naming the next step: open the host here and say "set up Job Duck".
-- **Edge case.** Two hosts are found and `--host` is absent. The command lists them and stops.
+- **Edge case.** No host is found and `--hosts` is absent. The command says so, names `--hosts`, and registers none.
 
 ## 4. doctor
 
@@ -77,9 +81,11 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 
 | Option | Does |
 | --- | --- |
-| `--port <n>` | The port to serve on. Without it, a free one is chosen |
+| `--port <n>` | The port to serve on. Without it, 4848, or a free port when 4848 is taken; `0` picks a free port |
 | `--no-open` | Starts the server without opening a browser |
+| `--print-url` | Prints only the address |
 | `--view <name>` | Opens on a page: `applications`, `network`, `profile`, `facts`, `settings` or `welcome` (the setup wizard) |
+| `--background` | Reuses the running dashboard or starts one in the background, opens the browser and exits |
 
 Its **CVs** page lists every saved CV (`list_cvs`) and renders the one picked from its parts (`get_cv`). An application's panel shows the CV it was submitted with, the bullets it used, and its submission fields (Applied Via, Approval, Approved At, Confirmation, Confirmation Ref) read-only. **Print / Save PDF** prints only the CV, on Letter paper, through the browser's own print dialog. The dashboard never builds or edits a CV; the agent does, with the cv skill.
 
@@ -100,7 +106,11 @@ The daily run's switch is `[schedule] sort_mail` ([SETTINGS.md](SETTINGS.md) sec
 | Option | On | Does |
 | --- | --- | --- |
 | `--time <HH:MM>` | `install` | The local time of the daily run; written to the settings |
-| `--dry-run` | `run` | Prints the sessions a run would start and the applications apply would receive; starts nothing |
+| `--mode <find_only\|apply>` | `install` | What the run does; default `find_only` |
+| `--host <id>` | `install` | The host the run starts; default the first registered host, else `claude` |
+| `--timeout <minutes>` | `run` | Stops the host after this many minutes; default 45 |
+| `--json` | `status` | Prints the status as JSON |
+| `--dry-run` | `install`, `remove`, `run` | Prints every file and command, or for `run` the host command, without writing or running anything |
 
 `schedule status` also shows the last mail sort: its counts, or why it did not sort. Its `--json` adds `last_mail_sort`. When the agent is signed out, a scheduled run fails with `the agent host is signed out: <fix>`. A sign-in that ends soon is reported, and the run goes on.
 
@@ -129,5 +139,5 @@ The daily run's switch is `[schedule] sort_mail` ([SETTINGS.md](SETTINGS.md) sec
 
 ## 8. profile
 
-- **Example.** `jobduck profile export backup.json`, an edit by hand, then `jobduck profile import backup.json` changes exactly the edited fields.
+- **Example.** `jobduck profile export --out backup.json`, an edit by hand, then `jobduck profile import backup.json` changes exactly the edited fields.
 - **Edge case.** The file fails validation. Nothing is loaded, and each bad field is named with what it expects.
