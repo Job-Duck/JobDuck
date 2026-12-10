@@ -10,3 +10,5 @@ const twoDigits = (value: number) => String(value).padStart(2, '0')
 
 /** The calendar date of `date` in this computer's time zone, as YYYY-MM-DD. */
 export const localDate = (date: Date) => `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`
+
+export const nowIso = () => new Date().toISOString()

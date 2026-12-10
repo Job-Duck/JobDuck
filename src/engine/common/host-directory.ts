@@ -1,7 +1,8 @@
-export interface HostLocation {
+import type { Env } from './deps'
+
+export interface HostLocation extends Pick<Env, 'userHome'> {
   workspace: string
   home: string
-  userHome?: string
 }
 
 export interface RunChoiceOption {

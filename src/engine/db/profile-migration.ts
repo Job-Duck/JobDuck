@@ -1,6 +1,9 @@
-import { existsSync, readFileSync, renameSync } from 'node:fs'
+import { existsSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
+import { errorMessage } from '../common/errors'
+import { isPlainObject } from '../common/guards'
+import { readIfExists } from '../common/files'
 import { PROFILE_SPECS, fieldSchema } from '../profile/profile'
 import { type FieldColumn, type FieldSpec, fieldValue, isAnswered } from '../profile/profile-fields'
 import { type Db, nowIso, one, transaction } from './client'
@@ -61,9 +64,6 @@ const FENCE = /^\s*(```|~~~)/
 const BULLET = /^\s*[-*] (.*)$/
 const BLANK_LINES = /\n\s*\n/
 
-const isTable = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
 function splitFrontMatter(text: string): { raw: Record<string, unknown>; body: string } {
   const match = FRONT_MATTER.exec(text)
   if (!match) return { raw: {}, body: text }
@@ -91,7 +91,7 @@ function unknownKeys(raw: Record<string, unknown>, prefix = ''): string[] {
   return Object.entries(raw).flatMap(([key, value]) => {
     const path = `${prefix}${key}`
     if (known.has(path)) return []
-    if (isTable(value) && PROFILE_SPECS.some((field) => field.key.startsWith(`${path}.`))) return unknownKeys(value, `${path}.`)
+    if (isPlainObject(value) && PROFILE_SPECS.some((field) => field.key.startsWith(`${path}.`))) return unknownKeys(value, `${path}.`)
     return [path]
   })
 }
@@ -212,10 +212,6 @@ export function convertLegacyProfile(text: string): {
   }
 }
 
-const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
-
-const isMissingFile = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
-
 function freeBackupPath(home: string): string {
   const first = join(home, LEGACY_PROFILE_BACKUP)
   if (!existsSync(first)) return first
@@ -245,13 +241,8 @@ function saveReport(db: Db, report: ProfileMigrationReport): ProfileMigrationRep
 
 function importInTransaction(db: Db, home: string, from: string): ProfileMigrationReport | undefined {
   if (hasProfileRows(db)) return undefined
-  let text: string
-  try {
-    text = readFileSync(from, 'utf8')
-  } catch (error) {
-    if (isMissingFile(error)) return undefined
-    throw error
-  }
+  const text = readIfExists(from)
+  if (text === undefined) return undefined
   let converted: ReturnType<typeof convertLegacyProfile>
   try {
     converted = convertLegacyProfile(text)

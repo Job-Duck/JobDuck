@@ -1,4 +1,6 @@
-import { RevisionConflict, parseOrExplain, revisionOf } from '../common/files'
+import { RevisionConflict, revisionOf } from '../common/files'
+import { isPlainObject } from '../common/guards'
+import { parseOrExplain } from '../common/zod'
 import { PROFILE_SPECS, Profile, ProfileUpdate, storedFieldSchema } from '../profile/profile'
 import { fieldValue } from '../profile/profile-fields'
 import { type Db, nowIso, transaction } from './client'
@@ -76,14 +78,11 @@ export function changedFieldKeys(fields: Record<string, unknown>): string[] {
   return PROFILE_SPECS.filter((field) => fieldValue(fields, field.key) !== undefined).map((field) => field.key)
 }
 
-const isGroup = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
 function mergeGroups(current: Record<string, unknown>, changes: Record<string, unknown>): Record<string, unknown> {
   const merged = { ...current }
   for (const [key, value] of Object.entries(changes)) {
     const existing = merged[key]
-    merged[key] = isGroup(existing) && isGroup(value) ? { ...existing, ...value } : value
+    merged[key] = isPlainObject(existing) && isPlainObject(value) ? { ...existing, ...value } : value
   }
   return merged
 }

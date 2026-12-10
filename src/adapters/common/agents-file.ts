@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { TEMPLATES } from '../../engine/common/assets'
+import { sha256Hex } from '../../engine/common/files'
 import type { FileChange, HostContext } from '../host-adapter'
 import { planChange, readText } from './files'
 import { homeLabel } from './workspace'
@@ -14,7 +14,7 @@ const HOME_PLACEHOLDER = '{{home}}'
 export function mergeAgentsMd(before: string | null, label: string): string {
   const block = TEMPLATES['AGENTS.md']!.split(HOME_PLACEHOLDER).join(label)
   if (before === null || before.trim() === '') return block
-  if (LEGACY_AGENTS_SHA256.has(createHash('sha256').update(before).digest('hex'))) return block
+  if (LEGACY_AGENTS_SHA256.has(sha256Hex(before))) return block
   const start = before.indexOf(AGENTS_START)
   const end = start === -1 ? -1 : before.indexOf(AGENTS_END, start)
   if (end === -1) return `${before.replace(/\n*$/, '')}\n\n${block}`

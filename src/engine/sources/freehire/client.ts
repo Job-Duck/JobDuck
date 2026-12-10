@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { HTTP_NOT_FOUND, HTTP_TOO_MANY_REQUESTS } from '../../common/http-status'
+import type { NetDeps } from '../../common/deps'
 import { PACKAGE_VERSION } from '../../common/paths'
 import { MS_PER_SECOND } from '../../common/time'
 
@@ -13,7 +14,6 @@ export const MAX_SEARCH_RESULTS = 500
 export const DEFAULT_POSTED_WITHIN_DAYS = 7
 const ERROR_BODY_PREVIEW_CHARS = 200
 export const MAX_RATE_LIMIT_SLEEP_MS = 5_000
-export { PACKAGE_VERSION }
 export const USER_AGENT = `jobduck/${PACKAGE_VERSION} (+https://www.npmjs.com/package/jobduck)`
 
 const nullableString = z.string().nullish()
@@ -64,12 +64,10 @@ export interface SearchParams {
   offset?: number
 }
 
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
+export type { FetchLike } from '../../common/fetch'
 
-export interface SearchOptions {
-  fetch?: FetchLike
+export interface SearchOptions extends Pick<NetDeps, 'fetch' | 'sleep'> {
   userAgent?: string
-  sleep?: (ms: number) => Promise<void>
 }
 
 export interface SearchResult {

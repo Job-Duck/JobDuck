@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { onPath } from '../../adapters/common/path-lookup'
 import { TOOL_SERVER_NAME, mcpServer } from '../../adapters/common/tool-server'
@@ -11,8 +11,11 @@ import {
   DASHBOARD_HOST, DASHBOARD_VIEWS, DEFAULT_PORT, MAX_PORT, type Dashboard, type DashboardView, openBrowser, pageUrl, startDashboard,
 } from '../../dashboard/server'
 import { BINARY_NAME_ENV, type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
+import type { Env } from '../../engine/common/deps'
+import { errorMessage } from '../../engine/common/errors'
+import { writePrivateFile } from '../../engine/common/files'
 import {
-  NoHomeError, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, dashboardStatePath, discoverHome, jobduckHome, permissionsPath, resolveWorkspace,
+  NoHomeError, PRIVATE_DIR_MODE, dashboardStatePath, discoverHome, jobduckHome, permissionsPath, resolveWorkspace,
 } from '../../engine/common/paths'
 import { MS_PER_SECOND } from '../../engine/common/time'
 import { readStoredPermissions } from '../../engine/permissions/permissions'
@@ -59,14 +62,13 @@ export interface DashboardCommandOptions {
   err?: (line: string) => void
 }
 
-export interface SessionHostOptions {
+export interface SessionHostOptions extends Pick<Env, 'pathEnv'> {
   home: string
   workspace: string
   /** The [schedule] host, the user's agent; unset or a host that cannot chat falls back to the first that can. */
   hostId?: string
   adapters?: readonly HostAdapter[]
   command?: string[]
-  pathEnv?: string
   userHome?: string
   platform?: NodeJS.Platform
   sessionFiles?: SessionFiles
@@ -162,8 +164,7 @@ function writeRecord(home: string, dashboard: Dashboard, workspace: string): voi
   const path = dashboardStatePath(home)
   mkdirSync(dirname(path), { recursive: true, mode: PRIVATE_DIR_MODE })
   const record: DashboardRecord = { pid: process.pid, port: dashboard.port, url: dashboard.url, workspace }
-  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`, { mode: PRIVATE_FILE_MODE })
-  chmodSync(path, PRIVATE_FILE_MODE)
+  writePrivateFile(path, `${JSON.stringify(record, null, 2)}\n`)
 }
 
 function removeRecord(home: string): void {
@@ -293,7 +294,7 @@ export async function runDashboard(options: DashboardCommandOptions = {}): Promi
       out(options.printUrl ? page : `Dashboard: ${page}`)
       return 0
     } catch (error) {
-      err(error instanceof Error ? error.message : String(error))
+      err(errorMessage(error))
       return 1
     }
   }

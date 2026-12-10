@@ -1,12 +1,11 @@
 import type { BinaryIdentity } from '../engine/common/binary'
 import type { MailSortPlan } from '../engine/common/host-directory'
+import type { Env } from '../engine/common/deps'
 import type { McpServerEntry } from './common/tool-server'
 
-export interface HostContext {
+export interface HostContext extends Pick<Env, 'userHome' | 'pathEnv'> {
   workspace: string
   home: string
-  userHome?: string
-  pathEnv?: string
   dryRun: boolean
   binary?: BinaryIdentity
 }

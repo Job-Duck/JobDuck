@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import { parseOrExplain, writePrivateFile } from '../common/files'
-import { IMPORTS_FILE, PRIVATE_DIR_MODE, storeStatePath } from '../common/paths'
+import { isInside, sha256Hex, writePrivateFile } from '../common/files'
+import { parseOrExplain } from '../common/zod'
+import { IMPORTS_FILE, INBOX_DIR, PRIVATE_DIR_MODE, storeStatePath } from '../common/paths'
 
 export { IMPORTS_FILE }
-export const INBOX_DIR = 'inbox'
+export { INBOX_DIR }
 export const IMPORT_EXTENSIONS = ['.pdf', '.docx', '.doc', '.md', '.txt', '.zip', '.csv'] as const
 export const ROOT_IMPORT_EXTENSIONS = ['.pdf', '.docx'] as const
 export const RESUME_TYPES = {
@@ -42,9 +42,9 @@ export interface ImportScan {
 
 export const importsPath = (home: string) => storeStatePath(IMPORTS_FILE, home)
 
-export const sha256Of = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+export { sha256Hex as sha256Of }
 
-export const sha256File = (path: string) => sha256Of(readFileSync(path))
+export const sha256File = (path: string) => sha256Hex(readFileSync(path))
 
 export function readLedger(home: string): LedgerEntry[] {
   const path = importsPath(home)
@@ -123,8 +123,7 @@ export interface MarkResult {
 export function resolveInWorkspace(workspace: string, file: string): string {
   const root = resolve(workspace)
   const path = resolve(root, file)
-  const rel = relative(root, path)
-  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+  if (!isInside(root, path, { includeRoot: false })) {
     throw new Error(`${file} is not a file in the workspace ${root}`)
   }
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Error(`${file} does not exist in the workspace ${root}`)

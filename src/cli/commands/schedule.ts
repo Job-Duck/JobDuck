@@ -7,7 +7,9 @@ import { type ScheduledRun, lastRun, lastSuccessfulRun } from '../../engine/db/s
 import { type MailSort, lastMailSort } from '../../engine/db/mail-sorts'
 import { describeMailSort } from '../../engine/mail/run-sort-mail'
 import { adapterById } from '../../adapters/registry'
-import { NoHomeError, discoverHome, permissionsPath, resolveWorkspace, storePath } from '../../engine/common/paths'
+import type { Env } from '../../engine/common/deps'
+import { errorMessage } from '../../engine/common/errors'
+import { LOGS_DIR, NoHomeError, discoverHome, permissionsPath, resolveWorkspace, storePath } from '../../engine/common/paths'
 import {
   CRONTAB_LIST, type JobCommand, type JobKind, type JobPlan, type JobSpec, type PlatformState, SYSTEMD_PROBE, readCrontab,
   type SchedulePlatform, crontabLine, currentCrontabLine, installPlan, jobName, launchAgentPath, launchdPlist, nextRunAt,
@@ -21,19 +23,15 @@ const DRY_RUN_NOTE = 'Dry run: nothing written or run.'
 const APPLY_LIST_NOTE = 'Then, after a successful find, a fresh apply session on the open applications; '
   + 'this list is taken now, while the real run takes it after find:'
 
-export interface ScheduleOptions {
+export interface ScheduleOptions extends Pick<Env, 'platform' | 'userHome' | 'pathEnv' | 'now'> {
   workspace?: string
   home?: string
   dryRun?: boolean
   json?: boolean
-  platform?: NodeJS.Platform
-  userHome?: string
   uid?: number
-  pathEnv?: string
   program?: string[]
   exec?: Exec
   fs?: ScheduleFs
-  now?: () => Date
   out?: (line: string) => void
   err?: (line: string) => void
 }
@@ -44,10 +42,9 @@ export interface InstallOptions extends ScheduleOptions {
   host?: string
 }
 
-export interface RunOptions extends ScheduleOptions {
+export interface RunOptions extends ScheduleOptions, Pick<Env, 'env'> {
   runHost?: HostRunner
   timeoutMs?: number
-  env?: Record<string, string | undefined>
 }
 
 /** The jobduck binary, or bun plus the entry script when running from source. */
@@ -160,7 +157,6 @@ function execute(ctx: Context, plan: JobPlan): string | null {
   return null
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const localStamp = (date: Date) => date.toLocaleString()
 
 function summaryLine(schedule: EffectiveSchedule): string {
@@ -195,7 +191,7 @@ export async function runScheduleInstall(options: InstallOptions = {}): Promise<
   try {
     plan = installPlan(ctx.spec(schedule.time), state)
   } catch (error) {
-    ctx.err(message(error))
+    ctx.err(errorMessage(error))
     return 1
   }
   ctx.out(summaryLine(schedule))
@@ -215,10 +211,10 @@ export async function runScheduleInstall(options: InstallOptions = {}): Promise<
     }
     writePermissions({ ...stored.permissions, schedule: { ...parsed.data, enabled: true, host: schedule.host } }, stored.revision, path)
   } catch (error) {
-    ctx.err(message(error))
+    ctx.err(errorMessage(error))
     return 1
   }
-  ctx.out(`Installed. Next run: ${localStamp(nextRunAt(schedule.time, ctx.now()))}. Logs go to ${resolve(ctx.home, 'logs')}.`)
+  ctx.out(`Installed. Next run: ${localStamp(nextRunAt(schedule.time, ctx.now()))}. Logs go to ${resolve(ctx.home, LOGS_DIR)}.`)
   return 0
 }
 
@@ -266,7 +262,7 @@ export async function runScheduleRemove(options: ScheduleOptions = {}): Promise<
       writePermissions({ ...stored.permissions, schedule: { ...stored.permissions.schedule, enabled: false } }, stored.revision, path)
     }
   } catch (error) {
-    ctx.err(message(error))
+    ctx.err(errorMessage(error))
     return 1
   }
   ctx.out(plans.length > 0 ? 'Removed. Scheduled runs are off.' : 'Scheduled runs are off.')
@@ -383,7 +379,7 @@ export async function runScheduleRun(options: RunOptions = {}): Promise<number> 
           const open = readDb(ctx.home, (db) => openApplications(db, ctx.home)) ?? []
           ctx.out(open.length === 0 ? NO_OPEN_APPLICATIONS : command(applyPrompt(open)))
         } catch (readError) {
-          ctx.out(`${OPEN_APPLICATIONS_UNREADABLE}: ${message(readError)}`)
+          ctx.out(`${OPEN_APPLICATIONS_UNREADABLE}: ${errorMessage(readError)}`)
         }
       }
       ctx.out(DRY_RUN_NOTE)
@@ -395,7 +391,7 @@ export async function runScheduleRun(options: RunOptions = {}): Promise<number> 
     })
     return outcome.exitCode
   } catch (error) {
-    ctx.err(message(error))
+    ctx.err(errorMessage(error))
     return 1
   }
 }

@@ -11,6 +11,7 @@ import { CHANNELS, type Channel, runUpgrade } from './commands/upgrade'
 import { runUninstall } from './commands/uninstall'
 import { SCHEDULE_MODES } from '../engine/db/scheduled-runs'
 import { FALLBACK_HOST_ID, HOST_DIRECTORY, HOST_IDS } from '../adapters/registry'
+import { errorMessage } from '../engine/common/errors'
 import { provideHostDirectory } from '../engine/common/host-directory'
 import { PACKAGE_VERSION, jobduckHome, refreshStaleSkills } from '../engine/common/paths'
 import { DEFAULT_TIMEOUT_MINUTES } from '../engine/schedule/run'
@@ -172,6 +173,6 @@ program
   })
 
 program.parseAsync(process.argv).catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error))
+  console.error(errorMessage(error))
   process.exitCode = 1
 })

@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { formatIssues } from './applications'
+import { parseJsonOr } from '../common/json'
+import { formatIssues } from '../common/zod'
 import { type Db, nowIso, one, transaction } from './client'
 
 export const FACT_CATEGORIES = [
@@ -115,13 +116,8 @@ const COLUMNS = ['slug', 'company', 'role', 'project', 'category', 'action', 'ou
   'basis', 'confidence', 'rationale', 'sort_order'] as const
 
 export function parseTags(value: string | null): string[] {
-  if (value === null) return []
-  try {
-    const parsed: unknown = JSON.parse(value)
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
-  } catch {
-    return []
-  }
+  const parsed = parseJsonOr(value, [])
+  return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
 }
 
 const toFact = (row: FactRow): ProfileFact => ({ ...row, skills: parseTags(row.skills), tools: parseTags(row.tools) })

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { errorMessage } from '../../engine/common/errors'
 import { writePrivateFile } from '../../engine/common/files'
 import { type Db, openDb } from '../../engine/db/client'
 import { migrate } from '../../engine/db/migrate'
@@ -39,7 +40,7 @@ function withProfileDb(options: ProfileCommandOptions, fn: (db: Db) => void): nu
     fn(db)
     return 0
   } catch (error) {
-    err(error instanceof Error ? error.message : String(error))
+    err(errorMessage(error))
     return 1
   } finally {
     db.close()
@@ -68,7 +69,7 @@ function readJson(file: string): Record<string, unknown> {
   try {
     value = JSON.parse(readFileSync(path, 'utf8'))
   } catch (error) {
-    throw new Error(`${path} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(`${path} is not valid JSON: ${errorMessage(error)}`)
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error(`${path} must hold a JSON object of profile fields`)

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { formatIssues } from '../common/zod'
 import { type Db, nowIso, one, transaction } from './client'
 import { defaultCvId, getCv } from './cvs'
 import { checkEventDate, eventDateMessage, ISO_DATE_LENGTH, isEventDate } from './dates'
@@ -456,11 +457,6 @@ export const ApplicationFieldsSchema = z.object({
   ...submissionShape,
   cv_id: z.number().int().positive().optional(),
 }).strict()
-
-export function formatIssues(error: z.ZodError): string {
-  return error.issues.map((issue) => (issue.path.length > 0 ? `${issue.path.join('.')}: ${issue.message}` : issue.message))
-    .join('; ')
-}
 
 export function updateApplicationFields(db: Db, id: number, fields: ApplicationFields): Application {
   const parsed = ApplicationFieldsSchema.safeParse(fields)

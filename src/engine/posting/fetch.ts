@@ -5,7 +5,9 @@ import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { pipeline, Readable, type Transform } from 'node:stream'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import { BYTES_PER_MIB } from '../common/bytes'
-import { type FetchLike, USER_AGENT } from '../sources/freehire/client'
+import type { LookupLike, NetDeps } from '../common/deps'
+import type { FetchLike } from '../common/fetch'
+import { USER_AGENT } from '../sources/freehire/client'
 import {
   HTTP_CLIENT_ERROR_MIN, HTTP_NO_CONTENT, HTTP_NOT_MODIFIED, HTTP_REDIRECT_MIN, HTTP_RESET_CONTENT,
 } from '../common/http-status'
@@ -16,7 +18,7 @@ export const MAX_BODY_BYTES = 2 * BYTES_PER_MIB
 export const PAGE_ACCEPT = 'text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.8'
 export const JSON_ACCEPT = 'application/json'
 
-export type LookupLike = (hostname: string) => Promise<{ address: string; family: number }[]>
+export type { LookupLike } from '../common/deps'
 
 export interface PinnedAddress {
   address: string
@@ -30,10 +32,8 @@ export interface PinnedRequest {
 
 export type PinnedFetch = (url: URL, target: PinnedAddress, init: PinnedRequest) => Promise<Response>
 
-export interface SafeFetchDeps {
-  fetch?: FetchLike
+export interface SafeFetchDeps extends Pick<NetDeps, 'fetch' | 'lookup'> {
   pinned?: PinnedFetch
-  lookup?: LookupLike
   timeoutMs?: number
   maxBytes?: number
   userAgent?: string

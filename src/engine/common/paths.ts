@@ -1,8 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import pkg from '../../../package.json'
 import { SKILL_EVALS_DIR, SKILLS, TEMPLATES } from './assets'
+import { isInside, writePrivateFile } from './files'
+import { PRIVATE_DIR_MODE } from './modes'
+
+export { EXECUTABLE_FILE_MODE, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from './modes'
 
 export const HOME_DIR = '.jobduck'
 export const DB_FILE = 'jobduck.db'
@@ -12,10 +16,9 @@ export const SKILLS_DIR = 'skills'
 export const SKILLS_VERSION_FILE = '.version'
 export const DASHBOARD_STATE_FILE = 'dashboard.json'
 export const IMPORTS_FILE = 'imports.json'
+export const INBOX_DIR = 'inbox'
+export const LOGS_DIR = 'logs'
 export const PACKAGE_VERSION: string = pkg.version
-export const PRIVATE_FILE_MODE = 0o600
-export const PRIVATE_DIR_MODE = 0o700
-export const EXECUTABLE_FILE_MODE = 0o755
 
 export class NoHomeError extends Error {
   constructor(readonly start: string) {
@@ -57,8 +60,7 @@ export function resolveWorkspace(start: string, userHome = homedir()): string {
   if (home === undefined) return folder
   const holder = dirname(home)
   if (basename(home) !== HOME_DIR || holder === resolve(userHome)) return folder
-  const rel = relative(holder, folder)
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) ? holder : folder
+  return isInside(holder, folder) ? holder : folder
 }
 
 export const storePath = (home = jobduckHome()): string => join(home, DB_FILE)
@@ -101,15 +103,13 @@ export function installSkills(home = jobduckHome()): string[] {
     for (const [file, text] of installableSkillFiles(name)) {
       const path = join(target, name, file)
       mkdirSync(dirname(path), { recursive: true, mode: PRIVATE_DIR_MODE })
-      writeFileSync(path, text, { mode: PRIVATE_FILE_MODE })
-      chmodSync(path, PRIVATE_FILE_MODE)
+      writePrivateFile(path, text)
       written.push(path)
     }
     rmSync(legacySkillFile(target, name), { force: true })
   }
   const versionFile = join(target, SKILLS_VERSION_FILE)
-  writeFileSync(versionFile, `${PACKAGE_VERSION}\n`, { mode: PRIVATE_FILE_MODE })
-  chmodSync(versionFile, PRIVATE_FILE_MODE)
+  writePrivateFile(versionFile, `${PACKAGE_VERSION}\n`)
   return written
 }
 
@@ -134,8 +134,7 @@ export function ensureHome(home = jobduckHome()): EnsureHomeResult {
   for (const file of [PERMISSIONS_FILE]) {
     const target = join(home, file)
     if (existsSync(target)) continue
-    writeFileSync(target, TEMPLATES[file]!, { mode: PRIVATE_FILE_MODE })
-    chmodSync(target, PRIVATE_FILE_MODE)
+    writePrivateFile(target, TEMPLATES[file]!)
     created.push(target)
   }
   return { home, created }
