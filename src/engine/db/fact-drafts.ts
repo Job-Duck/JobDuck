@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { formatIssues } from './applications'
+import { formatIssues } from '../common/zod'
 import { type Db, nowIso, one, transaction } from './client'
 import {
   FACT_CONTENT_COLUMNS, type FactInput, type ProfileFact, nextFactSortOrder, parseTags, saveFacts, validateFact,

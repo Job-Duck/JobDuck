@@ -4,6 +4,7 @@ description: Finds the people behind a tracked application or a company (recruit
 compatibility: "Needs the Job Duck MCP server (jobduck mcp), a Job Duck home and the host's browser tool; email intros need the host's mail tool."
 metadata:
   modules: "network"
+  tools: "get_profile get_permissions find_application get_application list_profile_facts record_contact update_contact set_contact_status log_contact_event list_contacts get_contact get_network_status mark_network_notice_shown"
   model: medium
 ---
 

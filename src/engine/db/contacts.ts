@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { MS_PER_DAY } from '../common/time'
-import { EVENT_SOURCES, type EventSource, formatIssues, getApplication } from './applications'
+import { EVENT_SOURCES, type EventSource, getApplication } from './applications'
+import { formatIssues } from '../common/zod'
 import { type Db, nowIso, one, transaction } from './client'
 import { checkEventDate } from './dates'
 

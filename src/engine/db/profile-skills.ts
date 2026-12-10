@@ -3,7 +3,7 @@ import {
   SKILL_CATEGORIES, SKILL_LEVELS, SKILL_STATUSES, type SkillCategory, type SkillLevel, type SkillSource, type SkillStatus,
   skillKey, UNCATEGORIZED_SKILL,
 } from '../profile/profile-skill-schema'
-import { formatIssues } from './applications'
+import { formatIssues } from '../common/zod'
 import { type Db, nowIso, one, transaction } from './client'
 
 export const MAX_SKILL_NAME_LENGTH = 100

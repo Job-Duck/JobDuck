@@ -318,13 +318,14 @@ describe('settings groups', () => {
 
   test('the groups land in the agreed tabs', () => {
     const titlesIn = (tab: string) => SETTINGS_GROUPS.filter((group) => group.tab === tab).map((group) => group.title)
-    expect(SETTINGS_TABS).toEqual([['general', 'General'], ['applications', 'Applications'], ['jobs', 'Jobs'], ['cvs', 'CVs']])
+    expect(SETTINGS_TABS).toEqual([['general', 'General'], ['applications', 'Applications'], ['jobs', 'Jobs'], ['cvs', 'CVs'], ['network', 'Networking']])
     expect(titlesIn('general')).toEqual(['Modules', 'Agent And Scheduled Runs'])
     expect(titlesIn('applications')).toEqual([
       'Applying', 'Salary Questions', 'Consents It May Give', 'US Application Form', 'Standard Answers', 'Saved Answers', 'Email Tracking',
     ])
     expect(titlesIn('jobs')).toEqual(['Job Sites'])
     expect(titlesIn('cvs')).toEqual(['CV Tailoring', 'Profile Augmentation'])
+    expect(titlesIn('network')).toEqual(['Networking'])
   })
 
   test('Profile Augmentation holds the two [cv] augment switches, shown only while the cv module is on', () => {
@@ -378,6 +379,9 @@ describe('settings groups', () => {
     expect(settingsTab('applications', off)).toBe('general')
     const on = { modules: { find: true, apply: true, track: true, cv: true } }
     expect(visibleSettingsTabs(on)).toHaveLength(4)
+    expect(visibleSettingsTabs({ modules: { ...on.modules, network: true } }).map(([id]) => id))
+      .toEqual(['general', 'applications', 'jobs', 'cvs', 'network'])
+    expect(settingsTab('network', on)).toBe('general')
     expect(settingsTab('jobs', on)).toBe('jobs')
     expect(settingsTab(null, on)).toBe('general')
   })

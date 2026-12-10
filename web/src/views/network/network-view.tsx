@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useRef, useState } from 'react'
 import { AlertCircleIcon, PlusIcon, SearchIcon, UsersIcon, XCircleIcon } from 'lucide-react'
 import { Pager } from '@/components/pager'
+import { PageSettingsButton } from '@/components/settings/page-settings-button'
 import { ContactStatusBadge } from '@/components/status-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -218,10 +219,13 @@ export function NetworkView({ active, section }: NetworkViewProps) {
         <p className="max-w-2xl text-sm text-muted-foreground">
           Recruiters, hiring managers and founders your agent found or you added, with every message and reply, and how warm each one is.
         </p>
-        <Button type="button" onClick={() => setAdding(true)} disabled={!data}>
-          <PlusIcon data-icon="inline-start" aria-hidden />
-          Add Contact
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <PageSettingsButton tab="network" />
+          <Button type="button" onClick={() => setAdding(true)} disabled={!data}>
+            <PlusIcon data-icon="inline-start" aria-hidden />
+            Add Contact
+          </Button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
