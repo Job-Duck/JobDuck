@@ -1,8 +1,8 @@
 # Settings
 
-Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, the job sites find searches, the schedule and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
+Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, the job sites find searches, the schedule, networking and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
 
-Planned (issue: Make the first-time setup comprehensive): the keys that describe the user, such as pay figures, standing answers, self-identification answers and companies to skip, move from this file into the [profile](PROFILE_FIELDS.md). This page lists the file as it will be.
+Planned (issue: Make the first-time setup comprehensive): the keys that describe the user, such as pay figures, standing answers, self-identification answers and companies to skip, move from this file into the [profile](PROFILE_FIELDS.md). This page lists the file as it is today, and marks those keys.
 
 Only a file that is not valid TOML is an error. An unknown key is ignored. A value outside the ones listed, such as one written by a newer version, reads as that key's default: `jobduck doctor` shows a `warn` naming the key, the value and the default used, the MCP server logs the same line to stderr, and the next save keeps the stored value unless the user changes that setting. The dashboard refuses to save an unknown key or a value outside the ones listed. Every module starts off; once on, the `[apply]` and `[track]` defaults are the Full Auto mode (section 10).
 
@@ -15,9 +15,11 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 | `track` | `false` | Tracking applications, mail and follow-ups |
 | `apply` | `false` | Submitting applications |
 | `interview` | `false` | Interview preparation and records |
+| `network` | `false` | Tracking the people found for the search and every message to and from them |
 
 - **Example.** With `find = true` and `apply = false`, an agent can build a shortlist, and every apply tool refuses.
-- **Edge case.** `apply = true` with `track = false`. Apply still records what it submits; only the track skill and its tools are off.
+- **Edge case 1.** `apply = true` with `track = false`. Apply still records what it submits; only the track skill and its tools are off.
+- **Edge case 2.** `network = true`. Builds released before networking know only the first five keys, so they cannot read `permissions.toml` until they are upgraded. While `network` is off, Job Duck leaves the key out of the file, so every build reads it.
 
 ## 2. `[apply]`: how far the agent goes alone
 
@@ -72,20 +74,33 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 - **Example.** `race = "asian"` and the form asks "Race" with an option "Asian". The agent picks it.
 - **Edge case.** The form has no option that means the stored answer, or the answer is missing. The agent picks the form's decline option and never stops to ask.
 
-## 5. `[track]`
+## 5. `[apply.answers]`
+
+**Moves to the profile.** Standing answers to recurring form questions, one string per key, such as `heard_about_us`. Empty by default; the apply skill saves a new one only after asking the user.
+
+- **Example.** `heard_about_us = "A friend"`: every form asking how the user heard about the job gets that answer.
+- **Edge case.** A demographic question with no `[apply.self_id]` key. The agent uses its entry here when there is one, else the decline option, and never saves a new one.
+
+## 6. `[track]`
+
+| Key | Default | Values |
+| --- | --- | --- |
+| `auto_apply_interview_signals` | `false` | `true` records a matched interview, assessment or offer email without asking; `false` leaves each one for the user to confirm or dismiss |
+
+How long to wait before a follow-up is due is not a key here: `set_follow_up_wait` stores it in the database (1 to 30 business days, default 3).
+
+Planned: these keys are not read yet.
 
 | Key | Default | Values |
 | --- | --- | --- |
 | `auto_apply_interview_signals` | `true` | Record matched interview, assessment and offer emails without asking; `false` leaves each waiting on the Applications tab |
 | `mail` | `ask` | What the agent does with matched mail: `off`, `ask` before each change, or `auto` for receipts and plain rejections |
-| `interview_signals` | `ask` | `ask` before recording an interview, an assessment or an offer from mail, or `auto` |
-| `follow_up_wait_days` | `5` | Working days with no reply before a follow-up is due |
 | `no_response_days` | `30` | Days with no word before the agent proposes closing as no response |
 
 - **Example.** `mail = "auto"`: a plain rejection for a known application closes it, quoting the mail.
 - **Edge case.** Whatever the value, mail that does not match exactly one application is left untouched.
 
-## 6. `[cv]`
+## 7. `[cv]`
 
 The dashboard writes these from Settings, **CVs** (or the CVs page's **Settings** button). The cv skill reads them with `get_permissions`.
 
@@ -105,23 +120,39 @@ A rule matches when the posting title contains one of its `title_keywords`, igno
 - **Example.** With `section_order_mode = "rules"` and a rule of `title_keywords = ["scientist"]` and `order = ["summary", "education", "experience", "projects", "skills"]`, a CV for "Research Scientist" puts education before experience. A CV for "Data Engineer" uses `section_order`.
 - **Edge case.** A rule with no keywords, or an order that misses or repeats a section, makes the whole `order_rules` list read as empty, with a warning. The next save keeps the stored rules unless the user changes them.
 
-## 7. `[schedule]`
+## 8. `[schedule]`
 
 | Key | Default | Values |
 | --- | --- | --- |
-| `enabled` | `false` | Whether the daily run does anything |
-| `time` | `"08:00"` | Local time of the run |
+| `enabled` | `false` | Whether the daily run does anything; `jobduck schedule install` and `remove` set it |
+| `time` | `"08:00"` | Local time of the run, `HH:MM` (24-hour) |
 | `mode` | `find_only` | `find_only`, or `apply`: find, then apply to what is open |
 | `timeout_minutes` | `60` | The one limit for the whole run |
 | `max_turns` | `150` | The turn limit of each session |
 | `sort_mail` | `false` | Whether the daily run also sorts job mail with the sort-mail skill, once at its end. The dashboard's **Sort Mail Daily** switch, under Settings → Applications → Email Tracking |
+| `host` | unset | The host the run starts: `claude`, `codex` or `gemini`. Unset: the first host registered for the workspace, else `claude`. The dashboard's Agent setting writes it |
 
 - **Example.** `mode = "apply"` with `autonomy = "confirm_each"` runs find only: an unattended run cannot ask.
 - **Edge case.** `enabled = false` while the system's job is installed. Each run is recorded as skipped.
 - **Example.** `sort_mail = true`: after find, or after apply in apply mode, the run sorts the Inbox through the agent's mail connector. The sort's result never changes the run's exit code.
 - **Edge case.** The agent has no mail connector, or it is not signed in. The sort is recorded as "no mail tool" with the connector's state, for example `claude.ai Gmail: needs-auth`, and the rest of the run is unaffected.
 
-## 8. `[feedback]`
+## 8. `[network]`
+
+**How fast the user reaches out to people, and how long a request waits for a reply.** Each bound and default is a named constant in `src/engine/permissions/permissions.ts`.
+
+| Key | Default | Values |
+| --- | --- | --- |
+| `daily_send_cap` | `10` | A whole number from 1 to 50: the most connection requests and first messages logged as sent on one local calendar day |
+| `no_reply_days` | `14` | A whole number from 1 to 90: days after the last request with no reply before the contact is due to be marked no reply |
+| `send_mode` | `approve_each` | `approve_each`: the agent sends an intro only after the user's OK on that exact text. `full_auto`: the agent sends each drafted intro without asking, still within `daily_send_cap` and one intro per person. Reads as `approve_each` when missing or unrecognised (such as `"auto"`, `"FULL_AUTO"`, `true` or a mode from a newer build), so the rest of the file still loads; a write from the dashboard refuses an unknown value. Only the Send Mode select or an explicit `send_mode = "full_auto"` turns full auto on: no `[apply] autonomy` value or settings preset changes it. Left out of the file at its default, so a build from before it still reads the file; written only as `full_auto` |
+
+- **Example.** `daily_send_cap = 10` and ten messages already logged as sent today. The eleventh is refused until tomorrow, local time.
+- **Edge case.** A contact replies on day 15, after it was listed as due. The reply moves it to replied, so it is no longer listed.
+- **Edge case.** The user hand-edits `send_mode = "auto"`. It reads as `approve_each`, so every intro still waits for the user's OK.
+- **Edge case.** The user switches `send_mode` to `full_auto` after hearing the first LinkedIn terms notice. `get_network_status` owes the full-auto notice once more before the agent sends without asking.
+
+## 9. `[feedback]`
 
 Planned (issue: Feedback command: auto-submit workflow violations to our issue board when the user opts in). What a report holds is in [7_FEEDBACK.md](../flows/7_FEEDBACK.md).
 
@@ -132,7 +163,7 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 - **Example.** `auto_submit = false`: reports are saved on this machine and nothing is sent.
 - **Edge case.** `auto_submit = true` and `gh` is signed out. Reports are kept until the user signs in or sends them by the link.
 
-## 9. `[workspace]`
+## 10. `[workspace]`
 
 | Key | Default | Values |
 | --- | --- | --- |

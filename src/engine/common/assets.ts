@@ -16,6 +16,9 @@ import migration015 from '../db/migrations/015_unrecorded_cv_default.sql' with {
 import migration016 from '../db/migrations/016_profile_skills.sql' with { type: 'text' }
 import migration017 from '../db/migrations/017_poor_fit_reason.sql' with { type: 'text' }
 import migration018 from '../db/migrations/018_fact_drafts.sql' with { type: 'text' }
+import migration019 from '../db/migrations/019_contacts.sql' with { type: 'text' }
+import migration020 from '../db/migrations/020_contact_ties.sql' with { type: 'text' }
+import migration021 from '../db/migrations/021_contact_event_source.sql' with { type: 'text' }
 import migration022 from '../db/migrations/022_cv_documents.sql' with { type: 'text' }
 import migration023 from '../db/migrations/023_cv_approvals.sql' with { type: 'text' }
 import migration024 from '../db/migrations/024_mail_sorts.sql' with { type: 'text' }
@@ -50,6 +53,12 @@ import skillInterviewMail from '../../../prompts/skills/jobduck-interview-mail/S
 import skillInterviewMailTriggers from '../../../prompts/skills/jobduck-interview-mail/evals/triggers.json' with { type: 'text' }
 import skillInterviewMailRecordingRounds from '../../../prompts/skills/jobduck-interview-mail/references/recording-rounds.md' with { type: 'text' }
 import skillInterviewMailThreadKinds from '../../../prompts/skills/jobduck-interview-mail/references/thread-kinds.md' with { type: 'text' }
+import skillNetwork from '../../../prompts/skills/jobduck-network/SKILL.md' with { type: 'text' }
+import skillNetworkTriggers from '../../../prompts/skills/jobduck-network/evals/triggers.json' with { type: 'text' }
+import skillNetworkDraftingIntros from '../../../prompts/skills/jobduck-network/references/drafting-intros.md' with { type: 'text' }
+import skillNetworkFindingPeople from '../../../prompts/skills/jobduck-network/references/finding-people.md' with { type: 'text' }
+import skillNetworkReadingReplies from '../../../prompts/skills/jobduck-network/references/reading-replies.md' with { type: 'text' }
+import skillNetworkSending from '../../../prompts/skills/jobduck-network/references/sending.md' with { type: 'text' }
 import skillSetup from '../../../prompts/skills/jobduck-setup/SKILL.md' with { type: 'text' }
 import skillSetupTriggers from '../../../prompts/skills/jobduck-setup/evals/triggers.json' with { type: 'text' }
 import skillSetupModules from '../../../prompts/skills/jobduck-setup/references/modules.md' with { type: 'text' }
@@ -118,6 +127,14 @@ export const SKILLS: Record<string, Record<string, string>> = {
     'references/thread-kinds.md': skillInterviewMailThreadKinds,
     [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillInterviewMailTriggers),
   },
+  'jobduck-network': {
+    [SKILL_FILE]: skillNetwork,
+    'references/drafting-intros.md': skillNetworkDraftingIntros,
+    'references/finding-people.md': skillNetworkFindingPeople,
+    'references/reading-replies.md': skillNetworkReadingReplies,
+    'references/sending.md': skillNetworkSending,
+    [`${SKILL_EVALS_DIR}/triggers.json`]: jsonText(skillNetworkTriggers),
+  },
   'jobduck-setup': {
     [SKILL_FILE]: skillSetup,
     'references/modules.md': skillSetupModules,
@@ -161,6 +178,9 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
   { name: '016_profile_skills.sql', sql: migration016 },
   { name: '017_poor_fit_reason.sql', sql: migration017 },
   { name: '018_fact_drafts.sql', sql: migration018 },
+  { name: '019_contacts.sql', sql: migration019 },
+  { name: '020_contact_ties.sql', sql: migration020 },
+  { name: '021_contact_event_source.sql', sql: migration021 },
   { name: '022_cv_documents.sql', sql: migration022 },
   { name: '023_cv_approvals.sql', sql: migration023 },
   { name: '024_mail_sorts.sql', sql: migration024 },

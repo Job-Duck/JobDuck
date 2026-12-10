@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
+import { z } from 'zod'
 import { type Sandbox, sandbox } from './helpers'
 import {
-  AGENT_WORKFLOWS, ApplyManifest, MODULES, Permissions, describeFallback, isModuleEnabled, loadPermissions, parsePermissions, readPermissions,
-  DEFAULT_REAPPLY_AFTER_DAYS, readStoredPermissions, sectionOrderFor, serializePermissions,
+  AGENT_WORKFLOWS, AUTONOMY_MODES, ApplyManifest, DEFAULT_DAILY_SEND_CAP, DEFAULT_NO_REPLY_DAYS, MAX_DAILY_SEND_CAP, MAX_NO_REPLY_DAYS,
+  MIN_DAILY_SEND_CAP, MIN_NO_REPLY_DAYS, MODULES, NETWORK_SEND_MODES, NetworkSettings, Permissions, RELEASED_MODULES, DEFAULT_REAPPLY_AFTER_DAYS, describeFallback,
+  isModuleEnabled, loadPermissions, parsePermissions, readPermissions, readStoredPermissions, sectionOrderFor, serializePermissions,
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
 import {
@@ -74,6 +76,7 @@ test('permissions template parses with every module off and the Full Auto defaul
   expect(permissions.track).toEqual({ auto_apply_interview_signals: true })
   expect(permissions.cv).toEqual(DEFAULT_CV)
   expect(permissions.schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only', sort_mail: false })
+  expect(permissions.network).toEqual({ daily_send_cap: DEFAULT_DAILY_SEND_CAP, no_reply_days: DEFAULT_NO_REPLY_DAYS, send_mode: 'approve_each' })
 })
 
 test('an empty permissions file gets the same Full Auto defaults', () => {
@@ -737,4 +740,178 @@ describe('[agent] Agent', () => {
     expect(() => writePermissions({ ...stored.permissions, agent: { augment: { model: 'opus', effort: 'turbo' } } }, stored.revision))
       .toThrow('does not offer effort "turbo"')
   })
+})
+
+const RELEASED_BUILD_SCHEMA = z.object({
+  modules: z.object({
+    cv: z.boolean().default(false),
+    find: z.boolean().default(false),
+    track: z.boolean().default(false),
+    apply: z.boolean().default(false),
+    interview: z.boolean().default(false),
+  }).strict().default({ cv: false, find: false, track: false, apply: false, interview: false }),
+})
+
+const readByReleasedBuild = (text: string) => RELEASED_BUILD_SCHEMA.parse(parse(text))
+const modulesTable = (text: string) => /^\[modules\]\n([^[]*)/m.exec(text)?.[1] ?? ''
+
+test('network is a module, off by default in the template and in an empty file', () => {
+  expect(MODULES).toContain('network')
+  expect(RELEASED_MODULES).toEqual(['cv', 'find', 'track', 'apply', 'interview'])
+  const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  expect(parsePermissions(template).modules.network).toBe(false)
+  expect(parsePermissions('').modules.network).toBe(false)
+  expect(parsePermissions('[modules]\nnetwork = true\n').modules.network).toBe(true)
+})
+
+test('a build released before networking reads the shipped template', () => {
+  const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  expect(modulesTable(template)).not.toMatch(/^network\b/m)
+  expect(() => readByReleasedBuild(template)).not.toThrow()
+})
+
+test('with network off, a write leaves it out of [modules] and a released build still reads the file', () => {
+  ensureHome()
+  const stored = readStoredPermissions()
+  const written = writePermissions({ ...stored.permissions, modules: { ...stored.permissions.modules, cv: true, network: false } }, stored.revision)
+  const text = readFileSync(permissionsPath(), 'utf8')
+  expect(modulesTable(text)).not.toMatch(/^network\b/m)
+  expect(modulesTable(text)).toMatch(/^cv = true$/m)
+  expect(modulesTable(text)).toMatch(/^interview = false$/m)
+  expect(readByReleasedBuild(text).modules.cv).toBe(true)
+  expect(written.permissions.modules.network).toBe(false)
+})
+
+test('serializePermissions drops only unreleased module switches that are off', () => {
+  const text = serializePermissions({ modules: { cv: false, find: true, network: false }, network: { daily_send_cap: 10, no_reply_days: 14 } })
+  expect(modulesTable(text).trim().split('\n')).toEqual(['cv = false', 'find = true'])
+  expect(text).toMatch(/^\[network\]$/m)
+  expect(() => readByReleasedBuild(text)).not.toThrow()
+})
+
+test('with network on, a write keeps network = true and the [network] table, and reads back as on', () => {
+  ensureHome()
+  const stored = readStoredPermissions()
+  writePermissions({
+    ...stored.permissions, modules: { ...stored.permissions.modules, network: true }, network: { daily_send_cap: 5, no_reply_days: 30 },
+  }, stored.revision)
+  const text = readFileSync(permissionsPath(), 'utf8')
+  expect(modulesTable(text)).toMatch(/^network = true$/m)
+  expect(text).toMatch(/^\[network\]\ndaily_send_cap = 5\b/m)
+  const reread = parsePermissions(text)
+  expect(reread.modules.network).toBe(true)
+  expect(reread.network).toEqual({ daily_send_cap: 5, no_reply_days: 30, send_mode: 'approve_each' })
+  expect(parsePermissions(serializePermissions(reread)).modules.network).toBe(true)
+})
+
+test('[network] defaults daily_send_cap to 10 and no_reply_days to 14, in the schema and the template', () => {
+  expect([DEFAULT_DAILY_SEND_CAP, MIN_DAILY_SEND_CAP, MAX_DAILY_SEND_CAP]).toEqual([10, 1, 50])
+  expect([DEFAULT_NO_REPLY_DAYS, MIN_NO_REPLY_DAYS, MAX_NO_REPLY_DAYS]).toEqual([14, 1, 90])
+  expect(parsePermissions('').network).toEqual({ daily_send_cap: 10, no_reply_days: 14, send_mode: 'approve_each' })
+  const text = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  expect(text).toMatch(/^\[network\]\ndaily_send_cap = 10 +# .+, 1 to 50\nno_reply_days = 14 +# .+, 1 to 90$/m)
+  expect(parsePermissions(text).network).toEqual(NetworkSettings.parse({}))
+})
+
+test('[network] accepts the bounds; a value outside them or of the wrong type reads as its default with a warning, an unknown key is ignored', () => {
+  expect(parsePermissions('[network]\ndaily_send_cap = 1\nno_reply_days = 90\n').network).toEqual({ daily_send_cap: 1, no_reply_days: 90, send_mode: 'approve_each' })
+  expect(parsePermissions('[network]\ndaily_send_cap = 50\nno_reply_days = 1\n').network).toEqual({ daily_send_cap: 50, no_reply_days: 1, send_mode: 'approve_each' })
+  for (const [bad, key, fallback] of [
+    ['daily_send_cap = 0', 'network.daily_send_cap', 10], ['daily_send_cap = 51', 'network.daily_send_cap', 10],
+    ['daily_send_cap = 2.5', 'network.daily_send_cap', 10], ['daily_send_cap = "10"', 'network.daily_send_cap', 10],
+    ['no_reply_days = 0', 'network.no_reply_days', 14], ['no_reply_days = 91', 'network.no_reply_days', 14],
+    ['no_reply_days = 1.5', 'network.no_reply_days', 14],
+  ] as const) {
+    const read = readPermissions(`[network]\n${bad}\n`)
+    expect(read.warnings).toEqual([{ key, value: (parse(`${bad}\n`) as Record<string, unknown>)[key.split('.')[1]!], default: fallback }])
+  }
+  expect(readPermissions('[network]\npace = "slow"\n').warnings).toEqual([])
+})
+
+test('a write refuses a [network] value outside the bounds', () => {
+  ensureHome()
+  const stored = readStoredPermissions()
+  for (const network of [{ daily_send_cap: 0 }, { daily_send_cap: 51 }, { no_reply_days: 91 }, { no_reply_days: 1.5 }]) {
+    expect(() => writePermissions({ ...stored.permissions, network: { ...stored.permissions.network, ...network } }, stored.revision))
+      .toThrow(/^permission network\./)
+  }
+})
+
+test('[network] round-trips through serializePermissions with its comments', () => {
+  const permissions = parsePermissions('[network]\ndaily_send_cap = 5\nno_reply_days = 21\n')
+  const text = serializePermissions(permissions)
+  expect(text).toMatch(/^daily_send_cap = 5 {2}# most connection requests .+, 1 to 50$/m)
+  expect(text).toMatch(/^no_reply_days = 21 {2}# days after a request .+, 1 to 90$/m)
+  expect(parsePermissions(text).network).toEqual({ daily_send_cap: 5, no_reply_days: 21, send_mode: 'approve_each' })
+})
+
+test('[network] send_mode reads approve_each by default and full_auto only when set to exactly full_auto', () => {
+  expect(NETWORK_SEND_MODES).toEqual(['approve_each', 'full_auto'])
+  expect(parsePermissions('').network.send_mode).toBe('approve_each')
+  expect(parsePermissions('[network]\nsend_mode = "approve_each"\n').network.send_mode).toBe('approve_each')
+  expect(parsePermissions('[network]\nsend_mode = "full_auto"\n').network.send_mode).toBe('full_auto')
+  const template = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  expect(template).not.toContain('send_mode')
+})
+
+test('[network] send_mode missing or unrecognised reads approve_each and the rest of the file still loads', () => {
+  for (const sendMode of ['', 'send_mode = "auto"', 'send_mode = "FULL_AUTO"', 'send_mode = true', 'send_mode = "some_future_mode"']) {
+    const permissions = parsePermissions(
+      `[modules]\nnetwork = true\n[apply]\nautonomy = "confirm_batch"\n[network]\ndaily_send_cap = 7\nno_reply_days = 30\n${sendMode}\n`,
+    )
+    expect(permissions.network).toEqual({ daily_send_cap: 7, no_reply_days: 30, send_mode: 'approve_each' })
+    expect(permissions.modules.network).toBe(true)
+    expect(permissions.apply.autonomy).toBe('confirm_batch')
+  }
+})
+
+test('a write refuses a send_mode this build does not know instead of saving it as approve_each', () => {
+  ensureHome()
+  const stored = readStoredPermissions()
+  const before = readFileSync(permissionsPath(), 'utf8')
+  for (const bad of ['auto', 'FULL_AUTO', true, 'some_future_mode']) {
+    expect(() => writePermissions({ ...stored.permissions, network: { ...stored.permissions.network, send_mode: bad } }, stored.revision))
+      .toThrow(/^permission network\.send_mode: /)
+  }
+  expect(readFileSync(permissionsPath(), 'utf8')).toBe(before)
+})
+
+test('no [apply] autonomy value changes network send_mode', () => {
+  ensureHome()
+  for (const autonomy of AUTONOMY_MODES) {
+    const stored = readStoredPermissions()
+    const written = writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, autonomy } }, stored.revision)
+    expect(written.permissions.apply.autonomy).toBe(autonomy)
+    expect(written.permissions.network.send_mode).toBe('approve_each')
+    expect(parsePermissions(readFileSync(permissionsPath(), 'utf8')).network.send_mode).toBe('approve_each')
+  }
+  expect(parsePermissions('[apply]\nautonomy = "auto_after_approvals"\n').network.send_mode).toBe('approve_each')
+})
+
+const NETWORK_BEFORE_SEND_MODE = z.object({ daily_send_cap: z.number(), no_reply_days: z.number() }).strict()
+
+test('a write with send_mode approve_each leaves it out of the file, so a build from before send_mode still reads it', () => {
+  ensureHome()
+  const stored = readStoredPermissions()
+  const written = writePermissions({
+    ...stored.permissions, network: { ...stored.permissions.network, send_mode: 'approve_each' },
+  }, stored.revision)
+  const text = readFileSync(permissionsPath(), 'utf8')
+  expect(text).toMatch(/^\[network\]$/m)
+  expect(text).not.toContain('send_mode')
+  expect(() => readByReleasedBuild(text)).not.toThrow()
+  expect(() => NETWORK_BEFORE_SEND_MODE.parse((parse(text) as { network: unknown }).network)).not.toThrow()
+  expect(written.permissions.network.send_mode).toBe('approve_each')
+})
+
+test('a write with send_mode full_auto keeps it with its comment, and switching back removes it', () => {
+  ensureHome()
+  const stored = readStoredPermissions()
+  const auto = writePermissions({ ...stored.permissions, network: { ...stored.permissions.network, send_mode: 'full_auto' } }, stored.revision)
+  const text = readFileSync(permissionsPath(), 'utf8')
+  expect(text).toMatch(/^send_mode = "full_auto" {2}# approve_each \| full_auto .+$/m)
+  expect(auto.permissions.network.send_mode).toBe('full_auto')
+  const back = writePermissions({ ...auto.permissions, network: { ...auto.permissions.network, send_mode: 'approve_each' } }, auto.revision)
+  expect(readFileSync(permissionsPath(), 'utf8')).not.toContain('send_mode')
+  expect(back.permissions.network.send_mode).toBe('approve_each')
 })

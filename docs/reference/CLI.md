@@ -79,6 +79,7 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 | --- | --- |
 | `--port <n>` | The port to serve on. Without it, a free one is chosen |
 | `--no-open` | Starts the server without opening a browser |
+| `--view <name>` | Opens on a page: `applications`, `network`, `profile`, `facts`, `settings` or `welcome` (the setup wizard) |
 
 Its **CVs** page lists every saved CV (`list_cvs`) and renders the one picked from its parts (`get_cv`). An application's panel shows the CV it was submitted with, the bullets it used, and its submission fields (Applied Via, Approval, Approved At, Confirmation, Confirmation Ref) read-only. **Print / Save PDF** prints only the CV, on Letter paper, through the browser's own print dialog. The dashboard never builds or edits a CV; the agent does, with the cv skill.
 

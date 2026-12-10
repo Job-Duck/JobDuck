@@ -24,6 +24,10 @@ import {
 } from '../engine/db/applications'
 import { type Db, transaction } from '../engine/db/client'
 import {
+  CONTACT_CHANNELS, CONTACT_ORDERS, CONTACT_ROLES, CONTACT_STATUSES, type Contact, MAX_CONTACT_LIST_LIMIT, contactsForApplication, getContact,
+  TIE_KINDS, WARMTH_ORDER, listContacts, logContactEvent, recordContact, setContactStatus, updateContact,
+} from '../engine/db/contacts'
+import {
   ContactsSchema, INTERVIEW_STAGES, OFFER_STAGES, STAGE_KINDS, STAGE_OUTCOMES, STAGE_TYPES, addStage, deleteStage,
   getStage, listStages, updateStage,
 } from '../engine/db/interviews'
@@ -88,6 +92,7 @@ export interface ApiResponse {
 
 const CODE_MAX_LENGTH = 3
 const TIMESTAMP_MAX_LENGTH = 40
+const URL_MAX_LENGTH = 2048
 const NOTE_MAX_LENGTH = 20_000
 const OVERRIDE_MAX_LENGTH = 500
 const PLACE_MAX_LENGTH = 200
@@ -200,6 +205,52 @@ const draftOrderSchema = z.object({ ids: z.array(z.number().int().positive()) })
 
 const skillsQuerySchema = z.object({ status: z.enum(SKILL_STATUSES).optional() })
 const skillPatchSchema = SkillPatchSchema.extend(versioned).strict()
+const contactsQuerySchema = z.object({
+  status: z.enum(CONTACT_STATUSES).optional(),
+  channel: z.enum(CONTACT_CHANNELS).optional(),
+  role: z.enum(CONTACT_ROLES).optional(),
+  company: z.string().max(LABEL_MAX_LENGTH).optional(),
+  application_id: z.coerce.number().int().positive().optional(),
+  order: z.enum(CONTACT_ORDERS).optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_CONTACT_LIST_LIMIT).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+}).strict()
+
+const contactStatusSchema = z.object({ status: z.enum(CONTACT_STATUSES), note: text(NOTE_MAX_LENGTH) }).strict()
+
+export const DASHBOARD_CONTACT_EVENT_KINDS = ['sent', 'reply', 'connected', 'note'] as const
+
+const contactDetails = {
+  role: z.enum(CONTACT_ROLES).optional(),
+  application_id: z.number().int().positive().nullable().optional(),
+  profile_url: text(URL_MAX_LENGTH),
+  email: text(LABEL_MAX_LENGTH),
+  channel: z.enum(CONTACT_CHANNELS).nullable().optional(),
+}
+
+const createContactSchema = z.object({
+  name: z.string().max(LABEL_MAX_LENGTH),
+  company: z.string().max(LABEL_MAX_LENGTH),
+  ...contactDetails,
+  note: text(NOTE_MAX_LENGTH),
+}).strict()
+
+const contactPatchSchema = z.object({
+  name: z.string().max(LABEL_MAX_LENGTH).optional(),
+  company: z.string().max(LABEL_MAX_LENGTH).optional(),
+  title: text(LABEL_MAX_LENGTH),
+  degree: z.number().int().nullable().optional(),
+  department: text(LABEL_MAX_LENGTH),
+  team: text(LABEL_MAX_LENGTH),
+  ...contactDetails,
+}).strict()
+
+const contactEventSchema = z.object({
+  kind: z.enum(DASHBOARD_CONTACT_EVENT_KINDS),
+  body: text(NOTE_MAX_LENGTH),
+  channel: z.enum(CONTACT_CHANNELS).nullable().optional(),
+  occurred_at: z.string().max(TIMESTAMP_MAX_LENGTH).optional(),
+}).strict()
 
 const outcomesQuerySchema = z.object({ status: z.enum(OUTCOME_STATUSES).optional() })
 
@@ -230,7 +281,6 @@ const FORM_FIELDS_MAX_BYTES = BYTES_PER_MIB
 export const APPLICATION_MAX_BODY_BYTES = base64Length(JOB_DESCRIPTION_MAX_BYTES) + FORM_FIELDS_MAX_BYTES
 export const URL_OR_PDF_REQUIRED = 'add the job URL or a job description PDF; one of them is needed'
 export const PDF_REQUIRED = 'the job description must be a .pdf file'
-const URL_MAX_LENGTH = 2048
 
 /** Request bodies larger than the default limit, by path. */
 export const BODY_LIMITS: Record<string, number> = {
@@ -510,6 +560,83 @@ function requireDraftSet(db: Db, id: number) {
   return set
 }
 
+/** Adds the linked application's company and title, null when it has none or it was deleted. */
+function withApplications<T extends Contact>(db: Db, contacts: T[]) {
+  const names = new Map<number, { company: string; title: string } | null>()
+  const nameOf = (id: number) => {
+    if (!names.has(id)) {
+      const row = getApplicationWithPosting(db, id)
+      names.set(id, row ? { company: row.company, title: row.title } : null)
+    }
+    return names.get(id) ?? null
+  }
+  return contacts.map((contact) => {
+    const name = contact.application_id === null ? null : nameOf(contact.application_id)
+    return { ...contact, application_company: name?.company ?? null, application_title: name?.title ?? null }
+  })
+}
+
+function contactsView(db: Db, query: URLSearchParams) {
+  const filter = parse(contactsQuerySchema, queryObject(query))
+  return {
+    contacts: withApplications(db, listContacts(db, { limit: MAX_CONTACT_LIST_LIMIT, ...filter })),
+    statuses: CONTACT_STATUSES,
+    roles: CONTACT_ROLES,
+    channels: CONTACT_CHANNELS,
+    orders: CONTACT_ORDERS,
+    warmths: WARMTH_ORDER,
+    tie_kinds: TIE_KINDS,
+  }
+}
+
+function requireContact(db: Db, id: number) {
+  const contact = getContact(db, id)
+  if (!contact) throw new ApiError(HTTP_NOT_FOUND, `contact ${id} not found`)
+  const [withApplication] = withApplications(db, [contact])
+  return withApplication!
+}
+
+function putContactStatus(db: Db, id: number, body: unknown) {
+  const { status, note } = parse(contactStatusSchema, body ?? {})
+  return transaction(db, () => {
+    requireContact(db, id)
+    setContactStatus(db, id, status, note, 'dashboard')
+    return requireContact(db, id)
+  })
+}
+
+/** Saves a contact the user typed in; one whose profile_url or email is already saved is refused with its id. */
+function createContactFromDashboard(db: Db, body: unknown) {
+  const { note, ...fields } = parse(createContactSchema, body ?? {})
+  return transaction(db, () => {
+    const { contact, created } = saving(() => recordContact(db, fields, 'dashboard'))
+    if (!created) {
+      throw new ApiError(HTTP_CONFLICT, `contact ${contact.id} already has that profile_url or email`, { existing_contact_id: contact.id })
+    }
+    if (note?.trim()) logContactEvent(db, contact.id, { kind: 'note', body: note, source: 'dashboard' })
+    return { id: contact.id, contact: requireContact(db, contact.id) }
+  })
+}
+
+function patchContact(db: Db, id: number, body: unknown) {
+  const fields = parse(contactPatchSchema, body ?? {})
+  return transaction(db, () => {
+    requireContact(db, id)
+    saving(() => updateContact(db, id, fields))
+    return requireContact(db, id)
+  })
+}
+
+/** A sent the user logs here is theirs: the agent's daily cap and one-intro rule never refuse it. */
+function postContactEvent(db: Db, id: number, body: unknown) {
+  const { kind, body: text, channel, occurred_at: occurredAt } = parse(contactEventSchema, body ?? {})
+  return transaction(db, () => {
+    requireContact(db, id)
+    saving(() => logContactEvent(db, id, { kind, body: text, channel, occurredAt, source: 'dashboard' }))
+    return requireContact(db, id)
+  })
+}
+
 const workspaceFor = (ctx: ApiContext) => ctx.workspace ?? workspaceOf(ctx.home)
 
 const withDocuments = (ctx: ApiContext, row: ApplicationWithPosting) =>
@@ -707,6 +834,7 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
     method: 'GET', pattern: /^\/api\/applications\/(\d+)$/,
     handler: (ctx, _req, id) => ({
       application: withDocuments(ctx, requireApplication(ctx.db, id)), events: listEvents(ctx.db, id), stages: listStages(ctx.db, id),
+      contacts: contactsForApplication(ctx.db, id),
     }),
   },
   {
@@ -744,6 +872,12 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   },
   { method: 'PATCH', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => patchFact(db, id, req.body) },
   { method: 'DELETE', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => removeFact(db, id, req.body) },
+  { method: 'GET', pattern: /^\/api\/contacts$/, handler: ({ db }, req) => contactsView(db, req.query) },
+  { method: 'POST', pattern: /^\/api\/contacts$/, handler: ({ db }, req) => createContactFromDashboard(db, req.body) },
+  { method: 'GET', pattern: /^\/api\/contacts\/(\d+)$/, handler: ({ db }, _req, id) => requireContact(db, id) },
+  { method: 'PATCH', pattern: /^\/api\/contacts\/(\d+)$/, handler: ({ db }, req, id) => patchContact(db, id, req.body) },
+  { method: 'POST', pattern: /^\/api\/contacts\/(\d+)\/events$/, handler: ({ db }, req, id) => postContactEvent(db, id, req.body) },
+  { method: 'PUT', pattern: /^\/api\/contacts\/(\d+)\/status$/, handler: ({ db }, req, id) => putContactStatus(db, id, req.body) },
   {
     method: 'GET', pattern: /^\/api\/fact-drafts$/,
     handler: ({ db }, req) => ({ sets: listDraftSets(db, parse(draftSetsQuerySchema, queryObject(req.query))) }),

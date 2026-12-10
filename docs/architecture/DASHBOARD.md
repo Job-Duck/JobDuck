@@ -31,6 +31,7 @@ flowchart LR
 | View | The user can |
 | --- | --- |
 | Applications | See every application by status, open its timeline, change a status, add a note |
+| Network | See every contact the agent found, filter them by status, channel and role, open a contact's messages and replies, and correct its status |
 | Profile | Read and edit every profile field, with the same validation the agent's tools use |
 | Setup | Walk through the setup questions as a wizard, and upload a resume or a CV |
 | Permissions | See each module and gate, and change one with a click |
@@ -52,3 +53,23 @@ flowchart LR
 
 - **Example.** "Import this resume" on the setup view stores the file in `inbox/` and tells the user to say "set up Job Duck" in their agent.
 - **Edge case.** The user has no agent open. The upload still succeeds, and the next session's first tool call reports the file as waiting.
+
+## 6. The Network page shows the contacts the agent records and the user adds
+
+**The agent finds people and logs each message through its tools; the Network page shows them and lets the user add a contact, edit its details, log their own entries and correct the status. Every event records its `source`, and the timeline labels it Agent or You.**
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/contacts` | `{ contacts, statuses, roles, channels }`: each contact with `last_event_at` and its application's `application_company` and `application_title`; optional query filters `status`, `channel`, `role`, `company`, `application_id` |
+| `GET /api/contacts/:id` | The contact with its `events`, oldest first, each with `kind`, `channel`, `body`, `from_status`, `to_status`, `source` (`agent`, `user` or `dashboard`) and `occurred_at` |
+| `POST /api/contacts` | Takes `{ name, company, role?, channel?, profile_url?, email?, application_id?, note? }` and records the contact with source `dashboard`, the note as its first `note` event; answers `{ id, contact }`. A `profile_url` or `email` another contact already has is refused with 409 and `existing_contact_id` |
+| `PATCH /api/contacts/:id` | Edits the descriptive fields given: `name`, `role`, `title`, `company`, `application_id`, `profile_url`, `email`, `channel`, `degree`, `department`, `team`; `null` clears an optional one. Ties, relevance and the status stay as they are |
+| `POST /api/contacts/:id/events` | Takes `{ kind, body?, channel?, occurred_at? }` with kind `sent`, `reply`, `connected` or `note` and logs it with source `dashboard`, moving the status as the agent's entry would |
+| `PUT /api/contacts/:id/status` | Takes `{ status, note? }`, moves the status and records a `status_change` event with source `dashboard`; answers the contact as `GET /api/contacts/:id` does |
+| `GET /api/applications/:id` | Also carries the application's `contacts`, which its sheet lists, each linking to `#network/<contact id>` |
+
+- **Example.** The agent logs a reply; the contact's status becomes Replied and the reply shows in its timeline on the next refresh.
+- **Example.** The user adds a recruiter they met, then logs the message they sent on LinkedIn; the status becomes Requested and the timeline labels the entry You.
+- **Edge case.** The agent's daily send cap is reached, or the contact already has a sent. A sent the user logs here is still saved: the cap and the one-intro rule limit only the agent's sends.
+- **Edge case.** The network module is off. The page still lists every contact, and contacts can still be added, edited, logged and corrected, as application edits can with the track module off; with no contacts it says the module is off and links to Settings.
+- **Edge case.** A message body holds markup. It is shown as plain text, never as HTML, because it is someone else's words.

@@ -2,7 +2,7 @@
 
 What Job Duck keeps, where it keeps it, and what counts as true. All of it is on the user's machine.
 
-Planned (issue: Make the first-time setup comprehensive): the profile is moving from a markdown file into the store. Planned (issue: Keep the user's own CV apart from generated ones): the two CV folders.
+Planned (issue: Keep the user's own CV apart from generated ones): the two CV folders.
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
 
 | Kind | Examples | Lives in | Written by |
 | --- | --- | --- | --- |
-| **Records** | The profile, preferences, postings, applications, events, runs | The store | The engine only, through the tool server, the dashboard or the CLI |
+| **Records** | The profile, preferences, postings, applications, contacts, events, runs | The store | The engine only, through the tool server, the dashboard or the CLI |
 | **Gates** | Which modules are on, how far the agent may go alone | `permissions.toml` | The user, by hand or by answering setup |
 | **Documents** | CVs, cover letters, job descriptions, files waiting for import | The workspace's folders | The user, the dashboard for a job description it saves, and the cv skill for generated CVs |
 
@@ -136,6 +136,7 @@ Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) sect
 - **Edge case 2.** A migration widens a CHECK constraint, such as a new status. SQLite can do that only by rebuilding the table, so the migration copies every row into the new table unchanged. An older build that meets a status or kind it does not know shows it as it is and does not change it.
 - **Edge case 3.** A migration fails. It runs in a transaction, so the store is left as it was; the error names the snapshot, and nothing else runs until `jobduck doctor` passes.
 - **Edge case 4.** The user asks for a profile question to be removed everywhere, such as whether a visa can be transferred. A migration deletes that field's stored answers, which are rows, not a column; an older build that still has the field reads it as unanswered.
+- **Edge case 5.** `permissions.toml` is shared too, and released builds read its `[modules]` strictly. A module those builds do not know, such as `network`, is written only when it is on; once the user turns it on, an older build cannot read the file until it is upgraded ([SETTINGS.md](../reference/SETTINGS.md) section 1).
 
 ## 9. A CV is a fixed list of versioned parts, and every application names its CV
 
@@ -162,3 +163,58 @@ The Base CV, the one CV agents tailor from, is the user's data: the setting `cv.
 - **Edge case 1.** A store from before CVs has applications. Migration 014 binds them all to one `backfilled` CV, so `cv_id` is never null. That CV's parts are written, and the CV sealed, the first time the store is opened after the migration: the latest version of each block, with the accepted facts' latest revisions under experience.
 - **Edge case 2.** Adding a NOT NULL column means rebuilding `applications`, so migration 014 copies every row into the new table unchanged, as section 8's second edge case describes.
 - **Edge case 3.** Migration 016 adds `skill_revision_id` to `cv_parts` by rebuilding it: every row is copied unchanged, and its three triggers (no update, no delete, no part added to a sealed CV) are dropped and recreated in the same migration, the one place they are. It also leaves a marker that the first open after it uses to split the profile's skills list into `profile_skills` rows, `source` `profile`, `status` `accepted`, category `Other` and revision 1, then removes; the split needs the key rule, which lives in code. Skills added to the profile list later are not imported again.
+
+## 10. A contact is a person, and every message to and from them is an event
+
+**The people the agent finds for the search, such as recruiters, hiring managers and founders, are records in the store, like applications. Each keeps its own timeline, and its status moves only by an event.**
+
+`contacts` holds one row per person (migration 019; 020 adds `referrer`, `degree`, `department` and `team`, keeping every row and id):
+
+| Column | Holds |
+| --- | --- |
+| `name`, `company` | Required |
+| `role` | `recruiter`, `hiring_manager`, `founder`, `employee`, `referrer` (a peer or alum who can refer the user) or `other` |
+| `title` | The person's job title |
+| `degree` | The connection degree the site shows: 1, 2 or 3, or empty |
+| `department`, `team` | Where the person sits in the company, or empty |
+| `application_id` | The application the person is for, or empty; deleting the application empties it and keeps the contact |
+| `profile_url`, `email` | How the person is reached. Each is unique: the same profile URL, or the same email in any letter case, is one contact |
+| `channel` | `linkedin`, `x` or `email`: the channel the introduction goes or went on |
+| `status` | `found`, `drafted`, `requested`, `connected`, `replied`, `referred`, `meeting`, `no_reply` or `declined` |
+| `relevance` | Short free text: why this person |
+
+`contact_events` holds the timeline, one row per event, deleted with its contact:
+
+| Column | Holds |
+| --- | --- |
+| `kind` | `found`, `drafted`, `sent`, `connected`, `reply`, `status_change` or `note` |
+| `channel` | The channel the event happened on, or empty |
+| `body` | The message text, the reply text or the note |
+| `from_status`, `to_status` | Set when the event moved the status |
+| `source` | Who made it (migration 021), as on application events: `agent` (the default, and every event from before 021), `user` (something the user did and reported) or `dashboard` (the user's edit in the dashboard) |
+| `occurred_at` | When it happened; the daily send cap counts the agent's `sent` events by the local calendar day of this time |
+
+| Event | Moves the status to |
+| --- | --- |
+| `drafted` | `drafted`, only from `found` |
+| `sent` | `requested`, from `found` or `drafted` |
+| `connected` | `connected`, from `found`, `drafted`, `requested` or `no_reply` |
+| `reply` | `replied`, unless the contact is already `replied`, `referred`, `meeting` or `declined` |
+| `status_change` | Any status: the user corrects one by hand |
+
+`contact_ties` (migration 020) holds how close each person is to the user, as the agent read it in the user's own signed-in session, one row per tie, deleted with its contact. A tie the page does not show is never recorded. Ties are written only through `record_contact` and `update_contact`, whose list replaces them all.
+
+| Column | Holds |
+| --- | --- |
+| `kind` | `known`, `mutual`, `alumni_school`, `alumni_employer` or `recent_post` |
+| `evidence` | Required, not blank: what the page shows, quoted or summarised |
+| `via` | The mutual's name, the school or the employer, or empty. One tie per contact, kind and `via` |
+
+A contact's warmth is the warmest kind it holds, in the order `known`, `mutual`, `alumni` (either alumni kind), `recent_post`, then `cold` for a contact with no ties. Ranking by warmth sorts by warmth, then by role decision power (`hiring_manager`, `founder`, `recruiter`, `referrer`, `employee`, `other`), then by the latest activity.
+
+- **Example 1.** The agent records a recruiter at Acme. The contact starts as found, with a found event; the user sends the drafted request, and the sent event moves it to requested, keeping from and to.
+- **Example 2.** The agent records the same LinkedIn profile again from another posting. The existing contact comes back, and nothing is recorded twice.
+- **Edge case 1.** The daily send cap is reached. A further agent sent event on the same local day is refused, and the contact keeps its status. A `user` or `dashboard` sent is still logged and never counts toward the cap.
+- **Edge case 2.** A contact in requested has no reply event after the last sent one for `[network] no_reply_days`. It is listed as due to be marked no reply; the status changes only when the user or the agent sets it.
+- **Edge case 3.** A contact recorded before migration 020 has no ties and reads as `cold` until the agent records one the page shows.
+- **Edge case 4.** The user messaged a person themselves and logged it as a `user` sent. An agent sent to that person is refused: the agent sends at most one intro, and none once anyone messaged the person. A `user` or `dashboard` sent is never refused for an earlier one.

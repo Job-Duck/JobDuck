@@ -37,6 +37,7 @@ export const GUIDE_SKILLS: GuideSkill[] = [
   { skill: 'interview', title: 'Interview', purpose: 'Prepare for an interview and record how it went.', prompts: ['Prep me for my interview at <company>', 'Mock interview'] },
   { skill: 'interview-mail', title: 'Interview Mail', purpose: 'Find interview mail and draft replies for your OK.', prompts: ['Check my interview mail', 'Any interview invites?'] },
   { skill: 'follow-up', title: 'Follow-Up', purpose: 'Draft thank-you notes and follow-ups for you to send.', prompts: ['Any follow-ups due?', 'Draft a thank-you note'] },
+  { skill: 'network', title: 'Network', purpose: 'Find the people behind a job and send intros after your OK.', prompts: ['Who should I reach out to at <company>?', 'Any replies from my contacts?'] },
   { skill: 'sort-mail', title: 'Sort Mail', purpose: 'Label and archive clear confirmations and rejections.', prompts: ['Sort my job mail', 'File my rejections'] },
 ]
 

@@ -11,6 +11,7 @@ Ask once:
 > 3. **track**: keep your applications in a local database with a dashboard
 > 4. **apply**: fill and submit applications for you (turns on find and track too)
 > 5. **interview**: prepare for interviews on your tracked applications
+> 6. **network**: find the recruiter, hiring manager and founders behind an application and send each a personal intro after your OK
 
 Resolve the answer before writing it:
 

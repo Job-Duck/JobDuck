@@ -4,6 +4,8 @@ import { type IncomingMessage, type ServerResponse, createServer } from 'node:ht
 import type { AddressInfo } from 'node:net'
 import { DASHBOARD, DASHBOARD_FILES } from './assets'
 import { BYTES_PER_MIB } from '../engine/common/bytes'
+import type { Env } from '../engine/common/deps'
+import { errorMessage } from '../engine/common/errors'
 import { openDb } from '../engine/db/client'
 import { importLegacyProfile } from '../engine/db/profile-migration'
 import { migrate } from '../engine/db/migrate'
@@ -39,7 +41,7 @@ export const MAX_BODY_BYTES = BYTES_PER_MIB
 export const DEFAULT_PORT = 4848
 export const MAX_PORT = 65535
 
-export interface DashboardOptions {
+export interface DashboardOptions extends Pick<Env, 'platform'> {
   home?: string
   workspace?: string
   port?: number
@@ -48,12 +50,11 @@ export interface DashboardOptions {
   out?: (line: string) => void
   agent?: AgentOptions
   exec?: LaunchExec
-  platform?: NodeJS.Platform
   /** Runs the agent host for Sort Mail; defaults to spawning the real host. */
   mailSort?: MailSortOptions
 }
 
-export const DASHBOARD_VIEWS = ['applications', 'cvs', 'profile', 'facts', 'settings', 'welcome'] as const
+export const DASHBOARD_VIEWS = ['applications', 'network', 'cvs', 'profile', 'facts', 'settings', 'welcome'] as const
 export type DashboardView = (typeof DASHBOARD_VIEWS)[number]
 
 export const pageUrl = (origin: string, view?: DashboardView) => (view ? `${origin}/#${view}` : origin)
@@ -336,7 +337,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
       sendJson(res, result.status, result.body)
     } catch (error) {
       if (error instanceof ApiError) return sendJson(res, error.status, errorBody(error))
-      sendJson(res, HTTP_INTERNAL_SERVER_ERROR, { error: error instanceof Error ? error.message : String(error) })
+      sendJson(res, HTTP_INTERNAL_SERVER_ERROR, { error: errorMessage(error) })
     }
   })
 

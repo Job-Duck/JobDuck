@@ -1,6 +1,6 @@
 import type { ProfileView } from './types'
 
-export const VIEWS = ['applications', 'jobs', 'cvs', 'profile', 'settings', 'welcome'] as const
+export const VIEWS = ['applications', 'network', 'jobs', 'cvs', 'profile', 'settings', 'welcome'] as const
 export type View = (typeof VIEWS)[number]
 
 export interface Route {
@@ -16,8 +16,8 @@ const RENAMED_SETTINGS_TABS: Readonly<Record<string, string>> = {
   applying: 'applications', form: 'applications', email: 'applications', find: 'jobs', cv: 'cvs',
 }
 
-/** Views whose hash carries a section after a slash, such as `#cvs/facts`. */
-const SECTIONED_VIEWS: readonly View[] = ['cvs', 'profile', 'settings']
+/** Views whose hash carries a section after a slash, such as `#cvs/facts` or `#network/12`. */
+const SECTIONED_VIEWS: readonly View[] = ['cvs', 'network', 'profile', 'settings']
 
 const ALIASES = new Map([
   ['facts', 'cvs/facts'],

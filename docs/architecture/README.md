@@ -54,7 +54,7 @@ One word per thing, in every page, skill, tool description and message.
 | **Workspace** | The user's dedicated folder for the job search: the Job Duck home, the CVs, the inbox. |
 | **Tool server** | The MCP server (`jobduck mcp`) through which an agent reads and writes the store. |
 | **Skill** | A prompt file that tells the agent how to do one job: setup, find, apply, track and so on. |
-| **Module** | A switch for one area of work: cv, find, track, apply, interview. Off until the user turns it on. |
+| **Module** | A switch for one area of work: cv, find, track, apply, interview, network. Off until the user turns it on. |
 | **Gate** | A point where the agent must stop for the user, or where a tool refuses. |
 | **Permit** | The engine's recorded answer that one outside action may run for one application. |
 | **Hook** | A program the host runs before a tool call, which may deny it. |

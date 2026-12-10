@@ -39,10 +39,12 @@ describe('routeFromHash', () => {
     expect(routeFromHash('#profile/')).toEqual({ view: 'profile', section: null })
   })
 
-  test('only CVs, Profile and Settings have sections', () => {
+  test('only CVs, Network, Profile and Settings have sections', () => {
     expect(routeFromHash('#settings/applications')).toEqual({ view: 'settings', section: 'applications' })
     expect(routeFromHash('#cvs/skills')).toEqual({ view: 'cvs', section: 'skills' })
     expect(routeFromHash('#cvs')).toEqual({ view: 'cvs', section: null })
+    expect(routeFromHash('#network/12')).toEqual({ view: 'network', section: '12' })
+    expect(routeFromHash('#network')).toEqual({ view: 'network', section: null })
     expect(routeFromHash('#jobs/experience')).toEqual({ view: 'jobs', section: null })
   })
 
@@ -72,7 +74,7 @@ describe('routeFromHash', () => {
   })
 
   test('hashFor round-trips', () => {
-    for (const hash of ['#applications', '#cvs', '#cvs/facts', '#cvs/skills', '#profile', '#profile/cv-files', '#settings', '#welcome']) {
+    for (const hash of ['#applications', '#network', '#network/3', '#cvs', '#cvs/facts', '#cvs/skills', '#profile', '#profile/cv-files', '#settings', '#welcome']) {
       expect(hashFor(routeFromHash(hash))).toBe(hash)
     }
   })

@@ -75,3 +75,7 @@ sort_mail = false                   # true: the daily scheduled run also sorts j
 # Set in the dashboard: Settings, General, under Agent.
 model = ""                          # the model for augment runs, one the [schedule] host agent offers; blank: the augment skill's tier
 effort = ""                         # the reasoning effort for augment runs, one the [schedule] host agent offers; blank: the agent's default
+
+[network]
+daily_send_cap = 10                 # most connection requests and first messages sent in one day, 1 to 50
+no_reply_days = 14                  # days after a request with no reply before the contact is marked no reply, 1 to 90

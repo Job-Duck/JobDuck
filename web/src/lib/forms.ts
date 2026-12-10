@@ -4,6 +4,7 @@ import {
 } from '../../../src/engine/profile/profile-fields'
 import { SENIORITIES } from '../../../src/engine/posting/fields'
 import { DEFAULT_JOB_SITES } from '../../../src/engine/permissions/modes'
+import { DAILY_SEND_CAP_BOUNDS, NO_REPLY_DAYS_BOUNDS } from './network'
 import { setPath } from './paths'
 
 export type Draft = Record<string, unknown>
@@ -169,6 +170,7 @@ export const MODULES = [
   ['track', 'Track', 'Keep applications in the local database and this dashboard.'],
   ['apply', 'Apply', 'Fill in and submit applications in your browser. Turns on Find and Track.'],
   ['interview', 'Interview', 'Prepare for interviews on tracked applications.'],
+  ['network', 'Network', 'Find recruiters, hiring managers and founders, and send intros, by default only after you approve each one.'],
 ] as const
 
 export function withModule(modules: Record<string, boolean>, key: string, on: boolean): Record<string, boolean> {
@@ -314,6 +316,16 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ],
   },
   {
+    title: 'Networking',
+    tab: 'network',
+    when: flag('modules.network'),
+    fields: [
+      { key: 'network.send_mode', label: 'Send Mode', type: 'select', options: [['approve_each', 'Ask me before every message'], ['full_auto', 'Send drafted intros on their own']], help: "Full auto still keeps the daily send cap, the pause between sends and one intro per person. LinkedIn's terms forbid automated messaging, so full auto there is at your own risk." },
+      { key: 'network.daily_send_cap', label: 'Daily Send Cap', type: 'number', ...DAILY_SEND_CAP_BOUNDS, help: 'Most connection requests and first messages sent in one day.' },
+      { key: 'network.no_reply_days', label: 'No Reply After Days', type: 'number', ...NO_REPLY_DAYS_BOUNDS, help: 'Days after a request with no reply before the contact is marked No Reply.' },
+    ],
+  },
+  {
     title: 'CV Tailoring',
     tab: 'cvs',
     view: 'cv-tailoring',
@@ -349,6 +361,7 @@ export const SETTINGS_TABS = [
   ['applications', 'Applications'],
   ['jobs', 'Jobs'],
   ['cvs', 'CVs'],
+  ['network', 'Networking'],
 ] as const
 
 export type SettingsTabId = (typeof SETTINGS_TABS)[number][0]

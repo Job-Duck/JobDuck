@@ -16,7 +16,7 @@ flowchart LR
 
 ## 1. Everything is off until the user turns it on
 
-**Each area of work is a module with a switch: cv, find, track, apply, interview. A new workspace has all of them off.**
+**Each area of work is a module with a switch: cv, find, track, apply, interview, network. A new workspace has all of them off.**
 
 - **Example 1.** With the apply module off, the apply skill explains how to turn it on and does nothing else.
 - **Example 2.** Recording an application needs the track module. The tool refuses without it and names the switch.

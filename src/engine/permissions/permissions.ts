@@ -15,7 +15,9 @@ import { type SettingFallback, lenientParse, setAt, valueAt } from './lenient-re
 
 export { describeFallback, type SettingFallback } from './lenient-read'
 
-export const MODULES = ['cv', 'find', 'track', 'apply', 'interview'] as const
+/** Every released build parses `[modules]` strictly over these, so a switch outside them is written only when on. */
+export const RELEASED_MODULES = ['cv', 'find', 'track', 'apply', 'interview'] as const
+export const MODULES = [...RELEASED_MODULES, 'network'] as const
 export type ModuleName = (typeof MODULES)[number]
 
 const Modules = z.object(
@@ -159,6 +161,35 @@ export const FindSettings = z.looseObject({
 })
 
 export type FindSettings = z.infer<typeof FindSettings>
+export const MIN_DAILY_SEND_CAP = 1
+export const MAX_DAILY_SEND_CAP = 50
+export const DEFAULT_DAILY_SEND_CAP = 10
+export const MIN_NO_REPLY_DAYS = 1
+export const MAX_NO_REPLY_DAYS = 90
+export const DEFAULT_NO_REPLY_DAYS = 14
+
+const wholeNumber = (min: number, max: number, fallback: number) =>
+  z.number().int(`must be a whole number from ${min} to ${max}`).min(min).max(max).default(fallback)
+
+/** approve_each: an intro goes out only after the user's OK on that exact text. full_auto: each drafted intro goes out without asking. */
+export const NETWORK_SEND_MODES = ['approve_each', 'full_auto'] as const
+export type NetworkSendMode = (typeof NETWORK_SEND_MODES)[number]
+export const DEFAULT_NETWORK_SEND_MODE: NetworkSendMode = 'approve_each'
+
+const SendMode = z.enum(NETWORK_SEND_MODES).default(DEFAULT_NETWORK_SEND_MODE)
+
+const networkSettings = (sendMode: z.ZodType<NetworkSendMode, unknown>) => z.object({
+  daily_send_cap: wholeNumber(MIN_DAILY_SEND_CAP, MAX_DAILY_SEND_CAP, DEFAULT_DAILY_SEND_CAP),
+  no_reply_days: wholeNumber(MIN_NO_REPLY_DAYS, MAX_NO_REPLY_DAYS, DEFAULT_NO_REPLY_DAYS),
+  send_mode: sendMode,
+}).strict()
+
+/** Fail-safe on read: a send_mode this build does not know reads as the stricter approve_each, never as full_auto. */
+export const NetworkSettings = networkSettings(SendMode.catch(DEFAULT_NETWORK_SEND_MODE))
+/** A write must name a known send_mode, so a client's typo is refused instead of silently saved as approve_each. */
+const NetworkSettingsInput = networkSettings(SendMode)
+
+export type NetworkSettings = z.infer<typeof NetworkSettings>
 
 export const SCHEDULE_TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -194,7 +225,7 @@ export const AgentSettings = z.looseObject(
 
 export type AgentSettings = z.infer<typeof AgentSettings>
 
-export const Permissions = z.object({
+const PermissionsObject = z.object({
   modules: Modules.default(() => Modules.parse({})),
   apply: z.preprocess(migrateLegacyApply, ApplyManifest).default(() => ApplyManifest.parse({})),
   track: TrackSettings.default(() => TrackSettings.parse({})),
@@ -202,7 +233,12 @@ export const Permissions = z.object({
   find: FindSettings.default(() => FindSettings.parse({})),
   schedule: ScheduleSettings.default(() => ScheduleSettings.parse({})),
   agent: AgentSettings.default(() => AgentSettings.parse({})),
-}).superRefine((permissions, context) => {
+  network: NetworkSettings.default(() => NetworkSettings.parse({})),
+})
+
+type PermissionsShape = z.infer<typeof PermissionsObject>
+
+function checkAgentChoices(permissions: PermissionsShape, context: z.RefinementCtx) {
   const hostId = permissions.schedule.host ?? ''
   const offered = hostDirectory().runChoices(hostId)
   const agent = hostId === '' ? 'the default agent' : hostId
@@ -214,9 +250,15 @@ export const Permissions = z.object({
       }
     }
   }
-})
+}
+
+export const Permissions = PermissionsObject.superRefine(checkAgentChoices)
 
 export type Permissions = z.infer<typeof Permissions>
+
+const PermissionsInput = PermissionsObject.extend({
+  network: NetworkSettingsInput.default(() => NetworkSettingsInput.parse({})),
+}).superRefine(checkAgentChoices)
 
 export interface PermissionsRead {
   permissions: Permissions
@@ -286,6 +328,9 @@ const COMMENTS: Record<string, string> = {
   'schedule.enabled': 'set by jobduck schedule install / remove; false pauses scheduled runs',
   'schedule.time': 'HH:MM, local time',
   'schedule.mode': 'find_only | apply',
+  'network.daily_send_cap': `most connection requests and first messages sent in one day, ${MIN_DAILY_SEND_CAP} to ${MAX_DAILY_SEND_CAP}`,
+  'network.no_reply_days': `days after a request with no reply before the contact is marked no reply, ${MIN_NO_REPLY_DAYS} to ${MAX_NO_REPLY_DAYS}`,
+  'network.send_mode': 'approve_each | full_auto (full_auto: the agent sends each drafted intro without asking, within every limit)',
   'schedule.sort_mail': 'true: the daily scheduled run also sorts job mail with the sort-mail skill',
 }
 
@@ -293,10 +338,34 @@ function commentFor(path: string): string | undefined {
   return path === 'schedule.host' ? hostDirectory().ids.join(' | ') : COMMENTS[path]
 }
 
+const isReleasedModule = (name: string) => (RELEASED_MODULES as readonly string[]).includes(name)
+
+function withoutUnreleasedModulesOff(permissions: Record<string, unknown>): Record<string, unknown> {
+  const modules = permissions.modules
+  if (!isTable(modules)) return permissions
+  const kept = Object.fromEntries(Object.entries(modules).filter(([name, on]) => isReleasedModule(name) || on !== false))
+  return { ...permissions, modules: kept }
+}
+
+/** Released builds parse these tables strictly, so a setting added since is written only when it differs from its default. */
+const OMITTED_AT_DEFAULT: readonly { table: string; key: string; value: unknown }[] = [
+  { table: 'network', key: 'send_mode', value: DEFAULT_NETWORK_SEND_MODE },
+]
+
+function withoutSettingsAtDefault(permissions: Record<string, unknown>): Record<string, unknown> {
+  const result = { ...permissions }
+  for (const { table, key, value } of OMITTED_AT_DEFAULT) {
+    const current = result[table]
+    if (!isTable(current) || current[key] !== value) continue
+    result[table] = Object.fromEntries(Object.entries(current).filter(([name]) => name !== key))
+  }
+  return result
+}
+
 export function serializePermissions(permissions: Record<string, unknown>): string {
   let table = ''
   const lines: string[] = [...HEADER]
-  for (const line of stringify(permissions).trimEnd().split('\n')) {
+  for (const line of stringify(withoutSettingsAtDefault(withoutUnreleasedModulesOff(permissions))).trimEnd().split('\n')) {
     const header = /^\[\[?([^\]]+)\]\]?$/.exec(line)
     if (header) {
       table = header[1]!
@@ -337,7 +406,7 @@ function keepUnderstoodOnly(text: string, permissions: Permissions): Record<stri
 export function writePermissions(input: unknown, revision?: string, path = permissionsPath()): StoredPermissions {
   const text = readOr(path, TEMPLATES['permissions.toml']!)
   checkRevision('permissions.toml', text, revision)
-  const permissions = parseOrExplain(Permissions, input, 'permission')
+  const permissions = parseOrExplain(PermissionsInput, input, 'permission')
   const next = serializePermissions(keepUnderstoodOnly(text, permissions))
   writePrivateFile(path, next)
   return storedFrom(next)
