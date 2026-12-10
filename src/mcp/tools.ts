@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { describeFallback, MODULES, readStoredPermissions } from '../engine/permissions/permissions'
+import { AUGMENT_SKILLS_OFF_MESSAGE } from '../engine/permissions/messages'
 import { missingFields, PROFILE_FIELDS } from '../engine/profile/profile-fields'
 import {
   APPLICATION_STATUSES, countAppliedToday, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
@@ -82,8 +83,7 @@ export const MAX_MARK_FILES = 50
 
 export const TRACK_DISABLED = 'track module is disabled in permissions.toml; run the setup skill'
 export const CV_DISABLED = 'cv module is disabled in permissions.toml; run the setup skill'
-export const AUGMENT_SKILLS_DISABLED = '[cv] augment_skills is off in permissions.toml; turn it on in the dashboard '
-  + 'settings (CV Tailoring) to research skills'
+export const AUGMENT_SKILLS_DISABLED = AUGMENT_SKILLS_OFF_MESSAGE
 export const MAX_FACTS_PER_SAVE = 100
 
 export const EXTRACTED_KEYS = [
