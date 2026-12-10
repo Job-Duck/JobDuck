@@ -1,9 +1,9 @@
-import { existsSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { basename } from 'node:path'
 import { allAdapters } from '../../adapters/registry'
 import { userHomeOf } from '../../adapters/common/workspace'
 import type { HostContext } from '../../adapters/host-adapter'
-import { type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
+import { type BinaryIdentity, WINDOWS_PLATFORM, binaryIdentity, setAside } from '../../engine/common/binary'
 import { discoverHome, resolveWorkspace } from '../../engine/common/paths'
 
 export interface UninstallOptions {
@@ -24,10 +24,8 @@ function removeBinary(execPath: string, platform: NodeJS.Platform, out: (line: s
     out(`no binary at ${execPath}`)
     return
   }
-  if (platform === 'win32') {
-    const old = `${execPath}.old`
-    rmSync(old, { force: true })
-    renameSync(execPath, old)
+  if (platform === WINDOWS_PLATFORM) {
+    const old = setAside(execPath)
     out(`moved ${execPath} to ${old}: Windows cannot delete a running program, so delete ${old} once this command exits`)
     return
   }

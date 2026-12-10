@@ -3,6 +3,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
+import { STABLE_BINARY, WINDOWS_PLATFORM, executableName, setAside } from '../src/engine/common/binary'
 import { onPath, pathHint } from './install'
 
 const EXECUTABLE_FILE_MODE = 0o755
@@ -20,14 +21,12 @@ export interface InstallLocalOptions {
   out?: (line: string) => void
 }
 
-const executable = (name: string, platform: NodeJS.Platform) => (platform === 'win32' ? `${name}.exe` : name)
-
 const pathSeparator = (platform: NodeJS.Platform) =>
-  platform === process.platform ? delimiter : platform === 'win32' ? ';' : ':'
+  platform === process.platform ? delimiter : platform === WINDOWS_PLATFORM ? ';' : ':'
 
 /** The folder holding the jobduck found first on PATH, if any. */
 export function stableBinaryDir(pathEnv: string, platform: NodeJS.Platform): string | undefined {
-  const name = executable('jobduck', platform)
+  const name = executableName(STABLE_BINARY, platform)
   return pathEnv.split(pathSeparator(platform)).filter(Boolean).find((dir) => existsSync(join(dir, name)))
 }
 
@@ -43,13 +42,9 @@ const compile: Build = (root, entry, outfile) => {
 }
 
 function place(staged: string, dest: string, platform: NodeJS.Platform): void {
-  if (platform === 'win32' && existsSync(dest)) {
-    const old = `${dest}.old`
-    rmSync(old, { force: true })
-    renameSync(dest, old)
-  }
+  if (platform === WINDOWS_PLATFORM && existsSync(dest)) setAside(dest)
   renameSync(staged, dest)
-  if (platform !== 'win32') chmodSync(dest, EXECUTABLE_FILE_MODE)
+  if (platform !== WINDOWS_PLATFORM) chmodSync(dest, EXECUTABLE_FILE_MODE)
 }
 
 export function installLocal(options: InstallLocalOptions = {}): string {
@@ -58,7 +53,7 @@ export function installLocal(options: InstallLocalOptions = {}): string {
   const out = options.out ?? ((line: string) => console.log(line))
   const root = resolve(options.root ?? join(import.meta.dir, '..'))
   const dir = installDir(pathEnv, platform, options.userHome ?? homedir())
-  const name = executable(LOCAL_BINARY, platform)
+  const name = executableName(LOCAL_BINARY, platform)
   const dest = join(dir, name)
   const build = options.build ?? compile
 
