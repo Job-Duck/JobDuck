@@ -205,7 +205,7 @@ test('record_application is refused while track is off and writes once enabled',
   })
 
   const duplicate = await data('record_application', { ...application, url: 'https://jobs.lever.co/acme/abc-123' })
-  expect(duplicate).toEqual({ duplicate: true, application: recorded.application })
+  expect(duplicate).toEqual({ duplicate: true, application: { ...recorded.application, can_reapply: false } })
 
   const badExtracted = await call('record_application', { ...application, url: 'https://x.io/j/2', extracted: ['nope'] })
   expect(badExtracted.isError).toBe(true)
