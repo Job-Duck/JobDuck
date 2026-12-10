@@ -169,6 +169,19 @@ describe('signInProblem', () => {
     expect(claudeMail.signInProblem(trace({ stdout, exitCode: 1 }))).toBe('signed_out')
   })
 
+  test('a plain-text stdout with a signed-out phrase is signed_out only when the run exits non-zero', () => {
+    expect(claudeMail.signInProblem(trace({ stdout: NOT_LOGGED_IN, exitCode: 1 }))).toBe('signed_out')
+    expect(claudeMail.signInProblem(trace({ stdout: `Invalid API key · Please run /login\n`, exitCode: 1 }))).toBe('signed_out')
+    expect(claudeMail.signInProblem(trace({ stdout: NOT_LOGGED_IN, exitCode: 0 }))).toBeNull()
+  })
+
+  test('stream-json assistant or tool text quoting the phrase is not signed_out even with a non-zero exit', () => {
+    expect(claudeMail.signInProblem(trace({ stdout: [initLine('connected'), assistantSays(NOT_LOGGED_IN)].join('\n'), exitCode: 1 })))
+      .toBeNull()
+    expect(claudeMail.signInProblem(trace({ stdout: [toolReturns(NOT_LOGGED_IN), 'trailing plain text'].join('\n'), exitCode: 1 })))
+      .toBeNull()
+  })
+
   test('a signed-out phrase in assistant or tool messages with a successful result is not a sign-in problem', () => {
     const stdout = [
       initLine('connected'),

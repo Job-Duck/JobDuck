@@ -862,6 +862,22 @@ describe('run', () => {
       expect(runs()[0]!.error).toBe('the agent host is signed out: Run claude auth login in a terminal, then try again.')
     })
 
+    test('a plain-text find session printing the signed-out error to stdout and exiting 1 records the signed-out error', async () => {
+      setSchedule({ enabled: true, host: 'claude' })
+      const signedOut = 'Not logged in · Please run /login'
+      const { options } = runOptions(async () => ({ exitCode: 1, timedOut: false, output: signedOut, stdout: signedOut, stderr: '' }))
+      expect(await runScheduleRun(options)).toBe(1)
+      expect(runs()[0]).toMatchObject({ exit_code: 1, error: signedOutError(CLAUDE_SIGN_IN_FIX) })
+    })
+
+    test('a plain-text session replying with a signed-out phrase and exiting 0 records no sign-in error', async () => {
+      setSchedule({ enabled: true, host: 'claude' })
+      const reply = 'The posting page said: Not logged in · Please run /login'
+      const { options } = runOptions(async () => ({ exitCode: 0, timedOut: false, output: reply, stdout: reply, stderr: '' }))
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(runs()[0]).toMatchObject({ exit_code: 0, error: null })
+    })
+
     test('a session quoting a signed-out phrase in a tool message and exiting 0 records no sign-in error', async () => {
       setSchedule({ enabled: true, host: 'claude' })
       const stdout = [

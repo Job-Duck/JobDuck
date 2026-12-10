@@ -124,13 +124,21 @@ function errorResultText(stdout: string): string {
   return result?.is_error === true && typeof result.result === 'string' ? result.result : ''
 }
 
+const holdsJsonEvent = (stdout: string) => stdout.split(/\r?\n/).some((line) => parseLine(line) !== null)
+
+/** A plain-text run's stdout is its own reply, which may quote the phrase, so it counts only when the run failed. */
+function failedPlainTextOutput(trace: HostRunTrace): string {
+  return trace.exitCode !== 0 && !holdsJsonEvent(trace.stdout) ? trace.stdout : ''
+}
+
 /**
- * Reads stderr and the final result event only when it is an error: stdout's assistant, user and tool messages may
- * quote email bodies. A non-zero exit alone is a crash or a timeout as often as a sign-in problem, so it decides nothing.
+ * Reads stderr, the final result event only when it is an error, and a failed plain-text run's stdout: a stream-json
+ * run's assistant, user and tool messages may quote email bodies. A non-zero exit alone is a crash or a timeout as
+ * often as a sign-in problem, so it decides nothing.
  */
 export function claudeSignInProblem(trace: HostRunTrace): SignInProblem | null {
   const signedOut = (text: string) => CLAUDE_SIGNED_OUT_PATTERNS.some((pattern) => pattern.test(text))
-  if (signedOut(trace.stderr) || signedOut(errorResultText(trace.stdout))) return 'signed_out'
+  if ([trace.stderr, errorResultText(trace.stdout), failedPlainTextOutput(trace)].some(signedOut)) return 'signed_out'
   const expiring = trace.stderr.split(/\r?\n/).some((line) => CLAUDE_EXPIRY_WORDS.test(line) && CLAUDE_EXPIRY_FIXES.test(line))
   return expiring ? 'expiring' : null
 }
