@@ -1,0 +1,276 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { type Sandbox, migratedDb, sandbox } from './helpers'
+import {
+  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SIGN_IN_FIX, CLAUDE_SUBAGENT_TOOLS,
+} from '../src/adapters/claude-code'
+import { HOST_DIRECTORY } from '../src/adapters/registry'
+import { type MailSort, startMailSort } from '../src/engine/db/mail-sorts'
+import {
+  MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, cannotSortMailError, describeMailSort,
+  runSortMail,
+} from '../src/engine/mail/run-sort-mail'
+import { NO_RESULT_LINE_ERROR, RESULT_MARKER } from '../src/engine/mail/sort-mail'
+import { type HostRunOptions, type HostRunner, spawnHost } from '../src/engine/schedule/system'
+
+let box: Sandbox
+beforeEach(() => {
+  box = sandbox()
+})
+afterEach(() => box.cleanup())
+
+const gmail = (tool: string) => `mcp__claude_ai_Gmail__${tool}`
+const ALLOWED = CLAUDE_GMAIL_CONNECTOR.tools.map(gmail)
+const EMAIL_TEXT = 'Subject: Your application to Acme was received, jane@example.com'
+
+const initLine = (status: string) => JSON.stringify({
+  type: 'system', subtype: 'init', session_id: 's1',
+  mcp_servers: [{ name: 'claude.ai Gmail', status }],
+  tools: ['Read', 'Agent', ...[...CLAUDE_GMAIL_CONNECTOR.tools, 'send_message', 'trash_thread'].map(gmail)],
+})
+const resultLine = (result: string, denials: object[] = []) =>
+  JSON.stringify({ type: 'result', result, permission_denials: denials })
+const SORTED = `${EMAIL_TEXT}\n${RESULT_MARKER} {"applications":3,"rejections":1,"untouched":12}`
+
+interface Script {
+  stdout?: string
+  stderr?: string
+  exitCode?: number | null
+  timedOut?: boolean
+  throws?: string
+}
+
+interface Call {
+  argv: string[]
+  options: HostRunOptions
+}
+
+/** A fake host: each call plays the next script, feeding stdout lines to onLine like the real spawner. */
+function fakeHost(scripts: Script[]): HostRunner & { calls: Call[] } {
+  const calls: Call[] = []
+  const runner = (async (argv, options) => {
+    calls.push({ argv, options })
+    const script = scripts[calls.length - 1] ?? {}
+    if (script.throws) throw new Error(script.throws)
+    let stopped = false
+    let stdout = ''
+    for (const line of (script.stdout ?? '').split('\n')) {
+      stdout += `${line}\n`
+      if (options.onLine?.(line) === 'stop') {
+        stopped = true
+        break
+      }
+    }
+    const stderr = script.stderr ?? ''
+    return { exitCode: script.exitCode === undefined ? 0 : script.exitCode, timedOut: script.timedOut ?? false, stopped, output: stdout + stderr, stdout }
+  }) as HostRunner & { calls: Call[] }
+  runner.calls = calls
+  return runner
+}
+
+const PARENT_ENV = { PATH: '/usr/bin', [CLAUDE_OAUTH_TOKEN_VAR]: 'setup-token-value', HOME: '/h' }
+
+async function sortMail(host: string, runHost: HostRunner, extra: { timeoutMs?: number } = {}) {
+  const logged: string[] = []
+  const result = await runSortMail({
+    home: box.home, workspace: box.workspace, source: 'dashboard', host, runHost, env: PARENT_ENV,
+    log: (line) => logged.push(line), ...extra,
+  })
+  return { result, logged }
+}
+
+const finished = (result: Awaited<ReturnType<typeof runSortMail>>): SortMailRun => {
+  if ('inFlight' in result) throw new Error('expected a finished sort')
+  return result
+}
+
+function expectNoAgentText(run: SortMailRun, logged: string[]) {
+  const seen = JSON.stringify(run) + logged.join('\n')
+  for (const fragment of ['Acme', 'jane@example.com', 'Subject', '"tool_input"', 'secret-body']) expect(seen).not.toContain(fragment)
+}
+
+describe('claude precheck', () => {
+  test('Gmail needs-auth records no_mail_tool with Job Duck\'s detail and never starts the main run', async () => {
+    const host = fakeHost([{ stdout: [initLine('needs-auth'), resultLine('should not be read')].join('\n') }])
+    const { result, logged } = await sortMail('claude', host)
+    const run = finished(result)
+    expect(host.calls).toHaveLength(1)
+    expect(host.calls[0]!.options.timeoutMs).toBe(MAIL_PRECHECK_TIMEOUT_MS)
+    expect(run.sort).toMatchObject({ outcome: 'no_mail_tool', detail: 'claude.ai Gmail: needs-auth', error: null, source: 'dashboard', host: 'claude' })
+    expect(run.sort.finished_at).not.toBeNull()
+    expect(run.connectGuide?.url).toContain('code.claude.com')
+    expectNoAgentText(run, logged)
+  })
+
+  test('Gmail connected runs the main command with exactly the Gmail sorting tools and no setup token, and records sorted', async () => {
+    const host = fakeHost([
+      { stdout: [initLine('connected'), 'never read'].join('\n') },
+      { stdout: [initLine('connected'), resultLine(SORTED)].join('\n') },
+    ])
+    const { result, logged } = await sortMail('claude', host)
+    const run = finished(result)
+    expect(host.calls).toHaveLength(2)
+    const [precheck, main] = host.calls
+    const argv = main!.argv
+    expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([...ALLOWED, ...CLAUDE_SUBAGENT_TOOLS].join(','))
+    expect(main!.options.stdin).toContain('jobduck-sort-mail')
+    expect(main!.options.timeoutMs).toBe(SORT_MAIL_TIMEOUT_MS)
+    for (const call of [precheck!, main!]) {
+      expect(call.options.env[CLAUDE_OAUTH_TOKEN_VAR]).toBeUndefined()
+      expect(call.options.env.JOBDUCK_HOME).toBe(box.home)
+      expect(call.options.env.PATH).toBe('/usr/bin')
+      expect(call.options.cwd).toBe(box.workspace)
+      expect(call.options.logPath).toBeUndefined()
+    }
+    expect(run.sort).toMatchObject({ outcome: 'sorted', applications: 3, rejections: 1, untouched: 12, detail: null, error: null })
+    expect(run.signInWarning).toBeNull()
+    expectNoAgentText(run, logged)
+  })
+
+  test('the precheck stops at the init line', async () => {
+    const host = fakeHost([{ stdout: [initLine('needs-auth'), 'after'].join('\n') }])
+    await sortMail('claude', host)
+    expect(host.calls[0]!.options.onLine?.(initLine('connected'))).toBe('stop')
+    expect(host.calls[0]!.options.onLine?.('{"type":"assistant"}')).toBeUndefined()
+  })
+
+  test('no init and a signed-out message records signed_out; no init otherwise records failed', async () => {
+    const signedOut = finished((await sortMail('claude', fakeHost([{ stdout: 'Not logged in · Please run /login', exitCode: 1 }]))).result)
+    expect(signedOut.sort).toMatchObject({ outcome: 'signed_out', detail: null, error: null })
+    expect(signedOut.signInFix).toBe(CLAUDE_SIGN_IN_FIX)
+    const silent = finished((await sortMail('claude', fakeHost([{ stdout: 'something else', exitCode: 1 }]))).result)
+    expect(silent.sort).toMatchObject({ outcome: 'failed', error: NO_INIT_ERROR })
+  })
+})
+
+describe('main run', () => {
+  const connected = { stdout: initLine('connected') }
+
+  test('a signed-out main run records signed_out', async () => {
+    const { result } = await sortMail('claude', fakeHost([connected, { stderr: 'Invalid API key · Please run /login', exitCode: 1 }]))
+    expect(finished(result).sort).toMatchObject({ outcome: 'signed_out', detail: null })
+  })
+
+  test('an expiring sign-in still records the outcome and returns the fix as a warning', async () => {
+    const host = fakeHost([connected, {
+      stdout: resultLine(SORTED),
+      stderr: 'Your sign-in expires on 2026-12-24. Run claude auth login or claude setup-token to renew.',
+    }])
+    const run = finished((await sortMail('claude', host)).result)
+    expect(run.sort.outcome).toBe('sorted')
+    expect(run.signInWarning).toBe(CLAUDE_SIGN_IN_FIX)
+  })
+
+  test('a timeout, a non-zero exit and a spawn error record failed with Job Duck\'s reason', async () => {
+    const timedOut = finished((await sortMail('claude', fakeHost([connected, { stdout: resultLine(SORTED), timedOut: true, exitCode: null }]),
+      { timeoutMs: 15 * 60 * 1000 })).result)
+    expect(timedOut.sort).toMatchObject({ outcome: 'failed', error: 'the sort-mail run timed out after 15 min and was stopped', applications: null })
+    const exited = finished((await sortMail('claude', fakeHost([connected, { stdout: resultLine(SORTED), exitCode: 3 }]))).result)
+    expect(exited.sort).toMatchObject({ outcome: 'failed', error: 'the sort-mail run exited with code 3' })
+    const missing = finished((await sortMail('claude', fakeHost([{ throws: 'claude is not on PATH' }]))).result)
+    expect(missing.sort).toMatchObject({ outcome: 'failed', error: 'could not start claude: claude is not on PATH' })
+  })
+
+  test('no result line records failed; the agent\'s no-mail-tool sentence records no_mail_tool with no detail', async () => {
+    const none = finished((await sortMail('claude', fakeHost([connected, { stdout: resultLine(EMAIL_TEXT) }]))).result)
+    expect(none.sort).toMatchObject({ outcome: 'failed', error: NO_RESULT_LINE_ERROR })
+    const sentence = "This host has no mail tool, so I can't sort your mail"
+    const noTool = finished((await sortMail('codex', fakeHost([{ stdout: `${EMAIL_TEXT}\n${sentence}` }]))).result)
+    expect(noTool.sort).toMatchObject({ outcome: 'no_mail_tool', detail: null })
+  })
+
+  test('denied tools are logged by name only, never their inputs', async () => {
+    const denial = { tool_name: gmail('trash_thread'), tool_use_id: 't1', tool_input: { thread_id: 'secret-body' } }
+    const { result, logged } = await sortMail('claude', fakeHost([connected, { stdout: resultLine(SORTED, [denial]) }]))
+    const run = finished(result)
+    expect(logged).toContain(`sort-mail: the host denied the tool ${gmail('trash_thread')}`)
+    expectNoAgentText(run, logged)
+  })
+
+  test('a host with no precheck runs one command with the prompt and the system note', async () => {
+    const host = fakeHost([{ stdout: SORTED }])
+    const run = finished((await sortMail('gemini', host)).result)
+    expect(host.calls).toHaveLength(1)
+    expect(host.calls[0]!.argv.slice(0, 2)).toEqual(['gemini', '-p'])
+    expect(host.calls[0]!.argv[2]).toContain(RESULT_MARKER)
+    expect(run.sort).toMatchObject({ outcome: 'sorted', applications: 3, host: 'gemini' })
+    expectNoAgentText(run, [])
+  })
+})
+
+test('a sort in flight is returned without spawning', async () => {
+  const db = migratedDb(box.home)
+  const running = startMailSort(db, { source: 'schedule', host: 'claude', now: new Date() })
+  db.close()
+  const host = fakeHost([])
+  const { result } = await sortMail('claude', host)
+  expect(host.calls).toHaveLength(0)
+  expect('inFlight' in result && result.inFlight.id).toBe('started' in running ? running.started.id : -1)
+})
+
+test('a host with no sort-mail plan records failed naming the host', async () => {
+  const original = HOST_DIRECTORY.mailSort
+  HOST_DIRECTORY.mailSort = () => null
+  try {
+    const host = fakeHost([])
+    const run = finished((await sortMail('claude', host)).result)
+    expect(host.calls).toHaveLength(0)
+    expect(run.sort).toMatchObject({ outcome: 'failed', error: cannotSortMailError('claude') })
+    expect(run.connectGuide).toBeNull()
+  } finally {
+    HOST_DIRECTORY.mailSort = original
+  }
+})
+
+test('describeMailSort reads only the row', () => {
+  const row = (patch: Partial<MailSort>): MailSort => ({
+    id: 1, started_at: '2026-12-10T08:00:00.000Z', finished_at: '2026-12-10T08:05:00.000Z', source: 'schedule', host: 'claude',
+    outcome: 'sorted', applications: 3, rejections: 1, untouched: 12, detail: null, error: null, ...patch,
+  })
+  expect(describeMailSort(row({}))).toBe('sorted 3 applications, 1 rejection, 12 untouched')
+  expect(describeMailSort(row({ outcome: 'no_mail_tool', detail: 'claude.ai Gmail: needs-auth' }))).toBe('no_mail_tool: claude.ai Gmail: needs-auth')
+  expect(describeMailSort(row({ outcome: 'failed', error: 'boom' }))).toBe('failed: boom')
+  expect(describeMailSort(row({ outcome: 'signed_out' }))).toBe('signed_out')
+  expect(describeMailSort(row({ finished_at: null, outcome: null }))).toBe('still running')
+})
+
+describe('spawnHost', () => {
+  const script = (code: string) => [process.execPath, '-e', code]
+  const base = () => ({ cwd: box.workspace, env: { ...process.env }, timeoutMs: 30_000 })
+
+  test('captures stdout and stderr, appends both to the log, and passes stdin', async () => {
+    const logPath = join(box.root, 'logs', 'run.log')
+    const result = await spawnHost(script(
+      'const input = await Bun.stdin.text(); console.log("out:" + input); console.error("err-line")',
+    ), { ...base(), logPath, stdin: 'hello' })
+    expect(result).toMatchObject({ exitCode: 0, timedOut: false, stopped: false })
+    expect(result.stdout).toBe('out:hello\n')
+    expect(result.output).toContain('out:hello')
+    expect(result.output).toContain('err-line')
+    const log = readFileSync(logPath, 'utf8')
+    expect(log).toContain('out:hello')
+    expect(log).toContain('err-line')
+  })
+
+  test('onLine returning stop kills the process and marks the result stopped', async () => {
+    const lines: string[] = []
+    const result = await spawnHost(script('console.log("first"); console.log("init"); await Bun.sleep(20000); console.log("late")'), {
+      ...base(),
+      onLine: (line) => {
+        lines.push(line)
+        return line === 'init' ? 'stop' : undefined
+      },
+    })
+    expect(result.stopped).toBe(true)
+    expect(result.timedOut).toBe(false)
+    expect(lines).toEqual(['first', 'init'])
+    expect(result.stdout).not.toContain('late')
+  })
+
+  test('without a log path nothing is written', async () => {
+    const result = await spawnHost(script('console.log("x")'), base())
+    expect(result.stdout).toBe('x\n')
+    expect(existsSync(join(box.root, 'logs'))).toBe(false)
+  })
+})

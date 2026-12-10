@@ -18,10 +18,16 @@ import {
   jobName, launchAgentPath, nextRunAt, readCrontab, scheduleHash, withCrontabJob, withoutCrontabJob,
 } from '../src/engine/schedule/jobs'
 import {
-  HELD_NOTE_MARKER, MAX_WINDOW_DAYS, NO_OPEN_APPLICATIONS, OPEN_APPLICATIONS_UNREADABLE, applyPrompt, postedWithinDays,
-  schedulePrompt,
+  HELD_NOTE_MARKER, MAX_WINDOW_DAYS, NO_OPEN_APPLICATIONS, NO_TIME_FOR_MAIL_SORT, OPEN_APPLICATIONS_UNREADABLE, applyPrompt,
+  postedWithinDays, schedulePrompt, signInEndingWarning, signedOutError,
 } from '../src/engine/schedule/run'
-import { type Exec, type ExecResult, type HostRunner, type ScheduleFs, pathOf } from '../src/engine/schedule/system'
+import {
+  type Exec, type ExecResult, type HostRunOptions, type HostRunner, type ScheduleFs, pathOf,
+} from '../src/engine/schedule/system'
+import { CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_SIGN_IN_FIX } from '../src/adapters/claude-code'
+import { type MailSort, finishMailSort, startMailSort } from '../src/engine/db/mail-sorts'
+import { MAIL_PRECHECK_TIMEOUT_MS, SORT_MAIL_TIMEOUT_MS } from '../src/engine/mail/run-sort-mail'
+import { RESULT_MARKER } from '../src/engine/mail/sort-mail'
 import { SETTINGS_GROUPS } from '../web/src/lib/forms'
 import { withAgentChoices } from '../web/src/lib/agent-settings'
 import { runCounts as cardCounts, runTimeLine, scheduleLine, showScheduleCard } from '../web/src/lib/schedule'
@@ -425,7 +431,31 @@ describe('remove and status', () => {
     out.length = 0
     await runScheduleStatus({ ...options, now: () => now })
     expect(out.some((line) => line.startsWith('The installed job differs from [schedule]'))).toBe(true)
-    expect(out.at(-1)).toContain('found 4, applied 0, pending 1')
+    expect(out.find((line) => line.startsWith('Last run:'))).toContain('found 4, applied 0, pending 1')
+  })
+
+  test('status shows the last mail sort in text and --json, and none before the first', async () => {
+    const { options, out } = deps('darwin', fakeExec(), memoryFs())
+    expect(await runScheduleStatus(options)).toBe(0)
+    expect(out).toContain('Last mail sort: none yet')
+    out.length = 0
+    await runScheduleStatus({ ...options, json: true })
+    expect(JSON.parse(out.join('\n')).last_mail_sort).toBeNull()
+
+    const startedAt = '2026-11-16T13:00:00.000Z'
+    const db = migratedDb(box.home)
+    const sort = startMailSort(db, { source: 'schedule', host: 'claude', now: new Date(startedAt) })
+    if (!('started' in sort)) throw new Error('expected a started sort')
+    finishMailSort(db, sort.started.id, {
+      finishedAt: '2026-11-16T13:05:00.000Z', outcome: { outcome: 'sorted', applications: 3, rejections: 1, untouched: 12 },
+    })
+    db.close()
+    out.length = 0
+    await runScheduleStatus(options)
+    expect(out.at(-1)).toBe(`Last mail sort: sorted 3 applications, 1 rejection, 12 untouched (schedule, ${new Date(startedAt).toLocaleString()})`)
+    out.length = 0
+    await runScheduleStatus({ ...options, json: true })
+    expect(JSON.parse(out.join('\n')).last_mail_sort).toMatchObject({ id: sort.started.id, outcome: 'sorted', applications: 3, source: 'schedule' })
   })
 
   test('status and a dry run from a branch build read the real store and create no copy', async () => {
@@ -820,6 +850,160 @@ describe('run', () => {
     const [first, second] = runs()
     expect(first).toMatchObject({ exit_code: 143, error: 'timed out after 45 min and was stopped' })
     expect(second).toMatchObject({ exit_code: 2, error: 'the agent host exited with code 2' })
+  })
+
+  describe('sign-in', () => {
+    test('a find session whose output reads signed out fails the run with the host\'s fix', async () => {
+      setSchedule({ enabled: true, host: 'claude' })
+      const { options } = runOptions(async () => ({ exitCode: 1, timedOut: false, output: 'Not logged in · Please run /login', stdout: '' }))
+      expect(await runScheduleRun(options)).toBe(1)
+      expect(runs()[0]).toMatchObject({ exit_code: 1, error: signedOutError(CLAUDE_SIGN_IN_FIX) })
+      expect(runs()[0]!.error).toBe('the agent host is signed out: Run claude auth login in a terminal, then try again.')
+    })
+
+    test('an expiring sign-in is shown and logged, and the run goes on', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
+      const db = migratedDb(box.home)
+      createApplication(db, { postingId: upsertPosting(db, { source: 'agent', url: 'https://example.com/jobs/1', title: 'Engineer', company: 'Acme' }).id })
+      db.close()
+      const expiring = 'Your sign-in expires on 2026-12-24. Run claude auth login or claude setup-token to renew.'
+      let calls = 0
+      const { options, out } = runOptions(async () => {
+        calls++
+        return { exitCode: 0, timedOut: false, output: expiring, stdout: expiring }
+      })
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(calls).toBe(2)
+      expect(out).toContain(signInEndingWarning(CLAUDE_SIGN_IN_FIX))
+      expect(runs()[0]).toMatchObject({ exit_code: 0, error: null })
+      const logs = readdirSync(join(box.home, 'logs'))
+      expect(readFileSync(join(box.home, 'logs', logs[0]!), 'utf8')).toContain(signInEndingWarning(CLAUDE_SIGN_IN_FIX))
+    })
+  })
+
+  describe('daily mail sort', () => {
+    const MAIL_INIT = JSON.stringify({
+      type: 'system', subtype: 'init',
+      mcp_servers: [{ name: 'claude.ai Gmail', status: 'connected' }],
+      tools: CLAUDE_GMAIL_CONNECTOR.tools.map((tool) => `mcp__claude_ai_Gmail__${tool}`),
+    })
+    const MAIL_RESULT = JSON.stringify({ type: 'result', result: `${RESULT_MARKER} {"applications":3,"rejections":1,"untouched":12}` })
+
+    type Kind = 'find' | 'apply' | 'precheck' | 'sort'
+    const kindOf = (argv: string[]): Kind => {
+      const last = argv.at(-1)!
+      if (last.startsWith('Job Duck scheduled run, mode: find_only')) return 'find'
+      if (last.startsWith('Job Duck scheduled run, mode: apply')) return 'apply'
+      return argv.includes(CLAUDE_FLAGS.allowedTools) ? 'sort' : 'precheck'
+    }
+
+    /** Plays a find or apply session with the given exit code, the precheck with a connected Gmail init and the sort with a result line. */
+    function mailHost(sessionExit = 0, onCall: (kind: Kind, options: HostRunOptions) => void = () => undefined) {
+      const kinds: Kind[] = []
+      const runHost: HostRunner = async (argv, options) => {
+        const kind = kindOf(argv)
+        kinds.push(kind)
+        onCall(kind, options)
+        if (kind === 'precheck') {
+          options.onLine?.(MAIL_INIT)
+          return { exitCode: null, timedOut: false, stopped: true, output: MAIL_INIT, stdout: MAIL_INIT }
+        }
+        if (kind === 'sort') return { exitCode: 0, timedOut: false, output: MAIL_RESULT, stdout: MAIL_RESULT }
+        return { exitCode: sessionExit, timedOut: false, output: '', stdout: '' }
+      }
+      return { kinds, runHost }
+    }
+
+    const sorts = () => {
+      const db = openDb(dbPath(box.home))
+      const rows = db.prepare('SELECT * FROM mail_sorts ORDER BY id').all() as MailSort[]
+      db.close()
+      return rows
+    }
+
+    test('sort_mail on sorts mail after find with source schedule and writes one outcome line', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'find_only', sort_mail: true })
+      const { kinds, runHost } = mailHost()
+      const { options, out } = runOptions(runHost)
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(kinds).toEqual(['find', 'precheck', 'sort'])
+      expect(sorts()).toHaveLength(1)
+      expect(sorts()[0]).toMatchObject({ source: 'schedule', host: 'claude', outcome: 'sorted', applications: 3, rejections: 1, untouched: 12 })
+      const line = `mail sort #${sorts()[0]!.id}: sorted 3 applications, 1 rejection, 12 untouched`
+      expect(out).toContain(line)
+      const logs = readdirSync(join(box.home, 'logs'))
+      expect(readFileSync(join(box.home, 'logs', logs[0]!), 'utf8')).toContain(line)
+      expect(runs()[0]).toMatchObject({ exit_code: 0, error: null })
+    })
+
+    test('in apply mode the sort follows the apply session', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply', sort_mail: true })
+      const db = migratedDb(box.home)
+      createApplication(db, { postingId: upsertPosting(db, { source: 'agent', url: 'https://example.com/jobs/1', title: 'Engineer', company: 'Acme' }).id })
+      db.close()
+      const { kinds, runHost } = mailHost()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(kinds).toEqual(['find', 'apply', 'precheck', 'sort'])
+    })
+
+    test('the sort runs after a failed find and never changes the run\'s exit code or error', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'apply', sort_mail: true })
+      const { kinds, runHost } = mailHost(2)
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(1)
+      expect(kinds).toEqual(['find', 'precheck', 'sort'])
+      expect(runs()[0]).toMatchObject({ exit_code: 2, error: 'the agent host exited with code 2' })
+    })
+
+    test('a failing sort leaves a successful run successful', async () => {
+      setSchedule({ enabled: true, host: 'claude', sort_mail: true })
+      const runHost: HostRunner = async (argv) => {
+        if (kindOf(argv) === 'find') return { exitCode: 0, timedOut: false, output: '', stdout: '' }
+        throw new Error('claude is not on PATH')
+      }
+      const { options, out } = runOptions(runHost)
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(runs()[0]).toMatchObject({ exit_code: 0, error: null })
+      expect(sorts()[0]).toMatchObject({ outcome: 'failed', error: 'could not start claude: claude is not on PATH' })
+      expect(out.some((line) => line.startsWith(`mail sort #${sorts()[0]!.id}: failed: could not start claude`))).toBe(true)
+    })
+
+    test('the sort gets the run\'s remaining time, at most SORT_MAIL_TIMEOUT_MS, and none when no time is left', async () => {
+      setSchedule({ enabled: true, host: 'claude', sort_mail: true })
+      const start = Date.now()
+      let elapsed = 0
+      const budgets: Partial<Record<Kind, number>> = {}
+      const { runHost } = mailHost(0, (kind, options) => {
+        budgets[kind] = options.timeoutMs
+        if (kind === 'find') elapsed += 40 * 60 * 1000
+      })
+      const { options } = runOptions(runHost, { now: () => new Date(start + elapsed), timeoutMs: 45 * 60 * 1000 })
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(budgets).toEqual({ find: 45 * 60 * 1000, precheck: MAIL_PRECHECK_TIMEOUT_MS, sort: 5 * 60 * 1000 })
+
+      const roomy = mailHost()
+      await runScheduleRun(runOptions(async (argv, runOptions_) => {
+        if (kindOf(argv) === 'sort') budgets.sort = runOptions_.timeoutMs
+        return roomy.runHost(argv, runOptions_)
+      }, { timeoutMs: 3 * 60 * 60 * 1000 }).options)
+      expect(budgets.sort).toBe(SORT_MAIL_TIMEOUT_MS)
+
+      elapsed = 0
+      const late = mailHost(0, (kind) => {
+        if (kind === 'find') elapsed += 45 * 60 * 1000
+      })
+      const lateRun = runOptions(late.runHost, { now: () => new Date(start + elapsed), timeoutMs: 45 * 60 * 1000 })
+      expect(await runScheduleRun(lateRun.options)).toBe(0)
+      expect(late.kinds).toEqual(['find'])
+      expect(lateRun.out).toContain(NO_TIME_FOR_MAIL_SORT)
+    })
+
+    test('sort_mail off spawns nothing after the sessions', async () => {
+      setSchedule({ enabled: true, host: 'claude', sort_mail: false })
+      const { kinds, runHost } = mailHost()
+      expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
+      expect(kinds).toEqual(['find'])
+      expect(sorts()).toEqual([])
+    })
   })
 
   test('a run while [schedule] is off records nothing and starts nothing', async () => {
