@@ -54,6 +54,7 @@ import { PROFILE_BLOCKS } from '../engine/profile/profile-blocks'
 import {
   MAIL_THREAD_REASONS, MAIL_THREAD_RESULTS, recordMailThreads, threadsToRead,
 } from '../engine/db/mail-threads'
+import { MIN_EVIDENCE_LENGTH, evidenceInBody } from '../engine/mail/evidence'
 import { resolutionView, resolveForPosting, withFullDescription } from './resolution'
 
 export interface ToolDeps {
@@ -76,7 +77,7 @@ export const TOOL_NAMES = [
   'list_profile_skills', 'propose_skills', 'update_profile_skill',
   'create_cv', 'edit_cv', 'get_cv', 'get_base_cv', 'list_cvs',
   'get_onboarding_status', 'mark_imported',
-  'check_mail_threads', 'record_mail_threads',
+  'check_mail_threads', 'record_mail_threads', 'check_mail_evidence',
 ] as const
 
 export const MAX_CV_PARTS = 200
@@ -1005,5 +1006,19 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }, ({ sort_id: sortId, threads }) => run(() => {
     requireTrack()
     return { recorded: recordMailThreads(db, sortId ?? null, threads) }
+  }))
+
+  const MAX_MAIL_BODY_LENGTH = 100_000
+  server.registerTool('check_mail_evidence', {
+    description: 'Check that a classifier\'s quote appears in a thread\'s plain-text message bodies (requires the track '
+      + 'module): found is true only when evidence is longer than '
+      + `${MIN_EVIDENCE_LENGTH} characters and, once curly quotes are made straight and every run of spaces, line breaks `
+      + 'and non-breaking spaces is one space, is a substring of body. Pass the bodies only, never the subject, sender or '
+      + 'search snippet. The text is checked in memory and never stored or logged.',
+    inputSchema: { body: z.string().max(MAX_MAIL_BODY_LENGTH), evidence: z.string().max(MAX_MAIL_BODY_LENGTH) },
+    annotations: { readOnlyHint: true },
+  }, ({ body, evidence }) => run(() => {
+    requireTrack()
+    return { found: evidenceInBody(body, evidence) }
   }))
 }

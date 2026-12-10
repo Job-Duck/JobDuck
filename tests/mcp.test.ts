@@ -899,3 +899,14 @@ test('record_mail_threads returns isError and records nothing for an invalid ver
   expect((await call('check_mail_threads', { threads: tooMany })).isError).toBe(true)
   inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM mail_threads').get()).toEqual({ n: 0 }))
 })
+
+test('check_mail_evidence is gated on track and checks the quote against the body only', async () => {
+  const body = `Thank you for applying to Acme.\nWe${String.fromCharCode(0x2019)}ve decided not to progress your application.`
+  const refused = await call('check_mail_evidence', { body, evidence: "We've decided not to progress your application." })
+  expect(refused.isError).toBe(true)
+  expect(refused.content[0]?.text).toBe(TRACK_DISABLED)
+  enableTrack()
+  expect(await data('check_mail_evidence', { body, evidence: "We've decided not to progress your application." })).toEqual({ found: true })
+  expect(await data('check_mail_evidence', { body, evidence: 'Update from Acme about your role' })).toEqual({ found: false })
+  expect(await data('check_mail_evidence', { body, evidence: 'Thank you' })).toEqual({ found: false })
+})

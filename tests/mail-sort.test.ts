@@ -61,7 +61,7 @@ describe('the sort-mail prompt and skill', () => {
 
   test('the prompt names the skill, the result line and the step 1 sentence for both sources', () => {
     for (const source of ['dashboard', 'schedule'] as const) {
-      const prompt = sortMailPrompt(source)
+      const prompt = sortMailPrompt(source, 7)
       expect(prompt).toContain(SORT_MAIL_SKILL)
       expect(prompt).toContain(`${RESULT_MARKER} {"applications":<n>,"rejections":<n>,"untouched":<n>}`)
       expect(prompt).toContain(NO_MAIL_TOOL_SENTENCE)
@@ -70,7 +70,20 @@ describe('the sort-mail prompt and skill', () => {
       expect(prompt).toContain('Job Duck already checked that the track module is on')
       expect(prompt).toContain('skip the skill\'s get_permissions check')
     }
-    expect(sortMailPrompt('dashboard')).not.toBe(sortMailPrompt('schedule'))
+    expect(sortMailPrompt('dashboard', 7)).not.toBe(sortMailPrompt('schedule', 7))
+  })
+
+  test('the prompt carries the sort id, the whole-Inbox search, the body-read rule and the record rule', () => {
+    const prompt = sortMailPrompt('dashboard', 42)
+    expect(prompt).toContain("This run's sort_id is 42")
+    expect(prompt).not.toContain('sort_id is 7')
+    expect(prompt).toContain('Search the whole Inbox page by page')
+    expect(prompt).toContain('check_mail_threads')
+    expect(prompt).toContain('Read every thread body with the get_thread tool in PLAIN_TEXT before classifying it')
+    expect(prompt).toContain('the subject and snippet never decide a label')
+    expect(prompt).toContain('body_not_read')
+    expect(prompt).toContain('Record every thread you read with record_mail_threads')
+    expect(prompt).toContain('counting only the threads you read this run')
   })
 
   test('the system note is the skill without its front matter', () => {
@@ -85,7 +98,10 @@ describe('the sort-mail prompt and skill', () => {
     expect(reference).toBeDefined()
     const note = sortMailSystemNote()
     expect(note).toContain(reference!.trim())
-    expect(note).toContain('in:inbox newer_than:7d')
+    expect(note).toContain('in:inbox -label:"Job Duck/Applications" -label:"Job Duck/Rejections"')
+    expect(note).not.toContain('newer_than:')
+    expect(note).toContain('THREAD_VIEW_SUMMARY')
+    expect(note).toContain('messageFormat: PLAIN_TEXT')
     expect(note).toContain('Label ids.')
   })
 })

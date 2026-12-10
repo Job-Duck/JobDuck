@@ -1,17 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Sandbox, migratedDb, recordReportedThreads, sandbox } from './helpers'
 import {
-  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SIGN_IN_FIX, CLAUDE_SUBAGENT_TOOLS,
+  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_MAIL_JOBDUCK_TOOLS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SIGN_IN_FIX, CLAUDE_SUBAGENT_TOOLS,
 } from '../src/adapters/claude-code'
 import { HOST_DIRECTORY } from '../src/adapters/registry'
-import { type MailSort, startMailSort } from '../src/engine/db/mail-sorts'
+import { type MailSort, finishMailSort, startMailSort } from '../src/engine/db/mail-sorts'
+import { countThreadsForSort } from '../src/engine/db/mail-threads'
 import {
   MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, SORT_MAIL_STOPPED_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError,
   describeMailSort, runSortMail,
 } from '../src/engine/mail/run-sort-mail'
-import { type MailSortSource } from '../src/engine/mail/sort-mail'
+import { type MailSortCounts, type MailSortSource } from '../src/engine/mail/sort-mail'
 import { permissionsPath } from '../src/engine/common/paths'
 import { readStoredPermissions, writePermissions } from '../src/engine/permissions/permissions'
 import { NO_RESULT_LINE_ERROR, RESULT_MARKER } from '../src/engine/mail/sort-mail'
@@ -49,6 +50,8 @@ interface Script {
   exitCode?: number | null
   timedOut?: boolean
   throws?: string
+  /** What the fake agent records for the sort, instead of exactly what it reports. */
+  recorded?: MailSortCounts
 }
 
 interface Call {
@@ -72,6 +75,7 @@ function fakeHost(scripts: Script[]): HostRunner & { calls: Call[] } {
         break
       }
     }
+    if (!stopped) recordReportedThreads(options.env.JOBDUCK_HOME, stdout, script.recorded)
     const stderr = script.stderr ?? ''
     return { exitCode: script.exitCode === undefined ? 0 : script.exitCode, timedOut: script.timedOut ?? false, stopped, output: stdout + stderr, stdout, stderr }
   }) as HostRunner & { calls: Call[] }
@@ -123,10 +127,12 @@ describe('claude precheck', () => {
     expect(host.calls).toHaveLength(2)
     const [precheck, main] = host.calls
     const argv = main!.argv
-    expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([...ALLOWED, ...CLAUDE_SUBAGENT_TOOLS, 'ToolSearch'].join(','))
+    expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([...ALLOWED, ...CLAUDE_MAIL_JOBDUCK_TOOLS, ...CLAUDE_SUBAGENT_TOOLS, 'ToolSearch'].join(','))
     expect(argv[argv.indexOf(CLAUDE_FLAGS.disallowedTools) + 1])
       .toBe([gmail('send_message'), gmail('trash_thread'), ...CLAUDE_MAIL_DENIED_BUILTINS].join(','))
     expect(main!.options.stdin).toContain('jobduck-sort-mail')
+    expect(main!.options.stdin).toContain(`This run's sort_id is ${run.sort.id}`)
+    expect(main!.options.stdin).toContain('Read every thread body with the get_thread tool in PLAIN_TEXT before classifying it')
     expect(main!.options.timeoutMs).toBe(SORT_MAIL_TIMEOUT_MS)
     for (const call of [precheck!, main!]) {
       expect(call.options.env[CLAUDE_OAUTH_TOKEN_VAR]).toBeUndefined()
@@ -161,6 +167,35 @@ describe('claude precheck', () => {
 
 describe('main run', () => {
   const connected = { stdout: initLine('connected') }
+
+  test('a sorted run whose recorded threads match the reported counts stays sorted', async () => {
+    const run = finished((await sortMail('claude', fakeHost([connected, { stdout: resultLine(SORTED) }]))).result)
+    expect(run.sort).toMatchObject({ outcome: 'sorted', applications: 3, rejections: 1, untouched: 12, error: null })
+  })
+
+  test('a sorted run that recorded fewer threads than it counted fails with both sets of numbers', async () => {
+    const host = fakeHost([connected, { stdout: resultLine(SORTED), recorded: { applications: 2, rejections: 1, untouched: 5 } }])
+    const run = finished((await sortMail('claude', host)).result)
+    expect(run.sort).toMatchObject({
+      outcome: 'failed', applications: null,
+      error: 'the agent reported 3 applications, 1 rejections, 12 untouched but recorded 2/1/5 threads',
+    })
+    expect(describeMailSort(run.sort)).toContain('recorded 2/1/5 threads')
+  })
+
+  test('threads recorded for another sort do not count toward this one', async () => {
+    const db = migratedDb(box.home)
+    const earlier = startMailSort(db, { source: 'dashboard', host: 'claude', now: new Date('2026-01-01T00:00:00Z') })
+    if (!('started' in earlier)) throw new Error('expected a started sort')
+    recordReportedThreads(box.home, resultLine(SORTED))
+    expect(countThreadsForSort(db, earlier.started.id)).toEqual({ applications: 3, rejections: 1, untouched: 12 })
+    finishMailSort(db, earlier.started.id, { finishedAt: '2026-01-01T00:01:00Z', outcome: { outcome: 'sorted', applications: 3, rejections: 1, untouched: 12 } })
+    db.close()
+    const host = fakeHost([connected, { stdout: resultLine(SORTED), recorded: { applications: 0, rejections: 0, untouched: 0 } }])
+    const run = finished((await sortMail('claude', host)).result)
+    expect(run.sort.outcome).toBe('failed')
+    expect(run.sort.error).toContain('recorded 0/0/0 threads')
+  })
 
   test('a signed-out main run records signed_out', async () => {
     const { result } = await sortMail('claude', fakeHost([connected, { stderr: 'Invalid API key · Please run /login', exitCode: 1 }]))

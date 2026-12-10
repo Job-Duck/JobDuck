@@ -1,4 +1,6 @@
 import type { HostRunTrace } from '../../engine/common/host-directory'
+import { SORT_MAIL_JOBDUCK_TOOLS } from '../../engine/mail/sort-mail'
+import { TOOL_SERVER_NAME } from '../common/tool-server'
 import type { MailAccess, MailInit, MailSortRun, SignInProblem } from '../host-adapter'
 import {
   CLAUDE_BINARY, CLAUDE_FLAGS, CLAUDE_NEVER_ASK_MODE, CLAUDE_STREAM_OUTPUT, CLAUDE_TOOL_SEARCH, claudeChildEnv, claudeStreamed, readClaudeInit,
@@ -57,6 +59,9 @@ export function claudeToolServerKey(server: string): string {
 }
 
 const connectorTool = (server: string, tool: string) => `mcp__${claudeToolServerKey(server)}__${tool}`
+
+/** Job Duck's own tools a sort-mail run calls, named as Claude Code names the Job Duck tool server's tools. */
+export const CLAUDE_MAIL_JOBDUCK_TOOLS = SORT_MAIL_JOBDUCK_TOOLS.map((tool) => connectorTool(TOOL_SERVER_NAME, tool))
 
 export function claudeMailAccess(init: MailInit, connectors: readonly MailConnector[] = CLAUDE_MAIL_CONNECTORS): MailAccess {
   const listed = connectors.flatMap((connector) => {
@@ -171,7 +176,7 @@ export const claudeMailSort: MailSortRun = {
       modelTier: 'small',
       neverAsk: true,
       builtInTools: [...CLAUDE_MAIL_BUILT_IN_TOOLS],
-      allowedTools: [...(allowedTools ?? []), ...CLAUDE_SUBAGENT_TOOLS, CLAUDE_TOOL_SEARCH],
+      allowedTools: [...(allowedTools ?? []), ...CLAUDE_MAIL_JOBDUCK_TOOLS, ...CLAUDE_SUBAGENT_TOOLS, CLAUDE_TOOL_SEARCH],
       systemNote,
     })
     const denied = deniedTools === null || deniedTools.length === 0 ? [] : [CLAUDE_FLAGS.disallowedTools, deniedTools.join(',')]

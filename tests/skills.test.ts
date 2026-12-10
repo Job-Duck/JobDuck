@@ -711,11 +711,35 @@ test('sort-mail carries one rubric block and moves only on a verified quote', ()
   expect(rubric).toContain('a role paused or put on hold')
   expect(rubric).toContain('an invitation to an interview, call, meeting, chat or feedback session, or a link to book or schedule one, even an optional one')
   expect(rubric).toContain('A wrong move is far worse than a miss. If you have any doubt, answer other.')
-  for (const phrase of ['newest message is from the user', 'Classify each thread on its own', 'runs of whitespace', 'remove the thread from the Inbox', 'leaves the thread untouched']) {
+  for (const phrase of ['newest message is from the user', 'Classify each thread on its own', 'check_mail_evidence', 'remove the thread from the Inbox', 'leaves the thread untouched']) {
     expect(text).toContain(phrase)
   }
   const never = text.slice(text.indexOf('## Never'))
   for (const action of ['Delete', 'trash', 'spam', 'reply', 'forward', 'send', 'draft', 'interview']) expect(never).toContain(action)
+})
+
+test('sort-mail searches the whole Inbox, checks each page and reads every body before classifying', () => {
+  const text = read('sort-mail')
+  const hosts = EMBEDDED['jobduck-sort-mail']!['references/mail-hosts.md']!
+  for (const doc of [text, hosts]) expect(doc).not.toMatch(/newer_than:|7 days|search window/)
+  expect(hosts).toContain('`in:inbox -label:"Job Duck/Applications" -label:"Job Duck/Rejections"`')
+  expect(hosts).toContain('view: "THREAD_VIEW_SUMMARY"')
+  expect(hosts).toContain('page size of 100')
+  expect(hosts).toContain('messageFormat: PLAIN_TEXT')
+  const steps = text.slice(text.indexOf('## Steps'), text.indexOf('## Examples'))
+  const at = (phrase: string) => {
+    expect(steps).toContain(phrase)
+    return steps.indexOf(phrase)
+  }
+  expect(at('call `check_mail_threads`')).toBeLessThan(at('messageFormat: PLAIN_TEXT'))
+  expect(at('messageFormat: PLAIN_TEXT')).toBeLessThan(at('**Classify each thread on its own.**'))
+  expect(at('**Classify each thread on its own.**')).toBeLessThan(at('`check_mail_evidence`'))
+  expect(steps).toContain('reason `body_not_read`')
+  expect(steps).toContain('The subject and snippet from the search results never decide a label')
+  expect(steps).toContain('never the subject, sender or snippet')
+  expect(steps).toContain('call `record_mail_threads`')
+  expect(steps).toContain('`sort_id`')
+  expect(text.slice(text.indexOf('## Gotchas'), text.indexOf('## Never'))).toContain('plain-text body')
 })
 
 test('track points mail reading at the opt-in sort-mail and interview-mail skills', () => {

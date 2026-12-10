@@ -33,13 +33,20 @@ const WHY_NOW: Record<MailSortSource, string> = {
   schedule: 'The user turned on sorting job mail in their daily scheduled run, so this run is their own ask.',
 }
 
-export function sortMailPrompt(source: MailSortSource): string {
+/** Job Duck's own MCP tools a sort-mail run calls, so a host that lists allowed tools must allow them. */
+export const SORT_MAIL_JOBDUCK_TOOLS = ['check_mail_threads', 'record_mail_threads', 'check_mail_evidence'] as const
+
+export function sortMailPrompt(source: MailSortSource, sortId: number): string {
   return [
     `Run the ${SORT_MAIL_SKILL} skill on the user's Inbox now. ${WHY_NOW[source]}`,
     'You run unattended: never wait for input and never ask a question; where the skill would ask, leave that mail untouched.',
     "Use only the host's mail connector tools for mail, never a browser.",
     "Job Duck already checked that the track module is on, so skip the skill's get_permissions check.",
-    `End your answer with exactly one last line: ${RESULT_LINE_TEMPLATE}, counting the threads you labelled as applications, labelled as rejections and left untouched.`,
+    `This run's sort_id is ${sortId}: pass it to every record_mail_threads call.`,
+    'Search the whole Inbox page by page, with no date window, and call check_mail_threads on each page; read only the threads it returns.',
+    'Read every thread body with the get_thread tool in PLAIN_TEXT before classifying it; the subject and snippet never decide a label, and a thread whose body you could not read stays untouched with reason body_not_read.',
+    'Record every thread you read with record_mail_threads, moved or untouched.',
+    `End your answer with exactly one last line: ${RESULT_LINE_TEMPLATE}, counting only the threads you read this run: labelled as applications, labelled as rejections and left untouched.`,
     `When step 1 of the skill stops, end with its sentence instead: ${NO_MAIL_TOOL_SENTENCE}`,
   ].join('\n')
 }

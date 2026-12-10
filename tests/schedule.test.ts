@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Sandbox, migratedDb, recordReportedThreads, sandbox } from './helpers'
 import {
   runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatus, jobduckProgram,
 } from '../src/cli/commands/schedule'
@@ -943,7 +943,10 @@ describe('run', () => {
           options.onLine?.(MAIL_INIT)
           return { exitCode: null, timedOut: false, stopped: true, output: MAIL_INIT, stdout: MAIL_INIT }
         }
-        if (kind === 'sort') return { exitCode: 0, timedOut: false, output: MAIL_RESULT, stdout: MAIL_RESULT }
+        if (kind === 'sort') {
+          recordReportedThreads(options.env.JOBDUCK_HOME, MAIL_RESULT)
+          return { exitCode: 0, timedOut: false, output: MAIL_RESULT, stdout: MAIL_RESULT }
+        }
         return { exitCode: sessionExit, timedOut: false, output: '', stdout: '' }
       }
       return { kinds, runHost }

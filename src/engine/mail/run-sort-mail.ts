@@ -3,9 +3,12 @@ import { type HostRunTrace, type MailInit, type MailSortPlan, hostDirectory } fr
 import { permissionsPath } from '../common/paths'
 import { MS_PER_MINUTE } from '../common/time'
 import { type MailSort, type MailSortResult, finishMailSort, startMailSort } from '../db/mail-sorts'
+import { countThreadsForSort } from '../db/mail-threads'
 import { openMigratedStore } from '../db/migrate'
 import { readStoredPermissions } from '../permissions/permissions'
-import { type MailSortSource, readSortMailOutcome, sortMailPrompt, sortMailSystemNote } from './sort-mail'
+import {
+  MAIL_SORT_COUNT_KEYS, type MailSortCounts, type MailSortSource, readSortMailOutcome, sortMailPrompt, sortMailSystemNote,
+} from './sort-mail'
 
 /** The precheck only waits for the host's init line, which comes before the model's first turn. */
 export const MAIL_PRECHECK_TIMEOUT_MS = MS_PER_MINUTE
@@ -96,11 +99,30 @@ interface Sorting {
 
 const failed = (error: string, traces: HostRunTrace[]): Sorting => ({ outcome: { outcome: 'failed', error }, traces })
 
+export function countsMismatchError(reported: MailSortCounts, recorded: MailSortCounts): string {
+  return `the agent reported ${reported.applications} applications, ${reported.rejections} rejections, `
+    + `${reported.untouched} untouched but recorded ${MAIL_SORT_COUNT_KEYS.map((key) => recorded[key]).join('/')} threads`
+}
+
+/** A sorted result stands only when the agent recorded exactly the threads it counted. */
+function crossChecked(home: string, sortId: number, outcome: MailSortResult): MailSortResult {
+  if (outcome.outcome !== 'sorted') return outcome
+  const db = openMigratedStore(home)
+  let recorded: MailSortCounts
+  try {
+    recorded = countThreadsForSort(db, sortId)
+  } finally {
+    db.close()
+  }
+  const matches = MAIL_SORT_COUNT_KEYS.every((key) => recorded[key] === outcome[key])
+  return matches ? outcome : { outcome: 'failed', error: countsMismatchError(outcome, recorded) }
+}
+
 /**
  * The precheck when the host has one, then the sort itself. No log path is passed to the host runner, so the host's
  * output, which may hold email content, never reaches the disk.
  */
-async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeoutMs: number): Promise<Sorting> {
+async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeoutMs: number, sortId: number): Promise<Sorting> {
   const base = { cwd: options.workspace, env: plan.childEnv({ ...(options.env ?? process.env), JOBDUCK_HOME: options.home }) }
   const traces: HostRunTrace[] = []
   const signedOut = (trace: HostRunTrace) => plan.signInProblem(trace) === 'signed_out'
@@ -130,7 +152,7 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
     deniedTools = access.deniedTools
   }
 
-  const command = plan.command({ prompt: sortMailPrompt(options.source), systemNote: sortMailSystemNote(), allowedTools, deniedTools })
+  const command = plan.command({ prompt: sortMailPrompt(options.source, sortId), systemNote: sortMailSystemNote(), allowedTools, deniedTools })
   const ran = await spawn(options.runHost, command.argv, {
     ...base, timeoutMs, ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
   }, options.signal)
@@ -143,7 +165,7 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
   if (failure) return failed(failure, traces)
   const { text, denials } = plan.readOutput(ran.result.stdout)
   for (const tool of denials) options.log?.(`sort-mail: the host denied the tool ${tool}`)
-  return { outcome: readSortMailOutcome(text), traces }
+  return { outcome: crossChecked(options.home, sortId, readSortMailOutcome(text)), traces }
 }
 
 /**
@@ -167,7 +189,7 @@ export async function runSortMail(options: RunSortMailOptions): Promise<RunSortM
   const trackOn = trackModuleOn(options.home)
   const plan = trackOn ? hostDirectory().mailSort(options.host) : null
   const refusal = trackOn ? cannotSortMailError(options.host) : TRACK_MODULE_OFF_ERROR
-  const sorting = plan ? await sortWith(plan, options, timeoutMs) : failed(refusal, [])
+  const sorting = plan ? await sortWith(plan, options, timeoutMs, started.id) : failed(refusal, [])
   const expiring = plan !== null && sorting.traces.some((trace) => plan.signInProblem(trace) === 'expiring')
 
   db = openMigratedStore(options.home)

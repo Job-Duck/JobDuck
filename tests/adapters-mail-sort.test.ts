@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_CONNECTORS, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_MODELS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SUBAGENT_TOOLS,
+  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_CONNECTORS, CLAUDE_MAIL_JOBDUCK_TOOLS, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_MODELS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SUBAGENT_TOOLS,
   claudeCode, claudeMailAccess, claudeToolServerKey,
 } from '../src/adapters/claude-code'
 import { codex } from '../src/adapters/codex'
+import { TOOL_SERVER_NAME } from '../src/adapters/common/tool-server'
+import { SORT_MAIL_JOBDUCK_TOOLS } from '../src/engine/mail/sort-mail'
+import { TOOL_NAMES } from '../src/mcp/tools'
 import { gemini } from '../src/adapters/gemini'
 import type { MailSortRun } from '../src/adapters/host-adapter'
 import { HOST_DIRECTORY, HOST_IDS } from '../src/adapters/registry'
@@ -79,8 +82,18 @@ test('mail access denies every other tool of the connected server plus the risky
   expect(argv[argv.indexOf(CLAUDE_FLAGS.disallowedTools) + 1]?.split(',')).not.toContain('ToolSearch')
   const allowed = argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]?.split(',')
   expect(allowed).toEqual(expect.arrayContaining([...ALLOWED_SUFFIXES.map(gmail), 'Agent', 'ToolSearch']))
-  expect(allowed?.filter((tool) => tool.startsWith('mcp__'))).toEqual(ALLOWED_SUFFIXES.map(gmail))
+  expect(allowed?.filter((tool) => tool.startsWith('mcp__'))).toEqual([...ALLOWED_SUFFIXES.map(gmail), ...CLAUDE_MAIL_JOBDUCK_TOOLS])
   expect(argv.filter((arg) => arg === CLAUDE_FLAGS.tools)).toHaveLength(1)
+})
+
+test('the Claude sort-mail argv allows Job Duck\'s three mail tools on the Job Duck tool server', () => {
+  expect(SORT_MAIL_JOBDUCK_TOOLS).toEqual(['check_mail_threads', 'record_mail_threads', 'check_mail_evidence'])
+  for (const tool of SORT_MAIL_JOBDUCK_TOOLS) expect(TOOL_NAMES as readonly string[]).toContain(tool)
+  const expected = SORT_MAIL_JOBDUCK_TOOLS.map((tool) => `mcp__${claudeToolServerKey(TOOL_SERVER_NAME)}__${tool}`)
+  expect(CLAUDE_MAIL_JOBDUCK_TOOLS).toEqual(expected)
+  const { argv } = claudeMail.command({ prompt: 'sort', systemNote: 'note', allowedTools: [gmail('get_thread')], deniedTools: null })
+  const allowed = argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]?.split(',')
+  expect(allowed).toEqual(expect.arrayContaining(expected))
 })
 
 test('the precheck reads only the init line', () => {
@@ -113,7 +126,7 @@ test('the Claude sort-mail command streams on the small model with the allowed t
   expect(argv).toContain(CLAUDE_FLAGS.verbose)
   expect(argv[argv.indexOf(CLAUDE_FLAGS.permissionMode) + 1]).toBe('dontAsk')
   expect(argv[argv.indexOf(CLAUDE_FLAGS.model) + 1]).toBe(CLAUDE_MODELS.small)
-  expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([gmail('get_thread'), ...CLAUDE_SUBAGENT_TOOLS, 'ToolSearch'].join(','))
+  expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([gmail('get_thread'), ...CLAUDE_MAIL_JOBDUCK_TOOLS, ...CLAUDE_SUBAGENT_TOOLS, 'ToolSearch'].join(','))
   expect(argv[argv.indexOf(CLAUDE_FLAGS.appendSystemPrompt) + 1]).toBe('be careful')
   expect(argv).not.toContain('sort my mail')
   expect(stdin).toBe('sort my mail')

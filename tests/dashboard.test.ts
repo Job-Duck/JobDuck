@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { dirname, join } from 'node:path'
-import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Json, type Sandbox, migratedDb, recordReportedThreads, sandbox } from './helpers'
 import { INBOX_EXTENSIONS, INBOX_MAX_FILE_BYTES, handleApi } from '../src/dashboard/api'
 import { INBOX_TYPES, MAX_UPLOAD_BYTES } from '../web/src/lib/inbox'
 import { matchScoreText, salaryAskedText } from '../web/src/lib/format'
@@ -1458,6 +1458,7 @@ describe('Sort Mail API', () => {
         stdout += `${line}\n`
         if (options.onLine?.(line) === 'stop') break
       }
+      recordReportedThreads(options.env.JOBDUCK_HOME, stdout)
       return { exitCode: 0, timedOut: false, output: stdout + (script.stderr ?? ''), stdout, stderr: script.stderr ?? '' }
     }
     return { runHost, calls }
