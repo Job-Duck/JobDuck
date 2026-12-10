@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { dirname, join } from 'node:path'
@@ -29,6 +29,10 @@ import {
   addBullet, canEditCv, cleanDocument, cvEditsPath, moveBullet, moveItem, removeBullet, sameDocument, sectionHeading, setBullet,
 } from '../web/src/lib/cv-edit'
 import { VIEWS, routeFromHash } from '../web/src/lib/routing'
+import { CLAUDE_GMAIL_CONNECTOR, CLAUDE_SIGN_IN_FIX } from '../src/adapters/claude-code'
+import { startMailSort } from '../src/engine/db/mail-sorts'
+import { RESULT_MARKER } from '../src/engine/mail/sort-mail'
+import type { HostRunner } from '../src/engine/schedule/system'
 
 let box: Sandbox
 let db: Db
@@ -1413,4 +1417,161 @@ test('the CVs page renders Experience Facts and Skills in its tabs, and Profile 
   expect(read('App.tsx')).toContain('<CvsTabs')
   const profile = read('views', 'profile', 'profile-view.tsx')
   for (const part of ['FactsView', 'SkillsView', 'useProfileFacts', 'useProfileSkills']) expect(profile).not.toContain(part)
+})
+
+describe('Sort Mail API', () => {
+  const EMAIL_TEXT = 'Subject: Your application to Zeta was received, jane@example.com'
+  const gmail = (tool: string) => `mcp__claude_ai_Gmail__${tool}`
+  const initLine = (status: string) => JSON.stringify({
+    type: 'system', subtype: 'init', session_id: 's1',
+    mcp_servers: [{ name: 'claude.ai Gmail', status }], tools: CLAUDE_GMAIL_CONNECTOR.tools.map(gmail),
+  })
+  const resultLine = (result: string) => JSON.stringify({ type: 'result', result, permission_denials: [] })
+  const SORTED = `${EMAIL_TEXT}\n${RESULT_MARKER} {"applications":3,"rejections":1,"untouched":12}`
+  const EXPIRY_NOTICE = 'Your sign-in expires on 2026-12-24. Run claude auth login or claude setup-token to renew.'
+
+  interface Script { stdout: string; stderr?: string }
+
+  /** A fake host playing one script per call; each call waits for the gate before it answers. */
+  function fakeHost(scripts: Script[], gate: Promise<void> = Promise.resolve()) {
+    const calls: string[][] = []
+    const runHost: HostRunner = async (argv, options) => {
+      calls.push(argv)
+      const script = scripts[calls.length - 1] ?? { stdout: '' }
+      await gate
+      let stdout = ''
+      for (const line of script.stdout.split('\n')) {
+        stdout += `${line}\n`
+        if (options.onLine?.(line) === 'stop') break
+      }
+      return { exitCode: 0, timedOut: false, output: stdout + (script.stderr ?? ''), stdout }
+    }
+    return { runHost, calls }
+  }
+
+  function gated() {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    return { gate, release: () => release() }
+  }
+
+  let mail: Dashboard | undefined
+  afterEach(async () => {
+    await mail?.close()
+    mail = undefined
+  })
+
+  async function mailDashboard(runHost: HostRunner) {
+    writeFileSync(permissionsPath(box.home), '[schedule]\nhost = "claude"\n')
+    mail = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined, mailSort: { runHost } })
+    return mail
+  }
+
+  const call = async (target: Dashboard, method: string, headers: Record<string, string> = {}) => {
+    const res = await fetch(`${target.url}/api/mail/sort`, {
+      method, headers: method === 'GET' ? {} : { 'X-JobDuck-Dashboard': '1', Origin: target.url, ...headers },
+    })
+    return { res, body: await res.json() as Json }
+  }
+
+  async function settle(target: Dashboard) {
+    for (let tries = 0; tries < 200; tries += 1) {
+      const view = await call(target, 'GET')
+      if (!view.body.running) return view
+      await Bun.sleep(5)
+    }
+    throw new Error('the sort never finished')
+  }
+
+  test('GET before any sort reports no status, the [schedule] host with its label and connect guide', async () => {
+    const target = await mailDashboard(fakeHost([]).runHost)
+    const { res, body } = await call(target, 'GET')
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({
+      status: { last: null, connected: null }, lastSorted: null, running: false, host: { id: 'claude', label: 'Claude Code' },
+      summary: null, signInFix: null, signInWarning: null,
+    })
+    expect(body.connectGuide.url).toContain('code.claude.com')
+  })
+
+  test('POST starts a dashboard sort on the [schedule] host and answers 202; a second POST while it runs answers 409', async () => {
+    const { gate, release } = gated()
+    const host = fakeHost([{ stdout: initLine('connected') }, { stdout: resultLine(SORTED) }], gate)
+    const target = await mailDashboard(host.runHost)
+    const started = await call(target, 'POST')
+    expect(started.res.status).toBe(202)
+    expect(started.body.running).toBe(true)
+    expect(started.body.status.last).toMatchObject({ source: 'dashboard', host: 'claude', finished_at: null })
+    const again = await call(target, 'POST')
+    expect(again.res.status).toBe(409)
+    expect(again.body.running).toBe(true)
+    release()
+    const done = await settle(target)
+    expect(host.calls).toHaveLength(2)
+    expect(host.calls[0]![0]).toBe('claude')
+    expect(done.body.status).toMatchObject({ connected: true, last: { outcome: 'sorted', applications: 3, rejections: 1, untouched: 12 } })
+    expect(done.body.lastSorted).toMatchObject({ outcome: 'sorted', applications: 3 })
+    expect(done.body.summary).toBe('sorted 3 applications, 1 rejection, 12 untouched')
+    for (const fragment of ['Zeta', 'jane@example.com', 'Subject']) expect(JSON.stringify(done.body)).not.toContain(fragment)
+  })
+
+  test('POST answers 409 while the store reports a sort in flight from another process', async () => {
+    const host = fakeHost([])
+    const target = await mailDashboard(host.runHost)
+    startMailSort(db, { source: 'schedule', host: 'claude', now: new Date() })
+    expect((await call(target, 'GET')).body.running).toBe(true)
+    expect((await call(target, 'POST')).res.status).toBe(409)
+    expect(host.calls).toHaveLength(0)
+  })
+
+  test('POST refuses a request without the dashboard header or with a foreign Origin', async () => {
+    const host = fakeHost([])
+    const target = await mailDashboard(host.runHost)
+    expect((await fetch(`${target.url}/api/mail/sort`, { method: 'POST' })).status).toBe(403)
+    expect((await call(target, 'POST', { Origin: 'http://evil.example' })).res.status).toBe(403)
+    expect((await call(target, 'POST', { 'X-JobDuck-Dashboard': '0' })).res.status).toBe(403)
+    expect((await call(target, 'PUT')).res.status).toBe(405)
+    expect(host.calls).toHaveLength(0)
+  })
+
+  test('a no_mail_tool run reports not connected with its detail and keeps the last successful sort', async () => {
+    const host = fakeHost([{ stdout: initLine('connected') }, { stdout: resultLine(SORTED) }, { stdout: initLine('needs-auth') }])
+    const target = await mailDashboard(host.runHost)
+    await call(target, 'POST')
+    await settle(target)
+    expect((await call(target, 'POST')).res.status).toBe(202)
+    const { body } = await settle(target)
+    expect(body.status).toMatchObject({ connected: false, last: { outcome: 'no_mail_tool', detail: 'claude.ai Gmail: needs-auth' } })
+    expect(body.lastSorted).toMatchObject({ outcome: 'sorted', applications: 3, rejections: 1, untouched: 12 })
+    expect(body.summary).toBe('no_mail_tool: claude.ai Gmail: needs-auth')
+  })
+
+  test('a signed-out run returns the sign-in fix, and an expiring sign-in returns it as a warning', async () => {
+    let target = await mailDashboard(fakeHost([{ stdout: 'Not logged in · Please run /login' }]).runHost)
+    await call(target, 'POST')
+    let view = (await settle(target)).body
+    expect(view.status.last).toMatchObject({ outcome: 'signed_out' })
+    expect(view.signInFix).toBe(CLAUDE_SIGN_IN_FIX)
+    expect(view.signInWarning).toBeNull()
+    await target.close()
+
+    target = await mailDashboard(fakeHost([{ stdout: initLine('connected') }, { stdout: resultLine(SORTED), stderr: EXPIRY_NOTICE }]).runHost)
+    await call(target, 'POST')
+    view = (await settle(target)).body
+    expect(view.status.last).toMatchObject({ outcome: 'sorted' })
+    expect(view.signInWarning).toBe(CLAUDE_SIGN_IN_FIX)
+  })
+
+  test('close waits for a running sort to finish', async () => {
+    const { gate, release } = gated()
+    const target = await mailDashboard(fakeHost([{ stdout: initLine('connected') }, { stdout: resultLine(SORTED) }], gate).runHost)
+    await call(target, 'POST')
+    let closed = false
+    const closing = target.close().then(() => { closed = true })
+    await Bun.sleep(20)
+    expect(closed).toBe(false)
+    release()
+    await closing
+    expect(closed).toBe(true)
+  })
 })

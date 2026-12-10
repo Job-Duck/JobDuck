@@ -30,6 +30,8 @@ import { getPosting } from '../engine/db/postings'
 import { CURRENT_CV_ID } from '../engine/cv/view'
 import { ApiError, BODY_LIMITS, InlineFile, errorBody, handleApi } from './api'
 import { type LaunchExec, launchDetached } from './reveal'
+import { MAIL_SORT_PATH, type MailSortOptions, createMailSorter } from './mail-sort'
+import { workspaceOf } from '../engine/onboarding/status'
 
 export const DASHBOARD_HOST = '127.0.0.1'
 export const DASHBOARD_HEADER = 'x-jobduck-dashboard'
@@ -47,6 +49,8 @@ export interface DashboardOptions {
   agent?: AgentOptions
   exec?: LaunchExec
   platform?: NodeJS.Platform
+  /** Runs the agent host for Sort Mail; defaults to spawning the real host. */
+  mailSort?: MailSortOptions
 }
 
 export const DASHBOARD_VIEWS = ['applications', 'cvs', 'profile', 'facts', 'settings', 'welcome'] as const
@@ -291,6 +295,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
   migrate(db)
   importLegacyProfile(db, home)
   const agent = createAgent({ workspace: options.workspace ?? process.cwd(), options: options.agent })
+  const mailSorter = createMailSorter({ db, home, workspace: options.workspace ?? workspaceOf(home), options: options.mailSort, out })
 
   let origin = ''
   let allowedHosts = new Set<string>()
@@ -316,6 +321,11 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
         if (requestOrigin !== undefined && !allowedOrigins.has(requestOrigin)) return sendJson(res, HTTP_FORBIDDEN, { error: 'cross-origin request refused' })
       }
       if (AGENT_PATHS.has(url.pathname)) return await handleAgent(req, res, method, url, agent, db, home)
+      if (url.pathname === MAIL_SORT_PATH) {
+        if (method !== 'GET' && method !== 'POST') return methodNotAllowed(res)
+        const result = method === 'POST' ? mailSorter.start() : mailSorter.view()
+        return sendJson(res, result.status, result.body)
+      }
       const limit = BODY_LIMITS[url.pathname] ?? MAX_BODY_BYTES
       const body = MUTATIONS.has(method) ? parseJson(await readBody(req, limit)) : undefined
       const result = handleApi(
@@ -360,8 +370,10 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
       closed = true
       agent.stop()
       server.close(() => {
-        db.close()
-        resolve()
+        void mailSorter.settled().then(() => {
+          db.close()
+          resolve()
+        })
       })
       server.closeAllConnections?.()
     }),
