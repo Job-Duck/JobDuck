@@ -1,71 +1,16 @@
 import { useEffect } from 'react'
 import { go } from '@/hooks/use-hash-route'
 import { GanCard, GanCardContent, GanCardDescription, GanCardHeader, GanCardTitle } from '@/components/composed/gan-card'
-import { FieldControl } from '@/components/fields/field-control'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
-import { SaveBar } from '@/components/save-bar'
+import { SettingsGroups, SettingsSaveBar } from '@/components/settings/settings-groups'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Switch } from '@/components/ui/switch'
 import type { DocForm } from '@/hooks/use-doc-form'
-import { useAgentStatus } from '@/hooks/use-agent-status'
-import { withAgentChoices } from '@/lib/agent-settings'
-import { AGENT_GROUP_TITLE, type Draft, type Field, type SettingsGroup, SETTINGS_GROUPS, fieldId, settingsTab, visibleFields, visibleSettingsTabs, withField } from '@/lib/forms'
-import { getPath } from '@/lib/paths'
-import { CvTailoringCard } from './cv-tailoring-card'
+import { type Draft, settingsTab, visibleSettingsTabs } from '@/lib/forms'
 import { changedSettingLabels, currentMode, modeChoices, withSettingsMode } from '@/lib/settings-modes'
 import type { PermissionsView } from '@/lib/types'
-
-interface FieldProps {
-  field: Field
-  draft: Draft
-  onChange: (draft: Draft) => void
-}
-
-function SwitchRow({ field, draft, onChange }: FieldProps) {
-  const id = fieldId('settings', field)
-  return (
-    <Label className="flex items-center justify-between rounded-lg border p-4 gap-4 sm:col-span-2 cursor-pointer">
-      <span className="space-y-0.5">
-        <span className="block text-base">{field.label}</span>
-        {field.help && <span className="block text-sm font-normal text-muted-foreground">{field.help}</span>}
-      </span>
-      <Switch
-        id={id}
-        checked={Boolean(getPath(draft, field.key))}
-        onCheckedChange={(on) => onChange(withField(draft, field, on))}
-      />
-    </Label>
-  )
-}
-
-function SettingsCard({ group, draft, onChange }: { group: SettingsGroup; draft: Draft; onChange: (draft: Draft) => void }) {
-  return (
-    <GanCard variant="static">
-      <GanCardHeader>
-        <GanCardTitle><h2>{group.title}</h2></GanCardTitle>
-        {group.help && <GanCardDescription>{group.help}</GanCardDescription>}
-      </GanCardHeader>
-      <GanCardContent>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {visibleFields(group, draft).map((field) => field.type === 'switch'
-            ? <SwitchRow key={field.key} field={field} draft={draft} onChange={onChange} />
-            : (
-              <FieldControl
-                key={field.key}
-                formName="settings"
-                field={field}
-                value={getPath(draft, field.key)}
-                onChange={(value) => onChange(withField(draft, field, value))}
-              />
-            ))}
-        </div>
-      </GanCardContent>
-    </GanCard>
-  )
-}
 
 function ModeCard({ draft, original, onChange }: { draft: Draft; original: Draft; onChange: (draft: Draft) => void }) {
   const changed = changedSettingLabels(draft, original)
@@ -104,7 +49,6 @@ function ModeCard({ draft, original, onChange }: { draft: Draft; original: Draft
 
 export function SettingsView({ form, active, section }: { form: DocForm<PermissionsView>; active: boolean; section: string | null }) {
   const { loaded, load, view, draft, original, version, setDraft, loadError } = form
-  const agent = useAgentStatus()
 
   useEffect(() => {
     if (active && !loaded) void load()
@@ -130,22 +74,11 @@ export function SettingsView({ form, active, section }: { form: DocForm<Permissi
             {visibleSettingsTabs(draft).map(([id]) => (
               <TabsContent key={id} value={id} className="flex flex-col gap-6 pt-4">
                 {id === 'general' && original && <ModeCard draft={draft} original={original} onChange={setDraft} />}
-                {SETTINGS_GROUPS.filter((group) => group.tab === id && (!group.when || group.when(draft))).map((group) => (
-                  group.view === 'cv-tailoring'
-                    ? <CvTailoringCard key={group.title} group={group} draft={draft} onChange={setDraft} />
-                    : (
-                      <SettingsCard
-                        key={group.title}
-                        group={group.title === AGENT_GROUP_TITLE ? withAgentChoices(group, agent?.hosts ?? [], draft) : group}
-                        draft={draft}
-                        onChange={setDraft}
-                      />
-                    )
-                ))}
+                <SettingsGroups formName="settings" tab={id} draft={draft} onChange={setDraft} />
               </TabsContent>
             ))}
           </Tabs>
-          <SaveBar {...form} onSave={() => void form.save()} onDiscard={() => void load()} />
+          <SettingsSaveBar form={form} />
           <p className="text-xs text-muted-foreground">Stored in {view.path}</p>
         </div>
       )}

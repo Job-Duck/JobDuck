@@ -4,6 +4,7 @@ import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { CvSheet } from '@/components/resume/cv-sheet'
 import { PaperSelect, usePaper } from '@/components/resume/paper-select'
 import { PrintCvButton } from '@/components/resume/print-cv-button'
+import { PageSettingsButton } from '@/components/settings/page-settings-button'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
@@ -215,6 +216,27 @@ function comparedParent(cv: CvSummary, justSaved: SavedCv | null): number | null
 
 const NO_BASE_HINT = 'No Base CV is marked: your agent tailors from your Current Profile until you mark one.'
 
+function CvsHeader({ hint, children }: { hint: string | null; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-sm text-muted-foreground">{hint}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {children}
+        <PageSettingsButton tab="cvs" />
+      </div>
+    </div>
+  )
+}
+
+function CvsPage({ children }: { children: ReactNode }) {
+  return (
+    <div className="space-y-4">
+      <CvsHeader hint={null} />
+      {children}
+    </div>
+  )
+}
+
 export function CvsView({ active }: { active: boolean }) {
   const [cvs, setCvs] = useState<CvSummary[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -259,19 +281,18 @@ export function CvsView({ active }: { active: boolean }) {
     else setSelected(id)
   }
 
-  if (error && !cvs) return <LoadError message={error} onRetry={() => void refresh()} />
-  if (!cvs) return <LoadSkeleton />
-  if (cvs.length === 0) return <EmptyState />
+  if (error && !cvs) return <CvsPage><LoadError message={error} onRetry={() => void refresh()} /></CvsPage>
+  if (!cvs) return <CvsPage><LoadSkeleton /></CvsPage>
+  if (cvs.length === 0) return <CvsPage><EmptyState /></CvsPage>
   const chosen = cvs.find((cv) => cv.id === selected) ?? null
   const running = run.state.status === 'running'
   const parentId = chosen ? comparedParent(chosen, justSaved) : null
   const hasBase = cvs.some((cv) => cv.is_base)
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">{hasBase ? null : NO_BASE_HINT}</p>
+      <CvsHeader hint={hasBase ? null : NO_BASE_HINT}>
         <TailorJobPicker disabled={running} onTailor={(postingId) => void runAgent({ mode: 'tailor', posting_id: postingId })} />
-      </div>
+      </CvsHeader>
       <CvAgentRunStatus state={run.state} onCancel={run.cancel} onDismiss={run.reset} />
       <div className="grid gap-6 @3xl/content:grid-cols-[16rem_1fr]">
         <CvList cvs={cvs} selected={selected} onSelect={select} />

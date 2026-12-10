@@ -11,7 +11,15 @@ export interface Route {
 
 export const DEFAULT_VIEW: View = 'applications'
 
-const ALIASES = new Map([['facts', 'profile/facts']])
+/** Settings tabs before they followed the pages, mapped to the tab that holds their groups now. */
+const RENAMED_SETTINGS_TABS: Readonly<Record<string, string>> = {
+  applying: 'applications', form: 'applications', email: 'applications', find: 'jobs', cv: 'cvs',
+}
+
+const ALIASES = new Map([
+  ['facts', 'profile/facts'],
+  ...Object.entries(RENAMED_SETTINGS_TABS).map(([old, tab]) => [`settings/${old}`, `settings/${tab}`] as const),
+])
 
 export function routeFromHash(hash: string): Route {
   const [path = '', query = ''] = hash.replace(/^#/, '').split(/\?(.*)/s)

@@ -14,6 +14,7 @@ import { getPath, setPath } from '@/lib/paths'
 import type { CvSection } from '../../../../src/engine/permissions/modes'
 
 interface CardProps {
+  formName: string
   group: SettingsGroup
   draft: Draft
   onChange: (draft: Draft) => void
@@ -113,12 +114,12 @@ function OrderRulesEditor({ id, rules, onChange }: { id: string; rules: OrderRul
   )
 }
 
-export function CvTailoringCard({ group, draft, onChange }: CardProps) {
+export function CvTailoringCard({ formName, group, draft, onChange }: CardProps) {
   const set = (key: string, value: unknown) => onChange(setPath(draft, key, value))
   const fields = visibleFields(group, draft)
   const control = (key: string) => {
     const value = getPath(draft, key)
-    const id = fieldId('settings', { key, label: '' })
+    const id = fieldId(formName, { key, label: '' })
     switch (key) {
       case 'cv.page_limit':
         return <SegmentedToggle id={id} label="Max Pages" options={PAGE_CHOICES} value={String(value ?? '')} onChange={(pages) => set(key, Number(pages))} />
@@ -150,7 +151,7 @@ export function CvTailoringCard({ group, draft, onChange }: CardProps) {
       <GanCardContent className="space-y-6">
         {fields.map((field) => (
           <div key={field.key} className="max-w-xl space-y-2">
-            <Label htmlFor={fieldId('settings', field)}>{field.label}</Label>
+            <Label htmlFor={fieldId(formName, field)}>{field.label}</Label>
             {control(field.key)}
           </div>
         ))}

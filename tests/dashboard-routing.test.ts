@@ -40,8 +40,16 @@ describe('routeFromHash', () => {
   })
 
   test('only Profile and Settings have sections', () => {
-    expect(routeFromHash('#settings/applying')).toEqual({ view: 'settings', section: 'applying' })
+    expect(routeFromHash('#settings/applications')).toEqual({ view: 'settings', section: 'applications' })
     expect(routeFromHash('#jobs/experience')).toEqual({ view: 'jobs', section: null })
+  })
+
+  test('the old settings tabs open the tab that holds their groups now', () => {
+    const opened = (hash: string) => routeFromHash(hash).section
+    expect(['#settings/applying', '#settings/form', '#settings/email', '#settings/find', '#settings/cv'].map(opened))
+      .toEqual(['applications', 'applications', 'applications', 'jobs', 'cvs'])
+    expect(hashFor(routeFromHash('#settings/find'))).toBe('#settings/jobs')
+    expect(routeFromHash('#settings/general')).toEqual({ view: 'settings', section: 'general' })
   })
 
   test('#facts redirects to the Experience facts section of Profile', () => {

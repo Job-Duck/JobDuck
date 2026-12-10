@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { SearchIcon } from 'lucide-react'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { Pager } from '@/components/pager'
+import { PageSettingsButton } from '@/components/settings/page-settings-button'
 import { AgentWillReadBadge } from '@/components/agent-will-read-badge'
 import { StatusBadge } from '@/components/status-badge'
 import { Badge } from '@/components/ui/badge'
@@ -141,7 +142,10 @@ export function JobsView({ active, statuses }: JobsViewProps) {
 
   return (
     <div className="flex flex-col gap-6 animate-in fade-in duration-500">
-      <p className="text-sm text-muted-foreground">Every job your agent fetched or saved, and whether you applied, newest first.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">Every job your agent fetched or saved, and whether you applied, newest first.</p>
+        <PageSettingsButton tab="jobs" />
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <Select items={items} value={filter} onValueChange={(value: string | null) => changeFilter(value ?? ALL_JOBS)}>
           <SelectTrigger aria-label="Status">

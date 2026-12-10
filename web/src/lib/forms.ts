@@ -211,7 +211,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   },
   {
     title: 'Applying',
-    tab: 'applying',
+    tab: 'applications',
     when: applyOn,
     fields: [
       { key: 'apply.autonomy', label: 'Before Submitting', type: 'select', options: [['auto', 'Submit on its own'], ['confirm_each', 'Ask me before every submission'], ['confirm_batch', 'Ask me once per batch'], ['auto_after_approvals', 'Submit on its own after enough approvals']] },
@@ -230,8 +230,28 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ],
   },
   {
+    title: 'Salary Questions',
+    tab: 'applications',
+    when: applyOn,
+    fields: [
+      { key: 'apply.salary_mode', label: 'How To Answer', type: 'select', options: [['match_scaled', 'Scale within the posted range by my match score'], ['leave_blank', 'Leave blank; ask me when required'], ['fixed', 'Fixed numbers']] },
+      { key: 'apply.salary_fixed_total', label: 'Total Compensation', type: 'number', step: SALARY_STEP, when: salaryFixed },
+      { key: 'apply.salary_fixed_base', label: 'Base Salary', type: 'number', step: SALARY_STEP, when: salaryFixed },
+    ],
+  },
+  {
+    title: 'Consents It May Give',
+    tab: 'applications',
+    help: 'Checked boxes are agreed to without asking. Unchecked means the agent stops and asks you each time.',
+    when: applyOn,
+    fields: [
+      ['arbitration', 'Arbitration Agreements'], ['background_check', 'Background Checks'], ['e_signature', 'Electronic Signature'],
+      ['marketing_opt_in', 'Marketing Emails'],
+    ].map(([key, label]) => ({ key: `apply.consents.${key}`, label: label!, type: 'checkbox' as const })),
+  },
+  {
     title: 'US Application Form',
-    tab: 'form',
+    tab: 'applications',
     when: applyOn,
     fields: [
       { key: 'apply.eeo', label: 'Demographic Questions', type: 'select', options: choicesOf(EEO_OPTIONS), help: 'Voluntary. Answers stay on this computer.' },
@@ -242,28 +262,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ],
   },
   {
-    title: 'Salary Questions',
-    tab: 'applying',
-    when: applyOn,
-    fields: [
-      { key: 'apply.salary_mode', label: 'How To Answer', type: 'select', options: [['match_scaled', 'Scale within the posted range by my match score'], ['leave_blank', 'Leave blank; ask me when required'], ['fixed', 'Fixed numbers']] },
-      { key: 'apply.salary_fixed_total', label: 'Total Compensation', type: 'number', step: SALARY_STEP, when: salaryFixed },
-      { key: 'apply.salary_fixed_base', label: 'Base Salary', type: 'number', step: SALARY_STEP, when: salaryFixed },
-    ],
-  },
-  {
-    title: 'Consents It May Give',
-    tab: 'applying',
-    help: 'Checked boxes are agreed to without asking. Unchecked means the agent stops and asks you each time.',
-    when: applyOn,
-    fields: [
-      ['arbitration', 'Arbitration Agreements'], ['background_check', 'Background Checks'], ['e_signature', 'Electronic Signature'],
-      ['marketing_opt_in', 'Marketing Emails'],
-    ].map(([key, label]) => ({ key: `apply.consents.${key}`, label: label!, type: 'checkbox' as const })),
-  },
-  {
     title: 'Standard Answers',
-    tab: 'form',
+    tab: 'applications',
     help: 'Typed into forms that ask these questions. Both start as "No".',
     when: applyOn,
     fields: [
@@ -273,7 +273,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   },
   {
     title: 'Saved Answers',
-    tab: 'form',
+    tab: 'applications',
     help: 'Answers to questions forms ask often, such as "How did you hear about us?".',
     when: applyOn,
     fields: [{
@@ -283,7 +283,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   },
   {
     title: 'Job Sites',
-    tab: 'find',
+    tab: 'jobs',
     help: 'Job boards your agent searches in your browser beside freehire. Clear one to stop searching it. Save to keep your changes.',
     when: findOn,
     fields: [
@@ -292,7 +292,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   },
   {
     title: 'Email Tracking',
-    tab: 'email',
+    tab: 'applications',
     when: flag('modules.track'),
     fields: [
       { key: 'track.auto_apply_interview_signals', label: 'Record Interview, Assessment And Offer Emails Without Asking', type: 'checkbox', help: 'Off: each one waits on the Applications tab for you to confirm or dismiss.' },
@@ -313,7 +313,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   },
   {
     title: 'CV Tailoring',
-    tab: 'cv',
+    tab: 'cvs',
     view: 'cv-tailoring',
     help: 'How the cv skill shapes every CV it writes. Save to keep your changes.',
     when: flag('modules.cv'),
@@ -326,7 +326,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   },
   {
     title: 'Profile Augmentation',
-    tab: 'cv',
+    tab: 'cvs',
     help: 'What the augment skill adds to your profile for CVs to pick from. Save to keep your changes.',
     when: flag('modules.cv'),
     fields: [
@@ -344,11 +344,9 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 
 export const SETTINGS_TABS = [
   ['general', 'General'],
-  ['applying', 'Applying'],
-  ['form', 'Application Form'],
-  ['find', 'Find'],
-  ['cv', 'CV Tailoring'],
-  ['email', 'Email'],
+  ['applications', 'Applications'],
+  ['jobs', 'Jobs'],
+  ['cvs', 'CVs'],
 ] as const
 
 export type SettingsTabId = (typeof SETTINGS_TABS)[number][0]
@@ -361,9 +359,14 @@ export interface SettingsGroup extends Group {
 
 export const DEFAULT_SETTINGS_TAB: SettingsTabId = 'general'
 
+export const visibleSettingsGroups = (tab: SettingsTabId, draft: Draft): SettingsGroup[] =>
+  SETTINGS_GROUPS.filter((group) => group.tab === tab && (!group.when || group.when(draft)))
+
 export function visibleSettingsTabs(draft: Draft): (typeof SETTINGS_TABS)[number][] {
-  return SETTINGS_TABS.filter(([id]) => SETTINGS_GROUPS.some((group) => group.tab === id && (!group.when || group.when(draft))))
+  return SETTINGS_TABS.filter(([id]) => visibleSettingsGroups(id, draft).length > 0)
 }
+
+export const settingsTabLabel = (tab: SettingsTabId): string => SETTINGS_TABS.find(([id]) => id === tab)?.[1] ?? tab
 
 export function settingsTab(section: string | null, draft: Draft): SettingsTabId {
   const shown = visibleSettingsTabs(draft).map(([id]) => id)

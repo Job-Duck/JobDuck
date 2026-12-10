@@ -1,4 +1,4 @@
-import type { BulletSource, Entry, ResolvedPart, ResumeHeader, ResumeJSON, Section } from '../../../src/engine/cv/resume'
+import type { BulletSource, ContactInfo, Entry, ResolvedPart, ResumeHeader, ResumeJSON, Section } from '../../../src/engine/cv/resume'
 import type { StorageLike } from './board-density'
 import { hashFor } from './routing'
 
@@ -94,11 +94,57 @@ export const sectionTitle = (type: string) =>
 
 export const fileName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
 
-export function contactLine({ contact }: ResumeHeader): string {
-  return [contact.email, contact.phone, contact.city, contact.linkedin, contact.github, contact.website]
-    .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
-    .join(' | ')
+const CONTACT_ORDER = ['email', 'phone', 'city', 'linkedin', 'github', 'website'] as const satisfies readonly (keyof ContactInfo)[]
+type ContactKey = (typeof CONTACT_ORDER)[number]
+
+export interface ContactPart {
+  key: ContactKey
+  text: string
+  href: string | null
 }
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const MIN_PHONE_DIGITS = 3
+const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i
+
+function webHref(text: string): string | null {
+  if (/\s/.test(text)) return null
+  const withScheme = HAS_SCHEME.test(text) ? text : `https://${text}`
+  try {
+    const url = new URL(withScheme)
+    return ['http:', 'https:'].includes(url.protocol) && url.hostname.includes('.') ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+/** Where a contact detail links to: mailto: for the email, tel: for the phone, the page for a web address; null for the city or text that is none of these. */
+export function contactHref(key: ContactKey, text: string): string | null {
+  const value = text.trim()
+  if (key === 'city' || value === '') return null
+  if (key === 'email') return EMAIL.test(value) ? `mailto:${value}` : null
+  if (key === 'phone') {
+    const dialed = value.replace(/[^\d+]/g, '')
+    return dialed.replace(/\D/g, '').length >= MIN_PHONE_DIGITS ? `tel:${dialed}` : null
+  }
+  return webHref(value)
+}
+
+/** The CV header's contact details in print order, each with its text as written and its link. */
+export function contactParts({ contact }: ResumeHeader): ContactPart[] {
+  return CONTACT_ORDER.flatMap((key) => {
+    const text = contact[key]
+    return typeof text === 'string' && text.trim() !== '' ? [{ key, text, href: contactHref(key, text) }] : []
+  })
+}
+
+export const CONTACT_SEPARATOR = ' | '
+
+export const contactLine = (header: ResumeHeader): string => contactParts(header).map(({ text }) => text).join(CONTACT_SEPARATOR)
+
+/** A contact link's anchor attributes: a web address opens in a new tab, mailto: and tel: hand off to the mail or phone app. */
+export const contactLinkAttributes = (href: string): { href: string; target?: '_blank'; rel?: 'noreferrer' } =>
+  /^https?:/.test(href) ? { href, target: '_blank', rel: 'noreferrer' } : { href }
 
 export const PROFILE_FACTS_HREF = hashFor({ view: 'profile', section: 'facts' })
 

@@ -3,7 +3,7 @@ import { SENIORITIES } from '../src/engine/posting/fields'
 import { allChecked, setAllChecked, toggleChecked } from '../web/src/lib/checks'
 import { numberText, parseNumberText } from '../web/src/lib/number-input'
 import {
-  changedFields, fieldOf, fromYesNo, PROFILE_GROUPS, SENIORITY, SETTINGS_GROUPS, SETTINGS_TABS, settingsTab, visibleSettingsTabs, visibleFields, withField, YES_NO, yesNoOf,
+  changedFields, fieldOf, fromYesNo, PROFILE_GROUPS, SENIORITY, SETTINGS_GROUPS, SETTINGS_TABS, settingsTab, settingsTabLabel, visibleSettingsGroups, visibleSettingsTabs, visibleFields, withField, YES_NO, yesNoOf,
   type Field, type Group,
 } from '../web/src/lib/forms'
 import * as forms from '../web/src/lib/forms'
@@ -167,8 +167,8 @@ describe('profile middle name and GPA', () => {
 describe('settings standard answers', () => {
   const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Standard Answers')!
 
-  test('interview accommodations and knowing an employee are text fields on the Application Form tab, in Title Case', () => {
-    expect(group.tab).toBe('form')
+  test('interview accommodations and knowing an employee are text fields on the Applications tab, in Title Case', () => {
+    expect(group.tab).toBe('applications')
     expect(group.fields.map(({ key, label, type }) => ({ key, label, type }))).toEqual([
       { key: 'apply.interview_accommodations', label: 'Do You Need Accommodations For Interviews?', type: 'text' },
       { key: 'apply.knows_employee', label: 'Do You Know Or Are You Related To Anyone Who Works Here?', type: 'text' },
@@ -177,7 +177,7 @@ describe('settings standard answers', () => {
   })
 
   test('show once apply is on, prefilled with the "No" default', () => {
-    expect(visibleSettingsTabs({ modules: { apply: false } }).map(([id]) => id)).not.toContain('form')
+    expect(visibleSettingsGroups('applications', { modules: { apply: false } }).map(({ title }) => title)).not.toContain('Standard Answers')
     const draft = Permissions.parse({ modules: { apply: true } }) as unknown as Record<string, unknown>
     expect(visibleFields(group, draft)).toHaveLength(2)
     expect(draft.apply).toMatchObject({ interview_accommodations: 'No', knows_employee: 'No' })
@@ -300,13 +300,13 @@ describe('settings groups', () => {
 
   test('the groups land in the agreed tabs', () => {
     const titlesIn = (tab: string) => SETTINGS_GROUPS.filter((group) => group.tab === tab).map((group) => group.title)
-    expect(SETTINGS_TABS.map(([, label]) => label)).toEqual(['General', 'Applying', 'Application Form', 'Find', 'CV Tailoring', 'Email'])
+    expect(SETTINGS_TABS).toEqual([['general', 'General'], ['applications', 'Applications'], ['jobs', 'Jobs'], ['cvs', 'CVs']])
     expect(titlesIn('general')).toEqual(['Modules', 'Agent And Scheduled Runs'])
-    expect(titlesIn('applying')).toEqual(['Applying', 'Salary Questions', 'Consents It May Give'])
-    expect(titlesIn('form')).toEqual(['US Application Form', 'Standard Answers', 'Saved Answers'])
-    expect(titlesIn('find')).toEqual(['Job Sites'])
-    expect(titlesIn('cv')).toEqual(['CV Tailoring', 'Profile Augmentation'])
-    expect(titlesIn('email')).toEqual(['Email Tracking'])
+    expect(titlesIn('applications')).toEqual([
+      'Applying', 'Salary Questions', 'Consents It May Give', 'US Application Form', 'Standard Answers', 'Saved Answers', 'Email Tracking',
+    ])
+    expect(titlesIn('jobs')).toEqual(['Job Sites'])
+    expect(titlesIn('cvs')).toEqual(['CV Tailoring', 'Profile Augmentation'])
   })
 
   test('Profile Augmentation holds the two [cv] augment switches, shown only while the cv module is on', () => {
@@ -334,19 +334,25 @@ describe('settings groups', () => {
     expect(field!.options?.map(([host]) => host)).toEqual(Permissions.parse({}).find.job_sites)
   })
 
+  test('each page tab lists only the groups visible for the draft, and is labelled like its page', () => {
+    const on = { modules: { find: true, apply: true, track: true, cv: true } }
+    expect(visibleSettingsGroups('jobs', on).map(({ title }) => title)).toEqual(['Job Sites'])
+    expect(visibleSettingsGroups('jobs', { modules: { find: false } })).toEqual([])
+    expect(visibleSettingsGroups('applications', { modules: { track: true } }).map(({ title }) => title)).toEqual(['Email Tracking'])
+    expect(['applications', 'jobs', 'cvs'].map((tab) => settingsTabLabel(tab as 'applications'))).toEqual(['Applications', 'Jobs', 'CVs'])
+  })
+
   test('a tab with no visible group is hidden and its selection falls back to General', () => {
     const off = { modules: { find: false, apply: false, track: false, cv: false } }
     expect(visibleSettingsTabs(off).map(([id]) => id)).toEqual(['general'])
-    expect(settingsTab('applying', off)).toBe('general')
+    expect(settingsTab('applications', off)).toBe('general')
     const on = { modules: { find: true, apply: true, track: true, cv: true } }
-    expect(visibleSettingsTabs(on)).toHaveLength(6)
-    expect(settingsTab('form', on)).toBe('form')
+    expect(visibleSettingsTabs(on)).toHaveLength(4)
+    expect(settingsTab('jobs', on)).toBe('jobs')
     expect(settingsTab(null, on)).toBe('general')
   })
 
-  test('the US questionnaire sits in its own group right after Applying', () => {
-    const titles = SETTINGS_GROUPS.map((group) => group.title)
-    expect(titles.indexOf('US Application Form')).toBe(titles.indexOf('Applying') + 1)
+  test('the US questionnaire sits in its own group, apart from Applying', () => {
     const keys = (title: string) => SETTINGS_GROUPS.find((group) => group.title === title)!.fields.map((f) => f.key)
     expect(keys('US Application Form')).toEqual(['apply.eeo', ...SELF_ID_KEYS.map((key) => `apply.self_id.${key}`)])
     expect(keys('Applying').some((key) => key === 'apply.eeo' || key.startsWith('apply.self_id.'))).toBe(false)
@@ -371,11 +377,11 @@ describe('CV Tailoring tab', () => {
   const cvDraft = (cv: Record<string, unknown>) => ({ modules: { cv: true }, cv })
   const shown = (cv: Record<string, unknown>) => visibleFields(group, cvDraft(cv)).map((field) => field.label)
 
-  test('it sits in its own tab, drawn by its own card, shown with the cv module', () => {
-    expect(group.tab).toBe('cv')
+  test('it sits in the CVs tab, drawn by its own card, shown with the cv module', () => {
+    expect(group.tab).toBe('cvs')
     expect(group.view).toBe('cv-tailoring')
-    expect(visibleSettingsTabs(cvDraft({})).map(([, label]) => label)).toContain('CV Tailoring')
-    expect(visibleSettingsTabs({ modules: { cv: false } }).map(([, label]) => label)).not.toContain('CV Tailoring')
+    expect(visibleSettingsTabs(cvDraft({})).map(([, label]) => label)).toContain('CVs')
+    expect(visibleSettingsTabs({ modules: { cv: false } }).map(([, label]) => label)).not.toContain('CVs')
   })
 
   test('agent mode shows Max Pages and Section Order; rules mode adds the default order and the rules', () => {

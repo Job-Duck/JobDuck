@@ -1,13 +1,14 @@
 import { Fragment, type ReactNode } from 'react'
-import { PlusIcon, Trash2Icon } from 'lucide-react'
+import { ExternalLinkIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { type ResumeJSON, type Section, bulletSourceAt } from '@/lib/cvs'
+import { type ResumeJSON, type Section, bulletSourceAt, contactHref } from '@/lib/cvs'
 import { cvBlock } from '@/lib/cv-pagination'
 import {
   CONTACT_FIELDS, type ContactField, addBullet, moveBullet, moveItem, removeBullet, replaceAt, sectionHeading, setBullet,
 } from '@/lib/cv-edit'
 import { cn } from '@/lib/utils'
 import { BulletSourceMarker } from './bullet-source-marker'
+import { ContactLink } from './contact-link'
 import { InlineText } from './inline-text'
 import { RESUME_CLASSES } from './resume-document'
 import { SectionRenderer } from './section-renderer'
@@ -216,6 +217,38 @@ function SectionBody({ value: section, onChange }: EditorProps<Section>) {
   return <SectionRenderer section={section} />
 }
 
+interface ContactFieldEditorProps {
+  label: string
+  value: string
+  href: string | null
+  onChange: (text: string) => void
+}
+
+/**
+ * One contact detail edited in place. Its link sits in a small button above the text, shown on hover or focus, so a
+ * click on the text always starts editing and the line keeps its layout.
+ */
+function ContactFieldEditor({ label, value, href, onChange }: ContactFieldEditorProps) {
+  return (
+    <span className="group/contact relative inline-flex">
+      <InlineText label={label} className="w-auto min-w-12 field-sizing-content" value={value} onChange={onChange} />
+      {href && (
+        <ContactLink
+          href={href}
+          aria-label={`Open ${label}`}
+          title={`Open ${label}`}
+          className={cn(
+            'absolute -top-4 right-0 hidden size-4 items-center justify-center rounded-sm bg-white text-neutral-500 shadow-sm ring-1 ring-neutral-200 hover:text-blue-600',
+            'group-hover/contact:inline-flex group-focus-within/contact:inline-flex focus-visible:inline-flex',
+          )}
+        >
+          <ExternalLinkIcon className="size-3" aria-hidden />
+        </ContactLink>
+      )}
+    </span>
+  )
+}
+
 function ContactEditor({ value: contact, onChange }: EditorProps<ResumeJSON['header']['contact']>) {
   const set = (key: ContactField, text: string) => onChange({ ...contact, [key]: text })
   return (
@@ -223,7 +256,7 @@ function ContactEditor({ value: contact, onChange }: EditorProps<ResumeJSON['hea
       {CONTACT_FIELDS.map(({ key, label }, index) => (
         <Fragment key={key}>
           {index > 0 && <span aria-hidden="true">|</span>}
-          <InlineText label={label} className="w-auto min-w-12 field-sizing-content" value={contact[key] ?? ''} onChange={(text) => set(key, text)} />
+          <ContactFieldEditor label={label} value={contact[key] ?? ''} href={contactHref(key, contact[key] ?? '')} onChange={(text) => set(key, text)} />
         </Fragment>
       ))}
     </p>

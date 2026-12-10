@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GettingStartedDialog } from '@/components/getting-started-dialog'
 import { AppShell } from '@/components/layout/app-shell'
+import { SettingsFormContext } from '@/components/settings/settings-form-context'
 import { Main } from '@/components/layout/main'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDocForm } from '@/hooks/use-doc-form'
@@ -96,7 +97,7 @@ export function App() {
   }
 
   return (
-    <>
+    <SettingsFormContext value={settings}>
       <div hidden={view === 'welcome'}>
         <AppShell view={view} profile={profile.view} onOpenGuide={openGuide}>
           <Main>
@@ -122,6 +123,6 @@ export function App() {
         <WelcomeView active={view === 'welcome'} onProfileSaved={reloadProfile} onSettingsSaved={settings.invalidate} />
       </div>
       <GettingStartedDialog open={guideOpen && view !== 'welcome'} onOpenChange={onGuideOpenChange} />
-    </>
+    </SettingsFormContext>
   )
 }

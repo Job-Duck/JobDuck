@@ -22,7 +22,7 @@ import { cvView } from '../src/engine/cv/view'
 import { importsPath, markImported, sha256File } from '../src/engine/onboarding/ledger'
 import {
   PAPERS, PAPER_KEY, PROFILE_FACTS_HREF, bulletSourceAt, contactLine, cvKindLabel, cvTitle, fileName, isPdfFile, lacksBullets, pageContentHeight,
-  pageLimitOf, printTitle, readPaper, savePaper, sectionTitle, uploadedCvUrl,
+  pageLimitOf, printTitle, readPaper, savePaper, sectionTitle, uploadedCvUrl, contactHref, contactLinkAttributes, contactParts,
 } from '../web/src/lib/cvs'
 import { submissionRows } from '../web/src/lib/submission'
 import {
@@ -425,6 +425,10 @@ test('the CV renderer helpers name sections, the contact line, the Current Profi
   expect(sectionTitle('open_source')).toBe('Open Source')
   expect(contactLine({ name: 'N', title: '', summary: '', contact: { email: 'you@example.com', phone: null, city: 'Springfield', website: '' } }))
     .toBe('you@example.com | Springfield')
+  expect(contactLine({
+    name: 'N', title: '', summary: '',
+    contact: { email: 'you@example.com', phone: '+1 555 0100', city: 'Springfield', linkedin: 'linkedin.com/in/you', github: null, website: 'https://example.com' },
+  })).toBe('you@example.com | +1 555 0100 | Springfield | linkedin.com/in/you | https://example.com')
   expect(cvTitle({ id: 7, label: null })).toBe('CV 7')
   expect(cvTitle({ id: 7, label: 'Acme AI Engineer' })).toBe('Acme AI Engineer')
   expect(cvTitle({ id: 'current', label: 'Current profile' })).toBe('Current Profile')
@@ -457,6 +461,58 @@ test('the CV sheet is Letter or A4 at real size, remembers the paper, and counts
   expect(pageContentHeight('letter')).toBeLessThanOrEqual(1056 - 96)
   expect(pageContentHeight('a4')).toBeLessThanOrEqual(PAPERS.a4.heightPx - 96)
   expect(pageContentHeight('a4')).toBeGreaterThan(pageContentHeight('letter'))
+})
+
+test('every contact detail but the city links: mailto: for the email, tel: for the phone, the page for a web address', () => {
+  const header = {
+    name: 'N', title: '', summary: '',
+    contact: {
+      email: 'you@example.com', phone: '+1 (555) 010-0100', city: 'Springfield',
+      linkedin: 'linkedin.com/in/you', github: 'https://github.com/you', website: 'example.com',
+    },
+  }
+  expect(contactParts(header)).toEqual([
+    { key: 'email', text: 'you@example.com', href: 'mailto:you@example.com' },
+    { key: 'phone', text: '+1 (555) 010-0100', href: 'tel:+15550100100' },
+    { key: 'city', text: 'Springfield', href: null },
+    { key: 'linkedin', text: 'linkedin.com/in/you', href: 'https://linkedin.com/in/you' },
+    { key: 'github', text: 'https://github.com/you', href: 'https://github.com/you' },
+    { key: 'website', text: 'example.com', href: 'https://example.com/' },
+  ])
+  expect(contactParts({ ...header, contact: { email: '', phone: '  ', website: null } })).toEqual([])
+  expect(contactHref('email', 'not an email')).toBeNull()
+  expect(contactHref('phone', 'ask me')).toBeNull()
+  expect(contactHref('website', 'javascript:alert(1)')).toBeNull()
+  expect(contactHref('website', 'ftp://example.com')).toBeNull()
+  expect(contactHref('linkedin', 'my linkedin')).toBeNull()
+  expect(contactHref('github', 'localhost')).toBeNull()
+  expect(contactLinkAttributes('https://example.com/')).toEqual({ href: 'https://example.com/', target: '_blank', rel: 'noreferrer' })
+  expect(contactLinkAttributes('mailto:you@example.com')).toEqual({ href: 'mailto:you@example.com' })
+  expect(contactLinkAttributes('tel:+15550100')).toEqual({ href: 'tel:+15550100' })
+
+  const resume = join(import.meta.dir, '..', 'web', 'src', 'components', 'resume')
+  expect(readFileSync(join(resume, 'resume-document.tsx'), 'utf8')).toContain('<ContactLink href={href}>{text}</ContactLink>')
+  expect(readFileSync(join(resume, 'contact-link.tsx'), 'utf8')).toContain("'text-inherit no-underline'")
+  const editor = readFileSync(join(resume, 'resume-editor.tsx'), 'utf8')
+  expect(editor).toContain('href={contactHref(key, contact[key] ?? \'\')}')
+  expect(editor).toContain('aria-label={`Open ${label}`}')
+})
+
+test('the Applications, Jobs and CVs pages each open their own settings tab in a sheet drawn by the Settings page\'s code', () => {
+  const web = join(import.meta.dir, '..', 'web', 'src')
+  const read = (...path: string[]) => readFileSync(join(web, ...path), 'utf8')
+  expect(read('views', 'applications', 'applications-view.tsx')).toContain('<PageSettingsButton tab="applications" />')
+  expect(read('views', 'jobs', 'jobs-view.tsx')).toContain('<PageSettingsButton tab="jobs" />')
+  expect(read('views', 'cvs', 'cvs-view.tsx')).toContain('<PageSettingsButton tab="cvs" />')
+  const button = read('components', 'settings', 'page-settings-button.tsx')
+  expect(button).toContain('<SettingsIcon')
+  expect(button).toContain('useSettingsForm()')
+  expect(button).toContain('<SettingsGroups')
+  expect(button).toContain('<SettingsSaveBar form={form} />')
+  const settings = read('views', 'settings', 'settings-view.tsx')
+  expect(settings).toContain('<SettingsGroups formName="settings"')
+  expect(settings).toContain('<SettingsSaveBar form={form} />')
+  expect(read('App.tsx')).toContain('<SettingsFormContext value={settings}>')
 })
 
 test('the print warning reads [cv] page_limit from the settings, falling back to the default', () => {

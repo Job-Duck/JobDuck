@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
 import { OnboardingBanner } from '@/components/onboarding-banner'
+import { PageSettingsButton } from '@/components/settings/page-settings-button'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -337,13 +338,16 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
 
   return (
     <div className="flex flex-col gap-6 animate-in fade-in duration-500">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">Everything your agent saved, applied to or is waiting on you for, newest first.</p>
-        {summary && (
-          <p className="text-sm text-muted-foreground" title="Applications whose applied date is today, in this computer's time zone">
-            Applied Today: <span className="font-medium text-foreground tabular-nums">{summary.applied_today}</span>
-          </p>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {summary && (
+            <p className="text-sm text-muted-foreground" title="Applications whose applied date is today, in this computer's time zone">
+              Applied Today: <span className="font-medium text-foreground tabular-nums">{summary.applied_today}</span>
+            </p>
+          )}
+          <PageSettingsButton tab="applications" />
+        </div>
       </div>
       <OnboardingBanner page="applications" active={active} />
       <FollowUpsCard data={followUps} onOpen={setSelected} />
