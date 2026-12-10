@@ -59,7 +59,7 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 
 ## 4. `[apply.self_id]`
 
-**The user's answers to the voluntary self-identification questions US application forms ask, stored as stable ids.** The dashboard's US Application Form page sets them; every one defaults to `decline`. They stay on this computer, and the agent uses them only to fill in the same questions on application forms.
+**The user's answers to the voluntary self-identification questions US application forms ask, stored as stable ids.** The dashboard's US Application Form card (Settings, **Applications**) sets them; every one defaults to `decline`. They stay on this computer, and the agent uses them only to fill in the same questions on application forms.
 
 | Key | Default | Values |
 | --- | --- | --- |
@@ -86,7 +86,7 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 
 ## 6. `[cv]`
 
-The dashboard writes these from Settings, **CV Tailoring**. The cv skill reads them with `get_permissions`.
+The dashboard writes these from Settings, **CVs** (or the CVs page's **Settings** button). The cv skill reads them with `get_permissions`.
 
 | Key | Default | Values |
 | --- | --- | --- |
@@ -166,11 +166,11 @@ No mode touches `approve_tailored_cv`, `skip_companies`, `[apply.answers]`, `[ap
 
 ## 11. `[find]`
 
-The dashboard writes it from Settings, **Find**, shown while the find module is on. The find skill reads it with `get_permissions`.
+The dashboard writes it from Settings, **Jobs** (or the Jobs page's **Settings** button), shown while the find module is on. The find skill reads it with `get_permissions`.
 
 | Key | Default | Values |
 | --- | --- | --- |
-| `job_sites` | `["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]` | The job board hosts the find skill searches in the browser beside freehire: the Greenhouse, Lever and Ashby boards. **Find** has a checkbox for each; clearing one removes it from the list |
+| `job_sites` | `["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]` | The job board hosts the find skill searches in the browser beside freehire: the Greenhouse, Lever and Ashby boards. The **Jobs** tab has a checkbox for each; clearing one removes it from the list |
 
 A home whose file has no `job_sites`, because it was made before this key or never saved it, reads the three defaults. A list the user saved is kept as it is, an empty one included, and a host the dashboard has no checkbox for stays in it. A list that is not all non-empty text reads as the defaults, with a warning, and the next save keeps the stored value unless the user changes it.
 
