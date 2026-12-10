@@ -1,5 +1,6 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { BYTES_PER_KIB } from '../common/bytes'
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from '../common/paths'
 import { COMMAND_NOT_FOUND_EXIT_CODE } from './jobs'
 
@@ -42,9 +43,11 @@ export interface HostRunResult {
   stopped?: boolean
   /** True when the signal aborted the run. */
   aborted?: boolean
-  /** Everything the run printed, stdout and stderr in the order they arrived. */
+  /** The tail of what the run printed, stdout and stderr in the order they arrived. */
   output: string
   stdout: string
+  /** The tail of the run's stderr alone. */
+  stderr?: string
 }
 
 /** Runs the agent host headless; throws when it cannot start (not on PATH, not executable). */
@@ -76,6 +79,44 @@ export const systemFs: ScheduleFs = {
 /** PATH from an environment, matched case-insensitively: Windows spells it `Path`. */
 export function pathOf(env: Record<string, string | undefined>): string {
   return env.PATH ?? Object.entries(env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] ?? ''
+}
+
+/** The most of each text spawnHost keeps in memory; the log file still gets everything. */
+const HOST_OUTPUT_TAIL_KIB = 256
+export const HOST_OUTPUT_TAIL_BYTES = HOST_OUTPUT_TAIL_KIB * BYTES_PER_KIB
+
+const NEWLINE = 0x0a
+const UTF8_CONTINUATION_MASK = 0xc0
+const UTF8_CONTINUATION_TAG = 0x80
+const isUtf8Continuation = (byte: number) => (byte & UTF8_CONTINUATION_MASK) === UTF8_CONTINUATION_TAG
+
+/** The last maxBytes of text, starting at a line boundary when one falls inside, else at a character boundary. */
+function tailOf(text: string, maxBytes: number): string {
+  const bytes = Buffer.from(text)
+  if (bytes.length <= maxBytes) return text
+  let start = bytes.length - maxBytes
+  if (bytes[start - 1] !== NEWLINE) {
+    const newline = bytes.indexOf(NEWLINE, start)
+    if (newline !== -1 && newline + 1 < bytes.length) start = newline + 1
+    else while (start < bytes.length && isUtf8Continuation(bytes[start]!)) start++
+  }
+  return bytes.subarray(start).toString()
+}
+
+/** Keeps the last maxBytes of what is pushed, trimming only once twice that has piled up. */
+function tailBuffer(maxBytes: number): { push(text: string): void; text(): string } {
+  let kept = ''
+  let keptBytes = 0
+  return {
+    push: (text) => {
+      kept += text
+      keptBytes += Buffer.byteLength(text)
+      if (keptBytes <= 2 * maxBytes) return
+      kept = tailOf(kept, maxBytes)
+      keptBytes = Buffer.byteLength(kept)
+    },
+    text: () => tailOf(kept, maxBytes),
+  }
 }
 
 type Chunk = (text: string) => void
@@ -119,10 +160,11 @@ export const spawnHost: HostRunner = async (argv, options) => {
   let timedOut = false
   let stopped = false
   let aborted = false
-  let output = ''
-  let stdout = ''
+  const output = tailBuffer(HOST_OUTPUT_TAIL_BYTES)
+  const stdout = tailBuffer(HOST_OUTPUT_TAIL_BYTES)
+  const stderr = tailBuffer(HOST_OUTPUT_TAIL_BYTES)
   const record = (text: string) => {
-    output += text
+    output.push(text)
     if (logPath !== undefined) appendFileSync(logPath, text, { mode: PRIVATE_FILE_MODE })
   }
   const lines = lineSplitter((line) => {
@@ -144,14 +186,20 @@ export const spawnHost: HostRunner = async (argv, options) => {
   try {
     await Promise.all([
       readStream(proc.stdout, (text) => {
-        stdout += text
+        stdout.push(text)
         record(text)
         lines.push(text)
       }).then(() => lines.end()),
-      readStream(proc.stderr, record),
+      readStream(proc.stderr, (text) => {
+        stderr.push(text)
+        record(text)
+      }),
     ])
     const code = await proc.exited
-    return { exitCode: proc.signalCode ? null : code, timedOut, stopped, aborted, output, stdout }
+    return {
+      exitCode: proc.signalCode ? null : code, timedOut, stopped, aborted,
+      output: output.text(), stdout: stdout.text(), stderr: stderr.text(),
+    }
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', abort)
