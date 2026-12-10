@@ -14,6 +14,7 @@ export const CLAUDE_FLAGS = {
   toolServerConfig: '--mcp-config',
   settingSources: '--setting-sources',
   allowedTools: '--allowedTools',
+  disallowedTools: '--disallowedTools',
   maxTurns: '--max-turns',
   maxCost: '--max-budget-usd',
   appendSystemPrompt: '--append-system-prompt',

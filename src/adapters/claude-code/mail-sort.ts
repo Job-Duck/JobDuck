@@ -29,6 +29,12 @@ export const CLAUDE_MAIL_CONNECTORS: readonly MailConnector[] = [CLAUDE_GMAIL_CO
 // To confirm from a real run: the tool names Claude Code gives its subagent launcher.
 export const CLAUDE_SUBAGENT_TOOLS = ['Agent', 'Task'] as const
 
+// Unverified until the user's first real run: --tools takes built-in names only, and an unknown one may fail the run, so Task stays out.
+export const CLAUDE_MAIL_BUILT_IN_TOOLS = ['Agent'] as const
+
+/** Built-ins denied outright, since the user's own settings load into the run and may allow them. */
+export const CLAUDE_MAIL_DENIED_BUILTINS = ['Bash', 'Write', 'Edit', 'WebFetch'] as const
+
 export const CLAUDE_PRECHECK_PROMPT = 'ok'
 
 export const CLAUDE_SIGN_IN_FIX = 'Run claude auth login in a terminal, then try again.'
@@ -65,7 +71,14 @@ export function claudeMailAccess(init: MailInit, connectors: readonly MailConnec
     }
     const wanted = connector.tools.map((tool) => connectorTool(connector.server, tool))
     const missing = wanted.filter((name) => !init.tools.includes(name))
-    if (missing.length === 0) return { ok: true, allowedTools: wanted, server: connector.server }
+    if (missing.length === 0) {
+      const prefix = connectorTool(connector.server, '')
+      const deniedTools = [
+        ...init.tools.filter((name) => name.startsWith(prefix) && !wanted.includes(name)),
+        ...CLAUDE_MAIL_DENIED_BUILTINS,
+      ]
+      return { ok: true, allowedTools: wanted, deniedTools, server: connector.server }
+    }
     problems.push(`${connector.server}: missing ${missing.join(', ')}`)
   }
   return { ok: false, detail: problems.join('; ') }
@@ -113,6 +126,11 @@ export function claudeMailChildEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv
   return env
 }
 
+function beforeEndOfOptions(argv: string[], options: string[]): string[] {
+  const end = argv.indexOf(CLAUDE_FLAGS.endOfOptions)
+  return end === -1 ? [...argv, ...options] : [...argv.slice(0, end), ...options, ...argv.slice(end)]
+}
+
 export const claudeMailSort: MailSortRun = {
   connectGuide: CLAUDE_MAIL_CONNECT_GUIDE,
   precheck: {
@@ -123,16 +141,18 @@ export const claudeMailSort: MailSortRun = {
     readInit: readClaudeMailInit,
   },
   mailAccess: (init) => claudeMailAccess(init),
-  command: ({ prompt, systemNote, allowedTools }) => {
+  command: ({ prompt, systemNote, allowedTools, deniedTools }) => {
     const { argv, stdin } = claudeStreamed.command({
       prompt,
       promptOnStdin: true,
       modelTier: 'small',
       neverAsk: true,
+      builtInTools: [...CLAUDE_MAIL_BUILT_IN_TOOLS],
       allowedTools: [...(allowedTools ?? []), ...CLAUDE_SUBAGENT_TOOLS],
       systemNote,
     })
-    return { argv, ...(stdin === undefined ? {} : { stdin }) }
+    const denied = deniedTools === null || deniedTools.length === 0 ? [] : [CLAUDE_FLAGS.disallowedTools, deniedTools.join(',')]
+    return { argv: beforeEndOfOptions(argv, denied), ...(stdin === undefined ? {} : { stdin }) }
   },
   childEnv: claudeMailChildEnv,
   readOutput: readClaudeMailOutput,

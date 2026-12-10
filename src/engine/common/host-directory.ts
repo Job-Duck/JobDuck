@@ -34,7 +34,9 @@ export interface MailInit {
   tools: string[]
 }
 
-export type MailAccess = { ok: true; allowedTools: string[]; server: string } | { ok: false; detail: string }
+export type MailAccess =
+  | { ok: true; allowedTools: string[]; deniedTools: string[]; server: string }
+  | { ok: false; detail: string }
 
 export type SignInProblem = 'signed_out' | 'expiring'
 
@@ -49,6 +51,8 @@ export interface MailSortInput {
   systemNote: string
   /** The tools mailAccess allowed; null when the host has no precheck and its own config decides. */
   allowedTools: string[] | null
+  /** The tools mailAccess denied, which beat any allow rule in the user's own settings; null when the host has no precheck. */
+  deniedTools: string[] | null
 }
 
 /** How a host runs the sort-mail skill headless; it never carries a permission-bypass flag. */

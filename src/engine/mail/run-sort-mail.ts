@@ -106,6 +106,7 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
   const signedOut = (output: string) => plan.signInProblem(output) === 'signed_out'
   const signedOutSorting = (): Sorting => ({ outcome: { outcome: 'signed_out', detail: null }, outputs })
   let allowedTools: string[] | null = null
+  let deniedTools: string[] | null = null
 
   if (plan.precheck) {
     const { precheck } = plan
@@ -125,9 +126,10 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
     const access = plan.mailAccess(seen.init)
     if (!access.ok) return { outcome: { outcome: 'no_mail_tool', detail: access.detail }, outputs }
     allowedTools = access.allowedTools
+    deniedTools = access.deniedTools
   }
 
-  const command = plan.command({ prompt: sortMailPrompt(options.source), systemNote: sortMailSystemNote(), allowedTools })
+  const command = plan.command({ prompt: sortMailPrompt(options.source), systemNote: sortMailSystemNote(), allowedTools, deniedTools })
   const ran = await spawn(options.runHost, command.argv, {
     ...base, timeoutMs, ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
   }, options.signal)

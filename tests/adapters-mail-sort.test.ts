@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import {
-  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_CONNECTORS, CLAUDE_MODELS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SUBAGENT_TOOLS,
+  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_CONNECTORS, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_MODELS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SUBAGENT_TOOLS,
   claudeCode, claudeMailAccess, claudeToolServerKey,
 } from '../src/adapters/claude-code'
 import { codex } from '../src/adapters/codex'
@@ -41,7 +41,7 @@ test('a Gmail connector that needs sign-in is not ok and names the server and it
 
 test('a connected Gmail connector allows exactly its six sorting tools from init, never a tool matched on the word email', () => {
   const access = claudeMail.mailAccess(readInit(initLine('connected')))
-  expect(access).toEqual({ ok: true, server: 'claude.ai Gmail', allowedTools: ALLOWED_SUFFIXES.map(gmail) })
+  expect(access).toMatchObject({ ok: true, server: 'claude.ai Gmail', allowedTools: ALLOWED_SUFFIXES.map(gmail) })
   if (access.ok) expect(access.allowedTools.some((tool) => tool.includes('email'))).toBe(false)
 })
 
@@ -49,7 +49,9 @@ test('the tool prefix is derived from the connector server name, not hard-coded'
   expect(claudeToolServerKey('claude.ai Gmail')).toBe('claude_ai_Gmail')
   const connector = { server: 'acme.example Mail+', tools: ['get_thread'] }
   const init = { servers: [{ name: 'acme.example Mail+', status: 'connected' }], tools: ['mcp__acme_example_Mail___get_thread'] }
-  expect(claudeMailAccess(init, [connector])).toEqual({ ok: true, server: 'acme.example Mail+', allowedTools: ['mcp__acme_example_Mail___get_thread'] })
+  expect(claudeMailAccess(init, [connector])).toEqual({
+    ok: true, server: 'acme.example Mail+', allowedTools: ['mcp__acme_example_Mail___get_thread'], deniedTools: [...CLAUDE_MAIL_DENIED_BUILTINS],
+  })
 })
 
 test('mail access names a missing tool, matches case-sensitively, and says when no mail connector is listed', () => {
@@ -59,6 +61,22 @@ test('mail access names a missing tool, matches case-sensitively, and says when 
   expect(upper.ok).toBe(false)
   expect(claudeMail.mailAccess({ servers: [{ name: 'crm', status: 'connected' }], tools: ['mcp__crm__send_email'] }))
     .toEqual({ ok: false, detail: 'no mail connector' })
+})
+
+test('mail access denies every other tool of the connected server plus the risky built-ins, and nothing from other servers', () => {
+  const init = {
+    servers: [{ name: 'claude.ai Gmail', status: 'connected' }, { name: 'other', status: 'connected' }],
+    tools: ['Read', 'Agent', ...ALLOWED_SUFFIXES.map(gmail), gmail('send_message'), gmail('trash_thread'), 'mcp__other__x'],
+  }
+  const access = claudeMailAccess(init)
+  expect(access.ok).toBe(true)
+  if (!access.ok) return
+  expect(access.deniedTools).toEqual([gmail('send_message'), gmail('trash_thread'), 'Bash', 'Write', 'Edit', 'WebFetch'])
+  expect(CLAUDE_MAIL_DENIED_BUILTINS).toEqual(['Bash', 'Write', 'Edit', 'WebFetch'])
+  const { argv } = claudeMail.command({ prompt: 'sort', systemNote: 'note', allowedTools: access.allowedTools, deniedTools: access.deniedTools })
+  expect(argv[argv.indexOf(CLAUDE_FLAGS.disallowedTools) + 1]).toBe(access.deniedTools.join(','))
+  expect(argv[argv.indexOf(CLAUDE_FLAGS.tools) + 1]).toBe('Agent')
+  expect(argv.filter((arg) => arg === CLAUDE_FLAGS.tools)).toHaveLength(1)
 })
 
 test('the precheck reads only the init line', () => {
@@ -78,14 +96,14 @@ const BANNED_FLAGS = [CLAUDE_FLAGS.strictToolServers, CLAUDE_FLAGS.settingSource
 
 test('no sort-mail argv carries --strict-mcp-config, --setting-sources or a bypass flag', () => {
   for (const [, plan] of PLANS) {
-    const argvs = [plan.command({ prompt: 'sort', systemNote: 'note', allowedTools: [gmail('get_thread')] }).argv]
+    const argvs = [plan.command({ prompt: 'sort', systemNote: 'note', allowedTools: [gmail('get_thread')], deniedTools: [gmail('send_message')] }).argv]
     if (plan.precheck) argvs.push(plan.precheck.argv())
     for (const argv of argvs) for (const flag of BANNED_FLAGS) expect(argv).not.toContain(flag)
   }
 })
 
 test('the Claude sort-mail command streams on the small model with the allowed tools plus subagents, never asking', () => {
-  const { argv, stdin } = claudeMail.command({ prompt: 'sort my mail', systemNote: 'be careful', allowedTools: [gmail('get_thread')] })
+  const { argv, stdin } = claudeMail.command({ prompt: 'sort my mail', systemNote: 'be careful', allowedTools: [gmail('get_thread')], deniedTools: [gmail('send_message')] })
   expect(argv.slice(0, 2)).toEqual(['claude', '-p'])
   expect(argv).toContain('stream-json')
   expect(argv).toContain(CLAUDE_FLAGS.verbose)
@@ -102,8 +120,8 @@ test('the Claude sort-mail command streams on the small model with the allowed t
 })
 
 test('Codex and Gemini put the system note and prompt in their one prompt argument', () => {
-  expect(codex.mailSort!.command({ prompt: 'sort', systemNote: 'note', allowedTools: null })).toEqual({ argv: ['codex', 'exec', 'note\n\nsort'] })
-  expect(gemini.mailSort!.command({ prompt: 'sort', systemNote: 'note', allowedTools: null })).toEqual({ argv: ['gemini', '-p', 'note\n\nsort'] })
+  expect(codex.mailSort!.command({ prompt: 'sort', systemNote: 'note', allowedTools: null, deniedTools: null })).toEqual({ argv: ['codex', 'exec', 'note\n\nsort'] })
+  expect(gemini.mailSort!.command({ prompt: 'sort', systemNote: 'note', allowedTools: null, deniedTools: null })).toEqual({ argv: ['gemini', '-p', 'note\n\nsort'] })
   expect(codex.mailSort!.precheck).toBeNull()
   expect(gemini.mailSort!.precheck).toBeNull()
 })

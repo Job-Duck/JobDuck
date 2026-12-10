@@ -79,6 +79,15 @@ describe('the sort-mail prompt and skill', () => {
     expect(note).not.toContain('name: jobduck-sort-mail')
     expect(note).toContain(NO_MAIL_TOOL_SENTENCE)
   })
+
+  test('the system note embeds the mail-hosts reference, so the run needs no Read', () => {
+    const reference = SKILLS[SORT_MAIL_SKILL]?.['references/mail-hosts.md']
+    expect(reference).toBeDefined()
+    const note = sortMailSystemNote()
+    expect(note).toContain(reference!.trim())
+    expect(note).toContain('in:inbox newer_than:7d')
+    expect(note).toContain('Label ids.')
+  })
 })
 
 describe('mail_sorts store', () => {

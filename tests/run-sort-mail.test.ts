@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import {
-  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SIGN_IN_FIX, CLAUDE_SUBAGENT_TOOLS,
+  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SIGN_IN_FIX, CLAUDE_SUBAGENT_TOOLS,
 } from '../src/adapters/claude-code'
 import { HOST_DIRECTORY } from '../src/adapters/registry'
 import { type MailSort, startMailSort } from '../src/engine/db/mail-sorts'
@@ -124,6 +124,8 @@ describe('claude precheck', () => {
     const [precheck, main] = host.calls
     const argv = main!.argv
     expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([...ALLOWED, ...CLAUDE_SUBAGENT_TOOLS].join(','))
+    expect(argv[argv.indexOf(CLAUDE_FLAGS.disallowedTools) + 1])
+      .toBe([gmail('send_message'), gmail('trash_thread'), ...CLAUDE_MAIL_DENIED_BUILTINS].join(','))
     expect(main!.options.stdin).toContain('jobduck-sort-mail')
     expect(main!.options.timeoutMs).toBe(SORT_MAIL_TIMEOUT_MS)
     for (const call of [precheck!, main!]) {

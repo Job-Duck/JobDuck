@@ -44,11 +44,19 @@ export function sortMailPrompt(source: MailSortSource): string {
   ].join('\n')
 }
 
-/** The sort-mail skill's text without its front matter, so a run needs no file tools to read the skill. */
+export const SORT_MAIL_REFERENCES = ['references/mail-hosts.md'] as const
+
+/** The sort-mail skill's text without its front matter, then its references, so a run needs no file tools to read the skill. */
 export function sortMailSystemNote(): string {
-  const skill = SKILLS[SORT_MAIL_SKILL]?.[SKILL_FILE]
+  const files = SKILLS[SORT_MAIL_SKILL]
+  const skill = files?.[SKILL_FILE]
   if (skill === undefined) throw new Error(`no shipped skill named ${SORT_MAIL_SKILL}`)
-  return skill.replace(FRONT_MATTER, '').trimStart()
+  const references = SORT_MAIL_REFERENCES.map((path) => {
+    const text = files?.[path]
+    if (text === undefined) throw new Error(`the ${SORT_MAIL_SKILL} skill ships no ${path}`)
+    return `The skill's ${path}:\n\n${text.trim()}`
+  })
+  return [skill.replace(FRONT_MATTER, '').trim(), ...references].join('\n\n')
 }
 
 const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
