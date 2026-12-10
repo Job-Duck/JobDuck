@@ -57,6 +57,7 @@ JobDuck/
 | `engine/schedule/` | Scheduled runs: the plan for a run, the record of each run |
 | `engine/onboarding/` | What setup has done and what is left |
 | `engine/sources/` | Extra sources of postings beside browsing |
+| `engine/release/` | Job Duck's own releases: channels, versions, the release lookup and the checked binary swap |
 
 - **Example.** "Is this posting already applied to?" is one function in `engine/application/`. The find skill's tool, the apply skill's tool and the dashboard all call it.
 - **Edge case.** A helper is used by two engine folders. It moves to the lower one, or to `engine/common/`; it is never copied.
