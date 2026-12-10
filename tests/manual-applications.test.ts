@@ -81,7 +81,7 @@ describe('createManualApplication', () => {
 
     let error: unknown
     try {
-      createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://www.acme.example.com/jobs/1/', status: 'applied' }).application
+      createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://www.acme.example.com/jobs/1/', status: 'applied' })
     } catch (caught) {
       error = caught
     }
@@ -141,7 +141,7 @@ describe('createManualApplication', () => {
     const url = 'https://acme.example.com/jobs/2'
     const first = createManualApplication(db, { company: 'Acme', title: 'Engineer', url, status: 'applied' }).application
     setStatus(db, first.id, 'accepted', { occurredAt: '2026-01-01' })
-    expect(() => createManualApplication(db, { url, status: 'saved' }, { reapplyAfterDays: 0, now: new Date(2030, 0, 1) }).application)
+    expect(() => createManualApplication(db, { url, status: 'saved' }, { reapplyAfterDays: 0, now: new Date(2030, 0, 1) }))
       .toThrow(DuplicateApplicationError)
   })
 

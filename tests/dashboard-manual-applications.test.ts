@@ -7,6 +7,7 @@ import { revealCommand } from '../src/dashboard/reveal'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
 import { JOB_DESCRIPTION_MAX_BYTES } from '../src/engine/applications/documents'
 import type { Db } from '../src/engine/db/client'
+import { setStatus } from '../src/engine/db/applications'
 import { ApiError as WebApiError } from '../web/src/lib/api'
 import { jobDescriptionOf, jobDescriptionPath, revealJobDescriptionPath } from '../web/src/lib/documents'
 import { safeUrl } from '../web/src/lib/format'
@@ -154,6 +155,16 @@ test('POST /api/applications refuses a URL that already has a live application w
   const { res, body } = await create({ url: 'https://jobs.example.com/5', pdf: pdf() })
   expect(res.status).toBe(409)
   expect(body.existing_application_id).toBe(first.id)
+  expect(applicationCount()).toBe(1)
+})
+
+test('POST /api/applications reopens a URL whose application closed past the reapply window, answering reopened', async () => {
+  const first = (await create({ url: 'https://jobs.example.com/7' })).body
+  expect(first).toMatchObject({ created: true, reopened: false })
+  setStatus(db, first.id as number, 'deny_by_employer', { occurredAt: '2020-01-01' })
+  const { res, body } = await create({ url: 'https://jobs.example.com/7', status: 'saved' })
+  expect(res.status).toBe(200)
+  expect(body).toMatchObject({ id: first.id, created: false, reopened: true, application: { id: first.id, status: 'saved' } })
   expect(applicationCount()).toBe(1)
 })
 

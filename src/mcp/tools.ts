@@ -481,7 +481,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'false. One closed as deny_by_employer, deny_by_candidate or no_response is refused, naming the date the role opens '
       + 'again, until [apply] reapply_after_days have passed since it closed; then that same application is reopened '
       + '(status saved, pending or applied) instead of a second one being created, the posting is read afresh so its '
-      + 'description and fields are the ones published now, and the answer says reopened: true and created: false. '
+      + 'description and fields are the ones published now (a blocked or gone page keeps the stored ones), and the answer '
+      + 'says reopened: true and created: false. '
       + 'Every application starts as saved (chosen, not submitted yet); status defaults to saved. Use status pending with '
       + 'a pending_reason when you stopped and the user must act before it can be submitted. '
       + 'Saving resolves the posting\'s empty fields (freehire detail, then its text, then a guarded fetch of the posting) '
@@ -536,7 +537,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         source: 'agent' as const, url: args.url, title: args.title, company: args.company, location: args.location, ...input,
       }
       const readNow = resolution.quality !== 'blocked' && resolution.quality !== 'gone'
-      const posting = check.kind === 'reopen' && first.kind === 'reopen' && readNow
+      const posting = check.kind === 'reopen' && readNow
         ? replacePostingFields(db, check.closed.posting_id, postingInput)
         : upsertPosting(db, postingInput)
       const attempt = {
@@ -551,9 +552,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       }
       const reopened = check.kind === 'reopen'
       const application = reopened
-        ? reopenApplication(db, check.closed.id, {
-          ...attempt, reapplyAfterDays: reapplyAfterDays(), now: now(),
-        })
+        ? reopenApplication(db, check.closed.id, { ...attempt, reapplyAfterDays: reapplyAfterDays(), now: now() })
         : createApplication(db, { ...attempt, postingId: posting.id })
       return {
         application,

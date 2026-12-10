@@ -114,7 +114,7 @@ const daysAfterNewYear = (days: number) => new Date(2026, 0, 1 + days, 12)
 const resolvedPosting = { ...application, url: 'https://acme.example.com/jobs/9', location: 'Remote', status: 'applied',
   text: 'Staff Engineer at Acme. Remote. Pay $150,000 - $200,000 a year. Full-time.' }
 
-test('record_application refuses a role closed 89 days ago, naming the old id and reopen date, and reapplies at 91 days', async () => {
+test('record_application refuses a role closed 89 days ago, naming the old id and reopen date, and reopens it at 91 days', async () => {
   enableTrack()
   const first = await data('record_application', resolvedPosting)
   await data('update_status', { id: first.application.id, status: 'deny_by_employer', date: '2026-01-01' })
@@ -132,17 +132,59 @@ test('record_application refuses a role closed 89 days ago, naming the old id an
   await reconnectOn(daysAfterNewYear(91))
   const free = await data('find_application', { company: 'Acme', title: 'Staff Engineer' })
   expect(free.application).toMatchObject({ id: first.application.id, can_reapply: true, reapply_after: null })
+  const closed = (frozen as { application: Record<string, Json> }).application
   const again = await data('record_application', resolvedPosting)
-  expect(again.application).toMatchObject({ status: 'applied', reapplied_from: first.application.id })
-  expect(again.application.id).not.toBe(first.application.id)
-  inspect((db) => expect(listEvents(db, first.application.id)).toEqual(events as never))
+  expect(again).toMatchObject({ created: false, reopened: true, marker: `JobDuck-Application-Id: ${first.application.id}` })
+  expect(again.application).toMatchObject({
+    id: first.application.id, status: 'applied', closed_at: null, closed_by: null, pending_reason: null, reapplied_from: null,
+  })
+  inspect((db) => {
+    expect(db.prepare('SELECT COUNT(*) AS n FROM applications').get()).toEqual({ n: 1 })
+    const after = listEvents(db, first.application.id)
+    expect(after.slice(0, -1)).toEqual(events as never)
+    expect(after.at(-1)).toMatchObject({ from_status: 'deny_by_employer', to_status: 'applied' })
+    expect(JSON.parse(after.at(-1)!.metadata!)).toMatchObject({
+      reapply: true, previous: { applied_at: closed.applied_at, cv_id: closed.cv_id, confirmation_url: closed.confirmation_url },
+    })
+  })
 
   const newest = await data('find_application', { url: resolvedPosting.url })
-  expect(newest.application).toMatchObject({ id: again.application.id, can_reapply: false })
+  expect(newest.application).toMatchObject({ id: first.application.id, status: 'applied', can_reapply: false })
   expect(newest.application).not.toHaveProperty('reapply_after')
-  expect((await data('find_application', { company: 'Acme', title: 'Staff Engineer' })).application.id).toBe(again.application.id)
   const duplicate = await data('record_application', resolvedPosting)
-  expect(duplicate).toMatchObject({ duplicate: true, application: { id: again.application.id, can_reapply: false } })
+  expect(duplicate).toMatchObject({ duplicate: true, application: { id: first.application.id, can_reapply: false } })
+})
+
+test('a new record_application says it created the application', async () => {
+  enableTrack()
+  expect(await data('record_application', resolvedPosting)).toMatchObject({ created: true, reopened: false })
+})
+
+const postingPage = (body: string) => `<html><head><title>Staff Engineer - Acme</title></head><body><main><h1>Staff Engineer</h1>
+<p>${body}</p><p>You will own the billing platform end to end, design its ledger and reconciliation services, review the
+architecture of every payments change and mentor four engineers on the payments team while working closely with finance.</p>
+</main></body></html>`
+
+test('a reopen through record_application reads the posting afresh, so a description changed at the same URL replaces the stored one', async () => {
+  enableTrack()
+  const first = await data('record_application', {
+    ...resolvedPosting, text: undefined, html: postingPage('On-site in Berlin, Germany. Pay EUR 90,000 - 110,000 a year.'),
+  })
+  await data('update_status', { id: first.application.id, status: 'no_response', date: '2026-01-01' })
+  const stale = await data('find_application', { url: resolvedPosting.url, with_text: true })
+  expect(stale.posting.text).toContain('Berlin')
+  expect(stale.posting).toMatchObject({ pay_min: 90000, pay_max: 110000, currency: 'EUR' })
+
+  await reconnectOn(daysAfterNewYear(91))
+  const again = await data('record_application', {
+    ...resolvedPosting, text: undefined, html: postingPage('Remote in the United States. Pay $150,000 - $200,000 a year.'),
+  })
+  expect(again).toMatchObject({ reopened: true, application: { id: first.application.id } })
+  const fresh = await data('find_application', { url: resolvedPosting.url, with_text: true })
+  expect(fresh.posting.id).toBe(stale.posting.id)
+  expect(fresh.posting.text).toContain('Remote in the United States')
+  expect(fresh.posting.text).not.toContain('Berlin')
+  expect(fresh.posting).toMatchObject({ pay_min: 150000, pay_max: 200000, currency: 'USD' })
 })
 
 test('record_application never reapplies after an accepted application', async () => {
