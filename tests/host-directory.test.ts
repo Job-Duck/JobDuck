@@ -7,11 +7,18 @@ const ROOT = join(import.meta.dir, '..')
 
 test('reading the host directory before it is provided fails with an error naming the call that provides it', () => {
   const read = "import { hostDirectory } from './src/engine/common/host-directory'; hostDirectory()"
-  const result = Bun.spawnSync(['bun', '-e', read], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' })
-  expect(result.exitCode).not.toBe(0)
-  const stderr = result.stderr.toString()
-  expect(stderr).toContain('the host directory was not provided')
-  expect(stderr).toContain('provideHostDirectory(HOST_DIRECTORY)')
+  const box = sandbox()
+  try {
+    const result = Bun.spawnSync(['bun', '-e', read], {
+      cwd: ROOT, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, HOME: box.userHome, USERPROFILE: box.userHome },
+    })
+    expect(result.exitCode).not.toBe(0)
+    const stderr = result.stderr.toString()
+    expect(stderr).toContain('the host directory was not provided')
+    expect(stderr).toContain('provideHostDirectory(HOST_DIRECTORY)')
+  } finally {
+    box.cleanup()
+  }
 })
 
 test('the registry directory lists the registry ids and its default host', () => {

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
-import { type Json, type Sandbox, migratedDb, sandbox, snapshot } from './helpers'
+import { type Json, type Sandbox, migratedDb, preserveEnv, sandbox, snapshot } from './helpers'
 import { openDb } from '../src/engine/db/client'
 import { BINARY_NAME_ENV, binaryIdentity } from '../src/engine/common/binary'
 import { runDashboard } from '../src/cli/commands/dashboard'
@@ -23,20 +23,22 @@ import {
 } from '../src/engine/common/paths'
 
 let box: Sandbox
+let restoreEnv: () => void
 let lines: string[]
 let errors: string[]
 const out = (line: string) => { lines.push(line) }
 const err = (line: string) => { errors.push(line) }
 
 beforeEach(() => {
+  restoreEnv = preserveEnv('JOBDUCK_HOME', BINARY_NAME_ENV)
   box = sandbox()
   delete process.env.JOBDUCK_HOME
   lines = []
   errors = []
 })
 afterEach(() => {
-  process.env.JOBDUCK_HOME = box.home
   box.cleanup()
+  restoreEnv()
 })
 
 const mark = (home: string, file = 'jobduck.db') => {
@@ -359,11 +361,12 @@ const identityOf = (name: string) => binaryIdentity(join(box.root, 'bin', name),
 const BINARY_NAMES = ['jobduck', 'jobduck-rc', 'jobduck-dev', 'jobduck-local', 'jobduck-feat-dark-mode']
 
 function asBinary<T>(name: string, run: () => T): T {
+  const restore = preserveEnv(BINARY_NAME_ENV)
   process.env[BINARY_NAME_ENV] = name
   try {
     return run()
   } finally {
-    delete process.env[BINARY_NAME_ENV]
+    restore()
   }
 }
 
@@ -408,6 +411,7 @@ test('an existing copies/ folder is never read and never removed', () => {
 test('init as a branch build migrates the real store, registers its own tool server and makes no copy', async () => {
   const home = join(box.workspace, '.jobduck')
   realStore(home, 'Acme')
+  const restoreBinaryName = preserveEnv(BINARY_NAME_ENV)
   process.env[BINARY_NAME_ENV] = 'jobduck-feat-x'
   try {
     expect(await runInit({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', dryRun: true, out, hosts: ['claude'] })).toBe(0)
@@ -416,7 +420,7 @@ test('init as a branch build migrates the real store, registers its own tool ser
       workspace: box.workspace, userHome: box.userHome, pathEnv: '', isTTY: false, yes: true, out, hosts: ['claude', 'codex', 'gemini'],
     })).toBe(0)
   } finally {
-    delete process.env[BINARY_NAME_ENV]
+    restoreBinaryName()
   }
   expect(probe(join(home, DB_FILE))).toEqual(['Acme'])
   expect(existsSync(join(home, 'copies'))).toBe(false)

@@ -101,7 +101,7 @@ test('import rejects an invalid file without writing anything', () => {
 
 test('the jobduck CLI registers profile export and import', () => {
   const run = (...args: string[]) => spawnSync(process.execPath, [CLI, 'profile', ...args], {
-    env: { ...process.env, JOBDUCK_HOME: box.home }, encoding: 'utf8',
+    env: { ...process.env, JOBDUCK_HOME: box.home, HOME: box.userHome, USERPROFILE: box.userHome }, encoding: 'utf8',
   })
   writeFileSync(file('in.json'), JSON.stringify({ summary: 'Builds data tools.' }))
   const imported = run('import', file('in.json'))

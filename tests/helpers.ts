@@ -20,8 +20,26 @@ export function sandbox(): Sandbox {
   const userHome = join(root, 'user-home')
   mkdirSync(workspace)
   mkdirSync(userHome)
+  const restoreEnv = preserveEnv('JOBDUCK_HOME')
   process.env.JOBDUCK_HOME = home
-  return { root, home, workspace, userHome, cleanup: () => rmSync(root, { recursive: true, force: true }) }
+  const cleanup = () => {
+    restoreEnv()
+    rmSync(root, { recursive: true, force: true })
+  }
+  return { root, home, workspace, userHome, cleanup }
+}
+
+export function preserveEnv(...names: string[]): () => void {
+  const saved = names.map((name) => [name, process.env[name]] as const)
+  let restored = false
+  return () => {
+    if (restored) return
+    restored = true
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
 }
 
 export function migratedDb(home: string): Db {
