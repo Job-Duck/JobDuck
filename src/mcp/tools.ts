@@ -998,7 +998,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   server.registerTool('check_mail_threads', {
     description: `Filter one page (at most ${MAX_MAIL_THREADS}) of mail search results down to the threads to read `
       + '(requires the track module): to_read holds those never checked and those whose newest message changed since '
-      + `their last verdict, in the order given. Skip every other thread. ${NO_MAIL_TEXT}`,
+      + `their last verdict, or were left untouched with reason body_not_read, in the order given. Skip every other thread. ${NO_MAIL_TEXT}`,
     inputSchema: { threads: z.array(z.object(mailThreadRef)).max(MAX_MAIL_THREADS) },
     annotations: { readOnlyHint: true },
   }, ({ threads }) => run(() => {

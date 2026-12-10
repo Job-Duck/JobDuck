@@ -9,6 +9,9 @@ export const MAIL_THREAD_REASONS = [
 ] as const
 export type MailThreadReason = (typeof MAIL_THREAD_REASONS)[number]
 
+/** Reasons that mean the thread was never judged, so it is read again even when its newest message is unchanged. */
+export const RETRY_REASONS: readonly MailThreadReason[] = ['body_not_read']
+
 export interface MailThreadRef {
   thread_id: string
   latest_message_id: string
@@ -35,14 +38,19 @@ function verdictProblem(row: MailThreadVerdict): string | null {
   return null
 }
 
-/** The threads never checked, or checked when a different message was the newest. */
+/** The threads never checked, checked when a different message was the newest, or left unread for a retryable reason. */
 export function threadsToRead(db: Db, threads: MailThreadRef[]): MailThreadRef[] {
   if (threads.length === 0) return []
-  const known = db.prepare(`SELECT thread_id, latest_message_id FROM mail_threads
+  const known = db.prepare(`SELECT thread_id, latest_message_id, result, reason FROM mail_threads
       WHERE thread_id IN (SELECT value FROM json_each(?))`)
-    .all(JSON.stringify(threads.map((thread) => thread.thread_id))) as MailThreadRef[]
-  const latest = new Map(known.map((row) => [row.thread_id, row.latest_message_id]))
-  return threads.filter((thread) => latest.get(thread.thread_id) !== thread.latest_message_id)
+    .all(JSON.stringify(threads.map((thread) => thread.thread_id))) as
+    (MailThreadRef & { result: MailThreadResult; reason: string | null })[]
+  const recorded = new Map(known.map((row) => [row.thread_id, row]))
+  return threads.filter((thread) => {
+    const row = recorded.get(thread.thread_id)
+    if (!row || row.latest_message_id !== thread.latest_message_id) return true
+    return row.result === 'untouched' && row.reason !== null && (RETRY_REASONS as readonly string[]).includes(row.reason)
+  })
 }
 
 /** Upserts each thread's latest verdict. Nothing is written when any row is invalid. */

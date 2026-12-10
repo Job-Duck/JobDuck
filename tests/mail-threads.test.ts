@@ -4,7 +4,7 @@ import type { Db } from '../src/engine/db/client'
 import { MIGRATIONS } from '../src/engine/common/assets'
 import { startMailSort } from '../src/engine/db/mail-sorts'
 import {
-  countThreadsForSort, MAIL_THREAD_REASONS, MAIL_THREAD_RESULTS, type MailThreadVerdict, recordMailThreads, threadsToRead,
+  countThreadsForSort, MAIL_THREAD_REASONS, MAIL_THREAD_RESULTS, type MailThreadVerdict, recordMailThreads, RETRY_REASONS, threadsToRead,
 } from '../src/engine/db/mail-threads'
 
 let box: Sandbox
@@ -65,6 +65,20 @@ test('threadsToRead returns unknown threads and known ones whose newest message 
   ]
   expect(threadsToRead(db, page)).toEqual([page[0]!, page[2]!])
   expect(threadsToRead(db, [])).toEqual([])
+})
+
+test('threadsToRead returns an unchanged thread left untouched with a retryable reason, and no other', () => {
+  recordMailThreads(db, null, [
+    untouched('t-unread', 'm-1', 'body_not_read'),
+    untouched('t-nonjob', 'm-1', 'not_job_mail'),
+    { thread_id: 't-moved', latest_message_id: 'm-1', result: 'rejections', body_read: true },
+  ])
+  const page = ['t-unread', 't-nonjob', 't-moved'].map((thread_id) => ({ thread_id, latest_message_id: 'm-1' }))
+  expect(threadsToRead(db, page)).toEqual([page[0]!])
+})
+
+test('the retryable reasons are a subset of the mail thread reasons', () => {
+  for (const reason of RETRY_REASONS) expect(MAIL_THREAD_REASONS).toContain(reason)
 })
 
 test('recordMailThreads upserts the latest verdict in place', () => {
