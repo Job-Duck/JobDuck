@@ -200,6 +200,15 @@ export function updatePosting(db: Db, id: number, input: Omit<PostingInput, 'url
   })
 }
 
+/** Replaces a saved posting's fields with the ones read now, keeping its id and URL; a field not read now is left empty. */
+export function replacePostingFields(db: Db, id: number, input: Omit<PostingInput, 'url'>): Posting {
+  return transaction(db, () => {
+    const cleared = POSTING_FIELDS.map((field) => `${field} = ${field === 'title' || field === 'company' ? "''" : 'NULL'}`)
+    db.prepare(`UPDATE postings SET ${cleared.join(', ')}, field_sources = NULL, pay_stated = NULL WHERE id = ?`).run(id)
+    return updatePosting(db, id, input)
+  })
+}
+
 export function findPostingByUrl(db: Db, url: string): Posting | undefined {
   const key = urlKey(url)
   if (key === null) return undefined
