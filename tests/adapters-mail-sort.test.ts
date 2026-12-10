@@ -77,6 +77,9 @@ test('mail access denies every other tool of the connected server plus the risky
   expect(argv[argv.indexOf(CLAUDE_FLAGS.disallowedTools) + 1]).toBe(access.deniedTools.join(','))
   expect(argv[argv.indexOf(CLAUDE_FLAGS.tools) + 1]).toBe('Agent,ToolSearch')
   expect(argv[argv.indexOf(CLAUDE_FLAGS.disallowedTools) + 1]?.split(',')).not.toContain('ToolSearch')
+  const allowed = argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]?.split(',')
+  expect(allowed).toEqual(expect.arrayContaining([...ALLOWED_SUFFIXES.map(gmail), 'Agent', 'ToolSearch']))
+  expect(allowed?.filter((tool) => tool.startsWith('mcp__'))).toEqual(ALLOWED_SUFFIXES.map(gmail))
   expect(argv.filter((arg) => arg === CLAUDE_FLAGS.tools)).toHaveLength(1)
 })
 
@@ -110,7 +113,7 @@ test('the Claude sort-mail command streams on the small model with the allowed t
   expect(argv).toContain(CLAUDE_FLAGS.verbose)
   expect(argv[argv.indexOf(CLAUDE_FLAGS.permissionMode) + 1]).toBe('dontAsk')
   expect(argv[argv.indexOf(CLAUDE_FLAGS.model) + 1]).toBe(CLAUDE_MODELS.small)
-  expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([gmail('get_thread'), ...CLAUDE_SUBAGENT_TOOLS].join(','))
+  expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([gmail('get_thread'), ...CLAUDE_SUBAGENT_TOOLS, 'ToolSearch'].join(','))
   expect(argv[argv.indexOf(CLAUDE_FLAGS.appendSystemPrompt) + 1]).toBe('be careful')
   expect(argv).not.toContain('sort my mail')
   expect(stdin).toBe('sort my mail')

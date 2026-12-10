@@ -123,7 +123,7 @@ describe('claude precheck', () => {
     expect(host.calls).toHaveLength(2)
     const [precheck, main] = host.calls
     const argv = main!.argv
-    expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([...ALLOWED, ...CLAUDE_SUBAGENT_TOOLS].join(','))
+    expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([...ALLOWED, ...CLAUDE_SUBAGENT_TOOLS, 'ToolSearch'].join(','))
     expect(argv[argv.indexOf(CLAUDE_FLAGS.disallowedTools) + 1])
       .toBe([gmail('send_message'), gmail('trash_thread'), ...CLAUDE_MAIL_DENIED_BUILTINS].join(','))
     expect(main!.options.stdin).toContain('jobduck-sort-mail')

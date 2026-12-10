@@ -171,7 +171,7 @@ export const claudeMailSort: MailSortRun = {
       modelTier: 'small',
       neverAsk: true,
       builtInTools: [...CLAUDE_MAIL_BUILT_IN_TOOLS],
-      allowedTools: [...(allowedTools ?? []), ...CLAUDE_SUBAGENT_TOOLS],
+      allowedTools: [...(allowedTools ?? []), ...CLAUDE_SUBAGENT_TOOLS, CLAUDE_TOOL_SEARCH],
       systemNote,
     })
     const denied = deniedTools === null || deniedTools.length === 0 ? [] : [CLAUDE_FLAGS.disallowedTools, deniedTools.join(',')]
