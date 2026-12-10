@@ -1,19 +1,16 @@
 import { type Posting, type PostingInput, postingFields, postingSources, updatePosting } from '../engine/db/postings'
 import type { Db } from '../engine/db/client'
-import { type FetchLike, FreehireJob, getJob } from '../engine/sources/freehire/client'
+import type { NetDeps } from '../engine/common/deps'
+import { nowIso } from '../engine/common/time'
+import { FreehireJob, getJob } from '../engine/sources/freehire/client'
 import { toPostingInput } from '../engine/sources/freehire/map'
 import type { AgentProposal } from '../engine/posting/evidence'
-import type { LookupLike } from '../engine/posting/fetch'
 import { missingIdentity, type PostingFields } from '../engine/posting/fields'
 import { type Resolution, resolvePosting } from '../engine/posting/resolve'
 
 export const SEARCH_EXCERPT_CHARS = 1_100
 
-export interface ResolutionDeps {
-  fetch?: FetchLike
-  lookup?: LookupLike
-  sleep?: (ms: number) => Promise<void>
-}
+export type ResolutionDeps = NetDeps
 
 export interface AgentEvidence {
   html?: string
@@ -74,7 +71,7 @@ export async function resolveForPosting(request: ResolveRequest, deps: Resolutio
       ...resolution.fields,
       sources: resolution.sources,
       pay_stated: resolution.pay_stated,
-      resolved_at: new Date().toISOString(),
+      resolved_at: nowIso(),
       raw: detail ? JSON.stringify({ ...stored, ...detail }) : undefined,
     },
   }
@@ -98,6 +95,6 @@ export async function withFullDescription(db: Db, posting: Posting, deps: Resolu
   const detail = await fetchDetail(stored, deps)
   if (!detail) return posting
   return updatePosting(db, posting.id, {
-    ...toPostingInput(detail), raw: JSON.stringify({ ...stored, ...detail }), resolved_at: new Date().toISOString(),
+    ...toPostingInput(detail), raw: JSON.stringify({ ...stored, ...detail }), resolved_at: nowIso(),
   })
 }

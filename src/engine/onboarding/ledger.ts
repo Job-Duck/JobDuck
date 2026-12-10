@@ -3,10 +3,10 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { z } from 'zod'
 import { isInside, sha256Hex, writePrivateFile } from '../common/files'
 import { parseOrExplain } from '../common/zod'
-import { IMPORTS_FILE, PRIVATE_DIR_MODE, storeStatePath } from '../common/paths'
+import { IMPORTS_FILE, INBOX_DIR, PRIVATE_DIR_MODE, storeStatePath } from '../common/paths'
 
 export { IMPORTS_FILE }
-export const INBOX_DIR = 'inbox'
+export { INBOX_DIR }
 export const IMPORT_EXTENSIONS = ['.pdf', '.docx', '.doc', '.md', '.txt', '.zip', '.csv'] as const
 export const ROOT_IMPORT_EXTENSIONS = ['.pdf', '.docx'] as const
 

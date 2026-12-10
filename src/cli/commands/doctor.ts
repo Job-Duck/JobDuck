@@ -14,6 +14,8 @@ import {
 } from '../../engine/common/paths'
 import { SKILL_FILE } from '../../engine/common/assets'
 import { type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
+import type { Env } from '../../engine/common/deps'
+import { errorMessage } from '../../engine/common/errors'
 import { workspaceLine } from './init'
 
 export interface Check {
@@ -23,11 +25,9 @@ export interface Check {
   detail: string
 }
 
-export interface DoctorOptions {
+export interface DoctorOptions extends Pick<Env, 'userHome' | 'pathEnv'> {
   json?: boolean
   workspace?: string
-  userHome?: string
-  pathEnv?: string
   binary?: BinaryIdentity
   out?: (line: string) => void
 }
@@ -54,7 +54,7 @@ function attempt(name: string, fn: () => string): Check {
   try {
     return { name, ok: true, detail: fn() }
   } catch (error) {
-    return { name, ok: false, detail: error instanceof Error ? error.message : String(error) }
+    return { name, ok: false, detail: errorMessage(error) }
   }
 }
 

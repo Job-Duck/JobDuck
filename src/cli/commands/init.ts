@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import type { DashboardView } from '../../dashboard/server'
@@ -9,20 +9,21 @@ import { isWorkspaceLocal, userHomeOf } from '../../adapters/common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../../adapters/host-adapter'
 import { adapterById, detectedAdapters } from '../../adapters/registry'
 import {
-  HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, PRIVATE_FILE_MODE, dbPath, discoverHome, ensureHome, findHome, installSkills,
+  HOME_DIR, INBOX_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, dbPath, discoverHome, ensureHome, findHome, installSkills,
   installedSkillsPath, resolveWorkspace, skillNames, skillsUpToDate, storePath,
 } from '../../engine/common/paths'
+import type { Env } from '../../engine/common/deps'
+import { errorMessage } from '../../engine/common/errors'
+import { writePrivateFile } from '../../engine/common/files'
 import { launchDashboard } from './dashboard'
 
-export interface InitOptions {
+export interface InitOptions extends Pick<Env, 'userHome' | 'pathEnv'> {
   workspace?: string
   home?: string
   hosts?: string[]
   dryRun?: boolean
   diff?: boolean
   yes?: boolean
-  userHome?: string
-  pathEnv?: string
   isTTY?: boolean
   dashboard?: boolean
   launchDashboard?: (options: { view: DashboardView; workspace: string; home: string }) => Promise<string>
@@ -124,7 +125,7 @@ function homePlan(home: string, local: boolean, show: (path: string) => string):
   return steps
 }
 
-export const WORKSPACE_FOLDERS = ['inbox', 'cv', 'cover-letters'] as const
+export const WORKSPACE_FOLDERS = [INBOX_DIR, 'cv', 'cover-letters'] as const
 const PROJECT_MARKERS = ['.git', 'package.json', 'pyproject.toml', 'go.mod', 'Cargo.toml', 'pom.xml', 'build.gradle']
 
 type WorkspaceContext = Pick<HostContext, 'workspace' | 'userHome'>
@@ -213,8 +214,7 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
   const { created } = ensureHome(home)
   const gitignore = join(home, GITIGNORE)
   if (local && !existsSync(gitignore)) {
-    writeFileSync(gitignore, '*\n', { mode: PRIVATE_FILE_MODE })
-    chmodSync(gitignore, PRIVATE_FILE_MODE)
+    writePrivateFile(gitignore, '*\n')
     created.push(gitignore)
   }
   const skillsDir = installedSkillsPath(home)
@@ -248,13 +248,13 @@ async function finishSetup(ctx: HostContext, isTTY: boolean, options: InitOption
       out(`Finish setup in your browser: ${url}`)
       return
     } catch (error) {
-      out(`Could not start the dashboard: ${error instanceof Error ? error.message : String(error)}`)
+      out(`Could not start the dashboard: ${errorMessage(error)}`)
     }
   }
   const elsewhere = workspace === resolve(process.cwd()) ? '' : ` --workspace ${JSON.stringify(workspace)}`
   const env = home === discoverHome(workspace, userHomeOf(ctx)) ? '' : `JOBDUCK_HOME=${JSON.stringify(home)} `
   out(`Finish setup in your browser: ${env}jobduck dashboard --background --view welcome${elsewhere}`)
-  out(existsSync(join(workspace, 'inbox'))
+  out(existsSync(join(workspace, INBOX_DIR))
     ? 'To fill in your profile later, drop your resume or LinkedIn PDF in inbox/, or run: jobduck dashboard --view profile'
     : 'To fill in your profile later, run: jobduck dashboard --view profile')
 }

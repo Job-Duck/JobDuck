@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { isAbsolute, relative, sep } from 'node:path'
-import { PRIVATE_FILE_MODE } from './paths'
+import { PRIVATE_FILE_MODE } from './modes'
 
 export { parseOrExplain } from './zod'
 
