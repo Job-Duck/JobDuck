@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { parse, stringify } from 'smol-toml'
 import { agentsPointer } from '../common/agents-file'
 import { applyChanges, planChange, readText } from '../common/files'
+import { promptOnlyMailSort } from '../common/mail-sort'
 import { onPath } from '../common/path-lookup'
 import { skillFolders } from '../common/skills'
 import { type McpServerEntry, contextBinary, mcpServer, toolServerCommand, toolServerName } from '../common/tool-server'
@@ -11,6 +12,15 @@ import { isWorkspaceLocal, userHomeOf } from '../common/workspace'
 import type { HostAdapter, HostContext } from '../host-adapter'
 
 export const CODEX_TRUST_NOTE = 'Codex reads .codex/config.toml only in trusted projects: trust this folder when Codex asks.'
+
+export const CODEX_MAIL_CONNECT_GUIDE = {
+  url: 'https://learn.chatgpt.com/docs/extend/mcp?surface=cli',
+  steps: 'Add your mail server under [mcp_servers] in ~/.codex/config.toml, then allow its tools for unattended runs with enabled_tools and approval_policy = "never".',
+} as const
+
+export const CODEX_SIGN_IN_FIX = 'Run codex login in a terminal, then try again.'
+
+const codexExec = (prompt: string) => ['codex', 'exec', prompt]
 
 const globalConfigToml = (ctx: HostContext) => join(userHomeOf(ctx), '.codex', 'config.toml')
 const codexConfigPath = (ctx: HostContext) =>
@@ -140,10 +150,11 @@ export const codex: HostAdapter<'codex'> = {
   browse: null,
   headless: {
     supports: ['prompt'],
-    command: ({ prompt }) => ({ argv: ['codex', 'exec', prompt] }),
+    command: ({ prompt }) => ({ argv: codexExec(prompt) }),
     readResult: null,
     toolNames: null,
     streamed: null,
   },
+  mailSort: promptOnlyMailSort({ label: 'Codex CLI', connectGuide: CODEX_MAIL_CONNECT_GUIDE, argv: codexExec, signInFix: CODEX_SIGN_IN_FIX }),
   whatIsLeft: (ctx) => (isWorkspaceLocal(ctx) ? [{ text: CODEX_TRUST_NOTE, atInstall: true }] : []),
 }

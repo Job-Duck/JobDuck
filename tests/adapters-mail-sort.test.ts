@@ -1,0 +1,157 @@
+import { expect, test } from 'bun:test'
+import {
+  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_CONNECTORS, CLAUDE_MODELS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SUBAGENT_TOOLS,
+  claudeCode, claudeMailAccess, claudeToolServerKey,
+} from '../src/adapters/claude-code'
+import { codex } from '../src/adapters/codex'
+import { gemini } from '../src/adapters/gemini'
+import type { MailSortRun } from '../src/adapters/host-adapter'
+import { HOST_DIRECTORY, HOST_IDS } from '../src/adapters/registry'
+import { hostDirectory } from '../src/engine/common/host-directory'
+import './provide-host-directory'
+
+const GMAIL_TOOLS = [
+  'apply_sensitive_message_label', 'apply_sensitive_thread_label', 'create_draft', 'create_label', 'delete_draft', 'delete_label',
+  'download_gmail_attachment', 'forward', 'get_draft', 'get_message', 'get_thread', 'label_message', 'label_thread', 'list_drafts',
+  'list_labels', 'mark_message_spam', 'mark_thread_spam', 'reply', 'search_threads', 'send_message', 'trash_message', 'trash_thread',
+  'unlabel_message', 'unlabel_thread', 'unmark_message_spam', 'unmark_thread_spam', 'untrash_message', 'untrash_thread', 'update_draft',
+  'update_label', 'update_message_labels',
+]
+const ALLOWED_SUFFIXES = ['search_threads', 'get_thread', 'list_labels', 'create_label', 'label_thread', 'unlabel_thread']
+const FORBIDDEN_WORDS = ['send', 'reply', 'forward', 'draft', 'trash', 'spam', 'delete']
+
+const claudeMail = claudeCode.mailSort!
+const gmail = (tool: string) => `mcp__claude_ai_Gmail__${tool}`
+
+function initLine(status: string, tools: string[] = GMAIL_TOOLS.map(gmail)): string {
+  return JSON.stringify({
+    type: 'system',
+    subtype: 'init',
+    session_id: 's1',
+    mcp_servers: [{ name: 'claude.ai Gmail', status }, { name: 'crm', status: 'connected' }],
+    tools: ['Read', 'Agent', 'mcp__crm__send_email', 'mcp__crm__lookup_email', ...tools],
+  })
+}
+
+const readInit = (line: string) => claudeMail.precheck!.readInit(line)!
+
+test('a Gmail connector that needs sign-in is not ok and names the server and its status', () => {
+  expect(claudeMail.mailAccess(readInit(initLine('needs-auth')))).toEqual({ ok: false, detail: 'claude.ai Gmail: needs-auth' })
+})
+
+test('a connected Gmail connector allows exactly its six sorting tools from init, never a tool matched on the word email', () => {
+  const access = claudeMail.mailAccess(readInit(initLine('connected')))
+  expect(access).toEqual({ ok: true, server: 'claude.ai Gmail', allowedTools: ALLOWED_SUFFIXES.map(gmail) })
+  if (access.ok) expect(access.allowedTools.some((tool) => tool.includes('email'))).toBe(false)
+})
+
+test('the tool prefix is derived from the connector server name, not hard-coded', () => {
+  expect(claudeToolServerKey('claude.ai Gmail')).toBe('claude_ai_Gmail')
+  const connector = { server: 'acme.example Mail+', tools: ['get_thread'] }
+  const init = { servers: [{ name: 'acme.example Mail+', status: 'connected' }], tools: ['mcp__acme_example_Mail___get_thread'] }
+  expect(claudeMailAccess(init, [connector])).toEqual({ ok: true, server: 'acme.example Mail+', allowedTools: ['mcp__acme_example_Mail___get_thread'] })
+})
+
+test('mail access names a missing tool, matches case-sensitively, and says when no mail connector is listed', () => {
+  const missing = claudeMail.mailAccess(readInit(initLine('connected', GMAIL_TOOLS.filter((tool) => tool !== 'unlabel_thread').map(gmail))))
+  expect(missing).toEqual({ ok: false, detail: `claude.ai Gmail: missing ${gmail('unlabel_thread')}` })
+  const upper = claudeMail.mailAccess(readInit(initLine('connected', GMAIL_TOOLS.map((tool) => gmail(tool.toUpperCase())))))
+  expect(upper.ok).toBe(false)
+  expect(claudeMail.mailAccess({ servers: [{ name: 'crm', status: 'connected' }], tools: ['mcp__crm__send_email'] }))
+    .toEqual({ ok: false, detail: 'no mail connector' })
+})
+
+test('the precheck reads only the init line', () => {
+  expect(claudeMail.precheck!.readInit(JSON.stringify({ type: 'result', result: 'x' }))).toBeNull()
+  expect(claudeMail.precheck!.readInit('not json')).toBeNull()
+})
+
+test('no allowlist holds a send, reply, forward, draft, trash, spam or delete tool', () => {
+  const allowlists = [...CLAUDE_MAIL_CONNECTORS.flatMap((connector) => connector.tools), ...CLAUDE_SUBAGENT_TOOLS]
+  for (const tool of allowlists) for (const word of FORBIDDEN_WORDS) expect(tool.toLowerCase()).not.toContain(word)
+  expect(CLAUDE_GMAIL_CONNECTOR.tools).toEqual(ALLOWED_SUFFIXES)
+})
+
+const PLANS: Array<[string, MailSortRun]> = [['claude', claudeMail], ['codex', codex.mailSort!], ['gemini', gemini.mailSort!]]
+const BANNED_FLAGS = [CLAUDE_FLAGS.strictToolServers, CLAUDE_FLAGS.settingSources, '--dangerously-skip-permissions', 'bypassPermissions',
+  '--yolo', '--dangerously-bypass-approvals-and-sandbox', '--full-auto']
+
+test('no sort-mail argv carries --strict-mcp-config, --setting-sources or a bypass flag', () => {
+  for (const [, plan] of PLANS) {
+    const argvs = [plan.command({ prompt: 'sort', systemNote: 'note', allowedTools: [gmail('get_thread')] }).argv]
+    if (plan.precheck) argvs.push(plan.precheck.argv())
+    for (const argv of argvs) for (const flag of BANNED_FLAGS) expect(argv).not.toContain(flag)
+  }
+})
+
+test('the Claude sort-mail command streams on the small model with the allowed tools plus subagents, never asking', () => {
+  const { argv, stdin } = claudeMail.command({ prompt: 'sort my mail', systemNote: 'be careful', allowedTools: [gmail('get_thread')] })
+  expect(argv.slice(0, 2)).toEqual(['claude', '-p'])
+  expect(argv).toContain('stream-json')
+  expect(argv).toContain(CLAUDE_FLAGS.verbose)
+  expect(argv[argv.indexOf(CLAUDE_FLAGS.permissionMode) + 1]).toBe('dontAsk')
+  expect(argv[argv.indexOf(CLAUDE_FLAGS.model) + 1]).toBe(CLAUDE_MODELS.small)
+  expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([gmail('get_thread'), ...CLAUDE_SUBAGENT_TOOLS].join(','))
+  expect(argv[argv.indexOf(CLAUDE_FLAGS.appendSystemPrompt) + 1]).toBe('be careful')
+  expect(argv).not.toContain('sort my mail')
+  expect(stdin).toBe('sort my mail')
+  const precheck = claudeMail.precheck!.argv()
+  expect(precheck).toContain('stream-json')
+  expect(precheck).not.toContain(CLAUDE_FLAGS.allowedTools)
+  expect(precheck[precheck.indexOf(CLAUDE_FLAGS.permissionMode) + 1]).toBe('dontAsk')
+})
+
+test('Codex and Gemini put the system note and prompt in their one prompt argument', () => {
+  expect(codex.mailSort!.command({ prompt: 'sort', systemNote: 'note', allowedTools: null })).toEqual({ argv: ['codex', 'exec', 'note\n\nsort'] })
+  expect(gemini.mailSort!.command({ prompt: 'sort', systemNote: 'note', allowedTools: null })).toEqual({ argv: ['gemini', '-p', 'note\n\nsort'] })
+  expect(codex.mailSort!.precheck).toBeNull()
+  expect(gemini.mailSort!.precheck).toBeNull()
+})
+
+test('the Claude sort-mail child env never carries the setup token or the parent session vars', () => {
+  const parent = { PATH: '/bin', [CLAUDE_OAUTH_TOKEN_VAR]: 'tok', CLAUDECODE: '1', HOME: '/h' }
+  const env = claudeMail.childEnv(parent)
+  expect(env[CLAUDE_OAUTH_TOKEN_VAR]).toBeUndefined()
+  expect(env.CLAUDECODE).toBeUndefined()
+  expect(env.PATH).toBe('/bin')
+  expect(parent[CLAUDE_OAUTH_TOKEN_VAR]).toBe('tok')
+  expect(codex.mailSort!.childEnv(parent)).toEqual(parent)
+  expect(gemini.mailSort!.childEnv(parent)).not.toBe(parent)
+})
+
+test('Claude output is the result message text and its denied tools; other hosts return stdout whole', () => {
+  const stdout = [
+    initLine('connected'),
+    JSON.stringify({ type: 'assistant', message: { content: [] } }),
+    JSON.stringify({ type: 'result', result: 'sorted 3', permission_denials: [{ tool_name: gmail('trash_thread') }] }),
+  ].join('\n')
+  expect(claudeMail.readOutput(stdout)).toEqual({ text: 'sorted 3', denials: [gmail('trash_thread')] })
+  expect(claudeMail.readOutput('garbage')).toEqual({ text: '', denials: [] })
+  expect(codex.mailSort!.readOutput('done')).toEqual({ text: 'done', denials: [] })
+})
+
+test('signInProblem tells signed out from expiring from neither, and the Claude fix names claude auth login', () => {
+  expect(claudeMail.signInProblem('Not logged in · Please run /login')).toBe('signed_out')
+  expect(claudeMail.signInProblem('Invalid API key · Please run /login')).toBe('signed_out')
+  expect(claudeMail.signInProblem('API Error: 401 {"error":{"message":"OAuth token has expired."}}')).toBe('signed_out')
+  expect(claudeMail.signInProblem('Your sign-in expires on 2026-12-24. Run claude auth login or claude setup-token to renew.\nsorted 3'))
+    .toBe('expiring')
+  expect(claudeMail.signInProblem('sorted 3 threads; one ends on Friday')).toBeNull()
+  expect(claudeMail.signInFix).toContain('claude auth login')
+  expect(claudeMail.signInFix).not.toContain('setup-token')
+  expect(codex.mailSort!.signInProblem('anything')).toBeNull()
+})
+
+test('hostDirectory().mailSort returns a plan for every host with its connect guide, and null for an unknown host', () => {
+  const urls: Record<string, string> = {
+    claude: 'https://code.claude.com/docs/en/mcp.md#use-mcp-servers-from-claude-ai',
+    codex: 'https://learn.chatgpt.com/docs/extend/mcp?surface=cli',
+    gemini: 'https://geminicli.com/docs/tools/mcp-server/',
+  }
+  expect([...HOST_IDS].sort() as string[]).toEqual(Object.keys(urls).sort())
+  for (const id of HOST_IDS) expect(hostDirectory().mailSort(id)?.connectGuide.url).toBe(urls[id]!)
+  expect(HOST_DIRECTORY.mailSort('nope')).toBeNull()
+  expect(hostDirectory().mailSort('claude')?.connectGuide.steps).toContain('/mcp')
+  expect(hostDirectory().mailSort('codex')?.connectGuide.steps).toContain('approval_policy = "never"')
+  expect(hostDirectory().mailSort('gemini')?.connectGuide.steps).toContain('mcpServers')
+})

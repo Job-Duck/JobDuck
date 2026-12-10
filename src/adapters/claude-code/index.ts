@@ -9,10 +9,12 @@ import { contextBinary, mcpServer, toolServerName } from '../common/tool-server'
 import { userHomeOf } from '../common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../host-adapter'
 import { CLAUDE_BINARY, CLAUDE_BROWSE, claudeHeadless } from './headless'
+import { claudeMailSort } from './mail-sort'
 import { CLAUDE_EFFORTS, CLAUDE_MODEL_CHOICES, CLAUDE_MODELS } from './models'
 import { claudeResumeCommand, listClaudeSessions } from './sessions'
 
 export * from './headless'
+export * from './mail-sort'
 export * from './models'
 export * from './sessions'
 
@@ -52,6 +54,7 @@ export const claudeCode: HostAdapter<'claude'> = {
   capabilities: ['browse', 'mail', 'headless', 'ask'],
   browse: CLAUDE_BROWSE,
   headless: claudeHeadless,
+  mailSort: claudeMailSort,
   whatIsLeft: () => [{ text: BROWSER_SITE_PERMISSION_STEP, atInstall: false }],
   resumeCommand: claudeResumeCommand,
   listSessions: listClaudeSessions,

@@ -102,7 +102,7 @@ const OUTPUT_EXCERPT_CHARS = 500
 const asString = (value: unknown) => typeof value === 'string' ? value : ''
 const asNumber = (value: unknown) => typeof value === 'number' ? value : 0
 
-function readInit(message: Message | undefined): HeadlessSessionInit | undefined {
+export function readClaudeInit(message: Message | undefined): HeadlessSessionInit | undefined {
   if (!message) return undefined
   const skills = Array.isArray(message.skills) ? message.skills.map(String) : []
   const servers = Array.isArray(message.mcp_servers) ? message.mcp_servers as Message[] : []
@@ -125,7 +125,7 @@ export function readClaudeResult(stdout: string): HeadlessResult {
   const messages = (Array.isArray(parsed) ? parsed : [parsed]) as Message[]
   const result = [...messages].reverse().find((message) => message.type === 'result')
   if (!result) throw new Error('the host printed no result message')
-  const init = readInit(messages.find((message) => message.type === 'system' && message.subtype === 'init'))
+  const init = readClaudeInit(messages.find((message) => message.type === 'system' && message.subtype === 'init'))
   const isError = result.is_error === true
   return {
     sessionId: asString(result.session_id),

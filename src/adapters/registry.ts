@@ -62,4 +62,5 @@ export const HOST_DIRECTORY: HostDirectory = {
   },
   defaultHostId: (location) => defaultHostId({ ...location, dryRun: true }),
   headlessArgv: (hostId, prompt) => adapterById(hostId).headless.command({ prompt }).argv,
+  mailSort: (hostId) => allAdapters().find((adapter) => adapter.id === hostId)?.mailSort ?? null,
 }

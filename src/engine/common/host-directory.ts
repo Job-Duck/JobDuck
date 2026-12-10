@@ -23,6 +23,47 @@ export interface HostSummary {
   efforts: readonly string[]
 }
 
+export interface MailServer {
+  name: string
+  status: string
+}
+
+/** What a host reports at session start, before the model's first turn: its tool servers with their status, and every tool's full name. */
+export interface MailInit {
+  servers: MailServer[]
+  tools: string[]
+}
+
+export type MailAccess = { ok: true; allowedTools: string[]; server: string } | { ok: false; detail: string }
+
+export type SignInProblem = 'signed_out' | 'expiring'
+
+export interface MailSortPrecheck {
+  /** A run whose only purpose is the init line; the caller kills it as soon as readInit returns one, before the model's first turn. */
+  argv(): string[]
+  readInit(line: string): MailInit | null
+}
+
+export interface MailSortInput {
+  prompt: string
+  systemNote: string
+  /** The tools mailAccess allowed; null when the host has no precheck and its own config decides. */
+  allowedTools: string[] | null
+}
+
+/** How a host runs the sort-mail skill headless; it never carries a permission-bypass flag. */
+export interface MailSortPlan {
+  connectGuide: { url: string; steps: string }
+  precheck: MailSortPrecheck | null
+  mailAccess(init: MailInit): MailAccess
+  command(input: MailSortInput): { argv: string[]; stdin?: string }
+  childEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv
+  readOutput(stdout: string): { text: string; denials: string[] }
+  /** Reads the run's stdout and stderr together. */
+  signInProblem(output: string): SignInProblem | null
+  signInFix: string
+}
+
 export interface HostDirectory {
   ids: readonly [string, ...string[]]
   hosts: readonly HostSummary[]
@@ -30,6 +71,8 @@ export interface HostDirectory {
   runChoices(hostId: string): HostRunChoices
   defaultHostId(location: HostLocation): string
   headlessArgv(hostId: string, prompt: string): string[]
+  /** The host's sort-mail plan; null for an unknown host or one that cannot sort mail. */
+  mailSort(hostId: string): MailSortPlan | null
 }
 
 let provided: HostDirectory | undefined

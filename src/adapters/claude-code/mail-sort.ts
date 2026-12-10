@@ -1,0 +1,141 @@
+import type { MailAccess, MailInit, MailSortRun, SignInProblem } from '../host-adapter'
+import {
+  CLAUDE_BINARY, CLAUDE_FLAGS, CLAUDE_NEVER_ASK_MODE, CLAUDE_STREAM_OUTPUT, claudeChildEnv, claudeStreamed, readClaudeInit,
+} from './headless'
+
+export const CLAUDE_MAIL_CONNECT_GUIDE = {
+  url: 'https://code.claude.com/docs/en/mcp.md#use-mcp-servers-from-claude-ai',
+  steps: 'Run claude in a terminal, type /mcp, then sign in to claude.ai Gmail.',
+} as const
+
+/** A `claude setup-token` token: no claude.ai connector loads under it, so a sort-mail child never carries it. */
+export const CLAUDE_OAUTH_TOKEN_VAR = 'CLAUDE_CODE_OAUTH_TOKEN'
+
+export const CLAUDE_CONNECTED_STATUS = 'connected'
+
+export interface MailConnector {
+  server: string
+  /** Tool suffixes sorting needs, matched case-sensitively; nothing that sends, drafts, trashes, marks spam or deletes. */
+  tools: readonly string[]
+}
+
+export const CLAUDE_GMAIL_CONNECTOR: MailConnector = {
+  server: 'claude.ai Gmail',
+  tools: ['search_threads', 'get_thread', 'list_labels', 'create_label', 'label_thread', 'unlabel_thread'],
+}
+
+export const CLAUDE_MAIL_CONNECTORS: readonly MailConnector[] = [CLAUDE_GMAIL_CONNECTOR]
+
+// To confirm from a real run: the tool names Claude Code gives its subagent launcher.
+export const CLAUDE_SUBAGENT_TOOLS = ['Agent', 'Task'] as const
+
+export const CLAUDE_PRECHECK_PROMPT = 'ok'
+
+export const CLAUDE_SIGN_IN_FIX = 'Run claude auth login in a terminal, then try again.'
+
+export const CLAUDE_SIGNED_OUT_PATTERNS: readonly RegExp[] = [
+  /not logged in/i,
+  /invalid api key/i,
+  /(oauth|auth|access) token (has )?(expired|is invalid|was revoked)/i,
+  /invalid (bearer|oauth|authentication) (token|credentials)/i,
+  /please run \/login/i,
+]
+
+const CLAUDE_EXPIRY_WORDS = /\b(expires?|ends?|ending)\b[^\n]*\bon\b/i
+const CLAUDE_EXPIRY_FIXES = /claude (auth login|setup-token)/i
+
+/** The tool-server name as Claude Code writes it into tool names: every character outside [A-Za-z0-9_-] becomes `_`. */
+export function claudeToolServerKey(server: string): string {
+  return server.replace(/[^A-Za-z0-9_-]/g, '_')
+}
+
+const connectorTool = (server: string, tool: string) => `mcp__${claudeToolServerKey(server)}__${tool}`
+
+export function claudeMailAccess(init: MailInit, connectors: readonly MailConnector[] = CLAUDE_MAIL_CONNECTORS): MailAccess {
+  const listed = connectors.flatMap((connector) => {
+    const server = init.servers.find((candidate) => candidate.name === connector.server)
+    return server ? [{ connector, status: server.status }] : []
+  })
+  if (listed.length === 0) return { ok: false, detail: 'no mail connector' }
+  const problems: string[] = []
+  for (const { connector, status } of listed) {
+    if (status !== CLAUDE_CONNECTED_STATUS) {
+      problems.push(`${connector.server}: ${status}`)
+      continue
+    }
+    const wanted = connector.tools.map((tool) => connectorTool(connector.server, tool))
+    const missing = wanted.filter((name) => !init.tools.includes(name))
+    if (missing.length === 0) return { ok: true, allowedTools: wanted, server: connector.server }
+    problems.push(`${connector.server}: missing ${missing.join(', ')}`)
+  }
+  return { ok: false, detail: problems.join('; ') }
+}
+
+type Message = Record<string, unknown>
+
+const isRecord = (value: unknown): value is Message =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function parseLine(line: string): Message | null {
+  try {
+    const data: unknown = JSON.parse(line)
+    return isRecord(data) ? data : null
+  } catch {
+    return null
+  }
+}
+
+export function readClaudeMailInit(line: string): MailInit | null {
+  const data = parseLine(line)
+  if (data?.type !== 'system' || data.subtype !== 'init') return null
+  const tools = Array.isArray(data.tools) ? data.tools.filter((tool): tool is string => typeof tool === 'string') : []
+  return { servers: readClaudeInit(data)?.mcpServers ?? [], tools }
+}
+
+export function readClaudeMailOutput(stdout: string): { text: string; denials: string[] } {
+  const result = stdout.split(/\r?\n/).map(parseLine).filter((message) => message?.type === 'result').at(-1)
+  if (!result) return { text: '', denials: [] }
+  const denials = Array.isArray(result.permission_denials)
+    ? result.permission_denials.flatMap((denial) => (isRecord(denial) && typeof denial.tool_name === 'string' ? [denial.tool_name] : []))
+    : []
+  return { text: typeof result.result === 'string' ? result.result : '', denials }
+}
+
+export function claudeSignInProblem(output: string): SignInProblem | null {
+  if (CLAUDE_SIGNED_OUT_PATTERNS.some((pattern) => pattern.test(output))) return 'signed_out'
+  const expiring = output.split(/\r?\n/).some((line) => CLAUDE_EXPIRY_WORDS.test(line) && CLAUDE_EXPIRY_FIXES.test(line))
+  return expiring ? 'expiring' : null
+}
+
+export function claudeMailChildEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env = claudeChildEnv(parent)
+  delete env[CLAUDE_OAUTH_TOKEN_VAR]
+  return env
+}
+
+export const claudeMailSort: MailSortRun = {
+  connectGuide: CLAUDE_MAIL_CONNECT_GUIDE,
+  precheck: {
+    argv: () => [
+      CLAUDE_BINARY, CLAUDE_FLAGS.print, CLAUDE_FLAGS.outputFormat, CLAUDE_STREAM_OUTPUT, CLAUDE_FLAGS.verbose,
+      CLAUDE_FLAGS.permissionMode, CLAUDE_NEVER_ASK_MODE, CLAUDE_FLAGS.endOfOptions, CLAUDE_PRECHECK_PROMPT,
+    ],
+    readInit: readClaudeMailInit,
+  },
+  mailAccess: (init) => claudeMailAccess(init),
+  command: ({ prompt, systemNote, allowedTools }) => {
+    const { argv, stdin } = claudeStreamed.command({
+      prompt,
+      promptOnStdin: true,
+      modelTier: 'small',
+      neverAsk: true,
+      allowedTools: [...(allowedTools ?? []), ...CLAUDE_SUBAGENT_TOOLS],
+      systemNote,
+    })
+    return { argv, ...(stdin === undefined ? {} : { stdin }) }
+  },
+  childEnv: claudeMailChildEnv,
+  readOutput: readClaudeMailOutput,
+  signInProblem: claudeSignInProblem,
+  signInFix: CLAUDE_SIGN_IN_FIX,
+}

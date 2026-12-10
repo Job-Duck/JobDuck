@@ -1,4 +1,5 @@
 import type { BinaryIdentity } from '../engine/common/binary'
+import type { MailSortPlan } from '../engine/common/host-directory'
 import type { McpServerEntry } from './common/tool-server'
 
 export interface HostContext {
@@ -112,6 +113,11 @@ export interface HeadlessRun {
   streamed: StreamedRun | null
 }
 
+export type { MailAccess, MailInit, MailServer, MailSortInput, MailSortPrecheck, SignInProblem } from '../engine/common/host-directory'
+
+/** The engine's MailSortPlan, which a host adapter implements; one shape, defined where the engine reads it. */
+export type MailSortRun = MailSortPlan
+
 export interface BrowserOption {
   id: string
   tools: readonly string[]
@@ -171,6 +177,8 @@ export interface HostAdapter<Id extends string = string> {
   capabilities: readonly Capability[]
   browse: BrowseCapability | null
   headless: HeadlessRun
+  /** On the adapter rather than on HeadlessRun: it bundles a precheck, mail access and sign-in reading that span more than one command. */
+  mailSort?: MailSortRun | null
   whatIsLeft(ctx: HostContext): UserStep[]
   /** The one-line shell command that reopens a session interactively in the workspace, quoted for the platform's shell. */
   resumeCommand?(sessionId: string, workspace: string, platform?: NodeJS.Platform): string
