@@ -41,7 +41,7 @@ An unknown key in `[modules]`, `[apply]` or `[schedule]`, or a value outside the
 | `skip_companies` | `[]` | Moves to the profile. Companies never applied to; merged with the profile's `skip_companies` |
 | `marker` | `true` | Whether the application's `JobDuck-Application-Id` marker is pasted into an optional free-text field |
 
-- **Example.** `ats_accounts = "never"`: a posting that needs a new account is held as saved, with that reason.
+- **Example.** `ats_accounts = "never"`: on a site that needs a new account, the agent stops, records the application `pending` with that reason, and moves on.
 - **Edge case.** `autonomy = "auto_after_approvals"` and nine approved so far. The tenth still asks.
 
 ## 3. `[apply.consents]`
