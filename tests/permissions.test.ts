@@ -13,6 +13,7 @@ import {
 } from '../src/engine/permissions/modes'
 import { Profile } from '../src/engine/profile/profile'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
+import { effectiveSchedule } from '../src/engine/schedule/settings'
 
 const DEFAULT_CV: Permissions['cv'] = {
   page_limit: 2, section_order_mode: 'agent', section_order: ['summary', 'experience', 'education', 'skills', 'projects'], order_rules: [],
@@ -71,7 +72,7 @@ test('permissions template parses with every module off and the Full Auto defaul
   expect(permissions.apply).toEqual(DEFAULT_APPLY)
   expect(permissions.track).toEqual({ auto_apply_interview_signals: true })
   expect(permissions.cv).toEqual(DEFAULT_CV)
-  expect(permissions.schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only' })
+  expect(permissions.schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only', sort_mail: false })
 })
 
 test('an empty permissions file gets the same Full Auto defaults', () => {
@@ -379,14 +380,15 @@ test('a file still holding old keys under [track] parses, and an unknown [track]
 })
 
 test('[schedule] defaults to off at 08:00 in find_only with no host, and checks time, mode and host', () => {
-  expect(parsePermissions('').schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only' })
+  expect(parsePermissions('').schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only', sort_mail: false })
   const set = parsePermissions('[schedule]\nenabled = true\ntime = "21:05"\nmode = "apply"\nhost = "codex"\n').schedule
-  expect(set).toEqual({ enabled: true, time: '21:05', mode: 'apply', host: 'codex' })
+  expect(set).toEqual({ enabled: true, time: '21:05', mode: 'apply', sort_mail: false, host: 'codex' })
   for (const bad of [
     'time = "8:00"', 'time = "24:00"', 'time = "08:60"', 'mode = "submit_all"', 'host = "cursor"', 'enabled = "yes"', 'every = 2',
+    'sort_mail = "yes"',
   ]) {
     expect(() => Permissions.parse(parse(`[schedule]\n${bad}\n`))).toThrow()
-    expect(parsePermissions(`[schedule]\n${bad}\n`).schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only' })
+    expect(parsePermissions(`[schedule]\n${bad}\n`).schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only', sort_mail: false })
   }
   const text = serializePermissions(parsePermissions('[schedule]\nmode = "apply"\nhost = "gemini"\n'))
   expect(text).toMatch(/^mode = "apply" {2}# find_only \| apply$/m)
@@ -395,10 +397,23 @@ test('[schedule] defaults to off at 08:00 in find_only with no host, and checks 
   expect(template).toMatch(/^enabled = false +# set by jobduck schedule install/m)
   expect(template).toMatch(/^time = "08:00" +# HH:MM, local time$/m)
   expect(template).toMatch(/^mode = "find_only" +# find_only \| apply$/m)
-  expect(parsePermissions(template).schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only' })
+  expect(parsePermissions(template).schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only', sort_mail: false })
 })
 
 const UNREGISTERED_HOST_MESSAGE = 'Invalid option: expected one of "claude"|"codex"|"gemini"'
+
+test('[schedule] sort_mail defaults to false, round-trips through the writer and reaches effectiveSchedule', () => {
+  ensureHome()
+  const stored = readStoredPermissions()
+  expect(stored.permissions.schedule.sort_mail).toBe(false)
+  const input = { ...stored.permissions, schedule: { ...stored.permissions.schedule, sort_mail: true, host: 'claude' as const } }
+  writePermissions(input, stored.revision)
+  expect(readFileSync(permissionsPath(), 'utf8')).toMatch(/^sort_mail = true +# true: the daily scheduled run also sorts job mail/m)
+  const reread = readStoredPermissions().permissions.schedule
+  expect(reread.sort_mail).toBe(true)
+  expect(effectiveSchedule(reread, box.workspace, box.home, box.userHome)).toMatchObject({ sort_mail: true, host: 'claude', host_set: true })
+  expect(effectiveSchedule(parsePermissions('').schedule, box.workspace, box.home, box.userHome).sort_mail).toBe(false)
+})
 
 test('a [schedule] host that is not a registered id reads as unset with a warning when permissions.toml is loaded', () => {
   ensureHome()
@@ -474,7 +489,7 @@ describe('a value this binary does not accept', () => {
     expect(read.permissions.apply.uploads).toEqual(['cv', 'cover_letter'])
     expect(read.permissions.apply.skip_companies).toEqual(['Acme'])
     expect(read.permissions.apply.self_id).toMatchObject({ race: 'decline', gender: 'female' })
-    expect(read.permissions.schedule).toEqual({ enabled: false, time: '21:05', mode: 'find_only' })
+    expect(read.permissions.schedule).toEqual({ enabled: false, time: '21:05', mode: 'find_only', sort_mail: false })
     expect(read.warnings).toEqual(expect.arrayContaining([
       { key: 'apply.marker', value: 'yes', default: true },
       { key: 'apply.uploads', value: ['cv', 'selfie'], default: ['cv', 'cover_letter'] },

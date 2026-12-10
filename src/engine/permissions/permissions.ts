@@ -164,6 +164,7 @@ export const ScheduleSettings = z.object({
   enabled: z.boolean().default(false),
   time: z.string().regex(SCHEDULE_TIME, 'must be HH:MM (24-hour, local time)').default('08:00'),
   mode: z.enum(SCHEDULE_MODES).default('find_only'),
+  sort_mail: z.boolean().default(false),
   host: z.lazy(() => z.enum(hostDirectory().ids)).optional(),
 }).strict()
 
@@ -282,6 +283,7 @@ const COMMENTS: Record<string, string> = {
   'schedule.enabled': 'set by jobduck schedule install / remove; false pauses scheduled runs',
   'schedule.time': 'HH:MM, local time',
   'schedule.mode': 'find_only | apply',
+  'schedule.sort_mail': 'true: the daily scheduled run also sorts job mail with the sort-mail skill',
 }
 
 function commentFor(path: string): string | undefined {

@@ -1,0 +1,168 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { SKILL_FILE, SKILLS } from '../src/engine/common/assets'
+import { MS_PER_SECOND } from '../src/engine/common/time'
+import type { Db } from '../src/engine/db/client'
+import {
+  MAIL_SORT_ABANDONED_ERROR, MAIL_SORT_IN_FLIGHT_MS, finishMailSort, lastMailSort, lastSuccessfulMailSort, mailSortStatus,
+  startMailSort,
+} from '../src/engine/db/mail-sorts'
+import {
+  NO_MAIL_TOOL_SENTENCE, NO_RESULT_LINE_ERROR, RESULT_MARKER, SORT_MAIL_SKILL, readSortMailOutcome, sortMailPrompt,
+  sortMailSystemNote,
+} from '../src/engine/mail/sort-mail'
+import { type Sandbox, migratedDb, sandbox } from './helpers'
+
+const HOST = 'claude'
+const T0 = new Date('2026-01-05T08:00:00.000Z')
+const later = (ms: number) => new Date(T0.getTime() + ms)
+const SECRET_MAIL_TEXT = 'Subject: Your offer from Acme, salary attached'
+
+describe('readSortMailOutcome', () => {
+  test('reads the counts from the last valid result line', () => {
+    const text = [
+      'Sorted.',
+      `${RESULT_MARKER} {"applications":1,"rejections":1,"untouched":1}`,
+      'More notes.',
+      `${RESULT_MARKER} {"applications":3,"rejections":2,"untouched":7}`,
+      `${RESULT_MARKER} {"applications":-1,"rejections":2,"untouched":7}`,
+      `${RESULT_MARKER} not json`,
+    ].join('\n')
+    expect(readSortMailOutcome(text)).toEqual({ outcome: 'sorted', applications: 3, rejections: 2, untouched: 7 })
+  })
+
+  test('accepts zero counts and ignores extra keys', () => {
+    expect(readSortMailOutcome(`${RESULT_MARKER} {"applications":0,"rejections":0,"untouched":0,"note":"x"}`))
+      .toEqual({ outcome: 'sorted', applications: 0, rejections: 0, untouched: 0 })
+  })
+
+  test('rejects fractional, missing or string counts', () => {
+    for (const json of ['{"applications":1.5,"rejections":0,"untouched":0}', '{"applications":1,"rejections":0}',
+      '{"applications":"1","rejections":0,"untouched":0}', '[1,2,3]', 'null']) {
+      expect(readSortMailOutcome(`${RESULT_MARKER} ${json}`).outcome).toBe('failed')
+    }
+  })
+
+  test('reports no_mail_tool when the text holds the skill step 1 sentence', () => {
+    expect(readSortMailOutcome(`Checking tools.\n${NO_MAIL_TOOL_SENTENCE}.`)).toEqual({ outcome: 'no_mail_tool', detail: null })
+  })
+
+  test('fails without copying the agent text into the error', () => {
+    const outcome = readSortMailOutcome(SECRET_MAIL_TEXT)
+    expect(outcome).toEqual({ outcome: 'failed', error: NO_RESULT_LINE_ERROR })
+    expect(JSON.stringify(outcome)).not.toContain('Acme')
+    expect(readSortMailOutcome('')).toEqual({ outcome: 'failed', error: NO_RESULT_LINE_ERROR })
+  })
+})
+
+describe('the sort-mail prompt and skill', () => {
+  test('the embedded skill contains the no-mail-tool sentence verbatim', () => {
+    expect(SKILLS[SORT_MAIL_SKILL]![SKILL_FILE]).toContain(NO_MAIL_TOOL_SENTENCE)
+  })
+
+  test('the prompt names the skill, the result line and the step 1 sentence for both sources', () => {
+    for (const source of ['dashboard', 'schedule'] as const) {
+      const prompt = sortMailPrompt(source)
+      expect(prompt).toContain(SORT_MAIL_SKILL)
+      expect(prompt).toContain(`${RESULT_MARKER} {"applications":<n>,"rejections":<n>,"untouched":<n>}`)
+      expect(prompt).toContain(NO_MAIL_TOOL_SENTENCE)
+      expect(prompt).toContain('never a browser')
+      expect(prompt).toContain('never ask a question')
+    }
+    expect(sortMailPrompt('dashboard')).not.toBe(sortMailPrompt('schedule'))
+  })
+
+  test('the system note is the skill without its front matter', () => {
+    const note = sortMailSystemNote()
+    expect(note.startsWith('# Sort job mail')).toBe(true)
+    expect(note).not.toContain('name: jobduck-sort-mail')
+    expect(note).toContain(NO_MAIL_TOOL_SENTENCE)
+  })
+})
+
+describe('mail_sorts store', () => {
+  let box: Sandbox
+  let db: Db
+
+  beforeEach(() => {
+    box = sandbox()
+    db = migratedDb(box.home)
+  })
+
+  afterEach(() => {
+    db.close()
+    box.cleanup()
+  })
+
+  const start = (now: Date, source: 'dashboard' | 'schedule' = 'dashboard') => {
+    const result = startMailSort(db, { source, host: HOST, now })
+    if (!('started' in result)) throw new Error('expected a started sort')
+    return result.started
+  }
+
+  test('records source, host, outcome and counts', () => {
+    const started = start(T0, 'schedule')
+    expect(started).toMatchObject({ source: 'schedule', host: HOST, outcome: null, finished_at: null })
+    const finished = finishMailSort(db, started.id, {
+      finishedAt: later(MS_PER_SECOND).toISOString(),
+      outcome: { outcome: 'sorted', applications: 4, rejections: 2, untouched: 9 },
+    })
+    expect(finished).toMatchObject({
+      source: 'schedule', host: HOST, outcome: 'sorted', applications: 4, rejections: 2, untouched: 9, error: null,
+    })
+    expect(lastMailSort(db)).toEqual(finished)
+    expect(lastSuccessfulMailSort(db)).toEqual(finished)
+  })
+
+  test('records a failed sort with its error and no counts', () => {
+    const started = start(T0)
+    const finished = finishMailSort(db, started.id, {
+      finishedAt: later(MS_PER_SECOND).toISOString(), outcome: { outcome: 'failed', error: NO_RESULT_LINE_ERROR },
+    })
+    expect(finished).toMatchObject({ outcome: 'failed', error: NO_RESULT_LINE_ERROR, applications: null })
+    expect(lastSuccessfulMailSort(db)).toBeUndefined()
+  })
+
+  test('refuses a second start while one is in flight, and closes an abandoned one', () => {
+    const first = start(T0)
+    const refused = startMailSort(db, { source: 'schedule', host: HOST, now: later(MAIL_SORT_IN_FLIGHT_MS - MS_PER_SECOND) })
+    expect(refused).toEqual({ inFlight: first })
+    const next = start(later(MAIL_SORT_IN_FLIGHT_MS))
+    expect(next.id).not.toBe(first.id)
+    const abandoned = db.prepare('SELECT * FROM mail_sorts WHERE id = ?').get(first.id) as Record<string, unknown>
+    expect(abandoned).toMatchObject({ outcome: 'failed', error: MAIL_SORT_ABANDONED_ERROR })
+  })
+
+  test('a finished sort does not block the next one', () => {
+    const first = start(T0)
+    finishMailSort(db, first.id, { finishedAt: later(MS_PER_SECOND).toISOString(), outcome: { outcome: 'no_mail_tool', detail: null } })
+    expect('started' in startMailSort(db, { source: 'dashboard', host: HOST, now: later(2 * MS_PER_SECOND) })).toBe(true)
+  })
+
+  test('mailSortStatus: null before any finished run, false after no_mail_tool until a newer sorted run', () => {
+    expect(mailSortStatus(db)).toEqual({ last: null, connected: null })
+    const running = start(T0)
+    expect(mailSortStatus(db)).toEqual({ last: running, connected: null })
+
+    finishMailSort(db, running.id, { finishedAt: later(MS_PER_SECOND).toISOString(), outcome: { outcome: 'no_mail_tool', detail: null } })
+    expect(mailSortStatus(db).connected).toBe(false)
+
+    const failed = start(later(2 * MS_PER_SECOND))
+    finishMailSort(db, failed.id, { finishedAt: later(3 * MS_PER_SECOND).toISOString(), outcome: { outcome: 'failed', error: NO_RESULT_LINE_ERROR } })
+    expect(mailSortStatus(db).connected).toBe(false)
+
+    const sorted = start(later(4 * MS_PER_SECOND))
+    finishMailSort(db, sorted.id, {
+      finishedAt: later(5 * MS_PER_SECOND).toISOString(), outcome: { outcome: 'sorted', applications: 0, rejections: 0, untouched: 1 },
+    })
+    expect(mailSortStatus(db)).toMatchObject({ last: { id: sorted.id, outcome: 'sorted' }, connected: true })
+
+    const lost = start(later(6 * MS_PER_SECOND))
+    finishMailSort(db, lost.id, { finishedAt: later(7 * MS_PER_SECOND).toISOString(), outcome: { outcome: 'no_mail_tool', detail: null } })
+    expect(mailSortStatus(db).connected).toBe(false)
+  })
+
+  test('the schema refuses an unknown source or outcome', () => {
+    expect(() => db.prepare("INSERT INTO mail_sorts (started_at, source, host) VALUES ('x', 'cron', 'claude')").run()).toThrow()
+    expect(() => db.prepare("INSERT INTO mail_sorts (started_at, source, host, outcome) VALUES ('x', 'dashboard', 'claude', 'ok')").run()).toThrow()
+  })
+})

@@ -18,6 +18,7 @@ import migration017 from '../db/migrations/017_poor_fit_reason.sql' with { type:
 import migration018 from '../db/migrations/018_fact_drafts.sql' with { type: 'text' }
 import migration022 from '../db/migrations/022_cv_documents.sql' with { type: 'text' }
 import migration023 from '../db/migrations/023_cv_approvals.sql' with { type: 'text' }
+import migration024 from '../db/migrations/024_mail_sorts.sql' with { type: 'text' }
 import skillApply from '../../../prompts/skills/jobduck-apply/SKILL.md' with { type: 'text' }
 import skillApplyTriggers from '../../../prompts/skills/jobduck-apply/evals/triggers.json' with { type: 'text' }
 import skillApplyFormQuestions from '../../../prompts/skills/jobduck-apply/references/form-questions.md' with { type: 'text' }
@@ -160,4 +161,5 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
   { name: '018_fact_drafts.sql', sql: migration018 },
   { name: '022_cv_documents.sql', sql: migration022 },
   { name: '023_cv_approvals.sql', sql: migration023 },
+  { name: '024_mail_sorts.sql', sql: migration024 },
 ]

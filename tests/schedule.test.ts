@@ -107,7 +107,7 @@ describe('install', () => {
       ['launchctl', 'bootout', `gui/501/${label}`],
       ['launchctl', 'bootstrap', 'gui/501', path],
     ])
-    expect(schedule()).toEqual({ enabled: true, time: '07:30', mode: 'find_only', host: 'claude' })
+    expect(schedule()).toEqual({ enabled: true, time: '07:30', mode: 'find_only', sort_mail: false, host: 'claude' })
   })
 
   test('Linux with a systemd user manager writes a service and a timer and enables the timer', async () => {
@@ -887,7 +887,7 @@ describe('dashboard', () => {
     setSchedule({ enabled: true, time: '07:00', host: 'gemini' })
     expect(get('/api/schedule')).toEqual({
       status: 200,
-      body: { settings: { enabled: true, time: '07:00', mode: 'find_only', host: 'gemini', host_set: true }, last_run: null },
+      body: { settings: { enabled: true, time: '07:00', mode: 'find_only', sort_mail: false, host: 'gemini', host_set: true }, last_run: null },
     })
     const db = migratedDb(box.home)
     db.prepare(`INSERT INTO scheduled_runs (started_at, finished_at, mode, host, exit_code, found, applied, pending, error)

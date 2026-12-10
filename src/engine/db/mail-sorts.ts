@@ -1,0 +1,91 @@
+import { MS_PER_MINUTE } from '../common/time'
+import type { MailSortOutcomeKind, MailSortSource, SortMailOutcome } from '../mail/sort-mail'
+import { type Db, one, transaction } from './client'
+
+const IN_FLIGHT_MINUTES = 30
+
+/** A sort with no finished_at younger than this is still in flight; an older one was abandoned. */
+export const MAIL_SORT_IN_FLIGHT_MS = IN_FLIGHT_MINUTES * MS_PER_MINUTE
+
+export const MAIL_SORT_ABANDONED_ERROR = `did not finish within ${IN_FLIGHT_MINUTES} minutes; marked abandoned`
+
+export interface MailSort {
+  id: number
+  started_at: string
+  finished_at: string | null
+  source: MailSortSource
+  host: string
+  outcome: MailSortOutcomeKind | null
+  applications: number | null
+  rejections: number | null
+  untouched: number | null
+  detail: string | null
+  error: string | null
+}
+
+/** What a finished sort records: the outcome read from the agent's answer, or the runner's own signed_out. */
+export type MailSortResult = SortMailOutcome | { outcome: 'signed_out'; detail: string | null }
+
+export interface FinishMailSortInput {
+  finishedAt: string
+  outcome: MailSortResult
+}
+
+export type StartMailSortResult = { started: MailSort } | { inFlight: MailSort }
+
+export interface MailSortStatus {
+  last: MailSort | null
+  /** False after a no_mail_tool run until a sorted one is newer, true after a sorted run, null before either. */
+  connected: boolean | null
+}
+
+const LATEST = 'ORDER BY started_at DESC, id DESC LIMIT 1'
+
+/**
+ * Starts a sort unless another one is in flight (unfinished and started less than MAIL_SORT_IN_FLIGHT_MS ago). Older
+ * unfinished sorts are closed as failed and abandoned first, so a crashed run never blocks the next one.
+ */
+export function startMailSort(db: Db, input: { source: MailSortSource; host: string; now: Date }): StartMailSortResult {
+  const startedAt = input.now.toISOString()
+  const cutoff = new Date(input.now.getTime() - MAIL_SORT_IN_FLIGHT_MS).toISOString()
+  return transaction(db, () => {
+    const running = one<MailSort>(db.prepare(`SELECT * FROM mail_sorts
+        WHERE finished_at IS NULL AND started_at > ? ${LATEST}`), cutoff)
+    if (running) return { inFlight: running }
+    db.prepare(`UPDATE mail_sorts SET finished_at = ?, outcome = 'failed', error = COALESCE(error, ?)
+        WHERE finished_at IS NULL AND started_at <= ?`).run(startedAt, MAIL_SORT_ABANDONED_ERROR, cutoff)
+    const started = one<MailSort>(db.prepare(`INSERT INTO mail_sorts (started_at, source, host)
+        VALUES (?, ?, ?) RETURNING *`), startedAt, input.source, input.host)
+    if (!started) throw new Error('startMailSort returned no row')
+    return { started }
+  })
+}
+
+export function finishMailSort(db: Db, id: number, input: FinishMailSortInput): MailSort {
+  const result = input.outcome
+  const counts = result.outcome === 'sorted' ? result : null
+  const row = one<MailSort>(db.prepare(`UPDATE mail_sorts
+      SET finished_at = ?, outcome = ?, applications = ?, rejections = ?, untouched = ?, detail = ?, error = ?
+      WHERE id = ? RETURNING *`),
+    input.finishedAt, result.outcome, counts?.applications ?? null, counts?.rejections ?? null,
+    counts?.untouched ?? null, 'detail' in result ? result.detail : null, 'error' in result ? result.error : null, id)
+  if (!row) throw new Error(`mail sort ${id} not found`)
+  return row
+}
+
+export function lastMailSort(db: Db): MailSort | undefined {
+  return one<MailSort>(db.prepare(`SELECT * FROM mail_sorts ${LATEST}`))
+}
+
+export function lastSuccessfulMailSort(db: Db): MailSort | undefined {
+  return one<MailSort>(db.prepare(`SELECT * FROM mail_sorts WHERE outcome = 'sorted' ${LATEST}`))
+}
+
+export function mailSortStatus(db: Db): MailSortStatus {
+  const decisive = one<MailSort>(db.prepare(`SELECT * FROM mail_sorts
+      WHERE outcome IN ('sorted', 'no_mail_tool') ${LATEST}`))
+  return {
+    last: lastMailSort(db) ?? null,
+    connected: decisive ? decisive.outcome === 'sorted' : null,
+  }
+}
