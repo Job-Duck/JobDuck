@@ -9,7 +9,9 @@ import { listEvents } from '../src/engine/db/applications'
 import { upsertPosting } from '../src/engine/db/postings'
 import { type FetchLike, FREEHIRE_JOB_URL, FREEHIRE_SEARCH_URL } from '../src/engine/sources/freehire/client'
 import { createServer, type JobduckServer } from '../src/mcp/server'
-import { CV_DISABLED, ISO_DATE_MESSAGE, MAX_FACTS_PER_SAVE, TEXT_CAP, TOOL_NAMES, TRACK_DISABLED } from '../src/mcp/tools'
+import {
+  CV_DISABLED, ISO_DATE_MESSAGE, MAX_FACTS_PER_SAVE, MAX_MAIL_THREADS, TEXT_CAP, TOOL_NAMES, TRACK_DISABLED,
+} from '../src/mcp/tools'
 import { dbPath } from '../src/engine/common/paths'
 import { CHECK_SUBMISSION } from '../src/engine/applications/pending-reasons'
 
@@ -845,4 +847,55 @@ test('update_profile_fact names the slug when it is taken by another fact', asyn
   expect(taken.isError).toBe(true)
   expect(taken.content[0]?.text).toBe(`slug ${fact.slug} is already used by fact ${facts[0].id}`)
   expect((await data('list_profile_facts')).facts.map((f: Json) => f.slug)).toEqual(['pm-001', 'pm-002'])
+})
+
+test('check_mail_threads and record_mail_threads are gated on track', async () => {
+  const thread = { thread_id: 't-1', latest_message_id: 'm-1' }
+  const calls: [string, Record<string, unknown>][] = [
+    ['check_mail_threads', { threads: [thread] }],
+    ['record_mail_threads', { threads: [{ ...thread, result: 'untouched', reason: 'not_job_mail', body_read: true }] }],
+  ]
+  for (const [name, args] of calls) {
+    const refused = await call(name, args)
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0]?.text).toBe(TRACK_DISABLED)
+  }
+})
+
+test('record_mail_threads records verdicts that check_mail_threads then skips until a new message arrives', async () => {
+  enableTrack()
+  const page = [
+    { thread_id: 't-1', latest_message_id: 'm-1' },
+    { thread_id: 't-2', latest_message_id: 'm-1' },
+  ]
+  expect(await data('check_mail_threads', { threads: page })).toEqual({ to_read: page })
+  expect(await data('record_mail_threads', {
+    threads: [
+      { ...page[0], result: 'rejections', body_read: true },
+      { ...page[1], result: 'untouched', reason: 'body_not_read', body_read: false },
+    ],
+  })).toEqual({ recorded: 2 })
+  const next = [page[0], { thread_id: 't-2', latest_message_id: 'm-2' }]
+  expect(await data('check_mail_threads', { threads: next })).toEqual({ to_read: [next[1]] })
+  inspect((db) => expect(db.prepare('SELECT sort_id FROM mail_threads').all()).toEqual([{ sort_id: null }, { sort_id: null }]))
+})
+
+test('record_mail_threads returns isError and records nothing for an invalid verdict', async () => {
+  enableTrack()
+  const thread = { thread_id: 't-1', latest_message_id: 'm-1' }
+  const unread = await call('record_mail_threads', { threads: [{ ...thread, result: 'applications', body_read: false }] })
+  expect(unread.isError).toBe(true)
+  expect(unread.content[0]?.text).toContain('needs body_read true')
+  const unknownReason = await call('record_mail_threads', {
+    threads: [{ ...thread, result: 'untouched', reason: 'looks_spammy', body_read: true }],
+  })
+  expect(unknownReason.isError).toBe(true)
+  const missingSort = await call('record_mail_threads', {
+    sort_id: 42, threads: [{ ...thread, result: 'untouched', reason: 'not_certain', body_read: true }],
+  })
+  expect(missingSort.isError).toBe(true)
+  expect(missingSort.content[0]?.text).toBe('mail sort 42 not found')
+  const tooMany = Array.from({ length: MAX_MAIL_THREADS + 1 }, (_, i) => ({ thread_id: `t-${i}`, latest_message_id: 'm' }))
+  expect((await call('check_mail_threads', { threads: tooMany })).isError).toBe(true)
+  inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM mail_threads').get()).toEqual({ n: 0 }))
 })
