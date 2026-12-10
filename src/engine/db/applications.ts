@@ -24,14 +24,6 @@ export const STATUS_RANK: Record<ApplicationStatus, number> = {
   saved: 0, pending: 0, applied: 1, interviewing: 2, offered: 3,
   accepted: 4, deny_by_employer: 4, deny_by_candidate: 4, no_response: 4,
 }
-/** Undoing a closing entry would reopen an application while a newer one on the same posting is open. */
-export class ReopenConflict extends Error {
-  constructor(applicationId: number, openApplicationId: number) {
-    super(`application ${applicationId} cannot be reopened while application ${openApplicationId} on the same posting is open; `
-      + `close or delete application ${openApplicationId} first`)
-  }
-}
-
 export const UNDO_LATEST_ONLY = 'only the latest status entry can be undone'
 
 export const PENDING_REASON_MAX = 500
@@ -125,8 +117,6 @@ export interface CreateApplicationInput {
   submission?: SubmissionFields
   /** One creation event straight to the status, instead of a saved event followed by the move. */
   singleEvent?: boolean
-  /** The closed application on the same posting this one applies again after. */
-  reappliedFrom?: number
 }
 
 export interface SetStatusOptions {
@@ -153,9 +143,23 @@ function insertEvent(db: Db, applicationId: number, from: ApplicationStatus | nu
     .run(applicationId, from, to, note, source, toJson(metadata), occurredAt, createdAt)
 }
 
+function isReapplyEvent(event: ApplicationEvent): boolean {
+  if (event.metadata === null) return false
+  try {
+    const parsed: unknown = JSON.parse(event.metadata)
+    return typeof parsed === 'object' && parsed !== null && (parsed as { reapply?: unknown }).reapply === true
+  } catch {
+    return false
+  }
+}
+
+/** Events of the current attempt only: a reapply starts a new attempt on the same application. */
+const CURRENT_ATTEMPT = `id >= COALESCE((SELECT MAX(id) FROM application_events WHERE application_id = ? AND kind IS NULL
+    AND CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.reapply') END = 1), 0)`
+
 const hasEventTo = (db: Db, applicationId: number, status: ApplicationStatus) =>
-  one(db.prepare('SELECT 1 FROM application_events WHERE application_id = ? AND to_status = ? AND kind IS NULL LIMIT 1'),
-    applicationId, status) !== undefined
+  one(db.prepare(`SELECT 1 FROM application_events WHERE application_id = ? AND to_status = ? AND kind IS NULL
+      AND ${CURRENT_ATTEMPT} LIMIT 1`), applicationId, status, applicationId) !== undefined
 
 const latestEventId = (db: Db, applicationId: number, status?: ApplicationStatus) =>
   one<{ id: number | null }>(db.prepare(`SELECT MAX(id) AS id FROM application_events
@@ -198,10 +202,10 @@ export function createApplication(db: Db, input: CreateApplicationInput): Applic
   return transaction(db, () => {
     const cvId = input.cvId === undefined ? defaultCvId(db) : requireCv(db, input.cvId)
     const saved = one<Application>(db.prepare(`INSERT INTO applications
-        (posting_id, status, note, extracted, cv_id, reapplied_from, ${stored.join(', ')}, created_at, updated_at)
-        VALUES (?, 'saved', ?, ?, ?, ?, ${stored.map(() => '?').join(', ')}, ?, ?)
+        (posting_id, status, note, extracted, cv_id, ${stored.join(', ')}, created_at, updated_at)
+        VALUES (?, 'saved', ?, ?, ?, ${stored.map(() => '?').join(', ')}, ?, ?)
         RETURNING *`),
-      input.postingId, note, toJson(input.extracted), cvId, input.reappliedFrom ?? null,
+      input.postingId, note, toJson(input.extracted), cvId,
       ...stored.map((key) => storedValues[key] ?? null), now, now)
     if (!saved) throw new Error('createApplication returned no row')
     if (status === 'saved') {
@@ -295,16 +299,28 @@ export function updateEvent(db: Db, eventId: number, patch: EventPatch): Applica
   })
 }
 
-function refuseSecondOpen(db: Db, application: Application): void {
-  const newest = getLiveApplicationForPosting(db, application.posting_id)
-  if (newest && newest.id !== application.id && !isTerminal(newest.status)) throw new ReopenConflict(application.id, newest.id)
+/** Closes a reopened application again with the previous attempt its reapply event kept. */
+function revertReapply(db: Db, application: Application, removed: ApplicationEvent, now: string): void {
+  const previous = (JSON.parse(removed.metadata ?? '{}') as { previous?: PreviousAttempt }).previous ?? {}
+  const cvId = previous.cv_id !== undefined && getCv(db, previous.cv_id) ? previous.cv_id : application.cv_id
+  db.prepare(`UPDATE applications
+      SET status = ?, pending_reason = NULL, closed_at = ?, closed_by = ?, applied_at = ?, cv_id = ?,
+        ${REAPPLY_RESET_FIELDS.map((field) => `${field} = ?`).join(', ')}, updated_at = ?
+      WHERE id = ?`)
+    .run(removed.from_status, previous.closed_at ?? now, previous.closed_by ?? removed.source, previous.applied_at ?? null,
+      cvId, ...REAPPLY_RESET_FIELDS.map((field) => previous[field] ?? null), now, application.id)
 }
 
-/** Must run inside the transaction that removed the event, so a ReopenConflict rolls the removal back. */
+/** Must run inside the transaction that removed the event. */
 export function revertRemovedEvent(db: Db, removed: ApplicationEvent): void {
   const application = getApplication(db, removed.application_id)
   if (!application) throw new Error(`application ${removed.application_id} not found`)
   const now = nowIso()
+  if (removed.from_status !== null && isTerminal(removed.from_status) && application.status === removed.to_status
+    && isReapplyEvent(removed)) {
+    revertReapply(db, application, removed, now)
+    return
+  }
   if (removed.from_status === null || application.status !== removed.to_status
     || hasEventTo(db, application.id, removed.to_status)) {
     db.prepare('UPDATE applications SET updated_at = ? WHERE id = ?').run(now, application.id)
@@ -315,7 +331,6 @@ export function revertRemovedEvent(db: Db, removed: ApplicationEvent): void {
         WHERE application_id = ? AND kind IS NULL ORDER BY id DESC LIMIT 1`), application.id)?.to_status ?? 'saved'
   const status = from === 'pending' ? 'saved' : from
   const leavingTerminal = isTerminal(application.status) && !isTerminal(status)
-  if (leavingTerminal) refuseSecondOpen(db, application)
   db.prepare(`UPDATE applications
       SET status = ?, pending_reason = NULL,
         closed_at = CASE WHEN ? THEN NULL ELSE closed_at END,
@@ -522,21 +537,84 @@ export function reapplyState(db: Db, application: Application, reapplyAfterDays:
 
 export type PostingApplicationCheck =
   | { kind: 'new' }
-  | { kind: 'reapply'; previous: Application }
+  | { kind: 'reopen'; closed: Application }
   | { kind: 'blocked'; existing: Application; reapply: ReapplyState }
 
-/** Whether a new application may be created on the posting: none yet, a reapplication after a closed one, or blocked. */
+/** Whether the posting takes an application: none yet, its closed one reopened after the reapply window, or blocked. */
 export function checkPostingApplication(db: Db, postingId: number, reapplyAfterDays: number, now: Date = new Date()): PostingApplicationCheck {
   const existing = getLiveApplicationForPosting(db, postingId)
   if (!existing) return { kind: 'new' }
   const reapply = reapplyState(db, existing, reapplyAfterDays, now)
-  return reapply.can_reapply ? { kind: 'reapply', previous: existing } : { kind: 'blocked', existing, reapply }
+  return reapply.can_reapply ? { kind: 'reopen', closed: existing } : { kind: 'blocked', existing, reapply }
 }
 
 /** The refusal for a closed application still inside its reapply window. */
 export const reapplyFrozenMessage = (existing: Application, reopensOn: string) =>
   `application ${existing.id} on this posting closed as ${existing.status}; the role opens again on ${reopensOn} `
   + '([apply] reapply_after_days)'
+
+export const REOPEN_STATUSES = ['saved', 'pending', 'applied'] as const satisfies readonly ApplicationStatus[]
+
+export interface ReopenApplicationInput extends Omit<CreateApplicationInput, 'postingId' | 'status' | 'closedBy' | 'singleEvent'> {
+  /** One of REOPEN_STATUSES; checked, so a caller may pass what it was given. */
+  status: ApplicationStatus
+  /** `[apply] reapply_after_days`. */
+  reapplyAfterDays: number
+  now?: Date
+}
+
+/** The per-attempt fields a reapply resets and its event keeps, so undoing it restores them. */
+const REAPPLY_RESET_FIELDS = [...ASKED_FIELDS, ...SUBMISSION_FIELDS] as const
+type PreviousAttempt = Partial<Record<(typeof REAPPLY_RESET_FIELDS)[number], string | number | null>> & {
+  applied_at?: string | null
+  cv_id?: number
+  closed_at?: string | null
+  closed_by?: string | null
+}
+
+/**
+ * Applies again on a closed application's posting by reopening that same row, so a posting never has two; allowed only
+ * once its reapply window has passed. The per-attempt fields start over as a new application would hold them, and one
+ * event from the closed status keeps the previous attempt's, so undoing it closes the application again.
+ */
+export function reopenApplication(db: Db, id: number, input: ReopenApplicationInput): Application {
+  const status = input.status
+  if (!(REOPEN_STATUSES as readonly string[]).includes(status)) {
+    throw new Error(`a reapply reopens as ${REOPEN_STATUSES.join(', ')}, got ${JSON.stringify(status)}`)
+  }
+  const pendingReason = checkPendingReason(status, input.pendingReason)
+  const stored = { ...parseAskedFields(input.asked ?? {}), ...parseSubmissionFields(input.submission ?? {}) }
+  const source = input.source ?? 'agent'
+  const note = input.note ?? null
+  return transaction(db, () => {
+    const closed = getApplication(db, id)
+    if (!closed) throw new Error(`application ${id} not found`)
+    const state = reapplyState(db, closed, input.reapplyAfterDays, input.now)
+    if (!state.can_reapply) {
+      if (state.reapply_after) throw new Error(reapplyFrozenMessage(closed, state.reapply_after))
+      throw new Error(`application ${id} is ${closed.status}; only one closed as ${REOPENING_STATUSES.join(', ')} can be reopened`)
+    }
+    const cvId = input.cvId === undefined ? defaultCvId(db) : requireCv(db, input.cvId)
+    const now = nowIso()
+    const previous: PreviousAttempt = {
+      ...Object.fromEntries(REAPPLY_RESET_FIELDS.map((field) => [field, closed[field]])),
+      applied_at: closed.applied_at, cv_id: closed.cv_id, closed_at: closed.closed_at, closed_by: closed.closed_by,
+    }
+    const row = one<Application>(db.prepare(`UPDATE applications
+        SET status = ?, pending_reason = ?, applied_at = ?, closed_at = NULL, closed_by = NULL, cv_id = ?,
+          ${REAPPLY_RESET_FIELDS.map((field) => `${field} = ?`).join(', ')},
+          extracted = COALESCE(?, extracted), updated_at = ?,
+          note = CASE WHEN ? IS NULL THEN note WHEN note IS NULL THEN ? ELSE note || char(10) || ? END
+        WHERE id = ?
+        RETURNING *`),
+      status, pendingReason, isUnsubmitted(status) ? null : (input.appliedAt ?? now), cvId,
+      ...REAPPLY_RESET_FIELDS.map((field) => stored[field] ?? null), toJson(input.extracted), now, note, note, note, id)
+    if (!row) throw new Error(`application ${id} not found`)
+    const occurredAt = isUnsubmitted(status) ? null : (input.appliedAt ?? null)
+    insertEvent(db, id, closed.status, status, source, note, { reapply: true, previous }, now, occurredAt)
+    return row
+  })
+}
 
 export interface FindApplicationQuery {
   company?: string

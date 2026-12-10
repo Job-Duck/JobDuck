@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import type { Db } from '../src/engine/db/client'
 import {
-  type ApplicationStatus, createApplication, deleteEvent, getApplication, listEvents, ReopenConflict, setStatus,
-  softDeleteApplication, TERMINAL_STATUSES, UNDO_LATEST_ONLY, updateEvent,
+  type ApplicationStatus, createApplication, deleteEvent, getApplication, listEvents, reopenApplication, setStatus,
+  TERMINAL_STATUSES, UNDO_LATEST_ONLY, updateApplicationFields, updateEvent,
 } from '../src/engine/db/applications'
 import { addStage } from '../src/engine/db/interviews'
 import { applyOutcomeMatch, insertOutcome } from '../src/engine/db/outcomes'
@@ -197,46 +197,35 @@ test('deleteEvent maps an undo back to pending onto saved', () => {
   expect(getApplication(db, app.id)).toMatchObject({ status: 'saved', pending_reason: null, applied_at: null })
 })
 
-const reappliedPair = (closing: ApplicationStatus) => {
-  const old = application('applied')
-  setStatus(db, old.id, closing)
-  const reapplied = createApplication(db, { postingId: old.posting_id, status: 'applied', reappliedFrom: old.id })
-  return { old, reapplied }
+const reopened = (closing: ApplicationStatus, status: 'saved' | 'applied' = 'applied') => {
+  const app = application('applied')
+  updateApplicationFields(db, app.id, { match_score: 70, confirmation_url: 'https://acme.com/confirm/1' })
+  const closed = setStatus(db, app.id, closing, { occurredAt: '2026-01-01', source: 'user' })
+  const events = listEvents(db, app.id)
+  reopenApplication(db, app.id, { status, reapplyAfterDays: 0, now: new Date(2026, 5, 1, 12) })
+  return { closed, events }
 }
 
-const snapshot = (...ids: number[]) => ids.map((id) => ({ application: getApplication(db, id), events: listEvents(db, id) }))
-
-test('deleteEvent refuses to reopen a closed application while a newer one on its posting is open, and writes nothing', () => {
+test('undoing a reapply entry closes the application again with its earlier closing status and attempt', () => {
   for (const closing of ['deny_by_employer', 'deny_by_candidate', 'no_response'] as const) {
-    const { old, reapplied } = reappliedPair(closing)
-    const before = snapshot(old.id, reapplied.id)
-    const closingEntry = listEvents(db, old.id).at(-1)!
-    expect(() => deleteEvent(db, closingEntry.id)).toThrow(ReopenConflict)
-    expect(() => deleteEvent(db, closingEntry.id)).toThrow(`application ${reapplied.id}`)
-    expect(snapshot(old.id, reapplied.id)).toEqual(before)
+    for (const status of ['saved', 'applied'] as const) {
+      const { closed, events } = reopened(closing, status)
+      expect(getApplication(db, closed.id)?.status).toBe(status)
+      deleteEvent(db, listEvents(db, closed.id).at(-1)!.id)
+      expect(getApplication(db, closed.id)).toEqual({ ...closed, updated_at: expect.any(String) })
+      expect(listEvents(db, closed.id)).toEqual(events)
+    }
   }
 })
 
-test('deleteEvent reopens a closed application when the newer one on its posting is closed or deleted', () => {
-  const closedPair = reappliedPair('deny_by_employer')
-  setStatus(db, closedPair.reapplied.id, 'deny_by_candidate')
-  deleteEvent(db, listEvents(db, closedPair.old.id).at(-1)!.id)
-  expect(getApplication(db, closedPair.old.id)?.status).toBe('applied')
-
-  const deletedPair = reappliedPair('no_response')
-  softDeleteApplication(db, deletedPair.reapplied.id)
-  deleteEvent(db, listEvents(db, deletedPair.old.id).at(-1)!.id)
-  expect(getApplication(db, deletedPair.old.id)?.status).toBe('applied')
-})
-
-test('deleteEvent of an entry that keeps the application closed is unaffected by an open reapplication', () => {
-  const { old, reapplied } = reappliedPair('deny_by_employer')
-  setStatus(db, reapplied.id, 'interviewing')
-  db.prepare(`INSERT INTO application_events (application_id, from_status, to_status, source, created_at)
-    VALUES (?, 'deny_by_employer', 'deny_by_employer', 'dashboard', ?)`).run(old.id, '2026-01-02T00:00:00.000Z')
-  deleteEvent(db, listEvents(db, old.id).at(-1)!.id)
-  expect(getApplication(db, old.id)?.status).toBe('deny_by_employer')
-  expect(getApplication(db, reapplied.id)?.status).toBe('interviewing')
+test('after a reapply, undoing a later entry steps back within the new attempt only', () => {
+  const { closed } = reopened('deny_by_employer', 'saved')
+  setStatus(db, closed.id, 'applied')
+  setStatus(db, closed.id, 'interviewing')
+  deleteEvent(db, listEvents(db, closed.id).at(-1)!.id)
+  expect(getApplication(db, closed.id)?.status).toBe('applied')
+  deleteEvent(db, listEvents(db, closed.id).at(-1)!.id)
+  expect(getApplication(db, closed.id)).toMatchObject({ status: 'saved', applied_at: null })
 })
 
 test('deleteEvent refuses older entries, the creation entry, stage entries and unknown events', () => {

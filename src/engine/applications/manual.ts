@@ -1,5 +1,6 @@
 import {
   type ApplicationWithPosting, checkPostingApplication, createApplication, getApplicationWithPosting, reapplyFrozenMessage,
+  reopenApplication,
 } from '../db/applications'
 import { type Db, transaction } from '../db/client'
 import { checkEventDate } from '../db/dates'
@@ -47,11 +48,18 @@ function checkUrl(url: string | undefined): string | null {
   return trimmed
 }
 
+export interface ManualApplication {
+  application: ApplicationWithPosting
+  /** The posting's closed application was reopened after its reapply window instead of a new one being created. */
+  reopened: boolean
+}
+
 /**
  * Saves what the user typed as a posting with source manual, left unresolved for the agent to read later, and its
- * application. Nothing is fetched or parsed here; a company or title left out stays empty until resolve_posting fills it.
+ * application, or reopens the posting's closed one once its reapply window has passed. Nothing is fetched or parsed
+ * here; a company or title left out stays empty until resolve_posting fills it.
  */
-export function createManualApplication(db: Db, input: ManualApplicationInput, options: ManualApplicationOptions = {}): ApplicationWithPosting {
+export function createManualApplication(db: Db, input: ManualApplicationInput, options: ManualApplicationOptions = {}): ManualApplication {
   const company = input.company?.trim() ?? ''
   const title = input.title?.trim() ?? ''
   const url = checkUrl(input.url)
@@ -60,24 +68,25 @@ export function createManualApplication(db: Db, input: ManualApplicationInput, o
   }
   const appliedAt = input.status === 'applied' && input.appliedAt !== undefined ? checkEventDate(input.appliedAt, 'applied_at') : undefined
   const note = input.note?.trim() || undefined
+  const reapplyAfterDays = options.reapplyAfterDays ?? DEFAULT_REAPPLY_AFTER_DAYS
   return transaction(db, () => {
     const known = url === null ? undefined : findPostingByUrl(db, url)
-    const check = known
-      ? checkPostingApplication(db, known.id, options.reapplyAfterDays ?? DEFAULT_REAPPLY_AFTER_DAYS, options.now)
-      : { kind: 'new' as const }
+    const check = known ? checkPostingApplication(db, known.id, reapplyAfterDays, options.now) : { kind: 'new' as const }
     if (url !== null && check.kind === 'blocked') {
       const reopensOn = check.reapply.reapply_after
       throw new DuplicateApplicationError(url, check.existing.id,
         reopensOn ? `${url}: ${reapplyFrozenMessage(check.existing, reopensOn)}` : undefined)
     }
     const posting = upsertPosting(db, { source: 'manual', url, title, company })
-    const application = createApplication(db, {
-      postingId: posting.id, status: input.status, source: 'dashboard', appliedAt, note, singleEvent: true,
-      reappliedFrom: check.kind === 'reapply' ? check.previous.id : undefined,
-    })
+    const reopened = check.kind === 'reopen'
+    const application = reopened
+      ? reopenApplication(db, check.closed.id, {
+        status: input.status, source: 'dashboard', appliedAt, note, reapplyAfterDays, now: options.now,
+      })
+      : createApplication(db, { postingId: posting.id, status: input.status, source: 'dashboard', appliedAt, note, singleEvent: true })
     const row = getApplicationWithPosting(db, application.id)
     if (!row) throw new Error(`application ${application.id} not found`)
-    return row
+    return { application: row, reopened }
   })
 }
 

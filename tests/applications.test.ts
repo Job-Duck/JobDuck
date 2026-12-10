@@ -3,8 +3,10 @@ import { type Sandbox, migratedDb, sandbox } from './helpers'
 import type { Db } from '../src/engine/db/client'
 import {
   type ApplicationStatus, checkPostingApplication, createApplication, getApplication, getLiveApplicationForPosting,
-  listApplications, listEvents, listPostingsPage, listPostingsWithApplications, REOPENING_STATUSES, reapplyState, setStatus,
+  listApplications, listEvents, listPostingsPage, listPostingsWithApplications, REOPENING_STATUSES, reapplyState,
+  reopenApplication, setStatus, updateApplicationFields,
 } from '../src/engine/db/applications'
+import { createCv } from '../src/engine/db/cvs'
 import { findPostingByUrl, upsertPosting } from '../src/engine/db/postings'
 
 let box: Sandbox
@@ -62,7 +64,7 @@ test('createApplication starts as saved and moves to the requested status with a
   expect(closed.closed_at).not.toBeNull()
 })
 
-test('a posting has at most one open application', () => {
+test('a posting has at most one application that is not deleted', () => {
   const { id } = posting()
   const app = createApplication(db, { postingId: id })
   expect(() => createApplication(db, { postingId: id })).toThrow()
@@ -85,8 +87,8 @@ test('a role closed as deny_by_employer is blocked 89 days after it closed and f
   const closed = closedApplication('deny_by_employer')
   const check = (days: number) => checkPostingApplication(db, closed.posting_id, REAPPLY_AFTER_DAYS, daysAfterClose(days))
   expect(check(89)).toEqual({ kind: 'blocked', existing: closed, reapply: { can_reapply: false, reapply_after: '2026-04-01' } })
-  expect(check(90)).toEqual({ kind: 'reapply', previous: closed })
-  expect(check(91)).toEqual({ kind: 'reapply', previous: closed })
+  expect(check(90)).toEqual({ kind: 'reopen', closed })
+  expect(check(91)).toEqual({ kind: 'reopen', closed })
 })
 
 test('deny_by_candidate and no_response reopen the same way, measured from the closing event', () => {
@@ -117,17 +119,69 @@ test('accepted never frees its posting and an open application always blocks', (
   }
 })
 
-test('a reapplication is a new row linked to the closed one, which keeps its row and events; the posting shows the newest', () => {
-  const closed = closedApplication('deny_by_employer')
+const submittedApplication = () => {
+  const app = createApplication(db, { postingId: posting().id, status: 'applied', appliedAt: '2025-12-01T10:00:00.000Z' })
+  const cv = createCv(db, { kind: 'tailored', label: 'Acme', parts: [], file: { path: 'cv/acme.md', sha256: 'a'.repeat(64) } }).cv
+  updateApplicationFields(db, app.id, {
+    cv_id: cv.id, match_score: 80, applied_via: 'ats', confirmation_url: 'https://acme.com/confirm/1', confirmation_ref: 'R-1',
+  })
+  return setStatus(db, app.id, 'deny_by_employer', { occurredAt: CLOSED_ON, source: 'user' })
+}
+
+test('a reapply after the window reopens the same application with a fresh attempt and one event keeping the last one', () => {
+  const closed = submittedApplication()
   const events = listEvents(db, closed.id)
-  const again = createApplication(db, { postingId: closed.posting_id, status: 'applied', reappliedFrom: closed.id })
-  expect(again).toMatchObject({ posting_id: closed.posting_id, status: 'applied', reapplied_from: closed.id })
-  expect(closed.reapplied_from).toBeNull()
-  expect(getApplication(db, closed.id)).toEqual(closed)
-  expect(listEvents(db, closed.id)).toEqual(events)
-  expect(getLiveApplicationForPosting(db, closed.posting_id)?.id).toBe(again.id)
-  expect(listPostingsWithApplications(db).map((row) => [row.id, row.application_id])).toEqual([[closed.posting_id, again.id]])
+  const reopened = reopenApplication(db, closed.id, {
+    status: 'applied', appliedAt: '2026-04-05', source: 'agent', reapplyAfterDays: REAPPLY_AFTER_DAYS, now: daysAfterClose(91),
+  })
+  expect(reopened).toMatchObject({
+    id: closed.id, posting_id: closed.posting_id, status: 'applied', applied_at: '2026-04-05', closed_at: null, closed_by: null,
+    pending_reason: null, match_score: null, applied_via: null, confirmation_url: null, confirmation_ref: null, reapplied_from: null,
+  })
+  expect(reopened.cv_id).not.toBe(closed.cv_id)
+  const after = listEvents(db, closed.id)
+  expect(after.slice(0, -1)).toEqual(events)
+  const reapply = after.at(-1)!
+  expect(reapply).toMatchObject({ from_status: 'deny_by_employer', to_status: 'applied', source: 'agent', occurred_at: '2026-04-05' })
+  expect(JSON.parse(reapply.metadata!)).toMatchObject({
+    reapply: true,
+    previous: { applied_at: '2025-12-01T10:00:00.000Z', cv_id: closed.cv_id, confirmation_url: 'https://acme.com/confirm/1' },
+  })
+  expect(db.prepare('SELECT COUNT(*) AS n FROM applications').get()).toEqual({ n: 1 })
+  expect(getLiveApplicationForPosting(db, closed.posting_id)?.id).toBe(closed.id)
+  expect(listPostingsWithApplications(db).map((row) => [row.id, row.application_id])).toEqual([[closed.posting_id, closed.id]])
   expect(() => createApplication(db, { postingId: closed.posting_id })).toThrow()
+})
+
+test('a reopened application starts its attempt over: saved or pending, then applied again, closed again', () => {
+  const closed = submittedApplication()
+  const reopen = { reapplyAfterDays: REAPPLY_AFTER_DAYS, now: daysAfterClose(91) }
+  const pending = reopenApplication(db, closed.id, { status: 'pending', pendingReason: 'needs a code', ...reopen })
+  expect(pending).toMatchObject({ status: 'pending', pending_reason: 'needs a code', applied_at: null, closed_at: null })
+  expect(setStatus(db, closed.id, 'applied').status).toBe('applied')
+  expect(setStatus(db, closed.id, 'interviewing').status).toBe('interviewing')
+  expect(setStatus(db, closed.id, 'no_response').closed_at).not.toBeNull()
+})
+
+test('a reopen is refused inside the window with the reopen date, for an accepted or open application, and for other statuses', () => {
+  const closed = submittedApplication()
+  const before = { application: getApplication(db, closed.id), events: listEvents(db, closed.id) }
+  expect(() => reopenApplication(db, closed.id, { status: 'saved', reapplyAfterDays: REAPPLY_AFTER_DAYS, now: daysAfterClose(89) }))
+    .toThrow(`application ${closed.id} on this posting closed as deny_by_employer; the role opens again on 2026-04-01`)
+  expect(() => reopenApplication(db, closed.id, { status: 'interviewing', reapplyAfterDays: 0, now: daysAfterClose(91) }))
+    .toThrow('a reapply reopens as saved, pending, applied')
+  expect({ application: getApplication(db, closed.id), events: listEvents(db, closed.id) }).toEqual(before)
+
+  db.prepare('DELETE FROM application_events').run()
+  db.prepare('DELETE FROM applications').run()
+  const accepted = closedApplication('accepted')
+  expect(() => reopenApplication(db, accepted.id, { status: 'saved', reapplyAfterDays: 0, now: daysAfterClose(10_000) }))
+    .toThrow(`application ${accepted.id} is accepted`)
+  db.prepare('DELETE FROM application_events').run()
+  db.prepare('DELETE FROM applications').run()
+  const open = createApplication(db, { postingId: posting().id, status: 'applied' })
+  expect(() => reopenApplication(db, open.id, { status: 'saved', reapplyAfterDays: 0, now: daysAfterClose(10_000) }))
+    .toThrow(`application ${open.id} is applied`)
 })
 
 test('setStatus records events and closes terminal statuses', () => {

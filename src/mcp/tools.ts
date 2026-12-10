@@ -7,7 +7,8 @@ import { missingFields, PROFILE_FIELDS } from '../engine/profile/profile-fields'
 import {
   APPLICATION_STATUSES, countAppliedToday, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
   APPLICATIONS_LIST_DEFAULT_LIMIT, APPLICATIONS_LIST_MAX_LIMIT, type Application, checkPostingApplication,
-  getLiveApplicationForPosting, getPostingDescription, listApplicationsWithPostings, reapplyFrozenMessage, reapplyState, MATCH_SCORE_MAX, PAY_FIELDS, PENDING_REASON_MAX,
+  getLiveApplicationForPosting, getPostingDescription, listApplicationsWithPostings, reapplyFrozenMessage, reapplyState,
+  reopenApplication, MATCH_SCORE_MAX, PAY_FIELDS, PENDING_REASON_MAX,
   PENDING_REASON_REQUIRED, PendingReasonSchema, setStatus, type SubmissionFields, summarizeApplication,
   updateApplicationFields,
 } from '../engine/db/applications'
@@ -26,7 +27,7 @@ import {
 } from '../engine/db/fact-drafts'
 import { takeProfileMigrationReport } from '../engine/db/profile-migration'
 import { changedFieldKeys, readProfile, writeProfileFields } from '../engine/db/profile-store'
-import { findPostingByUrl, getPosting, type Posting, postingFields, updatePosting, upsertPosting } from '../engine/db/postings'
+import { findPostingByUrl, getPosting, type Posting, postingFields, replacePostingFields, updatePosting, upsertPosting } from '../engine/db/postings'
 import {
   deleteFact, FACT_BASES, FACT_CATEGORIES, FACT_CONFIDENCES, FACT_CONTENT_COLUMNS, FACT_STATUSES, listFacts, MAX_TAG_LENGTH, MAX_TAGS, saveFacts,
   updateFact,
@@ -478,8 +479,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     description: 'Record an application for a posting URL (requires the track module). Returns the JobDuck-Application-Id marker. '
       + 'A posting whose newest application is open or accepted returns { duplicate: true, application } with can_reapply '
       + 'false. One closed as deny_by_employer, deny_by_candidate or no_response is refused, naming the date the role opens '
-      + 'again, until [apply] reapply_after_days have passed since it closed; then a new application is recorded with '
-      + 'reapplied_from set to the closed one\'s id. '
+      + 'again, until [apply] reapply_after_days have passed since it closed; then that same application is reopened '
+      + '(status saved, pending or applied) instead of a second one being created, the posting is read afresh so its '
+      + 'description and fields are the ones published now, and the answer says reopened: true and created: false. '
       + 'Every application starts as saved (chosen, not submitted yet); status defaults to saved. Use status pending with '
       + 'a pending_reason when you stopped and the user must act before it can be submitted. '
       + 'Saving resolves the posting\'s empty fields (freehire detail, then its text, then a guarded fetch of the posting) '
@@ -518,21 +520,27 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       return { duplicate: true, application: { ...check.existing, ...check.reapply } }
     }
     const existing = findPostingByUrl(db, args.url)
-    const recorded = blocked(checkFor(existing))
+    const first = checkFor(existing)
+    const recorded = blocked(first)
     if (recorded) return recorded
     const seed = { title: args.title, company: args.company, ...(args.location ? { location: args.location } : {}) }
     const { resolution, input } = await resolveForPosting({
-      url: args.url, posting: existing, seed, detail: true, html: args.html, text: args.text, fields: args.fields,
+      url: args.url, posting: existing, seed, detail: true, fresh: first.kind === 'reopen', html: args.html, text: args.text,
+      fields: args.fields,
     }, deps)
     return transaction(db, () => {
       const check = checkFor(findPostingByUrl(db, args.url))
       const duplicate = blocked(check)
       if (duplicate) return duplicate
-      const posting = upsertPosting(db, {
-        source: 'agent', url: args.url, title: args.title, company: args.company, location: args.location, ...input,
-      })
-      const application = createApplication(db, {
-        postingId: posting.id, status: args.status, pendingReason: args.pending_reason, source: args.source,
+      const postingInput = {
+        source: 'agent' as const, url: args.url, title: args.title, company: args.company, location: args.location, ...input,
+      }
+      const readNow = resolution.quality !== 'blocked' && resolution.quality !== 'gone'
+      const posting = check.kind === 'reopen' && first.kind === 'reopen' && readNow
+        ? replacePostingFields(db, check.closed.posting_id, postingInput)
+        : upsertPosting(db, postingInput)
+      const attempt = {
+        status: args.status, pendingReason: args.pending_reason, source: args.source,
         appliedAt: args.applied_at, note: args.note, extracted,
         asked: {
           match_score: args.match_score, salary_asked: args.salary_asked, salary_asked_currency: args.salary_asked_currency,
@@ -540,10 +548,17 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         },
         cvId: args.cv_id,
         submission: pickSubmission(args),
-        reappliedFrom: check.kind === 'reapply' ? check.previous.id : undefined,
-      })
+      }
+      const reopened = check.kind === 'reopen'
+      const application = reopened
+        ? reopenApplication(db, check.closed.id, {
+          ...attempt, reapplyAfterDays: reapplyAfterDays(), now: now(),
+        })
+        : createApplication(db, { ...attempt, postingId: posting.id })
       return {
         application,
+        created: !reopened,
+        reopened,
         posting: postingView(posting, false),
         marker: `JobDuck-Application-Id: ${application.id}`,
         resolution: resolutionView(resolution, posting),

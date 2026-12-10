@@ -52,7 +52,7 @@ describe('createManualApplication', () => {
   test('saves an application with no URL as an unresolved manual posting from the dashboard, with no network call', () => {
     const row = createManualApplication(db, {
       company: ' Acme ', title: 'Data Engineer', status: 'applied', appliedAt: '2026-11-30', note: 'Referred by a friend',
-    })
+    }).application
     expect(row).toMatchObject({ company: 'Acme', title: 'Data Engineer', url: null, status: 'applied', applied_at: '2026-11-30' })
     expect(row.note).toBe('Referred by a friend')
     const posting = getPosting(db, row.posting_id)!
@@ -64,24 +64,24 @@ describe('createManualApplication', () => {
   })
 
   test('an add with status saved records one saved creation event', () => {
-    const row = createManualApplication(db, { company: 'Acme', title: 'Engineer', status: 'saved' })
+    const row = createManualApplication(db, { company: 'Acme', title: 'Engineer', status: 'saved' }).application
     expect(listEvents(db, row.id)).toMatchObject([{ from_status: null, to_status: 'saved', source: 'dashboard' }])
   })
 
   test('two applications without a URL get two postings', () => {
-    const first = createManualApplication(db, { company: 'Acme', title: 'Engineer', status: 'saved' })
-    const second = createManualApplication(db, { company: 'Acme', title: 'Engineer', status: 'saved' })
+    const first = createManualApplication(db, { company: 'Acme', title: 'Engineer', status: 'saved' }).application
+    const second = createManualApplication(db, { company: 'Acme', title: 'Engineer', status: 'saved' }).application
     expect(second.posting_id).not.toBe(first.posting_id)
   })
 
   test('saves an application with a URL and refuses the same URL while it has a live application, naming it', () => {
-    const row = createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://acme.example.com/jobs/1', status: 'saved' })
+    const row = createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://acme.example.com/jobs/1', status: 'saved' }).application
     expect(row).toMatchObject({ url: 'https://acme.example.com/jobs/1', status: 'saved', applied_at: null })
     expect(getPosting(db, row.posting_id)).toMatchObject({ source: 'manual', url_key: 'acme.example.com/jobs/1', resolved_at: null })
 
     let error: unknown
     try {
-      createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://www.acme.example.com/jobs/1/', status: 'applied' })
+      createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://www.acme.example.com/jobs/1/', status: 'applied' }).application
     } catch (caught) {
       error = caught
     }
@@ -90,14 +90,14 @@ describe('createManualApplication', () => {
     expect((error as Error).message).toContain(`#${row.id}`)
 
     softDeleteApplication(db, row.id)
-    const again = createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://acme.example.com/jobs/1', status: 'saved' })
+    const again = createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://acme.example.com/jobs/1', status: 'saved' }).application
     expect(again.posting_id).toBe(row.posting_id)
     expect(network).toEqual([])
   })
 
-  test('refuses a role closed as deny_by_employer 89 days ago, naming the old id and reopen date, and reapplies at 91', () => {
+  test('refuses a role closed as deny_by_employer 89 days ago, naming the old id and reopen date, and reopens it at 91', () => {
     const url = 'https://acme.example.com/jobs/1'
-    const first = createManualApplication(db, { company: 'Acme', title: 'Engineer', url, status: 'applied' })
+    const first = createManualApplication(db, { company: 'Acme', title: 'Engineer', url, status: 'applied' }).application
     const closed = setStatus(db, first.id, 'deny_by_employer', { occurredAt: '2026-01-01' })
     const events = listEvents(db, first.id)
     const add = (days: number) => createManualApplication(db, { company: 'Acme', title: 'Engineer', url, status: 'applied' },
@@ -114,46 +114,62 @@ describe('createManualApplication', () => {
     expect((error as Error).message).toContain(`application ${first.id}`)
     expect((error as Error).message).toContain('2026-04-01')
 
-    const again = add(91)
-    expect(again).toMatchObject({ posting_id: first.posting_id, status: 'applied', reapplied_from: first.id })
     expect(getApplication(db, first.id)).toEqual(closed)
     expect(listEvents(db, first.id)).toEqual(events)
-    expect(() => add(200)).toThrow(`already has a live application, #${again.id}`)
+
+    const again = add(91)
+    expect(again.reopened).toBe(true)
+    expect(again.application).toMatchObject({
+      id: first.id, posting_id: first.posting_id, status: 'applied', closed_at: null, closed_by: null, reapplied_from: null,
+    })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM applications WHERE posting_id = ?').get(first.posting_id)).toEqual({ n: 1 })
+    const reapply = listEvents(db, first.id).at(-1)!
+    expect(reapply).toMatchObject({ from_status: 'deny_by_employer', to_status: 'applied', source: 'dashboard' })
+    expect(JSON.parse(reapply.metadata!)).toMatchObject({
+      reapply: true, previous: { applied_at: closed.applied_at, cv_id: closed.cv_id, confirmation_url: null },
+    })
+    expect(() => add(200)).toThrow(`already has a live application, #${first.id}`)
+  })
+
+  test('a new URL creates its application and says it did not reopen one', () => {
+    const added = createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://acme.example.com/jobs/9', status: 'saved' })
+    expect(added.reopened).toBe(false)
+    expect(added.application.status).toBe('saved')
   })
 
   test('an accepted application never lets the same URL be added again', () => {
     const url = 'https://acme.example.com/jobs/2'
-    const first = createManualApplication(db, { company: 'Acme', title: 'Engineer', url, status: 'applied' })
+    const first = createManualApplication(db, { company: 'Acme', title: 'Engineer', url, status: 'applied' }).application
     setStatus(db, first.id, 'accepted', { occurredAt: '2026-01-01' })
-    expect(() => createManualApplication(db, { url, status: 'saved' }, { reapplyAfterDays: 0, now: new Date(2030, 0, 1) }))
+    expect(() => createManualApplication(db, { url, status: 'saved' }, { reapplyAfterDays: 0, now: new Date(2030, 0, 1) }).application)
       .toThrow(DuplicateApplicationError)
   })
 
   test('saves an application with no company or title, both stored empty until read', () => {
-    const row = createManualApplication(db, { url: 'https://boards.example.com/acme/jobs/9', status: 'saved' })
+    const row = createManualApplication(db, { url: 'https://boards.example.com/acme/jobs/9', status: 'saved' }).application
     expect(row).toMatchObject({ company: '', title: '' })
-    const blank = createManualApplication(db, { company: '  ', title: '', status: 'saved' })
+    const blank = createManualApplication(db, { company: '  ', title: '', status: 'saved' }).application
     expect(getPosting(db, blank.posting_id)).toMatchObject({ company: '', title: '', source: 'manual', resolved_at: null })
   })
 
   test('a URL search already saved keeps its company and title when the user adds it without them', () => {
     const known = upsertPosting(db, { source: 'freehire', url: 'https://acme.example.com/jobs/7', title: 'Engineer', company: 'Acme' })
-    const row = createManualApplication(db, { url: 'https://acme.example.com/jobs/7', status: 'saved' })
+    const row = createManualApplication(db, { url: 'https://acme.example.com/jobs/7', status: 'saved' }).application
     expect(row.posting_id).toBe(known.id)
     expect(row).toMatchObject({ company: 'Acme', title: 'Engineer' })
   })
 
   test('refuses a URL that is not http(s), an unknown status and a bad date', () => {
     const base = { company: 'Acme', title: 'Engineer', status: 'saved' as const }
-    expect(() => createManualApplication(db, { ...base, url: 'ftp://acme.example.com/jobs/1' })).toThrow('http or https')
-    expect(() => createManualApplication(db, { ...base, url: 'not a url' })).toThrow('http or https')
-    expect(() => createManualApplication(db, { ...base, status: 'offered' as never })).toThrow('status must be one of saved, applied')
-    expect(() => createManualApplication(db, { ...base, status: 'applied', appliedAt: 'yesterday' })).toThrow('applied_at')
+    expect(() => createManualApplication(db, { ...base, url: 'ftp://acme.example.com/jobs/1' }).application).toThrow('http or https')
+    expect(() => createManualApplication(db, { ...base, url: 'not a url' }).application).toThrow('http or https')
+    expect(() => createManualApplication(db, { ...base, status: 'offered' as never }).application).toThrow('status must be one of saved, applied')
+    expect(() => createManualApplication(db, { ...base, status: 'applied', appliedAt: 'yesterday' }).application).toThrow('applied_at')
     expect(db.prepare('SELECT COUNT(*) AS n FROM applications').get()).toEqual({ n: 0 })
   })
 
   test('a blank URL counts as none', () => {
-    expect(createManualApplication(db, { company: 'Acme', title: 'Engineer', url: '  ', status: 'saved' }).url).toBeNull()
+    expect(createManualApplication(db, { company: 'Acme', title: 'Engineer', url: '  ', status: 'saved' }).application.url).toBeNull()
   })
 })
 
@@ -181,7 +197,7 @@ describe('companySlug', () => {
 })
 
 describe('attachJobDescription', () => {
-  const create = (company = 'Acme Corp') => createManualApplication(db, { company, title: 'Engineer', status: 'applied' })
+  const create = (company = 'Acme Corp') => createManualApplication(db, { company, title: 'Engineer', status: 'applied' }).application
 
   test('writes applications/<company-slug>-<id>/job-description.pdf and records its path and SHA-256', () => {
     const row = create()
@@ -210,7 +226,7 @@ describe('attachJobDescription', () => {
   })
 
   test('keeps the picked file name without its folders, and an application with no company gets applications/application-<id>/', () => {
-    const row = createManualApplication(db, { status: 'saved' })
+    const row = createManualApplication(db, { status: 'saved' }).application
     const view = attachJobDescription(db, box.workspace, row.id, pdf(), 'C:\\Downloads\\Acme role.pdf')
     expect(view).toMatchObject({ path: `${APPLICATIONS_DIR}/application-${row.id}/${JOB_DESCRIPTION_FILE}`, original_name: 'Acme role.pdf' })
     const posting = listPostingsWithApplications(db).find((item) => item.application_id === row.id)!
@@ -265,7 +281,7 @@ describe('document paths', () => {
   })
 
   test('applicationDocuments reports a file removed by hand as missing and an escaping stored path without a path', () => {
-    const row = createManualApplication(db, { company: 'Acme', title: 'Engineer', status: 'saved' })
+    const row = createManualApplication(db, { company: 'Acme', title: 'Engineer', status: 'saved' }).application
     const view = attachJobDescription(db, box.workspace, row.id, pdf())
     rmSync(view.absolute_path!)
     expect(applicationDocuments(db, box.workspace, row.id)).toEqual([{ ...view, exists: false }])
@@ -277,16 +293,16 @@ describe('document paths', () => {
 
 describe('postings to read', () => {
   test('lists live applications whose manual posting is unresolved, with the URL or the job description path', () => {
-    const withPdf = createManualApplication(db, { company: 'Acme', title: 'Engineer', status: 'applied' })
+    const withPdf = createManualApplication(db, { company: 'Acme', title: 'Engineer', status: 'applied' }).application
     const document = attachJobDescription(db, box.workspace, withPdf.id, pdf())
-    const withUrl = createManualApplication(db, { company: 'Globex', title: 'Analyst', url: 'https://globex.example.com/jobs/2', status: 'saved' })
-    const resolved = createManualApplication(db, { company: 'Initech', title: 'Designer', status: 'saved' })
+    const withUrl = createManualApplication(db, { company: 'Globex', title: 'Analyst', url: 'https://globex.example.com/jobs/2', status: 'saved' }).application
+    const resolved = createManualApplication(db, { company: 'Initech', title: 'Designer', status: 'saved' }).application
     db.prepare('UPDATE postings SET resolved_at = ? WHERE id = ?').run('2026-12-01T00:00:00.000Z', resolved.posting_id)
-    const untitled = createManualApplication(db, { company: 'Hanso', title: '', status: 'saved' })
+    const untitled = createManualApplication(db, { company: 'Hanso', title: '', status: 'saved' }).application
     db.prepare('UPDATE postings SET resolved_at = ? WHERE id = ?').run('2026-12-01T00:00:00.000Z', untitled.posting_id)
-    const unnamed = createManualApplication(db, { company: '', title: 'Pilot', status: 'saved' })
+    const unnamed = createManualApplication(db, { company: '', title: 'Pilot', status: 'saved' }).application
     db.prepare('UPDATE postings SET resolved_at = ? WHERE id = ?').run('2026-12-01T00:00:00.000Z', unnamed.posting_id)
-    const deleted = createManualApplication(db, { company: 'Umbrella', title: 'Chemist', status: 'saved' })
+    const deleted = createManualApplication(db, { company: 'Umbrella', title: 'Chemist', status: 'saved' }).application
     softDeleteApplication(db, deleted.id)
     upsertPosting(db, { source: 'freehire', url: 'https://hooli.example.com/jobs/3', title: 'Engineer', company: 'Hooli' })
 
@@ -307,7 +323,7 @@ describe('postings to read', () => {
   })
 
   test('a posting with no company or title yet is named as not read in the instructions, never blank', () => {
-    const row = createManualApplication(db, { url: 'https://boards.example.com/acme/jobs/3', status: 'saved' })
+    const row = createManualApplication(db, { url: 'https://boards.example.com/acme/jobs/3', status: 'saved' }).application
     const text = serverInstructions(onboardingStatus(db, box.home, box.workspace))!
     expect(text).toContain(`#${row.id} company and title not read yet (https://boards.example.com/acme/jobs/3)`)
     expect(text).not.toContain(`#${row.id} ,`)
@@ -349,7 +365,7 @@ describe('MCP', () => {
   beforeEach(() => { fetchCalls.length = 0 })
 
   test('get_application and find_application return each document with its absolute path', async () => {
-    const row = createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://acme.example.com/jobs/1', status: 'applied' })
+    const row = createManualApplication(db, { company: 'Acme', title: 'Engineer', url: 'https://acme.example.com/jobs/1', status: 'applied' }).application
     const document = attachJobDescription(db, box.workspace, row.id, pdf())
     const mcp = await connect()
     const expected = [{ kind: 'job_description', path: document.path, absolute_path: document.absolute_path, exists: true, original_name: null }]
@@ -360,7 +376,7 @@ describe('MCP', () => {
   })
 
   test('a URL-less posting is listed with company and title, and resolve_posting fills it from the agent text without fetching', async () => {
-    const row = createManualApplication(db, { company: 'Acme', title: 'Data Engineer', status: 'applied' })
+    const row = createManualApplication(db, { company: 'Acme', title: 'Data Engineer', status: 'applied' }).application
     const document = attachJobDescription(db, box.workspace, row.id, pdf())
     const mcp = await connect()
     expect(mcp.instructions).toContain(`#${row.id} Acme, Data Engineer (${document.absolute_path})`)
@@ -383,7 +399,7 @@ describe('MCP', () => {
   })
 
   test('resolve_posting on a URL-less posting with no text fetches nothing', async () => {
-    const row = createManualApplication(db, { company: 'Acme', title: 'Data Engineer', status: 'saved' })
+    const row = createManualApplication(db, { company: 'Acme', title: 'Data Engineer', status: 'saved' }).application
     const mcp = await connect()
     const resolved = await mcp.data('resolve_posting', { application_id: row.id })
     expect(resolved.resolution).toMatchObject({ fetched: [], next: 'agent_fill' })
@@ -399,7 +415,7 @@ describe('MCP', () => {
   ]
 
   test('resolve_posting lists an empty company and title as missing, then fills them from quoted fields', async () => {
-    const row = createManualApplication(db, { status: 'saved' })
+    const row = createManualApplication(db, { status: 'saved' }).application
     attachJobDescription(db, box.workspace, row.id, pdf())
     const mcp = await connect()
     const first = await mcp.data('resolve_posting', { application_id: row.id, text: DESCRIPTION })
@@ -417,7 +433,7 @@ describe('MCP', () => {
   })
 
   test('resolve_posting never replaces a company or title already set', async () => {
-    const row = createManualApplication(db, { company: 'Globex', title: 'Analyst', status: 'saved' })
+    const row = createManualApplication(db, { company: 'Globex', title: 'Analyst', status: 'saved' }).application
     const mcp = await connect()
     const resolved = await mcp.data('resolve_posting', { application_id: row.id, text: DESCRIPTION, fields: identity })
     expect((resolved.resolution.rejected as { reason: string }[]).map((item) => item.reason))
