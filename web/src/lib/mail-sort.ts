@@ -24,6 +24,7 @@ export interface MailSortView {
   status: { last: MailSortRow | null; connected: boolean | null }
   lastSorted: MailSortRow | null
   running: boolean
+  startedAt: string | null
   host: { id: string; label: string }
   connectGuide: { url: string; steps: string } | null
   summary: string | null
@@ -44,11 +45,27 @@ export async function startMailSort(): Promise<MailSortView> {
 }
 
 export const SORT_MAIL_LABEL = 'Sort Mail'
-export const SORTING_MAIL_LABEL = 'Sorting Mail…'
+export const SORTING_MAIL_LABEL = 'Sorting…'
 export const MAIL_NOT_CONNECTED_LABEL = 'Mail Not Connected'
+export const MAIL_SORT_TICK_MS = 1000
+export const SORTING_MAIL_TOOLTIP =
+  'Your agent is sorting your job mail in the background. It usually takes a few minutes. You can keep using the dashboard, and your inbox updates as threads move.'
 
-export function sortMailButtonLabel(view: MailSortView | null, starting: boolean): string {
-  if (starting || view?.running) return SORTING_MAIL_LABEL
+const SECONDS_PER_MINUTE = 60
+const MS_PER_SECOND = 1000
+
+/** Elapsed time as m:ss, counting from 0:00 and never below it. */
+export function elapsedClock(elapsedMs: number): string {
+  const seconds = Math.max(0, Math.floor(elapsedMs / MS_PER_SECOND))
+  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE)
+  return `${minutes}:${String(seconds % SECONDS_PER_MINUTE).padStart(2, '0')}`
+}
+
+export const sortingElapsed = (startedAt: string | null, now: number) =>
+  elapsedClock(startedAt === null ? 0 : now - Date.parse(startedAt))
+
+export function sortMailButtonLabel(view: MailSortView | null, starting: boolean, now: number = Date.now()): string {
+  if (starting || view?.running) return `${SORTING_MAIL_LABEL} ${sortingElapsed(view?.startedAt ?? null, now)}`
   if (view?.status.connected === false) return MAIL_NOT_CONNECTED_LABEL
   return SORT_MAIL_LABEL
 }
@@ -57,6 +74,12 @@ export const sortMailBusy = (view: MailSortView | null, starting: boolean) => st
 
 export function sortedCountsLine(sort: MailSortRow): string {
   return `Moved ${sort.applications ?? 0} to Applications, ${sort.rejections ?? 0} to Rejections, left ${sort.untouched ?? 0} untouched`
+}
+
+/** The line shown under the buttons while a sort runs, with its start in the browser's local short time. */
+export function sortingStatusLine(startedAt: string, locale?: string, timeZone?: string): string {
+  const time = new Date(startedAt).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', timeZone })
+  return `Sorting Your Job Mail · Started ${time}`
 }
 
 export const sortedWhen = (sort: MailSortRow) => `Last sorted ${stamp(sort.finished_at ?? sort.started_at)}`

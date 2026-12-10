@@ -1,6 +1,12 @@
-import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { afterEach, describe, expect, test } from 'bun:test'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { type Sandbox, migratedDb, sandbox } from './helpers'
+import type { Db } from '../src/engine/db/client'
+import { permissionsPath } from '../src/engine/common/paths'
+import { lastMailSort } from '../src/engine/db/mail-sorts'
+import { createMailSorter } from '../src/dashboard/mail-sort'
+import type { HostRunner } from '../src/engine/schedule/system'
 import {
   MAIL_NOT_CONNECTED_LABEL, type MailSortRow, type MailSortView, SORTING_MAIL_LABEL, SORT_MAIL_LABEL, mailSortNotice, signInWarningLine,
   sortMailBusy, sortMailButtonLabel, sortedCountsLine,
@@ -14,7 +20,7 @@ const row = (fields: Partial<MailSortRow> = {}): MailSortRow => ({
 })
 
 const view = (fields: Partial<MailSortView> = {}): MailSortView => ({
-  status: { last: null, connected: null }, lastSorted: null, running: false, host: { id: 'claude', label: 'Claude Code' },
+  status: { last: null, connected: null }, lastSorted: null, running: false, startedAt: null, host: { id: 'claude', label: 'Claude Code' },
   connectGuide: GUIDE, summary: null, signInFix: null, signInWarning: null, ...fields,
 })
 
@@ -28,9 +34,12 @@ describe('the Sort Mail button label', () => {
     expect(sortMailButtonLabel(view({ status: { last: SORTED, connected: true } }), false)).toBe('Sort Mail')
   })
 
-  test('reads Sorting Mail… and is busy while starting or running', () => {
-    expect(sortMailButtonLabel(view(), true)).toBe(SORTING_MAIL_LABEL)
-    expect(sortMailButtonLabel(view({ running: true, status: { last: NO_TOOL, connected: false } }), false)).toBe('Sorting Mail…')
+  test('reads Sorting… with the time elapsed since the server start, and is busy while starting or running', () => {
+    const startedAt = '2026-12-01T08:00:00.000Z'
+    const at = (seconds: number) => Date.parse(startedAt) + seconds * 1000
+    expect(sortMailButtonLabel(view(), true, at(10))).toBe(`${SORTING_MAIL_LABEL} 0:00`)
+    expect(sortMailButtonLabel(view({ running: true, startedAt, status: { last: NO_TOOL, connected: false } }), false, at(45))).toBe('Sorting… 0:45')
+    expect(sortMailButtonLabel(view({ running: true, startedAt }), true, at(108))).toBe('Sorting… 1:48')
     expect(sortMailBusy(view({ running: true }), false)).toBe(true)
     expect(sortMailBusy(view(), true)).toBe(true)
     expect(sortMailBusy(view(), false)).toBe(false)
@@ -109,5 +118,48 @@ describe('the Applications page', () => {
     expect(component).not.toContain('Card')
     expect(component.toLowerCase()).not.toContain('password')
     expect(component).toContain('MailIcon')
+  })
+})
+
+describe('the startedAt the mail sort view reports', () => {
+  let box: Sandbox | undefined
+  let db: Db | undefined
+  afterEach(() => {
+    db?.close()
+    box?.cleanup()
+    db = undefined
+    box = undefined
+  })
+
+  test("is the open row's started_at while the fake runner runs, and null once it ends", async () => {
+    box = sandbox()
+    db = migratedDb(box.home)
+    writeFileSync(permissionsPath(box.home), '[modules]\ntrack = true\n\n[schedule]\nhost = "claude"\n')
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let calls = 0
+    const runHost: HostRunner = async () => {
+      calls += 1
+      await gate
+      return { exitCode: 0, timedOut: false, output: '', stdout: '', stderr: '' }
+    }
+    const sorter = createMailSorter({ db, home: box.home, workspace: box.workspace, options: { runHost }, out: () => undefined })
+    type Body = { running: boolean; startedAt: string | null }
+
+    expect((sorter.view().body as Body).startedAt).toBeNull()
+    sorter.start()
+    for (let tries = 0; calls === 0 && tries < 200; tries += 1) await Bun.sleep(5)
+    const open = lastMailSort(db)!
+    expect(open.finished_at).toBeNull()
+    expect(sorter.view().body).toMatchObject({ running: true, startedAt: open.started_at })
+
+    release()
+    let body = sorter.view().body as Body
+    for (let tries = 0; body.running && tries < 200; tries += 1) {
+      await Bun.sleep(5)
+      body = sorter.view().body as Body
+    }
+    expect(body).toMatchObject({ running: false, startedAt: null })
+    expect(lastMailSort(db)!.finished_at).not.toBeNull()
   })
 })

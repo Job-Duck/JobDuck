@@ -46,6 +46,7 @@ export function createMailSorter(context: MailSorterContext): MailSorter {
   const runHost = context.options?.runHost ?? spawnHost
   const now = context.now ?? (() => new Date())
   let running: Promise<void> | null = null
+  let startCalledAt: string | null = null
   let controller: AbortController | null = null
   let signIn: SignIn = { signInFix: null, signInWarning: null }
 
@@ -55,10 +56,12 @@ export function createMailSorter(context: MailSorterContext): MailSorter {
     const status = mailSortStatus(context.db)
     const id = host()
     const directory = hostDirectory()
+    const open = inFlight(status.last, now()) ? status.last : null
     return {
       status,
       lastSorted: lastSuccessfulMailSort(context.db) ?? null,
-      running: running !== null || inFlight(status.last, now()),
+      running: running !== null || open !== null,
+      startedAt: open?.started_at ?? (running !== null ? startCalledAt : null),
       host: { id, label: directory.hosts.find((summary) => summary.id === id)?.label ?? id },
       connectGuide: directory.mailSort(id)?.connectGuide ?? null,
       summary: status.last ? describeMailSort(status.last) : null,
@@ -70,6 +73,7 @@ export function createMailSorter(context: MailSorterContext): MailSorter {
     if (running !== null || inFlight(mailSortStatus(context.db).last, now())) return { status: HTTP_CONFLICT, body: body() }
     const run = new AbortController()
     controller = run
+    startCalledAt = now().toISOString()
     running = runSortMail({
       source: 'dashboard', host: host(), workspace: context.workspace, home: context.home, runHost, now, signal: run.signal,
     })
@@ -81,6 +85,7 @@ export function createMailSorter(context: MailSorterContext): MailSorter {
       .finally(() => {
         running = null
         controller = null
+        startCalledAt = null
       })
     return { status: HTTP_ACCEPTED, body: body() }
   }

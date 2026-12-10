@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertCircleIcon, ExternalLinkIcon, InfoIcon, MailCheckIcon, MailIcon, MailXIcon } from 'lucide-react'
+import { AlertCircleIcon, ExternalLinkIcon, InfoIcon, Loader2Icon, MailCheckIcon, MailIcon, MailXIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useFlash } from '@/hooks/use-flash'
 import { useVisiblePoll } from '@/hooks/use-visible-poll'
 import { errorMessage } from '@/lib/api'
 import {
-  MAIL_NOT_CONNECTED_LABEL, MAIL_SORT_POLL_MS, type MailSortView, fetchMailSort, mailSortNotice, signInWarningLine, sortMailBusy,
-  sortMailButtonLabel, sortedCountsLine, sortedWhen, startMailSort,
+  MAIL_NOT_CONNECTED_LABEL, MAIL_SORT_POLL_MS, MAIL_SORT_TICK_MS, SORTING_MAIL_TOOLTIP, type MailSortView, fetchMailSort, mailSortNotice,
+  signInWarningLine, sortMailBusy, sortMailButtonLabel, sortedCountsLine, sortedWhen, sortingStatusLine, startMailSort,
 } from '@/lib/mail-sort'
 
 export interface MailSortState {
@@ -48,14 +49,34 @@ export function useMailSort(active: boolean, onFinished: () => void): MailSortSt
   return { view, starting, start }
 }
 
+/** The current time, refreshed every tickMs while enabled. */
+function useNow(enabled: boolean, tickMs: number): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!enabled) return
+    const timer = setInterval(() => setNow(Date.now()), tickMs)
+    return () => clearInterval(timer)
+  }, [enabled, tickMs])
+  return now
+}
+
 export function SortMailButton({ state }: { state: MailSortState }) {
-  const label = sortMailButtonLabel(state.view, state.starting)
-  const Icon = label === MAIL_NOT_CONNECTED_LABEL ? MailXIcon : MailIcon
-  return (
-    <Button type="button" variant="outline" size="sm" disabled={sortMailBusy(state.view, state.starting)} onClick={state.start}>
-      <Icon data-icon="inline-start" aria-hidden />
-      {label}
+  const busy = sortMailBusy(state.view, state.starting)
+  const now = useNow(busy, MAIL_SORT_TICK_MS)
+  const label = sortMailButtonLabel(state.view, state.starting, now)
+  const Icon = busy ? Loader2Icon : label === MAIL_NOT_CONNECTED_LABEL ? MailXIcon : MailIcon
+  const button = (
+    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={state.start}>
+      <Icon data-icon="inline-start" className={busy ? 'animate-spin motion-reduce:animate-none' : undefined} aria-hidden />
+      <span className="tabular-nums">{label}</span>
     </Button>
+  )
+  if (!busy) return button
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span tabIndex={0} className="inline-flex rounded-md" />}>{button}</TooltipTrigger>
+      <TooltipContent side="bottom">{SORTING_MAIL_TOOLTIP}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -63,10 +84,17 @@ export function SortMailStatus({ view }: { view: MailSortView | null }) {
   if (!view) return null
   const notice = mailSortNotice(view)
   const warning = signInWarningLine(view)
-  if (!view.lastSorted && !notice && !warning) return null
+  const sorting = view.running && view.startedAt !== null ? sortingStatusLine(view.startedAt) : null
+  if (!sorting && !view.lastSorted && !notice && !warning) return null
   return (
     <div className="flex flex-col gap-1.5 text-sm" aria-live="polite">
-      {view.lastSorted && (
+      {sorting && (
+        <p className="flex items-start gap-2 text-muted-foreground">
+          <Loader2Icon className="mt-0.5 size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <span>{sorting}</span>
+        </p>
+      )}
+      {!sorting && view.lastSorted && (
         <p className="flex items-start gap-2 text-muted-foreground">
           <MailCheckIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
