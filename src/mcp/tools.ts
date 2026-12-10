@@ -6,8 +6,8 @@ import { AUGMENT_SKILLS_OFF_MESSAGE } from '../engine/permissions/messages'
 import { missingFields, PROFILE_FIELDS } from '../engine/profile/profile-fields'
 import {
   APPLICATION_STATUSES, countAppliedToday, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
-  APPLICATIONS_LIST_DEFAULT_LIMIT, APPLICATIONS_LIST_MAX_LIMIT, getLiveApplicationForPosting, getPostingDescription,
-  listApplicationsWithPostings, MATCH_SCORE_MAX, PAY_FIELDS, PENDING_REASON_MAX,
+  APPLICATIONS_LIST_DEFAULT_LIMIT, APPLICATIONS_LIST_MAX_LIMIT, type Application, checkPostingApplication,
+  getLiveApplicationForPosting, getPostingDescription, listApplicationsWithPostings, reapplyFrozenMessage, reapplyState, MATCH_SCORE_MAX, PAY_FIELDS, PENDING_REASON_MAX,
   PENDING_REASON_REQUIRED, PendingReasonSchema, setStatus, type SubmissionFields, summarizeApplication,
   updateApplicationFields,
 } from '../engine/db/applications'
@@ -65,6 +65,7 @@ export interface ToolDeps {
   lookup?: LookupLike
   sleep?: (ms: number) => Promise<void>
   runSource?: DraftSetSource
+  now?: () => Date
 }
 
 export const TOOL_NAMES = [
@@ -296,6 +297,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     }
     return read.permissions
   }
+  const now = deps.now ?? (() => new Date())
+  const reapplyAfterDays = () => permissions().apply.reapply_after_days
+  const withReapply = (application: Application) => ({ ...application, ...reapplyState(db, application, reapplyAfterDays(), now()) })
   const requireTrack = () => {
     if (!permissions().modules.track) throw new Error(TRACK_DISABLED)
   }
@@ -432,8 +436,10 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }))
 
   server.registerTool('find_application', {
-    description: 'Find a live application by posting URL, or by exact (case-insensitive) company and/or title. '
-      + 'Returns { found, application?, posting? }; application carries cv_id (the CV submitted), match_score, '
+    description: 'Find the newest application (open or closed) by posting URL, or by exact (case-insensitive) company and/or title. '
+      + 'Returns { found, application?, posting? }; application carries can_reapply (true when a new application on the '
+      + 'posting is allowed now) and, once it is closed, reapply_after (the date the role opens again while it is inside '
+      + 'the [apply] reapply_after_days window, else null; absent while it is open), and cv_id (the CV submitted), match_score, '
       + 'salary_asked, salary_asked_currency and poor_fit_reason (null when not recorded) and the submission fields. By default posting is compact: every posting column '
       + '(work_mode, pay_min, pay_max, currency, pay_period, job_type, location, ...) except description and raw. '
       + 'With with_text: true, posting also carries text (the description as plain text: HTML stripped, entities '
@@ -454,7 +460,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       const posting = postingView(found, withText)
       const application = found ? getLiveApplicationForPosting(db, found.id) : undefined
       return application
-        ? { found: true, application, posting, documents: applicationDocuments(db, workspace, application.id) }
+        ? { found: true, application: withReapply(application), posting, documents: applicationDocuments(db, workspace, application.id) }
         : { found: false, ...(posting ? { posting } : {}) }
     }
     if (company === undefined && title === undefined) throw new Error('find_application needs url, company or title')
@@ -462,7 +468,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     if (!application) return { found: false }
     return {
       found: true,
-      application,
+      application: withReapply(application),
       posting: postingView(await full(getPosting(db, application.posting_id)), withText),
       documents: applicationDocuments(db, workspace, application.id),
     }
@@ -470,6 +476,10 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   server.registerTool('record_application', {
     description: 'Record an application for a posting URL (requires the track module). Returns the JobDuck-Application-Id marker. '
+      + 'A posting whose newest application is open or accepted returns { duplicate: true, application } with can_reapply '
+      + 'false. One closed as deny_by_employer, deny_by_candidate or no_response is refused, naming the date the role opens '
+      + 'again, until [apply] reapply_after_days have passed since it closed; then a new application is recorded with '
+      + 'reapplied_from set to the closed one\'s id. '
       + 'Every application starts as saved (chosen, not submitted yet); status defaults to saved. Use status pending with '
       + 'a pending_reason when you stopped and the user must act before it can be submitted. '
       + 'Saving resolves the posting\'s empty fields (freehire detail, then its text, then a guarded fetch of the posting) '
@@ -499,17 +509,25 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }, (args) => run(async () => {
     requireTrack()
     const extracted = args.extracted === undefined ? undefined : filterExtracted(args.extracted)
-    const liveFor = (posting: Posting | undefined) => (posting ? getLiveApplicationForPosting(db, posting.id) : undefined)
+    const checkFor = (posting: Posting | undefined) =>
+      (posting ? checkPostingApplication(db, posting.id, reapplyAfterDays(), now()) : { kind: 'new' as const })
+    const blocked = (check: ReturnType<typeof checkFor>) => {
+      if (check.kind !== 'blocked') return undefined
+      const reopensOn = check.reapply.reapply_after
+      if (reopensOn) throw new Error(reapplyFrozenMessage(check.existing, reopensOn))
+      return { duplicate: true, application: { ...check.existing, ...check.reapply } }
+    }
     const existing = findPostingByUrl(db, args.url)
-    const recorded = liveFor(existing)
-    if (recorded) return { duplicate: true, application: recorded }
+    const recorded = blocked(checkFor(existing))
+    if (recorded) return recorded
     const seed = { title: args.title, company: args.company, ...(args.location ? { location: args.location } : {}) }
     const { resolution, input } = await resolveForPosting({
       url: args.url, posting: existing, seed, detail: true, html: args.html, text: args.text, fields: args.fields,
     }, deps)
     return transaction(db, () => {
-      const duplicate = liveFor(findPostingByUrl(db, args.url))
-      if (duplicate) return { duplicate: true, application: duplicate }
+      const check = checkFor(findPostingByUrl(db, args.url))
+      const duplicate = blocked(check)
+      if (duplicate) return duplicate
       const posting = upsertPosting(db, {
         source: 'agent', url: args.url, title: args.title, company: args.company, location: args.location, ...input,
       })
@@ -522,6 +540,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         },
         cvId: args.cv_id,
         submission: pickSubmission(args),
+        reappliedFrom: check.kind === 'reapply' ? check.previous.id : undefined,
       })
       return {
         application,

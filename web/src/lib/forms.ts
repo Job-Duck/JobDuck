@@ -217,6 +217,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { key: 'apply.autonomy', label: 'Before Submitting', type: 'select', options: [['auto', 'Submit on its own'], ['confirm_each', 'Ask me before every submission'], ['confirm_batch', 'Ask me once per batch'], ['auto_after_approvals', 'Submit on its own after enough approvals']] },
       { key: 'apply.approvals_before_auto', label: 'Approvals Before Submitting On Its Own', type: 'number', min: 1, when: (d) => applyValue(d, 'autonomy') === 'auto_after_approvals' },
       { key: 'apply.max_per_run', label: 'Most Applications Per Run', type: 'number', min: 1 },
+      { key: 'apply.reapply_after_days', label: 'Reapply After (Days)', type: 'number', min: 0, help: 'A role closed as rejected, withdrawn or unanswered can be applied to again after this many days.' },
       { key: 'apply.uploads', label: 'Files It May Upload', type: 'checks', options: [['cv', 'CV'], ['cover_letter', 'Cover letter'], ['portfolio', 'Portfolio'], ['transcript', 'Transcript']] },
       { key: 'apply.cover_letter', label: 'Cover Letters', type: 'select', options: [['only_when_required', 'Only when required'], ['never', 'Never'], ['always', 'Always']] },
       { key: 'apply.tailor_cv', label: 'Tailor The CV', type: 'select', options: [['never', 'Never, use my stock CV'], ['when_bottleneck', 'Only when the stock CV hides a must-have'], ['always', 'Always']] },

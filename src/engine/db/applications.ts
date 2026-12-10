@@ -12,6 +12,8 @@ export const APPLICATION_STATUSES = [
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number]
 
 export const TERMINAL_STATUSES = ['accepted', 'deny_by_employer', 'deny_by_candidate', 'no_response'] as const
+/** Closed statuses that free their posting for a new application once the reapply window has passed; accepted never does. */
+export const REOPENING_STATUSES = ['deny_by_employer', 'deny_by_candidate', 'no_response'] as const
 export const EVENT_SOURCES = ['agent', 'dashboard', 'sync', 'user'] as const
 export type EventSource = (typeof EVENT_SOURCES)[number]
 
@@ -77,6 +79,7 @@ export interface Application {
   approved_at: string | null
   confirmation_url: string | null
   confirmation_ref: string | null
+  reapplied_from: number | null
   created_at: string
   updated_at: string
   deleted_at: string | null
@@ -114,6 +117,8 @@ export interface CreateApplicationInput {
   submission?: SubmissionFields
   /** One creation event straight to the status, instead of a saved event followed by the move. */
   singleEvent?: boolean
+  /** The closed application on the same posting this one applies again after. */
+  reappliedFrom?: number
 }
 
 export interface SetStatusOptions {
@@ -185,10 +190,11 @@ export function createApplication(db: Db, input: CreateApplicationInput): Applic
   return transaction(db, () => {
     const cvId = input.cvId === undefined ? defaultCvId(db) : requireCv(db, input.cvId)
     const saved = one<Application>(db.prepare(`INSERT INTO applications
-        (posting_id, status, note, extracted, cv_id, ${stored.join(', ')}, created_at, updated_at)
-        VALUES (?, 'saved', ?, ?, ?, ${stored.map(() => '?').join(', ')}, ?, ?)
+        (posting_id, status, note, extracted, cv_id, reapplied_from, ${stored.join(', ')}, created_at, updated_at)
+        VALUES (?, 'saved', ?, ?, ?, ?, ${stored.map(() => '?').join(', ')}, ?, ?)
         RETURNING *`),
-      input.postingId, note, toJson(input.extracted), cvId, ...stored.map((key) => storedValues[key] ?? null), now, now)
+      input.postingId, note, toJson(input.extracted), cvId, input.reappliedFrom ?? null,
+      ...stored.map((key) => storedValues[key] ?? null), now, now)
     if (!saved) throw new Error('createApplication returned no row')
     if (status === 'saved') {
       insertEvent(db, saved.id, null, 'saved', source, note, undefined, now)
@@ -465,9 +471,57 @@ export function softDeleteApplication(db: Db, id: number): boolean {
   return Number(result.changes) > 0
 }
 
+/** The posting's newest application that is not deleted, open or closed. */
 export function getLiveApplicationForPosting(db: Db, postingId: number): Application | undefined {
-  return one<Application>(db.prepare('SELECT * FROM applications WHERE posting_id = ? AND deleted_at IS NULL'), postingId)
+  return one<Application>(db.prepare('SELECT * FROM applications WHERE posting_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1'),
+    postingId)
 }
+
+/**
+ * Whether the role may be applied to again. reapply_after is absent while the application is open, the local date the
+ * role opens again while a closed one is inside the window, and null once it is closed and free or closed as accepted.
+ */
+export interface ReapplyState {
+  can_reapply: boolean
+  reapply_after?: string | null
+}
+
+const isReopening = (status: ApplicationStatus) => (REOPENING_STATUSES as readonly string[]).includes(status)
+
+/** When the event that moved the application to its closed status happened. */
+function closingTime(db: Db, application: Application): string {
+  const event = one<{ at: string }>(db.prepare(`SELECT COALESCE(occurred_at, created_at) AS at FROM application_events
+      WHERE application_id = ? AND kind IS NULL AND to_status = ? ORDER BY id DESC LIMIT 1`), application.id, application.status)
+  return event?.at ?? application.closed_at ?? application.updated_at
+}
+
+const addDays = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * MS_PER_DAY).toISOString().slice(0, ISO_DATE_LENGTH)
+
+export function reapplyState(db: Db, application: Application, reapplyAfterDays: number, now: Date = new Date()): ReapplyState {
+  if (!isTerminal(application.status)) return { can_reapply: false }
+  if (!isReopening(application.status)) return { can_reapply: false, reapply_after: null }
+  const reopensOn = addDays(appliedLocalDate(closingTime(db, application)), reapplyAfterDays)
+  return localDate(now) >= reopensOn ? { can_reapply: true, reapply_after: null } : { can_reapply: false, reapply_after: reopensOn }
+}
+
+export type PostingApplicationCheck =
+  | { kind: 'new' }
+  | { kind: 'reapply'; previous: Application }
+  | { kind: 'blocked'; existing: Application; reapply: ReapplyState }
+
+/** Whether a new application may be created on the posting: none yet, a reapplication after a closed one, or blocked. */
+export function checkPostingApplication(db: Db, postingId: number, reapplyAfterDays: number, now: Date = new Date()): PostingApplicationCheck {
+  const existing = getLiveApplicationForPosting(db, postingId)
+  if (!existing) return { kind: 'new' }
+  const reapply = reapplyState(db, existing, reapplyAfterDays, now)
+  return reapply.can_reapply ? { kind: 'reapply', previous: existing } : { kind: 'blocked', existing, reapply }
+}
+
+/** The refusal for a closed application still inside its reapply window. */
+export const reapplyFrozenMessage = (existing: Application, reopensOn: string) =>
+  `application ${existing.id} on this posting closed as ${existing.status}; the role opens again on ${reopensOn} `
+  + '([apply] reapply_after_days)'
 
 export interface FindApplicationQuery {
   company?: string
@@ -600,7 +654,8 @@ export interface ListPostingsWithApplicationsFilter {
 
 const POSTINGS_LIST_DEFAULT_LIMIT = 500
 
-const POSTINGS_FROM = 'FROM postings p LEFT JOIN applications a ON a.posting_id = p.id AND a.deleted_at IS NULL'
+const POSTINGS_FROM = `FROM postings p LEFT JOIN applications a ON a.id = (SELECT MAX(id) FROM applications
+    WHERE posting_id = p.id AND deleted_at IS NULL)`
 const JOB_DESCRIPTION_JOIN = "LEFT JOIN application_documents d ON d.application_id = a.id AND d.kind = 'job_description'"
 
 function postingsWhere(status: PostingStatusFilter | undefined): { clause: string; params: unknown[] } {

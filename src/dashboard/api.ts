@@ -549,7 +549,7 @@ function createApplicationFromDashboard(ctx: ApiContext, body: unknown) {
     const application = creating(() => createManualApplication(ctx.db, {
       company: input.company ?? undefined, title: input.title ?? undefined, url, status: input.status,
       appliedAt: input.applied_at ?? undefined, note: input.note ?? undefined,
-    }))
+    }, { reapplyAfterDays: readStoredPermissions(permissionsPath(ctx.home)).permissions.apply.reapply_after_days }))
     if (pdf) attachUndoable(workspace, ctx.db, application, pdf.bytes, pdf.name)
     return { id: application.id, application: withDocuments(ctx, application) }
   })

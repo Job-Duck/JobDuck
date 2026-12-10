@@ -20,6 +20,7 @@ import migration022 from '../db/migrations/022_cv_documents.sql' with { type: 't
 import migration023 from '../db/migrations/023_cv_approvals.sql' with { type: 'text' }
 import migration024 from '../db/migrations/024_mail_sorts.sql' with { type: 'text' }
 import migration025 from '../db/migrations/025_mail_threads.sql' with { type: 'text' }
+import migration026 from '../db/migrations/026_reapply.sql' with { type: 'text' }
 import skillApply from '../../../prompts/skills/jobduck-apply/SKILL.md' with { type: 'text' }
 import skillApplyTriggers from '../../../prompts/skills/jobduck-apply/evals/triggers.json' with { type: 'text' }
 import skillApplyFormQuestions from '../../../prompts/skills/jobduck-apply/references/form-questions.md' with { type: 'text' }
@@ -164,4 +165,5 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
   { name: '023_cv_approvals.sql', sql: migration023 },
   { name: '024_mail_sorts.sql', sql: migration024 },
   { name: '025_mail_threads.sql', sql: migration025 },
+  { name: '026_reapply.sql', sql: migration026 },
 ]

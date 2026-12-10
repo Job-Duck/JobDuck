@@ -25,6 +25,7 @@ approve_tailored_cv = true          # a tailored CV is submitted only after you 
 free_text = "auto_from_profile"    # never | draft_for_approval | auto_from_profile
 skip_companies = []
 max_per_run = 50
+reapply_after_days = 90             # a role closed as rejected, withdrawn or unanswered can be applied to again after this many days
 marker = true                       # paste the JobDuck-Application-Id marker into an editable field
 interview_accommodations = "No"     # answer to "Do you need accommodations for interviews?"
 knows_employee = "No"               # answer to "Do you know or are you related to anyone who works here?"

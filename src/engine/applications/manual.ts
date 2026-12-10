@@ -1,7 +1,10 @@
-import { type ApplicationWithPosting, createApplication, getApplicationWithPosting, getLiveApplicationForPosting } from '../db/applications'
+import {
+  type ApplicationWithPosting, checkPostingApplication, createApplication, getApplicationWithPosting, reapplyFrozenMessage,
+} from '../db/applications'
 import { type Db, transaction } from '../db/client'
 import { checkEventDate } from '../db/dates'
 import { findPostingByUrl, upsertPosting } from '../db/postings'
+import { DEFAULT_REAPPLY_AFTER_DAYS } from '../permissions/permissions'
 import { applicationDocuments } from './documents'
 
 export const MANUAL_STATUSES = ['saved', 'applied'] as const
@@ -16,9 +19,15 @@ export interface ManualApplicationInput {
   note?: string
 }
 
+export interface ManualApplicationOptions {
+  /** `[apply] reapply_after_days`. */
+  reapplyAfterDays?: number
+  now?: Date
+}
+
 export class DuplicateApplicationError extends Error {
-  constructor(readonly url: string, readonly applicationId: number) {
-    super(`${url} already has a live application, #${applicationId}`)
+  constructor(readonly url: string, readonly applicationId: number, message = `${url} already has a live application, #${applicationId}`) {
+    super(message)
     this.name = 'DuplicateApplicationError'
   }
 }
@@ -42,7 +51,7 @@ function checkUrl(url: string | undefined): string | null {
  * Saves what the user typed as a posting with source manual, left unresolved for the agent to read later, and its
  * application. Nothing is fetched or parsed here; a company or title left out stays empty until resolve_posting fills it.
  */
-export function createManualApplication(db: Db, input: ManualApplicationInput): ApplicationWithPosting {
+export function createManualApplication(db: Db, input: ManualApplicationInput, options: ManualApplicationOptions = {}): ApplicationWithPosting {
   const company = input.company?.trim() ?? ''
   const title = input.title?.trim() ?? ''
   const url = checkUrl(input.url)
@@ -53,10 +62,19 @@ export function createManualApplication(db: Db, input: ManualApplicationInput): 
   const note = input.note?.trim() || undefined
   return transaction(db, () => {
     const known = url === null ? undefined : findPostingByUrl(db, url)
-    const live = known ? getLiveApplicationForPosting(db, known.id) : undefined
-    if (url !== null && live) throw new DuplicateApplicationError(url, live.id)
+    const check = known
+      ? checkPostingApplication(db, known.id, options.reapplyAfterDays ?? DEFAULT_REAPPLY_AFTER_DAYS, options.now)
+      : { kind: 'new' as const }
+    if (url !== null && check.kind === 'blocked') {
+      const reopensOn = check.reapply.reapply_after
+      throw new DuplicateApplicationError(url, check.existing.id,
+        reopensOn ? `${url}: ${reapplyFrozenMessage(check.existing, reopensOn)}` : undefined)
+    }
     const posting = upsertPosting(db, { source: 'manual', url, title, company })
-    const application = createApplication(db, { postingId: posting.id, status: input.status, source: 'dashboard', appliedAt, note, singleEvent: true })
+    const application = createApplication(db, {
+      postingId: posting.id, status: input.status, source: 'dashboard', appliedAt, note, singleEvent: true,
+      reappliedFrom: check.kind === 'reapply' ? check.previous.id : undefined,
+    })
     const row = getApplicationWithPosting(db, application.id)
     if (!row) throw new Error(`application ${application.id} not found`)
     return row

@@ -88,6 +88,8 @@ function migrateLegacySalary(apply: unknown): unknown {
 const migrateLegacyApply = (apply: unknown): unknown => migrateLegacySalary(migrateLegacyAgreementConsents(apply))
 
 const DEFAULT_APPROVALS_BEFORE_AUTO = 10
+/** Days after an application closed as rejected, withdrawn or unanswered before its role may be applied to again. */
+export const DEFAULT_REAPPLY_AFTER_DAYS = 90
 
 const Amount = z.number().int().nonnegative().default(0)
 
@@ -112,6 +114,7 @@ export const ApplyManifest = z.object({
   free_text: z.enum(['never', 'draft_for_approval', 'auto_from_profile']).default(FULL_AUTO.apply.free_text),
   skip_companies: z.array(z.string()).default(() => []),
   max_per_run: z.number().int().positive().default(FULL_AUTO.apply.max_per_run),
+  reapply_after_days: z.number().int().min(0).default(DEFAULT_REAPPLY_AFTER_DAYS),
   marker: z.boolean().default(true),
   interview_accommodations: z.string().default(STANDARD_ANSWER_DEFAULT),
   knows_employee: z.string().default(STANDARD_ANSWER_DEFAULT),
