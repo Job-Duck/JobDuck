@@ -1,8 +1,10 @@
 import type { HostRunOptions, HostRunResult, HostRunner } from '../schedule/system'
 import { type MailInit, type MailSortPlan, hostDirectory } from '../common/host-directory'
+import { permissionsPath } from '../common/paths'
 import { MS_PER_MINUTE } from '../common/time'
 import { type MailSort, type MailSortResult, finishMailSort, startMailSort } from '../db/mail-sorts'
 import { openMigratedStore } from '../db/migrate'
+import { readStoredPermissions } from '../permissions/permissions'
 import { type MailSortSource, readSortMailOutcome, sortMailPrompt, sortMailSystemNote } from './sort-mail'
 
 /** The precheck only waits for the host's init line, which comes before the model's first turn. */
@@ -35,6 +37,16 @@ export type RunSortMailResult = { inFlight: MailSort } | SortMailRun
 
 export const cannotSortMailError = (host: string) => `the host ${host} cannot run the sort-mail skill`
 export const NO_INIT_ERROR = 'the mail precheck ended before the host reported its tools'
+export const TRACK_MODULE_OFF_ERROR = 'the track module is off: turn it on in Settings, General, Modules'
+
+/** A permissions.toml that is not TOML reads as the defaults, where every module is off. */
+function trackModuleOn(home: string): boolean {
+  try {
+    return readStoredPermissions(permissionsPath(home)).permissions.modules.track
+  } catch {
+    return false
+  }
+}
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -125,8 +137,10 @@ export async function runSortMail(options: RunSortMailOptions): Promise<RunSortM
   }
   options.log?.(`mail sort #${started.id}: source ${options.source}, host ${options.host}`)
 
-  const plan = hostDirectory().mailSort(options.host)
-  const sorting = plan ? await sortWith(plan, options, timeoutMs) : failed(cannotSortMailError(options.host), [])
+  const trackOn = trackModuleOn(options.home)
+  const plan = trackOn ? hostDirectory().mailSort(options.host) : null
+  const refusal = trackOn ? cannotSortMailError(options.host) : TRACK_MODULE_OFF_ERROR
+  const sorting = plan ? await sortWith(plan, options, timeoutMs) : failed(refusal, [])
   const expiring = plan !== null && sorting.outputs.some((output) => plan.signInProblem(output) === 'expiring')
 
   db = openMigratedStore(options.home)

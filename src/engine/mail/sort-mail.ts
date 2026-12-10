@@ -38,6 +38,7 @@ export function sortMailPrompt(source: MailSortSource): string {
     `Run the ${SORT_MAIL_SKILL} skill on the user's Inbox now. ${WHY_NOW[source]}`,
     'You run unattended: never wait for input and never ask a question; where the skill would ask, leave that mail untouched.',
     "Use only the host's mail connector tools for mail, never a browser.",
+    "Job Duck already checked that the track module is on, so skip the skill's get_permissions check.",
     `End your answer with exactly one last line: ${RESULT_LINE_TEMPLATE}, counting the threads you labelled as applications, labelled as rejections and left untouched.`,
     `When step 1 of the skill stops, end with its sentence instead: ${NO_MAIL_TOOL_SENTENCE}`,
   ].join('\n')

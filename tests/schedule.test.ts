@@ -882,6 +882,12 @@ describe('run', () => {
   })
 
   describe('daily mail sort', () => {
+    beforeEach(() => {
+      const stored = readStoredPermissions(permissionsPath(box.home))
+      writePermissions({ ...stored.permissions, modules: { ...stored.permissions.modules, track: true } }, stored.revision,
+        permissionsPath(box.home))
+    })
+
     const MAIL_INIT = JSON.stringify({
       type: 'system', subtype: 'init',
       mcp_servers: [{ name: 'claude.ai Gmail', status: 'connected' }],

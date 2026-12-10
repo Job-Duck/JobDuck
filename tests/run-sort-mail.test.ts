@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import {
@@ -8,17 +8,27 @@ import {
 import { HOST_DIRECTORY } from '../src/adapters/registry'
 import { type MailSort, startMailSort } from '../src/engine/db/mail-sorts'
 import {
-  MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, cannotSortMailError, describeMailSort,
-  runSortMail,
+  MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError,
+  describeMailSort, runSortMail,
 } from '../src/engine/mail/run-sort-mail'
+import { type MailSortSource } from '../src/engine/mail/sort-mail'
+import { permissionsPath } from '../src/engine/common/paths'
+import { readStoredPermissions, writePermissions } from '../src/engine/permissions/permissions'
 import { NO_RESULT_LINE_ERROR, RESULT_MARKER } from '../src/engine/mail/sort-mail'
 import { type HostRunOptions, type HostRunner, spawnHost } from '../src/engine/schedule/system'
 
 let box: Sandbox
 beforeEach(() => {
   box = sandbox()
+  setTrack(true)
 })
 afterEach(() => box.cleanup())
+
+function setTrack(track: boolean) {
+  mkdirSync(box.home, { recursive: true })
+  const stored = readStoredPermissions(permissionsPath(box.home))
+  writePermissions({ ...stored.permissions, modules: { ...stored.permissions.modules, track } }, stored.revision, permissionsPath(box.home))
+}
 
 const gmail = (tool: string) => `mcp__claude_ai_Gmail__${tool}`
 const ALLOWED = CLAUDE_GMAIL_CONNECTOR.tools.map(gmail)
@@ -221,6 +231,36 @@ test('a host with no sort-mail plan records failed naming the host', async () =>
   } finally {
     HOST_DIRECTORY.mailSort = original
   }
+})
+
+describe('track module off', () => {
+  const sortFor = async (source: MailSortSource, host: HostRunner) => finished(await runSortMail({
+    home: box.home, workspace: box.workspace, source, host: 'claude', runHost: host, env: PARENT_ENV,
+  }))
+
+  for (const source of ['dashboard', 'schedule'] as const) {
+    test(`a ${source} sort spawns no host and records failed with the track-module-off error`, async () => {
+      setTrack(false)
+      const host = fakeHost([{ stdout: [initLine('connected'), resultLine(SORTED)].join('\n') }])
+      const run = await sortFor(source, host)
+      expect(host.calls).toHaveLength(0)
+      expect(run.sort).toMatchObject({ outcome: 'failed', error: TRACK_MODULE_OFF_ERROR, detail: null, source, host: 'claude' })
+      expect(run.sort.finished_at).not.toBeNull()
+      expect(run).toMatchObject({ connectGuide: null, signInFix: null, signInWarning: null })
+    })
+  }
+
+  test('a permissions.toml that is not TOML reads as track off and does not throw', async () => {
+    writeFileSync(permissionsPath(box.home), '[modules\ntrack = true')
+    const host = fakeHost([])
+    const run = await sortFor('dashboard', host)
+    expect(host.calls).toHaveLength(0)
+    expect(run.sort).toMatchObject({ outcome: 'failed', error: TRACK_MODULE_OFF_ERROR })
+  })
+})
+
+test('the track-module-off error names where to turn it on', () => {
+  expect(TRACK_MODULE_OFF_ERROR).toBe('the track module is off: turn it on in Settings, General, Modules')
 })
 
 test('describeMailSort reads only the row', () => {
