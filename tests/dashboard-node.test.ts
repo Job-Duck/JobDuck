@@ -6,10 +6,11 @@ import { type Sandbox, sandbox } from './helpers'
 
 const root = join(import.meta.dir, '..')
 const binary = join(root, 'dist', process.platform === 'win32' ? 'jobduck.exe' : 'jobduck')
+const built = existsSync(binary)
 
 const launchers = [
-  { label: 'bun src/cli/index.ts', command: 'bun', args: [join(root, 'src', 'cli', 'index.ts')] },
-  ...(existsSync(binary) ? [{ label: 'dist/jobduck', command: binary, args: [] }] : []),
+  { label: 'bun src/cli/index.ts', command: 'bun', args: [join(root, 'src', 'cli', 'index.ts')], skip: false },
+  { label: built ? 'dist/jobduck' : 'dist/jobduck (skipped: run `bun run build` first)', command: binary, args: [], skip: !built },
 ]
 
 let box: Sandbox
@@ -35,7 +36,7 @@ function firstLine(proc: ChildProcess): Promise<string> {
 }
 
 for (const launcher of launchers) {
-  test(`${launcher.label} serves the dashboard in a child process`, async () => {
+  test.skipIf(launcher.skip)(`${launcher.label} serves the dashboard in a child process`, async () => {
     child = spawn(launcher.command, [...launcher.args, 'dashboard', '--port', '0', '--no-open', '--print-url'], {
       cwd: box.workspace,
       env: { ...process.env, JOBDUCK_HOME: box.home, HOME: box.userHome },

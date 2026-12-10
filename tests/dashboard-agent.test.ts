@@ -250,7 +250,10 @@ test('POST /api/agent/augment streams one turn and resumes the session on the ne
 })
 
 test('POST /api/agent/augment rejects anything outside the allowlist without spawning', async () => {
-  await start({ command: fake() })
+  const host = sessionHost({ command: fake() })
+  const spawnRequests: unknown[] = []
+  const recordingHost: SessionHost = { ...host, command: (turn) => { spawnRequests.push(turn); return host.command(turn) } }
+  dash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined, agent: { host: recordingHost } })
   const bad: unknown[] = [
     { message: 7 }, { message: '' }, { message: '   ' }, { message: 'x'.repeat(MAX_MESSAGE_CHARS + 1) }, { message: 'hi', sessionId: 'not-a-uuid' },
     { message: 'hi', sessionId: 42 }, { message: 'hi', cwd: '/' }, { message: 'hi', model: 'haiku' }, ['hi'], 'hi', null,
@@ -266,8 +269,8 @@ test('POST /api/agent/augment rejects anything outside the allowlist without spa
   const noHeader = await fetch(`${dash!.url}/api/agent/augment`, { method: 'POST', headers: { Origin: dash!.url }, body: JSON.stringify({ message: 'hi' }) })
   expect(noHeader.status).toBe(403)
   expect((await post({ message: 'hi' }, { headers: { Origin: 'http://evil.example.com' } })).status).toBe(403)
-  await Bun.sleep(100)
-  expect(existsSync(out)).toBe(false)
+  expect(spawnRequests).toEqual([])
+  expect(records()).toEqual([])
 })
 
 test('a second turn while one runs gets 409, and a client abort kills the child and frees the lock', async () => {
