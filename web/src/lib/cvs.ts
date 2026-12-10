@@ -103,7 +103,7 @@ export interface ContactPart {
   href: string | null
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const EMAIL = /^[^\s@?&#/:,]+@[^\s@?&#/:,]+\.[^\s@?&#/:,]+$/
 const MIN_PHONE_DIGITS = 3
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i
 

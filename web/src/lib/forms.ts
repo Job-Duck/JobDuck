@@ -336,7 +336,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       },
       {
         key: 'cv.augment_skills', label: 'Augment Skills', type: 'switch',
-        help: 'Researches the skills your target roles ask for; you confirm the ones you have on Profile, Skills.',
+        help: 'Researches the skills your target roles ask for; you confirm the ones you have on the CVs page, Skills tab.',
       },
     ],
   },

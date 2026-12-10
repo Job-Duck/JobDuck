@@ -48,7 +48,7 @@ export function BulletSourceMarker({ source }: { source: BulletSource }) {
         </PopoverHeader>
         {source.kind === 'fact' && (
           <a href={FACTS_HREF} className="text-xs font-medium text-primary underline underline-offset-4">
-            Open in Profile Facts
+            Open in Experience Facts
           </a>
         )}
       </PopoverContent>
