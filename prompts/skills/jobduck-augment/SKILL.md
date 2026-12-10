@@ -105,7 +105,7 @@ Drafts for project `Pipeline Migration` (not `Data Engineer`), in story order:
 
 **"What's the story behind the data platform project?"** Augment only that project: `list_profile_facts` with `project` shows three saved facts, so extend the story stages they miss instead of resaving them.
 
-**"What skills do Staff ML Engineer roles ask for?"** Skills part only. `search_jobs` returns 25 postings; 16 tag `PyTorch`, 10 `Kubernetes`. `propose_skills` with `target_title: "Staff ML Engineer"` and `PyTorch` (`ML & AI`, 0.64) and `Kubernetes` (`Cloud & Infra`, 0.4) among the rest; then point the user to Profile, Skills, where PyTorch reads "in 64% of Staff ML Engineer postings".
+**"What skills do Staff ML Engineer roles ask for?"** Skills part only. `search_jobs` returns 25 postings; 16 tag `PyTorch`, 10 `Kubernetes`. `propose_skills` with `target_title: "Staff ML Engineer"` and `PyTorch` (`ML & AI`, 0.64) and `Kubernetes` (`Cloud & Infra`, 0.4) among the rest; then point the user to the CVs page, Skills tab, where PyTorch reads "in 64% of Staff ML Engineer postings".
 
 **The user recalls a detail in review.** "We ran it in parallel for two weeks." Confirm the inferred fourth one: while its set is open the user edits that draft on Review Drafts; once saved as a fact, `update_profile_fact` with its `id`, `basis: "stated"` and `confidence` and `rationale` null.
 
