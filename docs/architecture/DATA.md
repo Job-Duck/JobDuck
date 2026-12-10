@@ -2,7 +2,7 @@
 
 What Job Duck keeps, where it keeps it, and what counts as true. All of it is on the user's machine.
 
-Planned (issue: Make the first-time setup comprehensive): the profile is moving from a markdown file into the store. Planned (issue: Keep the user's own CV apart from generated ones): the two CV folders.
+Planned (issue: Keep the user's own CV apart from generated ones): the two CV folders.
 
 ```mermaid
 flowchart LR
