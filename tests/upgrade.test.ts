@@ -3,11 +3,12 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  BRANCH_MANIFEST, BRANCH_TAG_PREFIX, DEV_TAG, RELEASE_REPO, assetName, channelOf, compareVersions, runUpgrade,
-} from '../src/cli/commands/upgrade'
+import { runUpgrade } from '../src/cli/commands/upgrade'
 import type { FetchLike } from '../src/engine/common/fetch'
-import { binaryIdentity } from '../src/engine/common/binary'
+import { assetName, binaryIdentity } from '../src/engine/common/binary'
+import { BRANCH_MANIFEST } from '../src/engine/release/branch'
+import { BRANCH_TAG_PREFIX, DEV_TAG, RELEASE_REPO } from '../src/engine/release/github'
+import { channelOf, compareVersions } from '../src/engine/release/version'
 
 const CURRENT_VERSION = '0.1.1'
 const NEW_VERSION = '9.9.9'
