@@ -33,6 +33,7 @@ import { SETTINGS_GROUPS, withField } from '../web/src/lib/forms'
 import { CLAUDE_GMAIL_CONNECTOR, CLAUDE_SIGN_IN_FIX } from '../src/adapters/claude-code'
 import { startMailSort } from '../src/engine/db/mail-sorts'
 import { RESULT_MARKER } from '../src/engine/mail/sort-mail'
+import { TRACK_MODULE_OFF_ERROR } from '../src/engine/mail/run-sort-mail'
 import type { HostRunner } from '../src/engine/schedule/system'
 
 let box: Sandbox
@@ -1473,8 +1474,8 @@ describe('Sort Mail API', () => {
     mail = undefined
   })
 
-  async function mailDashboard(runHost: HostRunner) {
-    writeFileSync(permissionsPath(box.home), '[schedule]\nhost = "claude"\n')
+  async function mailDashboard(runHost: HostRunner, track = true) {
+    writeFileSync(permissionsPath(box.home), `[modules]\ntrack = ${track}\n\n[schedule]\nhost = "claude"\n`)
     mail = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined, mailSort: { runHost } })
     return mail
   }
@@ -1572,6 +1573,16 @@ describe('Sort Mail API', () => {
     view = (await settle(target)).body
     expect(view.status.last).toMatchObject({ outcome: 'sorted' })
     expect(view.signInWarning).toBe(CLAUDE_SIGN_IN_FIX)
+  })
+
+  test('with the track module off the sort fails without starting the host, and the summary says why', async () => {
+    const host = fakeHost([])
+    const target = await mailDashboard(host.runHost, false)
+    expect((await call(target, 'POST')).res.status).toBe(202)
+    const { body } = await settle(target)
+    expect(host.calls).toHaveLength(0)
+    expect(body.status.last).toMatchObject({ outcome: 'failed', error: TRACK_MODULE_OFF_ERROR })
+    expect(body.summary).toBe(`failed: ${TRACK_MODULE_OFF_ERROR}`)
   })
 
   test('close waits for a running sort to finish', async () => {
