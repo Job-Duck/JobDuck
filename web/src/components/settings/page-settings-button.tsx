@@ -33,7 +33,7 @@ export function PageSettingsButton({ tab }: { tab: SettingsTabId }) {
           <SheetTitle>{label} Settings</SheetTitle>
           <SheetDescription>Also on the Settings page, under {label}. Save to keep your changes.</SheetDescription>
         </SheetHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4">
           {loadError && <LoadError message={loadError} onRetry={() => void form.load()} />}
           {!draft
             ? !loadError && <LoadSkeleton />
