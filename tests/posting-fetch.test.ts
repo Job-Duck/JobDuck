@@ -1,32 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { type FetchLike, USER_AGENT } from '../src/engine/sources/freehire/client'
 import {
-  FetchRefused, isPublicAddress, type LookupLike, MAX_BODY_BYTES, MAX_REDIRECTS, safeFetch,
+  FetchRefused, isPublicAddress, MAX_BODY_BYTES, MAX_REDIRECTS, safeFetch,
 } from '../src/engine/posting/fetch'
-
-const PUBLIC = '93.184.215.14'
-
-const lookupTable = (table: Record<string, string[]>): LookupLike => async (hostname) => {
-  const addresses = table[hostname]
-  if (!addresses) throw new Error(`unexpected lookup ${hostname}`)
-  return addresses.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }))
-}
-
-interface Call { url: string; init: RequestInit | undefined }
-
-function routes(map: Record<string, () => Response>): { fetch: FetchLike; calls: Call[] } {
-  const calls: Call[] = []
-  const fetch: FetchLike = async (url, init) => {
-    calls.push({ url, init })
-    const route = map[url]
-    if (!route) throw new Error(`unexpected URL ${url}`)
-    return route()
-  }
-  return { fetch, calls }
-}
-
-const html = (body: string, status = 200) => () => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } })
-const redirect = (location: string) => () => new Response(null, { status: 302, headers: { location } })
+import { PUBLIC_ADDRESS as PUBLIC, html, lookupTable, redirect, routes } from './fixtures/fetch'
 
 async function refusal(promise: Promise<unknown>): Promise<string> {
   try {
