@@ -1,5 +1,5 @@
-import type { HostRunOptions, HostRunResult, HostRunner } from '../schedule/system'
-import { type MailInit, type MailSortPlan, hostDirectory } from '../common/host-directory'
+import { type HostRunOptions, type HostRunResult, type HostRunner, hostRunTrace } from '../schedule/system'
+import { type HostRunTrace, type MailInit, type MailSortPlan, hostDirectory } from '../common/host-directory'
 import { permissionsPath } from '../common/paths'
 import { MS_PER_MINUTE } from '../common/time'
 import { type MailSort, type MailSortResult, finishMailSort, startMailSort } from '../db/mail-sorts'
@@ -90,11 +90,11 @@ async function spawn(runHost: HostRunner, argv: string[], options: HostRunOption
 
 interface Sorting {
   outcome: MailSortResult
-  /** The host's raw output, read here for sign-in problems only. */
-  outputs: string[]
+  /** What each host run left, read here for sign-in problems only. */
+  traces: HostRunTrace[]
 }
 
-const failed = (error: string, outputs: string[]): Sorting => ({ outcome: { outcome: 'failed', error }, outputs })
+const failed = (error: string, traces: HostRunTrace[]): Sorting => ({ outcome: { outcome: 'failed', error }, traces })
 
 /**
  * The precheck when the host has one, then the sort itself. No log path is passed to the host runner, so the host's
@@ -102,9 +102,9 @@ const failed = (error: string, outputs: string[]): Sorting => ({ outcome: { outc
  */
 async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeoutMs: number): Promise<Sorting> {
   const base = { cwd: options.workspace, env: plan.childEnv({ ...(options.env ?? process.env), JOBDUCK_HOME: options.home }) }
-  const outputs: string[] = []
-  const signedOut = (output: string) => plan.signInProblem(output) === 'signed_out'
-  const signedOutSorting = (): Sorting => ({ outcome: { outcome: 'signed_out', detail: null }, outputs })
+  const traces: HostRunTrace[] = []
+  const signedOut = (trace: HostRunTrace) => plan.signInProblem(trace) === 'signed_out'
+  const signedOutSorting = (): Sorting => ({ outcome: { outcome: 'signed_out', detail: null }, traces })
   let allowedTools: string[] | null = null
   let deniedTools: string[] | null = null
 
@@ -119,12 +119,13 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
         return seen.init ? 'stop' : undefined
       },
     }, options.signal)
-    if ('aborted' in checked) return failed(SORT_MAIL_STOPPED_ERROR, outputs)
-    if ('error' in checked) return failed(checked.error, outputs)
-    outputs.push(checked.result.output)
-    if (seen.init === null) return signedOut(checked.result.output) ? signedOutSorting() : failed(NO_INIT_ERROR, outputs)
+    if ('aborted' in checked) return failed(SORT_MAIL_STOPPED_ERROR, traces)
+    if ('error' in checked) return failed(checked.error, traces)
+    const trace = hostRunTrace(checked.result)
+    traces.push(trace)
+    if (seen.init === null) return signedOut(trace) ? signedOutSorting() : failed(NO_INIT_ERROR, traces)
     const access = plan.mailAccess(seen.init)
-    if (!access.ok) return { outcome: { outcome: 'no_mail_tool', detail: access.detail }, outputs }
+    if (!access.ok) return { outcome: { outcome: 'no_mail_tool', detail: access.detail }, traces }
     allowedTools = access.allowedTools
     deniedTools = access.deniedTools
   }
@@ -133,15 +134,16 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
   const ran = await spawn(options.runHost, command.argv, {
     ...base, timeoutMs, ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
   }, options.signal)
-  if ('aborted' in ran) return failed(SORT_MAIL_STOPPED_ERROR, outputs)
-  if ('error' in ran) return failed(ran.error, outputs)
-  outputs.push(ran.result.output)
-  if (signedOut(ran.result.output)) return signedOutSorting()
+  if ('aborted' in ran) return failed(SORT_MAIL_STOPPED_ERROR, traces)
+  if ('error' in ran) return failed(ran.error, traces)
+  const trace = hostRunTrace(ran.result)
+  traces.push(trace)
+  if (signedOut(trace)) return signedOutSorting()
   const failure = runFailure(ran.result, timeoutMs)
-  if (failure) return failed(failure, outputs)
+  if (failure) return failed(failure, traces)
   const { text, denials } = plan.readOutput(ran.result.stdout)
   for (const tool of denials) options.log?.(`sort-mail: the host denied the tool ${tool}`)
-  return { outcome: readSortMailOutcome(text), outputs }
+  return { outcome: readSortMailOutcome(text), traces }
 }
 
 /**
@@ -166,7 +168,7 @@ export async function runSortMail(options: RunSortMailOptions): Promise<RunSortM
   const plan = trackOn ? hostDirectory().mailSort(options.host) : null
   const refusal = trackOn ? cannotSortMailError(options.host) : TRACK_MODULE_OFF_ERROR
   const sorting = plan ? await sortWith(plan, options, timeoutMs) : failed(refusal, [])
-  const expiring = plan !== null && sorting.outputs.some((output) => plan.signInProblem(output) === 'expiring')
+  const expiring = plan !== null && sorting.traces.some((trace) => plan.signInProblem(trace) === 'expiring')
 
   db = openMigratedStore(options.home)
   let sort: MailSort

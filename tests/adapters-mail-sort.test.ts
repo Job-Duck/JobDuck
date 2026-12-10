@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import {
   CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_CONNECTORS, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_MODELS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SUBAGENT_TOOLS,
   claudeCode, claudeMailAccess, claudeToolServerKey,
@@ -7,7 +7,7 @@ import { codex } from '../src/adapters/codex'
 import { gemini } from '../src/adapters/gemini'
 import type { MailSortRun } from '../src/adapters/host-adapter'
 import { HOST_DIRECTORY, HOST_IDS } from '../src/adapters/registry'
-import { hostDirectory } from '../src/engine/common/host-directory'
+import { type HostRunTrace, hostDirectory } from '../src/engine/common/host-directory'
 import './provide-host-directory'
 
 const GMAIL_TOOLS = [
@@ -148,16 +148,64 @@ test('Claude output is the result message text and its denied tools; other hosts
   expect(codex.mailSort!.readOutput('done')).toEqual({ text: 'done', denials: [] })
 })
 
-test('signInProblem tells signed out from expiring from neither, and the Claude fix names claude auth login', () => {
-  expect(claudeMail.signInProblem('Not logged in · Please run /login')).toBe('signed_out')
-  expect(claudeMail.signInProblem('Invalid API key · Please run /login')).toBe('signed_out')
-  expect(claudeMail.signInProblem('API Error: 401 {"error":{"message":"OAuth token has expired."}}')).toBe('signed_out')
-  expect(claudeMail.signInProblem('Your sign-in expires on 2026-12-24. Run claude auth login or claude setup-token to renew.\nsorted 3'))
-    .toBe('expiring')
-  expect(claudeMail.signInProblem('sorted 3 threads; one ends on Friday')).toBeNull()
-  expect(claudeMail.signInFix).toContain('claude auth login')
-  expect(claudeMail.signInFix).not.toContain('setup-token')
-  expect(codex.mailSort!.signInProblem('anything')).toBeNull()
+describe('signInProblem', () => {
+  const NOT_LOGGED_IN = 'Not logged in · Please run /login'
+  const EXPIRY_LINE = 'Your sign-in expires on 2026-12-24. Run claude auth login or claude setup-token to renew.'
+  const trace = (fields: Partial<HostRunTrace>): HostRunTrace => ({ stdout: '', stderr: '', exitCode: 0, ...fields })
+  const result = (text: string, isError: boolean) => JSON.stringify({ type: 'result', is_error: isError, result: text })
+  const assistantSays = (text: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+  const toolReturns = (text: string) =>
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: [{ type: 'text', text }] }] } })
+
+  test('a signed-out phrase on stderr is signed_out', () => {
+    expect(claudeMail.signInProblem(trace({ stderr: NOT_LOGGED_IN, exitCode: 1 }))).toBe('signed_out')
+    expect(claudeMail.signInProblem(trace({ stderr: 'Invalid API key · Please run /login', exitCode: 1 }))).toBe('signed_out')
+    expect(claudeMail.signInProblem(trace({ stderr: 'API Error: 401 {"error":{"message":"OAuth token has expired."}}', exitCode: 1 })))
+      .toBe('signed_out')
+  })
+
+  test('a signed-out phrase as the text of the final is_error result event is signed_out', () => {
+    const stdout = [initLine('connected'), result(NOT_LOGGED_IN, true)].join('\n')
+    expect(claudeMail.signInProblem(trace({ stdout, exitCode: 1 }))).toBe('signed_out')
+  })
+
+  test('a signed-out phrase in assistant or tool messages with a successful result is not a sign-in problem', () => {
+    const stdout = [
+      initLine('connected'),
+      assistantSays('The email says: not logged in, please run /login'),
+      toolReturns('Subject: Not logged in · Please run /login to see your application'),
+      result('sorted 3', false),
+    ].join('\n')
+    expect(claudeMail.signInProblem(trace({ stdout }))).toBeNull()
+  })
+
+  test('a signed-out phrase in a result event without is_error is not a sign-in problem', () => {
+    expect(claudeMail.signInProblem(trace({ stdout: result(NOT_LOGGED_IN, false) }))).toBeNull()
+    expect(claudeMail.signInProblem(trace({ stdout: JSON.stringify({ type: 'result', result: NOT_LOGGED_IN }) }))).toBeNull()
+  })
+
+  test('only the final result event counts', () => {
+    const stdout = [result(NOT_LOGGED_IN, true), result('sorted 3', false)].join('\n')
+    expect(claudeMail.signInProblem(trace({ stdout, exitCode: 1 }))).toBeNull()
+  })
+
+  test('a non-zero exit with nothing signed out on stderr and no error result is not signed_out', () => {
+    expect(claudeMail.signInProblem(trace({ stderr: 'Segmentation fault', exitCode: 1 }))).toBeNull()
+    expect(claudeMail.signInProblem(trace({ stdout: result('Request timed out', true), exitCode: 1 }))).toBeNull()
+    expect(claudeMail.signInProblem(trace({ stdout: toolReturns(NOT_LOGGED_IN), exitCode: 1 }))).toBeNull()
+  })
+
+  test('an expiry line on stderr is expiring, and the same line inside a tool message is not', () => {
+    expect(claudeMail.signInProblem(trace({ stderr: `${EXPIRY_LINE}\nsorted 3`, stdout: result('sorted 3', false) }))).toBe('expiring')
+    expect(claudeMail.signInProblem(trace({ stdout: [toolReturns(EXPIRY_LINE), result('sorted 3', false)].join('\n') }))).toBeNull()
+    expect(claudeMail.signInProblem(trace({ stderr: 'sorted 3 threads; one ends on Friday' }))).toBeNull()
+  })
+
+  test('the Claude fix names claude auth login, and other hosts read no sign-in problem', () => {
+    expect(claudeMail.signInFix).toContain('claude auth login')
+    expect(claudeMail.signInFix).not.toContain('setup-token')
+    expect(codex.mailSort!.signInProblem(trace({ stderr: NOT_LOGGED_IN, exitCode: 1 }))).toBeNull()
+  })
 })
 
 test('hostDirectory().mailSort returns a plan for every host with its connect guide, and null for an unknown host', () => {

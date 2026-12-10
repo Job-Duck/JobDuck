@@ -1444,7 +1444,7 @@ describe('Sort Mail API', () => {
   const SORTED = `${EMAIL_TEXT}\n${RESULT_MARKER} {"applications":3,"rejections":1,"untouched":12}`
   const EXPIRY_NOTICE = 'Your sign-in expires on 2026-12-24. Run claude auth login or claude setup-token to renew.'
 
-  interface Script { stdout: string; stderr?: string }
+  interface Script { stdout?: string; stderr?: string }
 
   /** A fake host playing one script per call; each call waits for the gate before it answers. */
   function fakeHost(scripts: Script[], gate: Promise<void> = Promise.resolve()) {
@@ -1454,11 +1454,11 @@ describe('Sort Mail API', () => {
       const script = scripts[calls.length - 1] ?? { stdout: '' }
       await gate
       let stdout = ''
-      for (const line of script.stdout.split('\n')) {
+      for (const line of (script.stdout ?? '').split('\n')) {
         stdout += `${line}\n`
         if (options.onLine?.(line) === 'stop') break
       }
-      return { exitCode: 0, timedOut: false, output: stdout + (script.stderr ?? ''), stdout }
+      return { exitCode: 0, timedOut: false, output: stdout + (script.stderr ?? ''), stdout, stderr: script.stderr ?? '' }
     }
     return { runHost, calls }
   }
@@ -1561,7 +1561,7 @@ describe('Sort Mail API', () => {
   })
 
   test('a signed-out run returns the sign-in fix, and an expiring sign-in returns it as a warning', async () => {
-    let target = await mailDashboard(fakeHost([{ stdout: 'Not logged in · Please run /login' }]).runHost)
+    let target = await mailDashboard(fakeHost([{ stderr: 'Not logged in · Please run /login' }]).runHost)
     await call(target, 'POST')
     let view = (await settle(target)).body
     expect(view.status.last).toMatchObject({ outcome: 'signed_out' })

@@ -1,3 +1,4 @@
+import type { HostRunTrace } from '../../engine/common/host-directory'
 import type { MailAccess, MailInit, MailSortRun, SignInProblem } from '../host-adapter'
 import {
   CLAUDE_BINARY, CLAUDE_FLAGS, CLAUDE_NEVER_ASK_MODE, CLAUDE_STREAM_OUTPUT, claudeChildEnv, claudeStreamed, readClaudeInit,
@@ -105,8 +106,12 @@ export function readClaudeMailInit(line: string): MailInit | null {
   return { servers: readClaudeInit(data)?.mcpServers ?? [], tools }
 }
 
+function finalResultEvent(stdout: string): Message | undefined {
+  return stdout.split(/\r?\n/).map(parseLine).filter((message): message is Message => message?.type === 'result').at(-1)
+}
+
 export function readClaudeMailOutput(stdout: string): { text: string; denials: string[] } {
-  const result = stdout.split(/\r?\n/).map(parseLine).filter((message) => message?.type === 'result').at(-1)
+  const result = finalResultEvent(stdout)
   if (!result) return { text: '', denials: [] }
   const denials = Array.isArray(result.permission_denials)
     ? result.permission_denials.flatMap((denial) => (isRecord(denial) && typeof denial.tool_name === 'string' ? [denial.tool_name] : []))
@@ -114,9 +119,19 @@ export function readClaudeMailOutput(stdout: string): { text: string; denials: s
   return { text: typeof result.result === 'string' ? result.result : '', denials }
 }
 
-export function claudeSignInProblem(output: string): SignInProblem | null {
-  if (CLAUDE_SIGNED_OUT_PATTERNS.some((pattern) => pattern.test(output))) return 'signed_out'
-  const expiring = output.split(/\r?\n/).some((line) => CLAUDE_EXPIRY_WORDS.test(line) && CLAUDE_EXPIRY_FIXES.test(line))
+function errorResultText(stdout: string): string {
+  const result = finalResultEvent(stdout)
+  return result?.is_error === true && typeof result.result === 'string' ? result.result : ''
+}
+
+/**
+ * Reads stderr and the final result event only when it is an error: stdout's assistant, user and tool messages may
+ * quote email bodies. A non-zero exit alone is a crash or a timeout as often as a sign-in problem, so it decides nothing.
+ */
+export function claudeSignInProblem(trace: HostRunTrace): SignInProblem | null {
+  const signedOut = (text: string) => CLAUDE_SIGNED_OUT_PATTERNS.some((pattern) => pattern.test(text))
+  if (signedOut(trace.stderr) || signedOut(errorResultText(trace.stdout))) return 'signed_out'
+  const expiring = trace.stderr.split(/\r?\n/).some((line) => CLAUDE_EXPIRY_WORDS.test(line) && CLAUDE_EXPIRY_FIXES.test(line))
   return expiring ? 'expiring' : null
 }
 

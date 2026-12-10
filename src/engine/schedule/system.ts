@@ -1,6 +1,7 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { BYTES_PER_KIB } from '../common/bytes'
+import type { HostRunTrace } from '../common/host-directory'
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from '../common/paths'
 import { COMMAND_NOT_FOUND_EXIT_CODE } from './jobs'
 
@@ -48,6 +49,10 @@ export interface HostRunResult {
   stdout: string
   /** The tail of the run's stderr alone. */
   stderr?: string
+}
+
+export function hostRunTrace(result: HostRunResult): HostRunTrace {
+  return { stdout: result.stdout, stderr: result.stderr ?? '', exitCode: result.exitCode }
 }
 
 /** Runs the agent host headless; throws when it cannot start (not on PATH, not executable). */

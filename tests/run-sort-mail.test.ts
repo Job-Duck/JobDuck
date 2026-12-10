@@ -73,7 +73,7 @@ function fakeHost(scripts: Script[]): HostRunner & { calls: Call[] } {
       }
     }
     const stderr = script.stderr ?? ''
-    return { exitCode: script.exitCode === undefined ? 0 : script.exitCode, timedOut: script.timedOut ?? false, stopped, output: stdout + stderr, stdout }
+    return { exitCode: script.exitCode === undefined ? 0 : script.exitCode, timedOut: script.timedOut ?? false, stopped, output: stdout + stderr, stdout, stderr }
   }) as HostRunner & { calls: Call[] }
   runner.calls = calls
   return runner
@@ -148,9 +148,12 @@ describe('claude precheck', () => {
   })
 
   test('no init and a signed-out message records signed_out; no init otherwise records failed', async () => {
-    const signedOut = finished((await sortMail('claude', fakeHost([{ stdout: 'Not logged in · Please run /login', exitCode: 1 }]))).result)
+    const signedOut = finished((await sortMail('claude', fakeHost([{ stderr: 'Not logged in · Please run /login', exitCode: 1 }]))).result)
     expect(signedOut.sort).toMatchObject({ outcome: 'signed_out', detail: null, error: null })
     expect(signedOut.signInFix).toBe(CLAUDE_SIGN_IN_FIX)
+    const errorResult = JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in · Please run /login' })
+    const fromResult = finished((await sortMail('claude', fakeHost([{ stdout: errorResult, exitCode: 1 }]))).result)
+    expect(fromResult.sort).toMatchObject({ outcome: 'signed_out', detail: null, error: null })
     const silent = finished((await sortMail('claude', fakeHost([{ stdout: 'something else', exitCode: 1 }]))).result)
     expect(silent.sort).toMatchObject({ outcome: 'failed', error: NO_INIT_ERROR })
   })
@@ -162,6 +165,31 @@ describe('main run', () => {
   test('a signed-out main run records signed_out', async () => {
     const { result } = await sortMail('claude', fakeHost([connected, { stderr: 'Invalid API key · Please run /login', exitCode: 1 }]))
     expect(finished(result).sort).toMatchObject({ outcome: 'signed_out', detail: null })
+  })
+
+  test('a signed-out main run reported as an is_error result event records signed_out', async () => {
+    const errorResult = JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key · Please run /login' })
+    const { result } = await sortMail('claude', fakeHost([connected, { stdout: errorResult, exitCode: 1 }]))
+    expect(finished(result).sort).toMatchObject({ outcome: 'signed_out', detail: null })
+  })
+
+  test('a sort whose mail text says not logged in is recorded sorted with its counts and no sign-in warning', async () => {
+    const mail = JSON.stringify({
+      type: 'user', message: { content: [{ type: 'tool_result', content: 'Subject: Not logged in · Please run /login to finish your application' }] },
+    })
+    const run = finished((await sortMail('claude', fakeHost([connected, { stdout: [mail, resultLine(SORTED)].join('\n') }]))).result)
+    expect(run.sort).toMatchObject({ outcome: 'sorted', applications: 3, rejections: 1, untouched: 12, error: null })
+    expect(run.signInWarning).toBeNull()
+  })
+
+  test('a sort whose mail text holds an expiry line gets no sign-in warning', async () => {
+    const mail = JSON.stringify({
+      type: 'user',
+      message: { content: [{ type: 'tool_result', content: 'Your sign-in expires on 2026-12-24. Run claude auth login or claude setup-token to renew.' }] },
+    })
+    const run = finished((await sortMail('claude', fakeHost([connected, { stdout: [mail, resultLine(SORTED)].join('\n') }]))).result)
+    expect(run.sort.outcome).toBe('sorted')
+    expect(run.signInWarning).toBeNull()
   })
 
   test('an expiring sign-in still records the outcome and returns the fix as a warning', async () => {

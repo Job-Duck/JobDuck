@@ -40,6 +40,13 @@ export type MailAccess =
 
 export type SignInProblem = 'signed_out' | 'expiring'
 
+/** What a finished headless run left to read for a sign-in problem: its stdout, its stderr alone and its exit code. */
+export interface HostRunTrace {
+  stdout: string
+  stderr: string
+  exitCode: number | null
+}
+
 export interface MailSortPrecheck {
   /** A run whose only purpose is the init line; the caller kills it as soon as readInit returns one, before the model's first turn. */
   argv(): string[]
@@ -63,14 +70,13 @@ export interface MailSortPlan {
   command(input: MailSortInput): { argv: string[]; stdin?: string }
   childEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv
   readOutput(stdout: string): { text: string; denials: string[] }
-  /** Reads the run's stdout and stderr together. */
-  signInProblem(output: string): SignInProblem | null
+  signInProblem(trace: HostRunTrace): SignInProblem | null
   signInFix: string
 }
 
 /** How to read a host's run output for a sign-in problem, and the one fix to show for it. */
 export interface HostSignIn {
-  problem(output: string): SignInProblem | null
+  problem(trace: HostRunTrace): SignInProblem | null
   fix: string
 }
 

@@ -855,10 +855,23 @@ describe('run', () => {
   describe('sign-in', () => {
     test('a find session whose output reads signed out fails the run with the host\'s fix', async () => {
       setSchedule({ enabled: true, host: 'claude' })
-      const { options } = runOptions(async () => ({ exitCode: 1, timedOut: false, output: 'Not logged in · Please run /login', stdout: '' }))
+      const signedOut = 'Not logged in · Please run /login'
+      const { options } = runOptions(async () => ({ exitCode: 1, timedOut: false, output: signedOut, stdout: '', stderr: signedOut }))
       expect(await runScheduleRun(options)).toBe(1)
       expect(runs()[0]).toMatchObject({ exit_code: 1, error: signedOutError(CLAUDE_SIGN_IN_FIX) })
       expect(runs()[0]!.error).toBe('the agent host is signed out: Run claude auth login in a terminal, then try again.')
+    })
+
+    test('a session quoting a signed-out phrase in a tool message and exiting 0 records no sign-in error', async () => {
+      setSchedule({ enabled: true, host: 'claude' })
+      const stdout = [
+        JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'Not logged in · Please run /login' }] } }),
+        JSON.stringify({ type: 'result', is_error: false, result: 'done' }),
+      ].join('\n')
+      const { options, out } = runOptions(async () => ({ exitCode: 0, timedOut: false, output: stdout, stdout, stderr: '' }))
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(runs()[0]).toMatchObject({ exit_code: 0, error: null })
+      expect(out.join('\n')).not.toContain(signInEndingWarning(CLAUDE_SIGN_IN_FIX))
     })
 
     test('an expiring sign-in is shown and logged, and the run goes on', async () => {
@@ -870,7 +883,7 @@ describe('run', () => {
       let calls = 0
       const { options, out } = runOptions(async () => {
         calls++
-        return { exitCode: 0, timedOut: false, output: expiring, stdout: expiring }
+        return { exitCode: 0, timedOut: false, output: expiring, stdout: '', stderr: expiring }
       })
       expect(await runScheduleRun(options)).toBe(0)
       expect(calls).toBe(2)

@@ -7,12 +7,12 @@ import {
   type ScheduledRun, finishRun, lastSuccessfulRun, runCounts, startRun,
 } from '../db/scheduled-runs'
 import { readStoredPermissions } from '../permissions/permissions'
-import { hostDirectory } from '../common/host-directory'
+import { type HostRunTrace, hostDirectory } from '../common/host-directory'
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, permissionsPath } from '../common/paths'
 import { localDate, MS_PER_DAY, MS_PER_MINUTE } from '../common/time'
 import { SORT_MAIL_TIMEOUT_MS, describeMailSort, runSortMail } from '../mail/run-sort-mail'
 import { readSchedule } from './settings'
-import type { HostRunner } from './system'
+import { type HostRunner, hostRunTrace } from './system'
 
 export const DEFAULT_TIMEOUT_MINUTES = 45
 export const DEFAULT_TIMEOUT_MS = DEFAULT_TIMEOUT_MINUTES * MS_PER_MINUTE
@@ -175,9 +175,9 @@ export async function scheduledRun(options: ScheduleRunOptions): Promise<Schedul
   say(`scheduled run #${run.id}: mode ${settings.mode}, host ${settings.host}, in ${options.workspace}`)
 
   const signIn = hostDirectory().signIn(settings.host)
-  const signInError = (output: string): string | null => {
+  const signInError = (trace: HostRunTrace): string | null => {
     if (signIn === null) return null
-    const problem = signIn.problem(output)
+    const problem = signIn.problem(trace)
     if (problem === 'signed_out') return signedOutError(signIn.fix)
     if (problem === 'expiring') say(signInEndingWarning(signIn.fix))
     return null
@@ -193,7 +193,7 @@ export async function scheduledRun(options: ScheduleRunOptions): Promise<Schedul
         timeoutMs: budgetMs,
         logPath,
       })
-      return { exitCode: result.exitCode, error: signInError(result.output) ?? failure(result, timeoutMs) }
+      return { exitCode: result.exitCode, error: signInError(hostRunTrace(result)) ?? failure(result, timeoutMs) }
     } catch (spawnError) {
       return { exitCode: null, error: `could not start ${argv[0]}: ${message(spawnError)}` }
     }
