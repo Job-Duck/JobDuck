@@ -8,7 +8,7 @@ import {
 import { HOST_DIRECTORY } from '../src/adapters/registry'
 import { type MailSort, startMailSort } from '../src/engine/db/mail-sorts'
 import {
-  MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError,
+  MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, SORT_MAIL_STOPPED_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError,
   describeMailSort, runSortMail,
 } from '../src/engine/mail/run-sort-mail'
 import { type MailSortSource } from '../src/engine/mail/sort-mail'
@@ -81,7 +81,7 @@ function fakeHost(scripts: Script[]): HostRunner & { calls: Call[] } {
 
 const PARENT_ENV = { PATH: '/usr/bin', [CLAUDE_OAUTH_TOKEN_VAR]: 'setup-token-value', HOME: '/h' }
 
-async function sortMail(host: string, runHost: HostRunner, extra: { timeoutMs?: number } = {}) {
+async function sortMail(host: string, runHost: HostRunner, extra: { timeoutMs?: number; signal?: AbortSignal } = {}) {
   const logged: string[] = []
   const result = await runSortMail({
     home: box.home, workspace: box.workspace, source: 'dashboard', host, runHost, env: PARENT_ENV,
@@ -259,6 +259,41 @@ describe('track module off', () => {
   })
 })
 
+describe('stopping a sort', () => {
+  test('an already-aborted signal starts no host and records the stop', async () => {
+    const host = fakeHost([{ stdout: initLine('connected') }, { stdout: resultLine(SORTED) }])
+    const run = finished((await sortMail('claude', host, { signal: AbortSignal.abort() })).result)
+    expect(host.calls).toHaveLength(0)
+    expect(run.sort).toMatchObject({ outcome: 'failed', error: SORT_MAIL_STOPPED_ERROR, detail: null })
+    expect(run.sort.finished_at).not.toBeNull()
+  })
+
+  test('aborting during the sort stops waiting for a host that never ends and records the stop', async () => {
+    const connected = fakeHost([{ stdout: initLine('connected') }])
+    const signals: (AbortSignal | undefined)[] = []
+    const controller = new AbortController()
+    const runHost: HostRunner = (argv, options) => {
+      signals.push(options.signal)
+      if (signals.length === 1) return connected(argv, options)
+      controller.abort()
+      return new Promise(() => undefined)
+    }
+    const run = finished((await sortMail('claude', runHost, { signal: controller.signal })).result)
+    expect(signals).toEqual([controller.signal, controller.signal])
+    expect(run.sort).toMatchObject({ outcome: 'failed', error: SORT_MAIL_STOPPED_ERROR })
+  })
+
+  test('a host result marked aborted records the stop', async () => {
+    const runHost: HostRunner = async () => ({ exitCode: null, timedOut: false, aborted: true, output: '', stdout: '' })
+    const run = finished((await sortMail('gemini', runHost, { signal: new AbortController().signal })).result)
+    expect(run.sort).toMatchObject({ outcome: 'failed', error: SORT_MAIL_STOPPED_ERROR })
+  })
+
+  test('the stopped error says the dashboard closed', () => {
+    expect(SORT_MAIL_STOPPED_ERROR).toBe('the sort-mail run was stopped because the dashboard closed')
+  })
+})
+
 test('the track-module-off error names where to turn it on', () => {
   expect(TRACK_MODULE_OFF_ERROR).toBe('the track module is off: turn it on in Settings, General, Modules')
 })
@@ -306,6 +341,33 @@ describe('spawnHost', () => {
     expect(result.timedOut).toBe(false)
     expect(lines).toEqual(['first', 'init'])
     expect(result.stdout).not.toContain('late')
+  })
+
+  test('aborting the signal kills the process like the timeout and marks the result aborted', async () => {
+    const controller = new AbortController()
+    const started = Date.now()
+    const result = await spawnHost(script('console.log("ready"); await Bun.sleep(20000); console.log("late")'), {
+      ...base(),
+      signal: controller.signal,
+      onLine: (line) => {
+        if (line === 'ready') controller.abort()
+      },
+    })
+    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(result).toMatchObject({ aborted: true, timedOut: false, stopped: false, exitCode: null })
+    expect(result.stdout).not.toContain('late')
+  })
+
+  test('an already-aborted signal kills the process at once', async () => {
+    const started = Date.now()
+    const result = await spawnHost(script('await Bun.sleep(20000); console.log("late")'), { ...base(), signal: AbortSignal.abort() })
+    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(result).toMatchObject({ aborted: true, timedOut: false, exitCode: null })
+    expect(result.stdout).toBe('')
+  })
+
+  test('without a signal the result is not aborted', async () => {
+    expect((await spawnHost(script('console.log("x")'), base())).aborted).toBe(false)
   })
 
   test('without a log path nothing is written', async () => {

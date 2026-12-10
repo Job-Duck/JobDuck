@@ -23,6 +23,8 @@ export interface RunSortMailOptions {
   timeoutMs?: number
   /** Receives Job Duck's own lines about the run, never the agent's text. */
   log?: (line: string) => void
+  /** Aborting it kills the host and records the sort as stopped, without waiting for the host runner. */
+  signal?: AbortSignal
 }
 
 export interface SortMailRun {
@@ -37,6 +39,7 @@ export type RunSortMailResult = { inFlight: MailSort } | SortMailRun
 
 export const cannotSortMailError = (host: string) => `the host ${host} cannot run the sort-mail skill`
 export const NO_INIT_ERROR = 'the mail precheck ended before the host reported its tools'
+export const SORT_MAIL_STOPPED_ERROR = 'the sort-mail run was stopped because the dashboard closed'
 export const TRACK_MODULE_OFF_ERROR = 'the track module is off: turn it on in Settings, General, Modules'
 
 /** A permissions.toml that is not TOML reads as the defaults, where every module is off. */
@@ -57,11 +60,29 @@ function runFailure(result: HostRunResult, timeoutMs: number): string | null {
   return null
 }
 
-type Spawned = { result: HostRunResult } | { error: string }
+type Spawned = { result: HostRunResult } | { error: string } | { aborted: true }
 
-async function spawn(runHost: HostRunner, argv: string[], options: HostRunOptions): Promise<Spawned> {
+/** Resolves null once the signal aborts, so a host runner that ignores the signal cannot hold the caller. */
+async function untilDone<T>(run: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  let onAbort: () => void = () => undefined
+  const aborted = new Promise<null>((resolve) => {
+    onAbort = () => resolve(null)
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  })
+  run.catch(() => undefined)
   try {
-    return { result: await runHost(argv, options) }
+    return await Promise.race([run, aborted])
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
+}
+
+async function spawn(runHost: HostRunner, argv: string[], options: HostRunOptions, signal?: AbortSignal): Promise<Spawned> {
+  if (signal?.aborted) return { aborted: true }
+  try {
+    const result = signal ? await untilDone(runHost(argv, { ...options, signal }), signal) : await runHost(argv, options)
+    return result === null || result.aborted ? { aborted: true } : { result }
   } catch (spawnError) {
     return { error: `could not start ${argv[0] ?? 'the host'}: ${message(spawnError)}` }
   }
@@ -96,7 +117,8 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
         seen.init = precheck.readInit(line)
         return seen.init ? 'stop' : undefined
       },
-    })
+    }, options.signal)
+    if ('aborted' in checked) return failed(SORT_MAIL_STOPPED_ERROR, outputs)
     if ('error' in checked) return failed(checked.error, outputs)
     outputs.push(checked.result.output)
     if (seen.init === null) return signedOut(checked.result.output) ? signedOutSorting() : failed(NO_INIT_ERROR, outputs)
@@ -108,7 +130,8 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
   const command = plan.command({ prompt: sortMailPrompt(options.source), systemNote: sortMailSystemNote(), allowedTools })
   const ran = await spawn(options.runHost, command.argv, {
     ...base, timeoutMs, ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
-  })
+  }, options.signal)
+  if ('aborted' in ran) return failed(SORT_MAIL_STOPPED_ERROR, outputs)
   if ('error' in ran) return failed(ran.error, outputs)
   outputs.push(ran.result.output)
   if (signedOut(ran.result.output)) return signedOutSorting()

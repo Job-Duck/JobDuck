@@ -31,9 +31,10 @@ import {
 import { VIEWS, routeFromHash } from '../web/src/lib/routing'
 import { SETTINGS_GROUPS, withField } from '../web/src/lib/forms'
 import { CLAUDE_GMAIL_CONNECTOR, CLAUDE_SIGN_IN_FIX } from '../src/adapters/claude-code'
-import { startMailSort } from '../src/engine/db/mail-sorts'
+import { lastMailSort, startMailSort } from '../src/engine/db/mail-sorts'
+import { MAIL_SORT_STOP_GRACE_MS } from '../src/dashboard/mail-sort'
 import { RESULT_MARKER } from '../src/engine/mail/sort-mail'
-import { TRACK_MODULE_OFF_ERROR } from '../src/engine/mail/run-sort-mail'
+import { SORT_MAIL_STOPPED_ERROR, TRACK_MODULE_OFF_ERROR } from '../src/engine/mail/run-sort-mail'
 import type { HostRunner } from '../src/engine/schedule/system'
 
 let box: Sandbox
@@ -1585,16 +1586,21 @@ describe('Sort Mail API', () => {
     expect(body.summary).toBe(`failed: ${TRACK_MODULE_OFF_ERROR}`)
   })
 
-  test('close waits for a running sort to finish', async () => {
-    const { gate, release } = gated()
-    const target = await mailDashboard(fakeHost([{ stdout: initLine('connected') }, { stdout: resultLine(SORTED) }], gate).runHost)
-    await call(target, 'POST')
-    let closed = false
-    const closing = target.close().then(() => { closed = true })
-    await Bun.sleep(20)
-    expect(closed).toBe(false)
-    release()
-    await closing
-    expect(closed).toBe(true)
+  test('close aborts a sort whose host never ends, returns within the grace period and records the stop', async () => {
+    const signals: AbortSignal[] = []
+    const neverEnds: HostRunner = (_argv, options) => {
+      if (options.signal) signals.push(options.signal)
+      return new Promise(() => undefined)
+    }
+    const target = await mailDashboard(neverEnds)
+    expect((await call(target, 'POST')).res.status).toBe(202)
+    for (let tries = 0; signals.length === 0 && tries < 200; tries += 1) await Bun.sleep(5)
+    expect(signals).toHaveLength(1)
+    const started = Date.now()
+    await target.close()
+    expect(Date.now() - started).toBeLessThan(MAIL_SORT_STOP_GRACE_MS + 1_000)
+    expect(signals[0]!.aborted).toBe(true)
+    expect(lastMailSort(db)).toMatchObject({ source: 'dashboard', outcome: 'failed', error: SORT_MAIL_STOPPED_ERROR })
+    expect(lastMailSort(db)!.finished_at).not.toBeNull()
   })
 })

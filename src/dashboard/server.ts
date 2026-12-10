@@ -370,7 +370,7 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
       closed = true
       agent.stop()
       server.close(() => {
-        void mailSorter.settled().then(() => {
+        void mailSorter.stop().then(() => {
           db.close()
           resolve()
         })

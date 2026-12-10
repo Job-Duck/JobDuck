@@ -7,6 +7,8 @@ import { readSchedule } from '../engine/schedule/settings'
 import { type HostRunner, spawnHost } from '../engine/schedule/system'
 
 export const MAIL_SORT_PATH = '/api/mail/sort'
+/** How long stop() waits for an aborted sort to record itself before the dashboard closes anyway. */
+export const MAIL_SORT_STOP_GRACE_MS = 5_000
 
 export interface MailSortOptions {
   runHost: HostRunner
@@ -29,8 +31,8 @@ interface SignIn {
 export interface MailSorter {
   view(): { status: number; body: unknown }
   start(): { status: number; body: unknown }
-  /** Resolves once the sort started from the dashboard, if any, has ended. */
-  settled(): Promise<void>
+  /** Aborts the sort started from the dashboard, if any, and waits at most MAIL_SORT_STOP_GRACE_MS for it to end. */
+  stop(): Promise<void>
 }
 
 const inFlight = (sort: MailSort | null, now: Date) =>
@@ -44,6 +46,7 @@ export function createMailSorter(context: MailSorterContext): MailSorter {
   const runHost = context.options?.runHost ?? spawnHost
   const now = context.now ?? (() => new Date())
   let running: Promise<void> | null = null
+  let controller: AbortController | null = null
   let signIn: SignIn = { signInFix: null, signInWarning: null }
 
   const host = () => readSchedule(context.home, context.workspace).host
@@ -65,7 +68,11 @@ export function createMailSorter(context: MailSorterContext): MailSorter {
 
   const start = () => {
     if (running !== null || inFlight(mailSortStatus(context.db).last, now())) return { status: HTTP_CONFLICT, body: body() }
-    running = runSortMail({ source: 'dashboard', host: host(), workspace: context.workspace, home: context.home, runHost, now })
+    const run = new AbortController()
+    controller = run
+    running = runSortMail({
+      source: 'dashboard', host: host(), workspace: context.workspace, home: context.home, runHost, now, signal: run.signal,
+    })
       .then((result) => {
         if ('inFlight' in result) return
         signIn = { signInFix: result.signInFix, signInWarning: result.signInWarning }
@@ -73,6 +80,7 @@ export function createMailSorter(context: MailSorterContext): MailSorter {
       .catch((error: unknown) => context.out(`mail sort failed: ${error instanceof Error ? error.message : String(error)}`))
       .finally(() => {
         running = null
+        controller = null
       })
     return { status: HTTP_ACCEPTED, body: body() }
   }
@@ -80,8 +88,16 @@ export function createMailSorter(context: MailSorterContext): MailSorter {
   return {
     view: () => ({ status: HTTP_OK, body: body() }),
     start,
-    settled: async () => {
-      await running
+    stop: async () => {
+      if (running === null) return
+      controller?.abort()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const grace = new Promise<void>((resolve) => { timer = setTimeout(resolve, MAIL_SORT_STOP_GRACE_MS) })
+      try {
+        await Promise.race([running, grace])
+      } finally {
+        clearTimeout(timer)
+      }
     },
   }
 }

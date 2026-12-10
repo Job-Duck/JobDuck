@@ -31,6 +31,8 @@ export interface HostRunOptions {
   stdin?: string
   /** Sees each stdout line as it arrives; 'stop' kills the process and marks the result stopped. */
   onLine?: (line: string) => 'stop' | void
+  /** Aborting it kills the process the way the timeout does and marks the result aborted. */
+  signal?: AbortSignal
 }
 
 export interface HostRunResult {
@@ -38,6 +40,8 @@ export interface HostRunResult {
   timedOut: boolean
   /** True when onLine asked to stop the run. */
   stopped?: boolean
+  /** True when the signal aborted the run. */
+  aborted?: boolean
   /** Everything the run printed, stdout and stderr in the order they arrived. */
   output: string
   stdout: string
@@ -114,6 +118,7 @@ export const spawnHost: HostRunner = async (argv, options) => {
   })
   let timedOut = false
   let stopped = false
+  let aborted = false
   let output = ''
   let stdout = ''
   const record = (text: string) => {
@@ -129,6 +134,13 @@ export const spawnHost: HostRunner = async (argv, options) => {
     timedOut = true
     proc.kill()
   }, options.timeoutMs)
+  const { signal } = options
+  const abort = () => {
+    aborted = true
+    proc.kill()
+  }
+  if (signal?.aborted) abort()
+  else signal?.addEventListener('abort', abort, { once: true })
   try {
     await Promise.all([
       readStream(proc.stdout, (text) => {
@@ -139,8 +151,9 @@ export const spawnHost: HostRunner = async (argv, options) => {
       readStream(proc.stderr, record),
     ])
     const code = await proc.exited
-    return { exitCode: proc.signalCode ? null : code, timedOut, stopped, output, stdout }
+    return { exitCode: proc.signalCode ? null : code, timedOut, stopped, aborted, output, stdout }
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener('abort', abort)
   }
 }
