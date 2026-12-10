@@ -3,8 +3,9 @@ import { SettingsIcon } from 'lucide-react'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { type SettingsTabId, settingsTabLabel, visibleSettingsGroups } from '@/lib/forms'
+import { MODE_TAB, type SettingsTabId, settingsTabLabel, visibleSettingsGroups } from '@/lib/forms'
 import { hashFor } from '@/lib/routing'
+import { ModeCard } from './mode-card'
 import { useSettingsForm } from './settings-form-context'
 import { SettingsGroups, SettingsSaveBar } from './settings-groups'
 
@@ -14,7 +15,7 @@ const MODULES_HREF = hashFor({ view: 'settings', section: 'general' })
 export function PageSettingsButton({ tab }: { tab: SettingsTabId }) {
   const form = useSettingsForm()
   const [open, setOpen] = useState(false)
-  const { draft, loadError, setDraft } = form
+  const { draft, original, loadError, setDraft } = form
   const label = settingsTabLabel(tab)
 
   const onOpenChange = (next: boolean) => {
@@ -44,7 +45,12 @@ export function PageSettingsButton({ tab }: { tab: SettingsTabId }) {
                   <a href={MODULES_HREF} className="underline underline-offset-4" onClick={() => setOpen(false)}>Turn It On In Settings</a>
                 </p>
               )
-              : <SettingsGroups formName={`settings-sheet-${tab}`} tab={tab} draft={draft} onChange={setDraft} />}
+              : (
+                <>
+                  {tab === MODE_TAB && original && <ModeCard draft={draft} original={original} onChange={setDraft} />}
+                  <SettingsGroups formName={`settings-sheet-${tab}`} tab={tab} draft={draft} onChange={setDraft} />
+                </>
+              )}
         </div>
         {draft && (
           <SheetFooter className="border-t">

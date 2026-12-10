@@ -519,6 +519,25 @@ test('the Applications, Jobs and CVs pages each open their own settings tab in a
   expect(read('App.tsx')).toContain('<SettingsFormContext value={settings}>')
 })
 
+test('the Settings page\'s Mode tab and the Applications page\'s Settings sheet draw the one Mode card from the shared form', () => {
+  const web = join(import.meta.dir, '..', 'web', 'src')
+  const read = (...path: string[]) => readFileSync(join(web, ...path), 'utf8')
+  const card = read('components', 'settings', 'mode-card.tsx')
+  expect(card).toContain('export function ModeCard')
+  expect(card).toContain('aria-labelledby={titleId}')
+  expect(card).toContain('A mode sets the Applying, consent and email settings in one go. Save to keep it.')
+  expect(card).toContain('Changed, not saved yet:')
+  const modeCard = '<ModeCard draft={draft} original={original} onChange={setDraft} />'
+  const settings = read('views', 'settings', 'settings-view.tsx')
+  expect(settings).toContain(`{id === MODE_TAB && original && ${modeCard}}`)
+  expect(settings).not.toContain("id === 'general'")
+  expect(settings).not.toContain('function ModeCard')
+  const button = read('components', 'settings', 'page-settings-button.tsx')
+  expect(button).toContain(`{tab === MODE_TAB && original && ${modeCard}}`)
+  expect(button.indexOf('<ModeCard')).toBeLessThan(button.indexOf('<SettingsGroups'))
+  expect(button.indexOf('These settings show once their module is on.')).toBeLessThan(button.indexOf('<ModeCard'))
+})
+
 test('the print warning reads [cv] page_limit from the settings, falling back to the default', () => {
   expect(pageLimitOf({ cv: { page_limit: 1 } })).toBe(1)
   expect(pageLimitOf({ cv: { page_limit: 3 } })).toBe(3)

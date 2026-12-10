@@ -139,7 +139,7 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 
 ## 10. Modes
 
-**A mode is a preset over the `[apply]` and `[track]` settings below.** Picking one in Settings → General writes its values into the draft, and the Save bar saves them. No mode key is stored: the dashboard shows the mode whose every value matches, else Custom. A new home starts as Full Auto. The modes are `SETTINGS_MODES` in `src/engine/permissions/modes.ts`.
+**A mode is a preset over the `[apply]` and `[track]` settings below.** Picking one in the Mode card, at the top of Settings → Applications and of the Applications page's Settings sheet, writes its values into the draft, and the Save bar saves them. No mode key is stored: the dashboard shows the mode whose every value matches, else Custom. A new home starts as Full Auto. The modes are `SETTINGS_MODES` in `src/engine/permissions/modes.ts`.
 
 | Setting | Full Auto | Balanced | Hands-On |
 | --- | --- | --- | --- |

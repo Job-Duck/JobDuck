@@ -247,6 +247,16 @@ describe('settings mode picker', () => {
     expect(modeChoices(draft).map((choice) => choice.value)).toContain('custom')
   })
 
+  test('the Mode card sits on the Applications tab, where every setting a mode sets lives', () => {
+    expect(forms.MODE_TAB).toBe('applications')
+    const tabOf = new Map(SETTINGS_GROUPS.flatMap((group) => group.fields.map((field) => [field.key, group.tab] as const)))
+    const presetKeys = Object.values(SETTINGS_MODES).flatMap((preset) =>
+      Object.entries(preset).flatMap(([section, values]) => Object.keys(values).map((key) => `${section}.${key}`)))
+    const shown = presetKeys.filter((key) => tabOf.has(key))
+    expect(shown.length).toBeGreaterThan(0)
+    expect(shown.filter((key) => tabOf.get(key) !== forms.MODE_TAB)).toEqual([])
+  })
+
   test('the fields a mode changed are named as changed', () => {
     const original = saved()
     expect(changedSettingLabels(original, original)).toEqual([])

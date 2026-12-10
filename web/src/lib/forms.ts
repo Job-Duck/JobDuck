@@ -359,6 +359,9 @@ export interface SettingsGroup extends Group {
 
 export const DEFAULT_SETTINGS_TAB: SettingsTabId = 'general'
 
+/** The tab that shows the Mode card, since a mode sets only `apply.*` and `track.*` keys. */
+export const MODE_TAB: SettingsTabId = 'applications'
+
 export const visibleSettingsGroups = (tab: SettingsTabId, draft: Draft): SettingsGroup[] =>
   SETTINGS_GROUPS.filter((group) => group.tab === tab && (!group.when || group.when(draft)))
 
