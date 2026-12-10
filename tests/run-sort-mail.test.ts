@@ -13,7 +13,7 @@ import {
 } from '../src/engine/mail/sort-mail-budget'
 import { DEFAULT_TIMEOUT_MS } from '../src/engine/schedule/run'
 import { type MailSort, finishMailSort, startMailSort } from '../src/engine/db/mail-sorts'
-import { countThreadsForSort } from '../src/engine/db/mail-threads'
+import { countThreadsForSort, recordMailThreads } from '../src/engine/db/mail-threads'
 import {
   MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, sortTimedOutError, SORT_MAIL_STOPPED_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError,
   describeMailSort, runSortMail,
@@ -58,11 +58,24 @@ interface Script {
   throws?: string
   /** What the fake agent records for the sort, instead of exactly what it reports. */
   recorded?: MailSortCounts
+  /** Runs against the open sort instead of the default recording. */
+  record?: (db: ReturnType<typeof migratedDb>, sortId: number) => void
 }
 
 interface Call {
   argv: string[]
   options: HostRunOptions
+}
+
+function recordInOpenSort(home: string | undefined, record: NonNullable<Script['record']>): void {
+  if (home === undefined) throw new Error('the fake host got no JOBDUCK_HOME')
+  const db = migratedDb(home)
+  try {
+    const open = db.prepare('SELECT id FROM mail_sorts WHERE finished_at IS NULL ORDER BY id DESC LIMIT 1').get() as { id: number }
+    record(db, open.id)
+  } finally {
+    db.close()
+  }
 }
 
 /** A fake host: each call plays the next script, feeding stdout lines to onLine like the real spawner. */
@@ -81,7 +94,8 @@ function fakeHost(scripts: Script[]): HostRunner & { calls: Call[] } {
         break
       }
     }
-    if (!stopped) recordReportedThreads(options.env.JOBDUCK_HOME, stdout, script.recorded)
+    if (!stopped && script.record) recordInOpenSort(options.env.JOBDUCK_HOME, script.record)
+    else if (!stopped) recordReportedThreads(options.env.JOBDUCK_HOME, stdout, script.recorded)
     const stderr = script.stderr ?? ''
     return { exitCode: script.exitCode === undefined ? 0 : script.exitCode, timedOut: script.timedOut ?? false, stopped, output: stdout + stderr, stdout, stderr }
   }) as HostRunner & { calls: Call[] }
@@ -187,6 +201,19 @@ describe('main run', () => {
       error: 'the agent reported 3 applications, 1 rejections, 12 untouched but recorded 2/1/5 threads',
     })
     expect(describeMailSort(run.sort)).toContain('recorded 2/1/5 threads')
+  })
+
+  test('a thread recorded twice in one sort does not fail the run and the stored counts are the ledger\'s', async () => {
+    const reported = `${EMAIL_TEXT}\n${RESULT_MARKER} {"applications":0,"rejections":1,"untouched":0}`
+    const record = (db: ReturnType<typeof migratedDb>, sortId: number) => {
+      recordMailThreads(db, sortId, [{ thread_id: 'a', latest_message_id: 'm1', result: 'untouched', reason: 'not_job_mail', body_read: true }])
+      recordMailThreads(db, sortId, [
+        { thread_id: 'a', latest_message_id: 'm1', result: 'rejections', reason: null, body_read: true },
+        { thread_id: 'b', latest_message_id: 'm2', result: 'untouched', reason: 'not_job_mail', body_read: true },
+      ])
+    }
+    const run = finished((await sortMail('claude', fakeHost([connected, { stdout: resultLine(reported), record }]))).result)
+    expect(run.sort).toMatchObject({ outcome: 'sorted', applications: 0, rejections: 1, untouched: 1, error: null })
   })
 
   test('threads recorded for another sort do not count toward this one', async () => {

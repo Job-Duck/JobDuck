@@ -117,7 +117,12 @@ export function countsMismatchError(reported: MailSortCounts, recorded: MailSort
     + `${reported.untouched} untouched but recorded ${MAIL_SORT_COUNT_KEYS.map((key) => recorded[key]).join('/')} threads`
 }
 
-/** A sorted result stands only when the agent recorded exactly the threads it counted. */
+const totalOf = (counts: MailSortCounts) => MAIL_SORT_COUNT_KEYS.reduce((sum, key) => sum + counts[key], 0)
+
+/**
+ * A sorted result stands when the ledger holds at least as many distinct threads as the agent counted, and then the
+ * ledger's counts replace the agent's: a thread recorded twice keeps one row with its latest verdict.
+ */
 function crossChecked(home: string, sortId: number, outcome: MailSortResult): MailSortResult {
   if (outcome.outcome !== 'sorted') return outcome
   const db = openMigratedStore(home)
@@ -127,8 +132,8 @@ function crossChecked(home: string, sortId: number, outcome: MailSortResult): Ma
   } finally {
     db.close()
   }
-  const matches = MAIL_SORT_COUNT_KEYS.every((key) => recorded[key] === outcome[key])
-  return matches ? outcome : { outcome: 'failed', error: countsMismatchError(outcome, recorded) }
+  if (totalOf(recorded) < totalOf(outcome)) return { outcome: 'failed', error: countsMismatchError(outcome, recorded) }
+  return { ...outcome, ...recorded }
 }
 
 /**
