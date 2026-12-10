@@ -21,7 +21,7 @@ Turn the short bullets in the profile's `experience` and `projects` into atomic 
 - The user added a role or project to the profile and wants facts for it.
 - The user asks which skills their target roles ask for, or to augment their skills; or the rules or the setup skill offered the Skills part and the user said yes.
 - `get_permissions` with `module: "cv"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module cv`).
-- Each part runs only while its switch in that module's `settings` is not `false`: `augment_experience` for Experience, `augment_skills` for Skills (both on when unset). When the part asked for is off, say so and point to Settings, CV Tailoring, Profile Augmentation in the dashboard; never turn it on yourself.
+- Each part runs only while its switch in that module's `settings` is not `false`: `augment_experience` for Experience, `augment_skills` for Skills (both on when unset). When the part asked for is off, say so and point to the dashboard CVs page, Settings, Profile Augmentation; never turn it on yourself.
 
 ## Inputs
 
@@ -86,7 +86,7 @@ Turn the short bullets in the profile's `experience` and `projects` into atomic 
    - Category, one of `Languages`, `ML & AI`, `Data`, `Cloud & Infra`, `Tools`, `Domain`; `Other` when none fits.
    - Drop a skill whose key `list_profile_skills` already shows as accepted or rejected.
 4. **Propose** with `propose_skills`, one call per target title with its `target_title`, the skills most common first. They land as proposed; `skipped` names the ones the user already decided. When it refuses because `augment_skills` is off, stop and say so.
-5. **Hand over.** Tell the user how many skills were proposed per title, the five most common with their share, and that they confirm each on the dashboard Profile tab, Skills (I Have This with an optional level, or Not Me). Or confirm a short list here in chat: for each skill the user says they have, `update_profile_skill` with its `id`, `status: "accepted"` and the `level` they name; for each they do not, `status: "rejected"`. Only accepted skills reach a CV.
+5. **Hand over.** Tell the user how many skills were proposed per title, the five most common with their share, and that they confirm each on the dashboard CVs page, Skills tab (I Have This with an optional level, or Not Me). Or confirm a short list here in chat: for each skill the user says they have, `update_profile_skill` with its `id`, `status: "accepted"` and the `level` they name; for each they do not, `status: "rejected"`. Only accepted skills reach a CV.
 
 ## Examples
 

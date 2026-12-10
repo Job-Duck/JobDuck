@@ -6,7 +6,7 @@ When the user cannot use a browser, ask each chosen module's questions in a sing
 
 ## Module: cv
 
-The `[cv]` keys live in `permissions.toml`; the user sets them in the dashboard (Settings, CV Tailoring), so point them there first:
+The `[cv]` keys live in `permissions.toml`; the user sets them in the dashboard (the CVs page Settings button, or Settings, CVs), so point them there first:
 
 - `page_limit` [2]: the most pages a CV may have, 1 to 3.
 - `section_order_mode` [`agent`]: `agent` (the cv skill picks the section order per posting and names its reason in the CV's label) or `rules` (the first `order_rules` entry that matches, else `section_order`).
