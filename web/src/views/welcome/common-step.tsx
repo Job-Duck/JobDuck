@@ -8,13 +8,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { choicesWith, fromYesNo, profileField, visibleFields, YES_NO, yesNoOf, type Group } from '@/lib/forms'
 import { cn } from '@/lib/utils'
 import {
-  AGREEMENT_CHOICES, COMMON_COPY, commonMissing, ELIGIBILITY_KEYS, SPONSORSHIP_KEYS, type CommonAnswers, type ResidenceKey,
+  AGREEMENT_CHOICES, COMMON_COPY, commonDraft, commonMissing, ELIGIBILITY_KEYS, RESIDENCE_KEYS, SPONSORSHIP_KEYS,
+  type CommonAnswers,
 } from '@/lib/wizard-common'
 import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
 
 interface CommonStepProps {
   answers: CommonAnswers
-  residence: readonly ResidenceKey[]
+  countries: readonly string[]
   sponsorship: boolean
   onChange: (answers: CommonAnswers) => void
   onSkip: () => void
@@ -23,6 +24,7 @@ interface CommonStepProps {
 
 const START_DATE = profileField('start_date')
 const NON_COMPETE = profileField('non_compete')
+const GOVERNMENT_OFFICIAL = profileField('government_official')
 const FORM_NAME = 'wizard'
 const ELIGIBILITY: Group = { title: COMMON_COPY.eligibility, fields: ELIGIBILITY_KEYS.map(profileField) }
 
@@ -69,10 +71,14 @@ function StartDateSelect({ value, onChange }: { value?: string; onChange: (value
   )
 }
 
-function Eligibility({ answers, onChange }: { answers: CommonAnswers; onChange: (answers: CommonAnswers) => void }) {
+function Eligibility({ answers, countries, onChange }: {
+  answers: CommonAnswers
+  countries: readonly string[]
+  onChange: (answers: CommonAnswers) => void
+}) {
   return (
     <section className="space-y-4" aria-label={COMMON_COPY.eligibility}>
-      {visibleFields(ELIGIBILITY, { ...answers }).map((field) => (
+      {visibleFields(ELIGIBILITY, commonDraft(answers, countries)).map((field) => (
         <FieldControl
           key={field.key}
           formName={FORM_NAME}
@@ -85,21 +91,10 @@ function Eligibility({ answers, onChange }: { answers: CommonAnswers; onChange: 
   )
 }
 
-function Residence({ answers, residence, onChange }: {
-  answers: CommonAnswers
-  residence: readonly ResidenceKey[]
-  onChange: (answers: CommonAnswers) => void
-}) {
-  if (residence.length === 0) {
-    return (
-      <Question label={COMMON_COPY.residence}>
-        <p className="text-sm text-muted-foreground">{[answers.location, answers.postal_code].join(' · ')}</p>
-      </Question>
-    )
-  }
+function Residence({ answers, onChange }: { answers: CommonAnswers; onChange: (answers: CommonAnswers) => void }) {
   return (
     <div className="flex gap-3">
-      {residence.map((key) => {
+      {RESIDENCE_KEYS.map((key) => {
         const field = profileField(key)
         const label = key === 'location' ? COMMON_COPY.residence : field.label
         return (
@@ -119,8 +114,8 @@ function Residence({ answers, residence, onChange }: {
   )
 }
 
-export function CommonStep({ answers, residence, sponsorship, onChange, onSkip, onContinue }: CommonStepProps) {
-  const missing = commonMissing(answers, sponsorship)
+export function CommonStep({ answers, countries, sponsorship, onChange, onSkip, onContinue }: CommonStepProps) {
+  const missing = commonMissing(answers, sponsorship, countries)
   const set = <K extends keyof CommonAnswers>(key: K) => (value: CommonAnswers[K]) => onChange({ ...answers, [key]: value })
 
   return (
@@ -132,12 +127,16 @@ export function CommonStep({ answers, residence, sponsorship, onChange, onSkip, 
           <StartDateSelect value={answers.start_date} onChange={set('start_date')} />
         </Question>
         <YesNoQuestion label={NON_COMPETE.label} help={NON_COMPETE.help} value={answers.non_compete} onChange={set('non_compete')} />
+        <YesNoQuestion
+          label={GOVERNMENT_OFFICIAL.label} help={GOVERNMENT_OFFICIAL.help} value={answers.government_official}
+          onChange={set('government_official')}
+        />
         {sponsorship && SPONSORSHIP_KEYS.map((key) => {
           const field = profileField(key)
           return <YesNoQuestion key={key} label={field.label} help={field.help} value={answers[key]} onChange={set(key)} />
         })}
-        <Eligibility answers={answers} onChange={onChange} />
-        <Residence answers={answers} residence={residence} onChange={onChange} />
+        <Eligibility answers={answers} countries={countries} onChange={onChange} />
+        <Residence answers={answers} onChange={onChange} />
         <Question id="wizard-languages" label={COMMON_COPY.languages} help="Press Enter after each one.">
           <TagInput
             id="wizard-languages"

@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path'
 import type { z } from 'zod'
-import type { ApplyManifest } from '../../src/engine/permissions/permissions'
+import type { ApplyManifest } from '../../src/engine/settings/settings'
 import { APPLICANT } from '../data/applicant'
 
 export const PACKAGE_DIR = resolve(import.meta.dir, '..', '..')
@@ -45,6 +45,7 @@ export const EVAL_PROFILE_ELIGIBILITY = {
   relocation_locations: ['Anywhere in the United States'],
   start_date: '2_weeks',
   non_compete: false,
+  government_official: false,
   work_modes: ['remote', 'hybrid', 'onsite'],
   countries: ['US'],
   locations: [APPLICANT.city],

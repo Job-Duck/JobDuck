@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, sandbox } from './helpers'
 import type { Db } from '../src/engine/db/client'
-import { permissionsPath } from '../src/engine/common/paths'
+import { settingsPath } from '../src/engine/common/paths'
 import { lastMailSort } from '../src/engine/db/mail-sorts'
 import { createMailSorter } from '../src/dashboard/mail-sort'
 import type { HostRunner } from '../src/engine/schedule/system'
@@ -161,7 +161,7 @@ describe('the startedAt the mail sort view reports', () => {
   test("is the open row's started_at while the fake runner runs, and null once it ends", async () => {
     box = sandbox()
     db = migratedDb(box.home)
-    writeFileSync(permissionsPath(box.home), `[modules]\ntrack = true\n\n[track]\nmail_account = "${TEST_MAIL_ACCOUNT}"\n\n[schedule]\nhost = "claude"\n`)
+    writeFileSync(settingsPath(box.home), `[modules]\ntrack = true\n\n[track]\nmail_account = "${TEST_MAIL_ACCOUNT}"\n\n[schedule]\nhost = "claude"\n`)
     let release: () => void = () => undefined
     const gate = new Promise<void>((resolve) => { release = resolve })
     let calls = 0

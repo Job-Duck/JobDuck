@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { SENIORITIES } from '../src/engine/posting/fields'
-import { allChecked, setAllChecked, toggleChecked } from '../web/src/lib/checks'
+import { allChecked, customCheck, customOptions, setAllChecked, toggleChecked } from '../web/src/lib/checks'
 import { numberText, parseNumberText } from '../web/src/lib/number-input'
 import {
   changedFields, fieldOf, fromYesNo, PROFILE_GROUPS, SENIORITY, SETTINGS_GROUPS, SETTINGS_TABS, settingsTab, settingsTabLabel, visibleSettingsGroups, visibleSettingsTabs, visibleFields, withField, YES_NO, yesNoOf,
@@ -9,12 +9,12 @@ import {
 import * as forms from '../web/src/lib/forms'
 import * as wizard from '../web/src/lib/wizard'
 import { changedSettingLabels, currentMode, MODE_CHOICES, modeChoices, withSettingsMode } from '../web/src/lib/settings-modes'
-import { Permissions } from '../src/engine/permissions/permissions'
-import { CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, SETTINGS_MODES } from '../src/engine/permissions/modes'
+import { Settings } from '../src/engine/settings/settings'
+import { CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, normalizeJobSiteHost, SETTINGS_MODES } from '../src/engine/settings/modes'
 import {
   keywordsFromText, keywordsText, moveSection, newOrderRule, ORDER_MODE_CHOICES, orderModeOf, orderRulesOf, PAGE_CHOICES, SECTION_LABELS, sectionOrderOf,
 } from '../web/src/lib/cv-tailoring'
-import { ApplyManifest, SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/engine/permissions/permissions'
+import { ApplyManifest, SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/engine/settings/settings'
 import { EEO_MODES, EEO_OPTIONS, MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/engine/profile/profile-fields'
 
 const titleCased = (text: string) =>
@@ -162,6 +162,16 @@ describe('settings apply fields', () => {
     expect(field).toMatchObject({ label: 'Reapply After (Days)', type: 'number', min: 0 })
     expect(field?.help).toContain('applied to again after this many days')
   })
+
+  test('apply.skill_years is a select of Since First Use, then Overall, on the Applying card, with help for each', () => {
+    const applying = SETTINGS_GROUPS.find((group) => group.title === 'Applying')!
+    const field = applying.fields.find((f) => f.key === 'apply.skill_years')
+    expect(field).toMatchObject({ label: 'Years Of A Skill', type: 'select' })
+    expect(field?.options).toEqual([['since_first_use', 'Since First Use'], ['overall', 'Overall']])
+    expect(field?.options?.map(([value]) => value)).toEqual([...ApplyManifest.shape.skill_years.unwrap().options])
+    expect(field?.help).toContain("Since First Use counts from each skill's first-use date")
+    expect(field?.help).toContain('Overall uses your total Years Of Experience, for when your CV leaves out older roles')
+  })
 })
 
 describe('page accounts', () => {
@@ -191,7 +201,7 @@ describe('page accounts', () => {
   })
 
   test('a draft with the accounts set is accepted by the settings schema', () => {
-    let draft = Permissions.parse({ modules: { track: true, network: true } }) as unknown as Record<string, unknown>
+    let draft = Settings.parse({ modules: { track: true, network: true } }) as unknown as Record<string, unknown>
     const values: Record<string, string> = {
       'track.mail_account': 'you@example.com', 'network.mail_account': 'you@example.com',
       'network.linkedin_account': 'https://www.linkedin.com/in/your-name', 'network.x_account': '@your_handle',
@@ -199,7 +209,7 @@ describe('page accounts', () => {
     for (const field of SETTINGS_GROUPS.flatMap((group) => group.fields).filter((candidate) => candidate.key in values)) {
       draft = withField(draft, field, values[field.key])
     }
-    const parsed = Permissions.parse(draft)
+    const parsed = Settings.parse(draft)
     expect(parsed.track.mail_account).toBe('you@example.com')
     expect(parsed.network).toMatchObject({ mail_account: 'you@example.com', linkedin_account: 'https://www.linkedin.com/in/your-name', x_account: '@your_handle' })
   })
@@ -214,21 +224,22 @@ describe('profile middle name and GPA', () => {
 })
 
 describe('settings standard answers', () => {
-  const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Standard Answers')!
+  const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Form Answers')!
+  const standard = ['apply.interview_accommodations', 'apply.knows_employee']
 
-  test('interview accommodations and knowing an employee are text fields on the Applications tab, in Title Case', () => {
+  test('interview accommodations and knowing an employee are text fields in Form Answers on the Applications tab, in Title Case', () => {
     expect(group.tab).toBe('applications')
-    expect(group.fields.map(({ key, label, type }) => ({ key, label, type }))).toEqual([
+    expect(group.fields.filter(({ key }) => standard.includes(key)).map(({ key, label, type }) => ({ key, label, type }))).toEqual([
       { key: 'apply.interview_accommodations', label: 'Do You Need Accommodations For Interviews?', type: 'text' },
       { key: 'apply.knows_employee', label: 'Do You Know Or Are You Related To Anyone Who Works Here?', type: 'text' },
     ])
     for (const field of group.fields) expect(titleCased(field.label)).toBe(true)
   })
 
-  test('show once apply is on, prefilled with the "No" default', () => {
-    expect(visibleSettingsGroups('applications', { modules: { apply: false } }).map(({ title }) => title)).not.toContain('Standard Answers')
-    const draft = Permissions.parse({ modules: { apply: true } }) as unknown as Record<string, unknown>
-    expect(visibleFields(group, draft)).toHaveLength(2)
+  test('show whatever the modules, prefilled with the "No" default', () => {
+    expect(visibleSettingsGroups('applications', { modules: { apply: false } }).map(({ title }) => title)).toContain('Form Answers')
+    const draft = Settings.parse({ modules: { apply: true } }) as unknown as Record<string, unknown>
+    expect(visibleFields(group, draft).filter(({ key }) => standard.includes(key))).toHaveLength(2)
     expect(draft.apply).toMatchObject({ interview_accommodations: 'No', knows_employee: 'No' })
   })
 })
@@ -260,7 +271,7 @@ describe('settings salary fields', () => {
 })
 
 describe('settings mode picker', () => {
-  const saved = () => Permissions.parse({ modules: { apply: true }, apply: { skip_companies: ['Acme'] } }) as unknown as Record<string, unknown>
+  const saved = () => Settings.parse({ modules: { apply: true }, apply: { skip_companies: ['Acme'] } }) as unknown as Record<string, unknown>
 
   test('offers Full Auto, Balanced and Hands-On with one line each, in Title Case', () => {
     expect(MODE_CHOICES.map((choice) => choice.title)).toEqual(['Full Auto', 'Balanced', 'Hands-On', 'Custom'])
@@ -319,7 +330,7 @@ describe('settings mode picker', () => {
 })
 
 describe('settings self-identification fields', () => {
-  const applying = SETTINGS_GROUPS.find((group) => group.title === 'US Application Form')!
+  const applying = SETTINGS_GROUPS.find((group) => group.title === 'Form Answers')!
   const selfIdField = (key: SelfIdKey) => applying.fields.find((f) => f.key === `apply.self_id.${key}`)
   const draft = (eeo: string) => ({ modules: { apply: true }, apply: { eeo } })
 
@@ -361,10 +372,8 @@ describe('settings groups', () => {
     const titlesIn = (tab: string) => SETTINGS_GROUPS.filter((group) => group.tab === tab).map((group) => group.title)
     expect(SETTINGS_TABS).toEqual([['general', 'General'], ['applications', 'Applications'], ['jobs', 'Jobs'], ['cvs', 'CVs'], ['network', 'Networking']])
     expect(titlesIn('general')).toEqual(['Modules', 'Agent And Scheduled Runs'])
-    expect(titlesIn('applications')).toEqual([
-      'Applying', 'Salary Questions', 'Consents It May Give', 'US Application Form', 'Standard Answers', 'Saved Answers', 'Email Tracking',
-    ])
-    expect(titlesIn('jobs')).toEqual(['Job Sites'])
+    expect(titlesIn('applications')).toEqual(['Applying', 'Salary Questions', 'Consents It May Give', 'Form Answers', 'Email Tracking'])
+    expect(titlesIn('jobs')).toEqual(['Career DNA', 'Search Targets', 'Job Sites'])
     expect(titlesIn('cvs')).toEqual(['CV Tailoring', 'Profile Augmentation'])
     expect(titlesIn('network')).toEqual(['Networking'])
   })
@@ -378,7 +387,7 @@ describe('settings groups', () => {
     expect(group.when!({ modules: { cv: false } })).toBe(false)
     expect(group.when!({ modules: { cv: true } })).toBe(true)
     const keys = group.fields.map((field) => field.key.replace('cv.', ''))
-    expect(Object.keys(Permissions.parse({}).cv)).toEqual(expect.arrayContaining(keys))
+    expect(Object.keys(Settings.parse({}).cv)).toEqual(expect.arrayContaining(keys))
   })
 
   test('Email Tracking holds a Sort Mail Daily switch for [schedule] sort_mail, shown with the group while track is on', () => {
@@ -389,7 +398,7 @@ describe('settings groups', () => {
     expect(field.help).toContain('mail connector')
     expect(group.when!({ modules: { track: false } })).toBe(false)
     expect(group.when!({ modules: { track: true } })).toBe(true)
-    expect(Object.keys(Permissions.parse({}).schedule)).toContain('sort_mail')
+    expect(Object.keys(Settings.parse({}).schedule)).toContain('sort_mail')
     expect(withField({ schedule: { enabled: true } }, field, true)).toEqual({ schedule: { enabled: true, sort_mail: true } })
   })
 
@@ -403,21 +412,30 @@ describe('settings groups', () => {
     ])
     expect(group.when!({ modules: { find: false } })).toBe(false)
     expect(group.when!({ modules: { find: true } })).toBe(true)
-    expect(field!.options?.map(([host]) => host)).toEqual(Permissions.parse({}).find.job_sites)
+    expect(field!.options?.map(([host]) => host)).toEqual(Settings.parse({}).find.job_sites)
+  })
+
+  test("Job Boards takes the user's own board through the host rule the settings schema uses", () => {
+    const field = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Job Sites')!.fields[0]!
+    expect([field.allowCustom, field.normalize, field.addLabel]).toEqual([true, normalizeJobSiteHost, 'Add A Job Board'])
+    const known = field.options!.map(([host]) => host)
+    expect(customCheck('https://www.Wellfound.com/jobs', known, field.normalize!, field.placeholder!)).toEqual({ value: 'wellfound.com' })
+    expect(Settings.parse({ find: { job_sites: [...known, 'wellfound.com'] } }).find.job_sites).toEqual([...known, 'wellfound.com'])
   })
 
   test('each page tab lists only the groups visible for the draft, and is labelled like its page', () => {
     const on = { modules: { find: true, apply: true, track: true, cv: true } }
-    expect(visibleSettingsGroups('jobs', on).map(({ title }) => title)).toEqual(['Job Sites'])
-    expect(visibleSettingsGroups('jobs', { modules: { find: false } })).toEqual([])
-    expect(visibleSettingsGroups('applications', { modules: { track: true } }).map(({ title }) => title)).toEqual(['Email Tracking'])
+    expect(visibleSettingsGroups('jobs', on).map(({ title }) => title)).toEqual(['Career DNA', 'Search Targets', 'Job Sites'])
+    expect(visibleSettingsGroups('jobs', { modules: { find: false } }).map(({ title }) => title)).toEqual(['Career DNA', 'Search Targets'])
+    expect(visibleSettingsGroups('applications', { modules: { track: true } }).map(({ title }) => title)).toEqual(['Form Answers', 'Email Tracking'])
     expect(['applications', 'jobs', 'cvs'].map((tab) => settingsTabLabel(tab as 'applications'))).toEqual(['Applications', 'Jobs', 'CVs'])
   })
 
   test('a tab with no visible group is hidden and its selection falls back to General', () => {
     const off = { modules: { find: false, apply: false, track: false, cv: false } }
-    expect(visibleSettingsTabs(off).map(([id]) => id)).toEqual(['general'])
-    expect(settingsTab('applications', off)).toBe('general')
+    expect(visibleSettingsTabs(off).map(([id]) => id)).toEqual(['general', 'applications', 'jobs'])
+    expect(settingsTab('cvs', off)).toBe('general')
+    expect(settingsTab('applications', off)).toBe('applications')
     const on = { modules: { find: true, apply: true, track: true, cv: true } }
     expect(visibleSettingsTabs(on)).toHaveLength(4)
     expect(visibleSettingsTabs({ modules: { ...on.modules, network: true } }).map(([id]) => id))
@@ -427,10 +445,10 @@ describe('settings groups', () => {
     expect(settingsTab(null, on)).toBe('general')
   })
 
-  test('the US questionnaire sits in its own group, apart from Applying', () => {
+  test('the US questionnaire and the agreements sit in Form Answers, apart from Applying', () => {
     const keys = (title: string) => SETTINGS_GROUPS.find((group) => group.title === title)!.fields.map((f) => f.key)
-    expect(keys('US Application Form')).toEqual(['apply.eeo', ...SELF_ID_KEYS.map((key) => `apply.self_id.${key}`)])
-    expect(keys('Applying').some((key) => key === 'apply.eeo' || key.startsWith('apply.self_id.'))).toBe(false)
+    expect(keys('Form Answers')).toEqual(expect.arrayContaining(['apply.agreements', 'apply.eeo', ...SELF_ID_KEYS.map((key) => `apply.self_id.${key}`)]))
+    expect(keys('Applying').some((key) => key === 'apply.agreements' || key === 'apply.eeo' || key.startsWith('apply.self_id.'))).toBe(false)
   })
 
   test('Before Submitting offers auto first as Submit on its own', () => {
@@ -503,7 +521,7 @@ describe('CV Tailoring tab', () => {
       augment_experience: false,
       augment_skills: true,
     }
-    expect(Permissions.parse({ cv }).cv).toEqual(cv)
+    expect(Settings.parse({ cv }).cv).toEqual(cv)
   })
 })
 
@@ -552,5 +570,34 @@ describe('number boxes', () => {
 
   test('a cleared profile number is not sent as a change', () => {
     expect(changedFields({ years_experience: undefined }, { years_experience: 3 })).toEqual({})
+  })
+})
+
+describe('checks with entries the user adds', () => {
+  const known = ['boards.greenhouse.io', 'jobs.lever.co']
+
+  test('an entry is added as its normalized form', () => {
+    expect(customCheck('www.ycombinator.com/jobs', known, normalizeJobSiteHost, 'wellfound.com')).toEqual({ value: 'ycombinator.com' })
+  })
+
+  test('an invalid entry is refused with what to try', () => {
+    expect(customCheck('not a board', known, normalizeJobSiteHost, 'wellfound.com')).toEqual({ error: '"not a board" is not valid. Try wellfound.com.' })
+  })
+
+  test('an entry already listed, built in or added, is refused', () => {
+    expect(customCheck('https://jobs.lever.co/acme', known, normalizeJobSiteHost, 'wellfound.com')).toEqual({ error: 'jobs.lever.co is already in the list.' })
+    expect(customCheck('WELLFOUND.com', [...known, 'wellfound.com'], normalizeJobSiteHost, 'wellfound.com')).toEqual({ error: 'wellfound.com is already in the list.' })
+  })
+
+  test('custom options keep an unchecked entry already shown and add saved ones outside the known options', () => {
+    expect(customOptions(['jobs.lever.co', 'wellfound.com'], known, [])).toEqual(['wellfound.com'])
+    expect(customOptions(['jobs.lever.co'], known, ['wellfound.com'])).toEqual(['wellfound.com'])
+    expect(customOptions(['example.com', 'wellfound.com'], known, ['wellfound.com'])).toEqual(['wellfound.com', 'example.com'])
+    expect(customOptions([], known, [])).toEqual([])
+  })
+
+  test('checking an added entry appends it after the known options, unchecking drops it from the value', () => {
+    expect(toggleChecked(['jobs.lever.co'], known, 'wellfound.com', true)).toEqual(['jobs.lever.co', 'wellfound.com'])
+    expect(toggleChecked(['jobs.lever.co', 'wellfound.com'], known, 'wellfound.com', false)).toEqual(['jobs.lever.co'])
   })
 })

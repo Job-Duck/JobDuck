@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Label } from '@/components/ui/label'
 import { fieldId, NOT_ANSWERED, type Field } from '@/lib/forms'
 import { regionName } from '@/lib/locations'
-import type { Permissions, ProfileFields } from '@/lib/types'
+import type { Settings, ProfileFields } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import {
   answerOf, applicationFormTitle, isVoluntary, SELF_ID_BANNER, withAnswer, type CountryQuestionnaire, type Question,
@@ -14,7 +14,7 @@ import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
 
 export interface WizardStores {
   profile: ProfileFields
-  permissions: Permissions
+  settings: Settings
 }
 
 interface BasicsStepProps {

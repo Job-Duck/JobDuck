@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
-import { describeFallback, readPermissionsFile } from '../../engine/permissions/permissions'
+import { describeFallback, readSettingsFile } from '../../engine/settings/settings'
 import { openDb } from '../../engine/db/client'
 import { currentVersion, loadMigrations, migrate, pendingMigrations } from '../../engine/db/migrate'
 import { type ProfileMigrationReport, importLegacyProfile, profileMigrationReport } from '../../engine/db/profile-migration'
@@ -9,11 +9,12 @@ import { userHomeOf } from '../../adapters/common/workspace'
 import type { HostContext } from '../../adapters/host-adapter'
 import { allAdapters } from '../../adapters/registry'
 import {
-  HOME_DIR, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome, installedSkillsPath, permissionsPath,
-  resolveWorkspace, skillNames,
+  HOME_DIR, LEGACY_SETTINGS_FILE, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SETTINGS_FILE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome,
+  installedSkillsPath, legacySettingsPath, resolveWorkspace, settingsPath, skillNames,
 } from '../../engine/common/paths'
 import { SKILL_FILE } from '../../engine/common/assets'
-import { type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
+import { type BinaryIdentity, CHANNEL_BINARIES, binaryIdentity } from '../../engine/common/binary'
+import { compareVersions, parseVersion } from '../../engine/release/version'
 import type { Env } from '../../engine/common/deps'
 import { errorMessage } from '../../engine/common/errors'
 import { workspaceLine } from './init'
@@ -25,10 +26,13 @@ export interface Check {
   detail: string
 }
 
+export type BinaryVersionReader = (path: string) => string | undefined
+
 export interface DoctorOptions extends Pick<Env, 'userHome' | 'pathEnv'> {
   json?: boolean
   workspace?: string
   binary?: BinaryIdentity
+  binaryVersion?: BinaryVersionReader
   out?: (line: string) => void
 }
 
@@ -36,6 +40,7 @@ const ANY_EXECUTE_BITS = 0o111
 const PERMISSION_BITS = 0o777
 const NON_PRIVATE_DIR_BITS = PERMISSION_BITS & ~PRIVATE_DIR_MODE
 const OCTAL_RADIX = 8
+const VERSION_PROBE_TIMEOUT_MS = 5000
 export const TODO_HEADING = 'For you to do:'
 
 function findOnPath(pathEnv: string, binary: string): string | undefined {
@@ -48,6 +53,36 @@ function findOnPath(pathEnv: string, binary: string): string | undefined {
     }
   }
   return undefined
+}
+
+const readBinaryVersion: BinaryVersionReader = (path) => {
+  try {
+    const probe = Bun.spawnSync([path, '--version'], { stdout: 'pipe', stderr: 'ignore', timeout: VERSION_PROBE_TIMEOUT_MS })
+    return probe.exitCode === 0 ? probe.stdout.toString().trim() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function isOlder(version: string | undefined): version is string {
+  if (version === undefined || parseVersion(version) === undefined) return false
+  return compareVersions(version, PACKAGE_VERSION) < 0
+}
+
+/** Older builds read only the legacy settings file, so after the rename they would run on default settings. */
+function olderChannelBinariesCheck(current: string, pathEnv: string, versionOf: BinaryVersionReader): Check | undefined {
+  const older = CHANNEL_BINARIES.filter((name) => name !== current).flatMap((name) => {
+    const path = findOnPath(pathEnv, name)
+    const version = path === undefined ? undefined : versionOf(path)
+    return isOlder(version) ? [`${name} ${version} at ${path}: run ${name} upgrade`] : []
+  })
+  if (older.length === 0) return undefined
+  return {
+    name: 'other binaries',
+    ok: true,
+    warn: true,
+    detail: `older than ${PACKAGE_VERSION}, they read only ${LEGACY_SETTINGS_FILE}, not ${SETTINGS_FILE}, and would run on default settings: ${older.join('; ')}`,
+  }
 }
 
 function attempt(name: string, fn: () => string): Check {
@@ -72,6 +107,8 @@ export function runDoctor(options: DoctorOptions = {}): number {
   checks.push(onPath
     ? { name: 'path', ok: true, detail: `${binary} found at ${onPath}` }
     : { name: 'path', ok: false, detail: `not on PATH; hosts start the MCP server with \`${binary} mcp\`` })
+  const olderBinaries = olderChannelBinariesCheck(binary, options.pathEnv ?? process.env.PATH ?? '', options.binaryVersion ?? readBinaryVersion)
+  if (olderBinaries !== undefined) checks.push(olderBinaries)
 
   if (home === undefined) {
     checks.push({ name: 'home', ok: false, detail: new NoHomeError(workspace).message })
@@ -167,13 +204,22 @@ function homeChecks(home: string): Check[] {
   if (storeAhead) checks.at(-1)!.warn = true
 
   let settingFallbacks = false
-  checks.push(attempt('permissions.toml', () => {
-    const { permissions, warnings } = readPermissionsFile(permissionsPath(home))
+  checks.push(attempt(SETTINGS_FILE, () => {
+    const { settings, warnings } = readSettingsFile(settingsPath(home))
     settingFallbacks = warnings.length > 0
-    const enabled = Object.entries(permissions.modules).filter(([, on]) => on).map(([name]) => name)
+    const enabled = Object.entries(settings.modules).filter(([, on]) => on).map(([name]) => name)
     return [`parses; modules enabled: ${enabled.length > 0 ? enabled.join(', ') : 'none'}`, ...warnings.map(describeFallback)].join('; ')
   }))
   if (settingFallbacks) checks.at(-1)!.warn = true
+  if (existsSync(legacySettingsPath(home))) {
+    checks.push({
+      name: LEGACY_SETTINGS_FILE,
+      ok: true,
+      warn: true,
+      detail: `${legacySettingsPath(home)} is left from an older jobduck and is ignored, because ${SETTINGS_FILE} wins; `
+        + `check that ${SETTINGS_FILE} holds what you want, then delete ${LEGACY_SETTINGS_FILE}`,
+    })
+  }
 
   checks.push(attempt('profile', () => {
     const db = openDb(dbPath(home))

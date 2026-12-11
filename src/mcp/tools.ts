@@ -1,18 +1,18 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { describeFallback, MODULES, readStoredPermissions } from '../engine/permissions/permissions'
-import { AUGMENT_SKILLS_OFF_MESSAGE } from '../engine/permissions/messages'
+import { describeFallback, MODULES, readStoredSettings } from '../engine/settings/settings'
+import { AUGMENT_SKILLS_OFF_MESSAGE } from '../engine/settings/messages'
 import {
   ACCOUNT_CHANNELS, ACCOUNT_PAGES, type AccountChannel, accountsStatus, checkAccount, normalizeAccount, requireAccount,
-} from '../engine/permissions/accounts'
+} from '../engine/settings/accounts'
 import { missingFields, PROFILE_FIELDS } from '../engine/profile/profile-fields'
 import {
   APPLICATION_STATUSES, countAppliedToday, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
   APPLICATIONS_LIST_DEFAULT_LIMIT, APPLICATIONS_LIST_MAX_LIMIT, type Application, checkPostingApplication,
   getLiveApplicationForPosting, getPostingDescription, listApplicationsWithPostings, reapplyFrozenMessage, reapplyState,
-  reopenApplication, MATCH_SCORE_MAX, PAY_FIELDS, PENDING_REASON_MAX,
-  PENDING_REASON_REQUIRED, PendingReasonSchema, setStatus, type SubmissionFields, summarizeApplication,
+  reopenApplication, MATCH_SCORE_MAX, PAY_FIELDS, PENDING_BLOCKER_REQUIRED, PENDING_KEY_REQUIRED, PENDING_REASON_MAX,
+  PENDING_REASON_REQUIRED, PendingBlockerSchema, PendingKeySchema, PendingReasonSchema, setStatus, type SubmissionFields, summarizeApplication,
   updateApplicationFields,
 } from '../engine/db/applications'
 import { type Db, transaction } from '../engine/db/client'
@@ -49,15 +49,19 @@ import { toPostingInput } from '../engine/sources/freehire/map'
 import { markImported } from '../engine/onboarding/ledger'
 import { onboardingStatus } from '../engine/onboarding/status'
 import { applicationDocuments } from '../engine/applications/documents'
-import { CHECK_SUBMISSION } from '../engine/applications/pending-reasons'
-import { permissionsPath } from '../engine/common/paths'
+import {
+  ANSWER_BLOCKER, APPLY_ANSWERS_PREFIX, CHECK_SUBMISSION, PENDING_ACTIONS, PENDING_BLOCKERS,
+} from '../engine/applications/pending-reasons'
+import { pendingGroups, RESOLVE_PENDING_TARGET, resolvePending } from '../engine/applications/pending'
+import { settingsPath } from '../engine/common/paths'
 import { type LookupLike, MAX_BODY_BYTES } from '../engine/posting/fetch'
 import { htmlToText } from '../engine/posting/html'
 import { CV_KINDS, createCv, getCvDetail, saveCvEdit } from '../engine/db/cvs'
 import {
   listSkills, MAX_SKILL_NAME_LENGTH, MAX_SKILLS_PER_PROPOSAL, MAX_TARGET_TITLE_LENGTH, proposeSkills, updateSkill,
+  withSkillYears,
 } from '../engine/db/profile-skills'
-import { SKILL_CATEGORIES, SKILL_LEVELS, SKILL_STATUSES } from '../engine/profile/profile-skill-schema'
+import { SKILL_CATEGORIES, SKILL_LEVELS, SKILL_SINCE_FORMAT, SKILL_STATUSES } from '../engine/profile/profile-skill-schema'
 import { workspaceCvFile } from '../engine/cv/file'
 import { approvalRequired, baseCvView, cvSummary, cvView, listCvSummaries } from '../engine/cv/view'
 import { PROFILE_BLOCKS } from '../engine/profile/profile-blocks'
@@ -79,8 +83,8 @@ export interface ToolDeps {
 }
 
 export const TOOL_NAMES = [
-  'get_profile', 'update_profile', 'get_permissions', 'search_jobs', 'find_application',
-  'record_application', 'resolve_posting', 'update_status', 'list_applications', 'get_application', 'update_application',
+  'get_profile', 'update_profile', 'get_settings', 'search_jobs', 'find_application',
+  'record_application', 'resolve_posting', 'update_status', 'list_applications', 'resolve_pending', 'get_application', 'update_application',
   'record_interview', 'update_interview', 'delete_interview',
   'list_follow_ups_due', 'record_follow_up', 'set_follow_up_wait',
   'list_profile_facts', 'save_profile_facts', 'update_profile_fact', 'delete_profile_fact',
@@ -99,15 +103,16 @@ export const MAX_CV_LABEL_LENGTH = 200
 const CREATABLE_CV_KINDS = CV_KINDS.filter((kind) => kind !== 'backfilled') as ['original', 'tailored']
 
 export const MAX_MARK_FILES = 50
+export const PENDING_RESOLVE_MAX_IDS = 1000
 
 /** One page of the mail connector's thread search. */
 export const MAX_MAIL_THREADS = 100
 export const MAX_MAIL_ID_LENGTH = 200
 
-export const TRACK_DISABLED = 'track module is disabled in permissions.toml; run the setup skill'
-export const CV_DISABLED = 'cv module is disabled in permissions.toml; run the setup skill'
+export const TRACK_DISABLED = 'track module is disabled in settings.toml; run the setup skill'
+export const CV_DISABLED = 'cv module is disabled in settings.toml; run the setup skill'
 export const AUGMENT_SKILLS_DISABLED = AUGMENT_SKILLS_OFF_MESSAGE
-export const NETWORK_DISABLED = 'network module is disabled in permissions.toml; run the setup skill'
+export const NETWORK_DISABLED = 'network module is disabled in settings.toml; run the setup skill'
 export const MAX_FACTS_PER_SAVE = 100
 
 export const EXTRACTED_KEYS = [
@@ -194,11 +199,28 @@ const Status = z.enum(APPLICATION_STATUSES)
     + 'closed: accepted, deny_by_employer, deny_by_candidate, no_response')
 const PendingReason = PendingReasonSchema
   .describe(`required with status pending, 1 to ${PENDING_REASON_MAX} characters: one sentence naming what the user `
-    + 'must do, e.g. "Solve the CAPTCHA on the Acme form, then tell me to continue.", or the code '
+    + 'must do, e.g. "Solve the CAPTCHA on the Acme form, then Mark Ready on the dashboard.", or the code '
     + `${CHECK_SUBMISSION} when a submit may have gone through without a confirmation, so it is never submitted again blind`)
-const needsPendingReason = (args: { status?: string; pending_reason?: string }) =>
-  args.status !== 'pending' || args.pending_reason !== undefined
-const pendingRefinement = { message: PENDING_REASON_REQUIRED, path: ['pending_reason'] }
+const blockerList = Object.entries(PENDING_BLOCKERS).map(([code, { label }]) => `${code} (${label})`).join(', ')
+const PendingBlocker = PendingBlockerSchema
+  .describe(`required with status pending: why it waits, one of ${blockerList}. answer: a question only the user can `
+    + 'answer, named in pending_key; verification: CAPTCHA, code, login or account wall; user_action: an upload, exercise '
+    + 'or AI-free form only the user can do; essay_approval, cv_approval, gap_proposal: waiting on the user\'s approval; '
+    + 'posting_closed: the posting is gone; not_eligible: it requires what the profile rules out; poor_fit: the cv skill '
+    + `judged it a poor fit; ${CHECK_SUBMISSION}: a submit with no confirmation; review: approval before submitting; `
+    + 'ready: the user cleared it and you resume it next; other: none of these')
+const PendingKey = PendingKeySchema
+  .describe(`with pending_blocker ${ANSWER_BLOCKER} (required there): the question, as a profile field key `
+    + `(e.g. government_official), an [apply.answers] key as ${APPLY_ANSWERS_PREFIX}<key>, or a short slug for a `
+    + 'question with no field (e.g. gpa, street_address)')
+type PendingArgs = { status?: string; pending_reason?: string; pending_blocker?: string; pending_key?: string }
+const pendingRefinements = <T extends z.ZodType<PendingArgs>>(schema: T) => schema
+  .refine((args) => args.status !== 'pending' || args.pending_reason !== undefined,
+    { message: PENDING_REASON_REQUIRED, path: ['pending_reason'] })
+  .refine((args) => args.status !== 'pending' || args.pending_blocker !== undefined,
+    { message: PENDING_BLOCKER_REQUIRED, path: ['pending_blocker'] })
+  .refine((args) => args.pending_blocker !== ANSWER_BLOCKER || args.pending_key !== undefined,
+    { message: PENDING_KEY_REQUIRED, path: ['pending_key'] })
 const Source = z.enum(EVENT_SOURCES)
 const Id = z.number().int().positive()
 const StageType = z.enum(STAGE_TYPES)
@@ -285,6 +307,8 @@ const CvPartInput = z.union([
 
 const SkillStatus = z.enum(SKILL_STATUSES)
 const SkillName = z.string().trim().min(1).max(MAX_SKILL_NAME_LENGTH)
+const SkillSince = z.string().trim().describe(`when the user first used the skill, ${SKILL_SINCE_FORMAT} (a bare year `
+  + 'counts from January), read from the resume or LinkedIn at scan time, including roles the CV leaves out')
 
 const applicationPatch = {
   ...askedFields,
@@ -343,37 +367,38 @@ const contactPatch = Object.fromEntries(Object.entries(contactFields).map(([key,
 export function registerTools(server: McpServer, deps: ToolDeps): void {
   const { db, home, workspace } = deps
   const reportedFallbacks = new Set<string>()
-  const permissions = () => {
-    const read = readStoredPermissions(permissionsPath(home))
+  const currentSettings = () => {
+    const read = readStoredSettings(settingsPath(home))
     for (const line of read.warnings.map(describeFallback)) {
       if (reportedFallbacks.has(line)) continue
       reportedFallbacks.add(line)
-      process.stderr.write(`[jobduck] permissions.toml: ${line}\n`)
+      process.stderr.write(`[jobduck] settings.toml: ${line}\n`)
     }
-    return read.permissions
+    return read.settings
   }
   const now = deps.now ?? (() => new Date())
-  const reapplyAfterDays = () => permissions().apply.reapply_after_days
+  const reapplyAfterDays = () => currentSettings().apply.reapply_after_days
   const withReapply = (application: Application) => ({ ...application, ...reapplyState(db, application, reapplyAfterDays(), now()) })
+  const answerStores = () => ({ profile: readProfile(db).profile, settings: currentSettings() })
   const requireTrack = () => {
-    if (!permissions().modules.track) throw new Error(TRACK_DISABLED)
+    if (!currentSettings().modules.track) throw new Error(TRACK_DISABLED)
   }
   const requireCv = () => {
-    if (!permissions().modules.cv) throw new Error(CV_DISABLED)
+    if (!currentSettings().modules.cv) throw new Error(CV_DISABLED)
   }
   const requireSkillAugment = () => {
-    const read = permissions()
+    const read = currentSettings()
     if (!read.modules.cv) throw new Error(CV_DISABLED)
     if (!read.cv.augment_skills) throw new Error(AUGMENT_SKILLS_DISABLED)
   }
   const requireNetwork = () => {
-    const parsed = permissions()
+    const parsed = currentSettings()
     if (!parsed.modules.network) throw new Error(NETWORK_DISABLED)
     return parsed.network
   }
   const agentSendAccount = (channel: ContactChannelName | null, observed: string | undefined) => {
     if (channel === null) throw new Error('a sent needs a channel: pass channel, or set the contact\'s channel first')
-    return requireAccount(permissions(), 'network', ACCOUNT_CHANNEL_OF[channel], observed)
+    return requireAccount(currentSettings(), 'network', ACCOUNT_CHANNEL_OF[channel], observed)
   }
   const userAccount = (channel: ContactChannelName | null, observed: string | undefined) => {
     const named = observed?.trim() || null
@@ -413,7 +438,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   const profileView = () => {
     const stored = readProfile(db)
-    return { ...stored, missing_fields: missingFields(stored.profile, permissions()) }
+    return { ...stored, missing_fields: missingFields(stored.profile, currentSettings()) }
   }
 
   server.registerTool('get_profile', {
@@ -440,12 +465,12 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     return { ...profileView(), fields_written: changedFieldKeys(fields) }
   }))
 
-  server.registerTool('get_permissions', {
-    description: 'Read permissions.toml: every module switch and manifest, or one module with its settings table.',
+  server.registerTool('get_settings', {
+    description: 'Read settings.toml: every module switch and manifest, or one module with its settings table.',
     inputSchema: { module: z.enum(MODULES).optional() },
     annotations: { readOnlyHint: true },
   }, ({ module }) => run(() => {
-    const parsed = permissions()
+    const parsed = currentSettings()
     if (module === undefined) return parsed
     const settings = (parsed as Record<string, unknown>)[module]
     return { module, enabled: parsed.modules[module], settings: isPlainObject(settings) ? settings : {} }
@@ -552,7 +577,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'description and fields are the ones published now (a blocked or gone page keeps the stored ones), and the answer '
       + 'says reopened: true and created: false. '
       + 'Every application starts as saved (chosen, not submitted yet); status defaults to saved. Use status pending with '
-      + 'a pending_reason when you stopped and the user must act before it can be submitted. '
+      + 'a pending_reason and a pending_blocker (plus pending_key for answer) when you stopped and the user must act '
+      + 'before it can be submitted. '
       + 'Saving resolves the posting\'s empty fields (freehire detail, then its text, then a guarded fetch of the posting) '
       + 'and returns resolution { missing, next, quality, pay_stated, sources, fetched, rejected }: next agent_browser '
       + 'means open the posting in your browser and pass its text to resolve_posting; agent_fill means propose the '
@@ -562,13 +588,15 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'and how it was submitted: applied_via, approval, approved_at, confirmation_url and confirmation_ref; set them '
       + 'later with update_application. Every application binds to a CV: pass cv_id for the CV submitted; without one it '
       + 'gets the newest original CV, or a new original CV from the current profile blocks.',
-    inputSchema: z.object({
+    inputSchema: pendingRefinements(z.object({
       url: z.string(),
       title: z.string(),
       company: z.string(),
       location: z.string().optional(),
       status: Status.default('saved'),
       pending_reason: PendingReason.optional(),
+      pending_blocker: PendingBlocker.optional(),
+      pending_key: PendingKey.optional(),
       applied_at: z.string().optional(),
       note: z.string().optional(),
       extracted: z.unknown().optional(),
@@ -576,7 +604,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       ...askedFields,
       ...submissionFields,
       ...agentEvidence,
-    }).refine(needsPendingReason, pendingRefinement),
+    })),
   }, (args) => run(async () => {
     requireTrack()
     const extracted = args.extracted === undefined ? undefined : filterExtracted(args.extracted)
@@ -609,7 +637,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         ? replacePostingFields(db, check.closed.posting_id, postingInput)
         : upsertPosting(db, postingInput)
       const attempt = {
-        status: args.status, pendingReason: args.pending_reason, source: args.source,
+        status: args.status, pendingReason: args.pending_reason, pendingBlocker: args.pending_blocker, pendingKey: args.pending_key,
+        source: args.source,
         appliedAt: args.applied_at, note: args.note, extracted,
         asked: {
           match_score: args.match_score, salary_asked: args.salary_asked, salary_asked_currency: args.salary_asked_currency,
@@ -666,30 +695,41 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     description: 'Change an application status and log the event (requires the track module). '
       + 'A note is stored on the event and appended to the application note (newline-separated). '
       + 'Status saved means chosen but not submitted yet; pending means you stopped and the user must act and needs a '
-      + 'pending_reason, which any later status clears. Statuses only move forward (saved/pending, applied, '
+      + 'pending_reason (the sentence the user reads) and a pending_blocker (plus pending_key for answer), which any later '
+      + 'status clears. Statuses only move forward (saved/pending, applied, '
       + 'interviewing, offered, then a closed status): a backwards move, a repeat of the current status, a second '
       + 'applied or any change to a closed application is refused; the user undoes a wrong entry in the dashboard. '
       + 'The one repeat allowed is of saved or pending with a note, which keeps the status and records the note, '
-      + 'such as the reason a saved posting is held; a pending repeat may also replace the pending_reason. '
+      + 'such as the reason a saved posting is held; a pending repeat may also replace the pending_reason and blocker. '
       + 'Pass date when the change happened on another day than today.',
-    inputSchema: z.object({
+    inputSchema: pendingRefinements(z.object({
       id: z.number().int().positive(),
       status: Status,
       pending_reason: PendingReason.optional(),
+      pending_blocker: PendingBlocker.optional(),
+      pending_key: PendingKey.optional(),
       note: z.string().optional(),
       date: EventDate.optional(),
       source: Source.default('agent'),
-    }).refine(needsPendingReason, pendingRefinement),
-  }, ({ id, status, pending_reason: pendingReason, note, date, source }) => run(() => {
-    requireTrack()
-    return { application: setStatus(db, id, status, { pendingReason, note, source, occurredAt: date }) }
-  }))
+    })),
+  }, ({ id, status, pending_reason: pendingReason, pending_blocker: pendingBlocker, pending_key: pendingKey, note, date, source }) =>
+    run(() => {
+      requireTrack()
+      return {
+        application: setStatus(db, id, status, { pendingReason, pendingBlocker, pendingKey, note, source, occurredAt: date }),
+      }
+    }))
 
   server.registerTool('list_applications', {
-    description: 'List live applications with their posting title, company, location, URL, pending_reason, match_score '
+    description: 'List live applications with their posting title, company, location, URL, pending_reason, '
+      + 'pending_blocker, pending_key, match_score '
       + '(0-100), poor_fit_reason, salary_asked with salary_asked_currency (null when not recorded) and cv_id (the CV submitted), most '
       + 'recently updated first. '
-      + 'status pending lists the ones waiting on the user. applied_today counts the live applications whose applied_at falls '
+      + 'status pending lists the ones waiting on the user; when the status filter includes pending the answer adds '
+      + 'pending_groups, every live pending application grouped by (blocker, key), largest first: { blocker, label, key, '
+      + 'count, ids, companies (up to 10 "Company — Title"), sample_pending_reason, actions (what resolve_pending may do '
+      + 'to the group), answered (answer groups only: true when the key now has a value in the profile or [apply.answers], '
+      + 'so they resume with no user step) }. Show the user the groups, never the applications one by one. applied_today counts the live applications whose applied_at falls '
       + 'on today\'s local date, whatever the filters; use it, never since, for how many were submitted today.',
     inputSchema: {
       status: z.union([Status, z.array(Status)]).optional(),
@@ -700,8 +740,30 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     annotations: { readOnlyHint: true },
   }, ({ status, since, limit }) => run(() => ({
     applications: listApplicationsWithPostings(db, { status, since, limit }).map(summarizeApplication),
+    ...([status ?? []].flat().includes('pending') ? { pending_groups: pendingGroups(db, answerStores()) } : {}),
     applied_today: countAppliedToday(db),
   })))
+
+  server.registerTool('resolve_pending', {
+    description: 'Clear pending applications by group in one call (requires the track module): pass ids, or a blocker '
+      + `naming a whole group from list_applications pending_groups (with its key; required for ${ANSWER_BLOCKER}, and `
+      + 'without one every key of that blocker). Only live pending applications change; others are returned as skipped. '
+      + 'action close closes each as deny_by_candidate with the note "Closed from pending: <label>" (or your note); ready '
+      + 'means the user cleared it: it stays pending with blocker ready for you to resume; applied_myself means the user '
+      + 'applied by hand: status applied, source user. An action the group\'s blocker does not allow (its actions) is '
+      + 'refused and nothing changes. Logs a status event per application. Returns { changed, ids, skipped }.',
+    inputSchema: z.object({
+      ids: z.array(Id).min(1).max(PENDING_RESOLVE_MAX_IDS).optional(),
+      blocker: PendingBlockerSchema.optional(),
+      key: PendingKeySchema.optional(),
+      action: z.enum(PENDING_ACTIONS),
+      note: z.string().trim().min(1).optional(),
+    }).refine((args) => (args.ids === undefined) !== (args.blocker === undefined),
+      { message: RESOLVE_PENDING_TARGET, path: ['ids'] }),
+  }, (args) => run(() => {
+    requireTrack()
+    return { ...resolvePending(db, { ...args, source: 'agent' }) }
+  }))
 
   server.registerTool('get_application', {
     description: 'Read one live application with its posting title, company, location and URL, the posting\'s own '
@@ -943,18 +1005,27 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   server.registerTool('list_profile_skills', {
     description: 'List profile skills in their order: id, name, key (the name normalized for dedup), category, source '
-      + '(profile, market or user), status, level, market_share, target_title, evidence_fact_ids and revision_id, the id '
-      + 'of the current name, category and level, which create_cv takes as a part. Filter: status (proposed, accepted, '
+      + '(profile, market or user), status, level, market_share, target_title, since (when the user first used the skill, '
+      + `${SKILL_SINCE_FORMAT}, or null), years, evidence_fact_ids and revision_id, the id `
+      + 'of the current name, category and level, which create_cv takes as a part. years answers an "N+ years of <skill>" '
+      + 'question without reading the CV: whole years as [apply] skill_years in settings.toml counts them, '
+      + 'since_first_use (the default) from since to today, overall from the profile\'s years_experience; a skill with no '
+      + 'since falls back to years_experience, and years is null when both are blank. Filter: status (proposed, accepted, '
       + 'rejected; one or an array). Only accepted skills go on a CV.',
     inputSchema: { status: z.union([SkillStatus, z.array(SkillStatus)]).optional() },
     annotations: { readOnlyHint: true },
-  }, (filter) => run(() => ({ skills: listSkills(db, filter) })))
+  }, (filter) => run(() => ({
+    skills: withSkillYears(listSkills(db, filter), {
+      mode: currentSettings().apply.skill_years, yearsExperience: readProfile(db).profile.years_experience, today: now(),
+    }),
+  })))
 
   server.registerTool('propose_skills', {
     description: `Propose up to ${MAX_SKILLS_PER_PROPOSAL} skills found in postings for one target title (requires the cv `
       + 'module and [cv] augment_skills). Each skill: name, category (' + SKILL_CATEGORIES.join(', ') + ') and '
       + 'market_share, the share of the researched postings that mention it, 0 to 1, or null or left out when no research '
-      + 'counted it (a skill one application form asked about). A null share never replaces a stored one. Names are deduplicated by key, so '
+      + 'counted it (a skill one application form asked about), and optional since, when the user first used it. A null '
+      + 'share never replaces a stored one, nor does a missing since. Names are deduplicated by key, so '
       + '"Node.js", "node js" and "NodeJS" are one skill. A key the user already accepted or rejected is skipped; a key '
       + 'still proposed gets the new share and target title. Returns { added, updated, skipped: [{ name, key, reason, id }] }. '
       + 'Proposed skills never reach a CV until the user accepts them.',
@@ -964,6 +1035,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         name: SkillName,
         category: z.enum(SKILL_CATEGORIES),
         market_share: z.number().min(0).max(1).nullable().optional(),
+        since: SkillSince.nullable().optional(),
       })).min(1).max(MAX_SKILLS_PER_PROPOSAL),
     },
   }, (proposal) => run(() => {
@@ -973,14 +1045,17 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   server.registerTool('update_profile_skill', {
     description: 'Change one profile skill by id (requires the cv module): status (accepted when the user says they '
-      + 'have it, rejected when not), level (familiar, proficient or expert; null clears it), category or name. A new '
-      + 'name, category or level adds a revision and leaves CVs that used the old one unchanged.',
+      + 'have it, rejected when not), level (familiar, proficient or expert; null clears it), category, name, or since '
+      + `(when the user first used the skill, ${SKILL_SINCE_FORMAT}; null clears it), which list_profile_skills turns into `
+      + 'years as [apply] skill_years says. A new name, category or level adds a revision and leaves CVs that used the old '
+      + 'one unchanged; since does not.',
     inputSchema: {
       id: Id,
       status: SkillStatus.optional(),
       level: z.enum(SKILL_LEVELS).nullable().optional(),
       category: z.enum(SKILL_CATEGORIES).optional(),
       name: SkillName.optional(),
+      since: SkillSince.nullable().optional(),
     },
   }, ({ id, ...patch }) => run(() => {
     requireCv()
@@ -1043,7 +1118,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }, () => run(() => {
     const view = baseCvView(db, workspace)
     if (!view) return { cv: null }
-    return { ...view, approval_required: approvalRequired(view.cv, permissions().apply.approve_tailored_cv) }
+    return { ...view, approval_required: approvalRequired(view.cv, currentSettings().apply.approve_tailored_cv) }
   }))
 
   server.registerTool('get_cv', {
@@ -1062,7 +1137,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }, ({ id }) => run(() => {
     const view = cvView(db, workspace, id)
     if (!view) throw new Error(`CV ${id} not found`)
-    return { ...view, approval_required: approvalRequired(view.cv, permissions().apply.approve_tailored_cv) }
+    return { ...view, approval_required: approvalRequired(view.cv, currentSettings().apply.approve_tailored_cv) }
   }))
 
   server.registerTool('list_cvs', {
@@ -1198,7 +1273,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'is blocked: never send on it, and tell the user to set it in the dashboard Settings, Networking tab.',
     annotations: { readOnlyHint: true },
   }, () => run(() => {
-    const read = permissions()
+    const read = currentSettings()
     const settings = read.network
     const sent = sentToday(db)
     const notice = networkNoticeDue(db, settings.send_mode === 'full_auto')
@@ -1271,7 +1346,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     requireTrack()
     const moved = threads.some((thread) => thread.result !== 'untouched')
     const sortedIn = moved
-      ? requireAccount(permissions(), 'applications', 'mail', account)
+      ? requireAccount(currentSettings(), 'applications', 'mail', account)
       : normalizeAccount('mail', account) ?? (account?.trim() || null)
     return { recorded: recordMailThreads(db, sortId ?? null, threads, undefined, sortedIn) }
   }))
@@ -1304,5 +1379,5 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       observed: ObservedAccount.describe('the account you are signed in as'),
     },
     annotations: { readOnlyHint: true },
-  }, ({ page, channel, observed }) => run(() => ({ ...checkAccount(permissions(), page, channel, observed) })))
+  }, ({ page, channel, observed }) => run(() => ({ ...checkAccount(currentSettings(), page, channel, observed) })))
 }

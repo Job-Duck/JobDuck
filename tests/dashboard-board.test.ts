@@ -6,6 +6,7 @@ import {
   CARD_CAP, COLLAPSED_KEY, DENSITY_KEY, type StorageLike, preInterviewGroups, readCollapsed, readDensity, saveCollapsed,
   saveDensity, visibleCards,
 } from '../web/src/lib/board-density'
+import { dragHandleProps } from '../web/src/views/applications/drag-handle'
 import { memoryStorage } from './fixtures/storage'
 
 const terminal = [...TERMINAL_STATUSES]
@@ -195,4 +196,30 @@ describe('collapsed groups storage', () => {
 
 test('the Applications fetch asks for up to 5000 rows', () => {
   expect(applicationsPath({ status: '', q: '', limit: APPLICATIONS_FETCH_LIMIT })).toBe('/api/applications?limit=5000')
+})
+
+describe('the board card drag handle', () => {
+  const attributes = {
+    role: 'button', tabIndex: 0, 'aria-disabled': false, 'aria-pressed': true, 'aria-roledescription': 'sortable', 'aria-describedby': 'dnd',
+  }
+  const onPointerDown = () => {}
+  const onKeyDown = () => {}
+
+  test('receives the pointer listener, so the mouse can drag a card', () => {
+    expect(dragHandleProps(attributes, { onPointerDown, onKeyDown }).onPointerDown).toBe(onPointerDown)
+  })
+
+  test('keeps the keyboard listener and the drag attributes', () => {
+    const props = dragHandleProps(attributes, { onPointerDown, onKeyDown })
+    expect(props.onKeyDown).toBe(onKeyDown)
+    expect(props).toMatchObject({ role: 'button', tabIndex: 0, 'aria-roledescription': 'sortable', 'aria-describedby': 'dnd' })
+  })
+
+  test('drops aria-pressed, which a move handle never carries', () => {
+    expect(dragHandleProps(attributes, { onPointerDown, onKeyDown })['aria-pressed']).toBeUndefined()
+  })
+
+  test('takes no listeners while the card is disabled', () => {
+    expect(dragHandleProps(attributes, undefined).onPointerDown).toBeUndefined()
+  })
 })

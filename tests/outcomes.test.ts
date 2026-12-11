@@ -12,7 +12,7 @@ import {
   matchOutcome, setNeedsMatch,
 } from '../src/engine/db/outcomes'
 import { upsertPosting } from '../src/engine/db/postings'
-import { permissionsPath } from '../src/engine/common/paths'
+import { settingsPath } from '../src/engine/common/paths'
 
 let box: Sandbox
 let db: Db
@@ -211,7 +211,7 @@ test('matchOutcome with autoConfirm records the stage at once', () => {
   expect(result.stage).toMatchObject({ to_status: 'offered', stage_type: 'verbal', source: 'sync' })
 })
 
-const holdInterviewSignals = () => writeFileSync(permissionsPath(box.home), '[track]\nauto_apply_interview_signals = false\n')
+const holdInterviewSignals = () => writeFileSync(settingsPath(box.home), '[track]\nauto_apply_interview_signals = false\n')
 
 const api = (method: string, path: string, body?: unknown) =>
   handleApi({ db, home: box.home }, { method, path, query: new URLSearchParams(), body }) as { status: number; body: Json }
@@ -252,7 +252,7 @@ test('POST /api/outcomes/:id/dismiss drops an awaiting_confirm signal without to
 })
 
 test('POST /api/outcomes/:id/match confirms at once when auto_apply_interview_signals is on', () => {
-  writeFileSync(permissionsPath(box.home), '[track]\nauto_apply_interview_signals = true\n')
+  writeFileSync(settingsPath(box.home), '[track]\nauto_apply_interview_signals = true\n')
   const app = application()
   const matched = api('POST', `/api/outcomes/${signal('assessment').id}/match`, { application_id: app.id })
   expect(matched.status).toBe(200)

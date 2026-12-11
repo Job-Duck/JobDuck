@@ -97,9 +97,9 @@ export const SKILLS_CHAT_SCOPE = 'skills'
 export const roleScope = (role: Pick<RoleRef, 'company' | 'title'>) => `role:${role.company}|${role.title}`
 
 /** Why the settings block an Augment Skills run, or null when they allow it; mirrors the server's own check. */
-export function augmentSkillsBlock(permissions: Record<string, Record<string, unknown> | undefined>): string | null {
-  if (permissions.modules?.cv !== true) return 'Turn on the CV module in Settings to augment your skills.'
-  if (permissions.cv?.augment_skills === false) return 'Turn on Augment Skills in Settings, CVs, to research skills.'
+export function augmentSkillsBlock(settings: Record<string, Record<string, unknown> | undefined>): string | null {
+  if (settings.modules?.cv !== true) return 'Turn on the CV module in Settings to augment your skills.'
+  if (settings.cv?.augment_skills === false) return 'Turn on Augment Skills in Settings, CVs, to research skills.'
   return null
 }
 
@@ -116,7 +116,7 @@ export const COPY_PROMPT =
 export const BUSY_MESSAGE = 'Your agent is still finishing the last message. Try again in a moment.'
 
 export const TOOL_LABELS: Record<string, string> = {
-  get_permissions: 'Checked Permissions',
+  get_settings: 'Checked Settings',
   get_profile: 'Read Profile',
   list_profile_facts: 'Listed Profile Facts',
   save_profile_facts: 'Saved Proposed Facts',

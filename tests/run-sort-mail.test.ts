@@ -19,8 +19,8 @@ import {
   describeMailSort, runSortMail,
 } from '../src/engine/mail/run-sort-mail'
 import { MORE_MAIL_LEFT, type MailSortCounts, type MailSortSource, WRONG_ACCOUNT_SENTENCE } from '../src/engine/mail/sort-mail'
-import { permissionsPath } from '../src/engine/common/paths'
-import { readStoredPermissions, writePermissions } from '../src/engine/permissions/permissions'
+import { settingsPath } from '../src/engine/common/paths'
+import { readStoredSettings, writeSettings } from '../src/engine/settings/settings'
 import { NO_RESULT_LINE_ERROR, RESULT_MARKER } from '../src/engine/mail/sort-mail'
 import { HOST_OUTPUT_TAIL_BYTES, type HostRunOptions, type HostRunner, spawnHost } from '../src/engine/schedule/system'
 
@@ -33,10 +33,10 @@ afterEach(() => box.cleanup())
 
 function setTrack(track: boolean, mailAccount = TEST_MAIL_ACCOUNT) {
   mkdirSync(box.home, { recursive: true })
-  const stored = readStoredPermissions(permissionsPath(box.home))
-  writePermissions({
-    ...stored.permissions, modules: { ...stored.permissions.modules, track }, track: { ...stored.permissions.track, mail_account: mailAccount },
-  }, stored.revision, permissionsPath(box.home))
+  const stored = readStoredSettings(settingsPath(box.home))
+  writeSettings({
+    ...stored.settings, modules: { ...stored.settings.modules, track }, track: { ...stored.settings.track, mail_account: mailAccount },
+  }, stored.revision, settingsPath(box.home))
 }
 
 const gmail = (tool: string) => `mcp__claude_ai_Gmail__${tool}`
@@ -390,8 +390,8 @@ describe('track module off', () => {
     })
   }
 
-  test('a permissions.toml that is not TOML reads as track off and does not throw', async () => {
-    writeFileSync(permissionsPath(box.home), '[modules\ntrack = true')
+  test('a settings.toml that is not TOML reads as track off and does not throw', async () => {
+    writeFileSync(settingsPath(box.home), '[modules\ntrack = true')
     const host = fakeHost([])
     const run = await sortFor('dashboard', host)
     expect(host.calls).toHaveLength(0)

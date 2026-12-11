@@ -6,14 +6,16 @@ Job Duck for your coding agent. Job Duck keeps your job search (postings, applic
 
 ## Install
 
-`jobduck` is a single self-contained binary; nothing else needs to be installed.
+`jobduck` is a single self-contained binary; nothing else needs to be installed. The installer is a TypeScript script run by [Bun](https://bun.sh), so install Bun first, and one agent host: Claude Code, Codex CLI or Gemini CLI.
 
-The installer is a TypeScript script run by [Bun](https://bun.sh), so install Bun first.
+> **This README describes the `dev` branch.** Most of what it documents is only in the **dev build** so far; the stable release is older. Install the dev build to get what you read here.
+
+### Dev build (recommended while Job Duck is pre-release)
 
 macOS and Linux (arm64 or x64):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -
+curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | JOBDUCK_CHANNEL=dev bun run -
 mkdir ~/JobDuck && cd ~/JobDuck
 jobduck init
 ```
@@ -21,12 +23,28 @@ jobduck init
 Windows (x64), in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -
+$env:JOBDUCK_CHANNEL='dev'; irm https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -
+mkdir ~/JobDuck; cd ~/JobDuck
+jobduck init
 ```
 
-The installer downloads the binary for your platform from [GitHub Releases](https://github.com/Job-Duck/JobDuck/releases), checks it against the release's `SHA256SUMS`, and puts it in `~/.local/bin` (`jobduck.exe` on Windows) without root or admin rights. `JOBDUCK_VERSION=0.1.0` pins a version; `JOBDUCK_CHANNEL=rc` or `JOBDUCK_CHANNEL=dev` installs from a [prerelease channel](#release-channels); `JOBDUCK_INSTALL_DIR=<dir>` picks another directory.
+Without `JOBDUCK_CHANNEL=dev` the installer installs **stable**, not the dev build. Once installed, `jobduck upgrade` stays on the dev channel, and `jobduck --version` prints a version like `0.2.0-dev.79.gh125`. Open your agent in `~/JobDuck` and say "set up Job Duck". Gmail sorting (the `sort-mail` skill) is optional.
 
-Without Bun: download the binary for your platform (for example `jobduck-windows-x64.exe`) from [Releases](https://github.com/Job-Duck/JobDuck/releases), rename it to `jobduck` (`jobduck.exe` on Windows), make it executable on macOS and Linux, and put it in a directory on your `PATH`.
+Found a bug or have feedback? [Open an issue](https://github.com/Job-Duck/JobDuck/issues/new/choose) with the Bug report or Feedback form, and include `jobduck --version`. Issues are public: never paste real emails, CVs or personal details.
+
+### Stable release
+
+The same commands without `JOBDUCK_CHANNEL` install the latest stable release, which lags the dev build:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -
+```
+
+### Installer details
+
+The installer downloads the binary for your platform from [GitHub Releases](https://github.com/Job-Duck/JobDuck/releases), checks it against the release's `SHA256SUMS`, and puts it in `~/.local/bin` (`jobduck.exe` on Windows) without root or admin rights. `JOBDUCK_CHANNEL` picks the [release channel](#release-channels) (`dev`, `rc` or `stable`, the default); `JOBDUCK_VERSION=0.1.0` pins a version; `JOBDUCK_INSTALL_DIR=<dir>` picks another directory. With a stable `jobduck` installed, `jobduck upgrade --channel dev` installs the dev build as a separate `jobduck-dev` beside it and leaves `jobduck` on stable; to make `jobduck` itself the dev build, run the installer with `JOBDUCK_CHANNEL=dev`.
+
+Without Bun: download the binary for your platform from the [`dev-latest` prerelease](https://github.com/Job-Duck/JobDuck/releases/tag/dev-latest) (or the latest stable release), for example `jobduck-windows-x64.exe`, rename it to `jobduck` (`jobduck.exe` on Windows), make it executable on macOS and Linux, and put it in a directory on your `PATH`.
 
 Then:
 
@@ -48,22 +66,7 @@ jobduck doctor           # check the runtime, PATH, the Job Duck home, the datab
 
 In a terminal, `init` ends by opening the dashboard's setup wizard in your browser (`jobduck dashboard --background --view welcome`) and prints `Finish setup in your browser: <url>`. Outside a terminal it prints that command for you to run instead.
 
-`doctor` reports the jobduck and runtime versions, whether `jobduck` is on your `PATH` (hosts start it by name), the Job Duck home and its mode, the database, `permissions.toml`, the profile (how many fields are answered, and the one-time import of an old `profile.md` when one is left over), the installed skills (a `warn` line when they come from another jobduck version) and each host's registration. `doctor --json` prints a machine-readable report, including the resolved `home`, and exits 1 when a check fails. `doctor --workspace <dir>` checks another workspace. `jobduck mcp` runs the MCP server over stdio; your agent host starts it, you don't.
-
-## Try A Dev Build
-
-You need [Bun](https://bun.sh) and one agent host: Claude Code, Codex CLI or Gemini CLI.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | JOBDUCK_CHANNEL=dev bun run -
-mkdir ~/JobDuck && cd ~/JobDuck && jobduck init
-```
-
-In PowerShell, run `$env:JOBDUCK_CHANNEL='dev'; irm https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -`, then the same `mkdir` and `jobduck init`.
-
-Open your agent in `~/JobDuck` and say "set up Job Duck". Run `jobduck upgrade` to stay current; it stays on the dev channel. `jobduck --version` prints the version to put in a report. Gmail sorting (the `sort-mail` skill) is optional; skip it if you like.
-
-Found a bug or have feedback? [Open an issue](https://github.com/Job-Duck/JobDuck/issues/new/choose) with the Bug report or Feedback form. Issues are public: never paste real emails, CVs or personal details.
+`doctor` reports the jobduck and runtime versions, whether `jobduck` is on your `PATH` (hosts start it by name), the Job Duck home and its mode, the database, `settings.toml`, the profile (how many fields are answered, and the one-time import of an old `profile.md` when one is left over), the installed skills (a `warn` line when they come from another jobduck version) and each host's registration. `doctor --json` prints a machine-readable report, including the resolved `home`, and exits 1 when a check fails. `doctor --workspace <dir>` checks another workspace. `jobduck mcp` runs the MCP server over stdio; your agent host starts it, you don't.
 
 ## Use a dedicated folder
 
@@ -77,15 +80,15 @@ Run Job Duck from a folder of its own, such as `~/JobDuck`, and open your agent 
 
 ### Where your data lives
 
-Your data (the database, which also holds your profile, `permissions.toml`, the installed skills) lives in the Job Duck home. `init` picks it in this order:
+Your data (the database, which also holds your profile, `settings.toml`, the installed skills) lives in the Job Duck home. `init` picks it in this order:
 
 1. `--home <dir>`, relative to the workspace;
 2. `JOBDUCK_HOME`;
-3. an existing home: the nearest `.jobduck/` holding `jobduck.db` or `permissions.toml`, in the workspace or a folder above it;
+3. an existing home: the nearest `.jobduck/` holding `jobduck.db` or `settings.toml`, in the workspace or a folder above it;
 4. `<workspace>/.jobduck/` in a dedicated folder, with a `.gitignore` of `*` so git never picks it up;
 5. none otherwise: `init` refuses and writes nothing.
 
-Every other command, and the MCP server, uses `JOBDUCK_HOME` when set, else the nearest `.jobduck/` with `jobduck.db` or `permissions.toml` from the current folder (or `--workspace`) upward, like git finds `.git/`. A command run from `cv/` therefore still finds `<workspace>/.jobduck/`, and `init`, `doctor` and `dashboard` then treat the folder that holds `.jobduck/` as the workspace (`init` and `doctor` print `Workspace: <dir> (holds .jobduck/)`), so host files and `inbox/` uploads land there rather than in `cv/`. A workspace home is deleted with the workspace; move the `.jobduck/` folder along when you move it.
+Every other command, and the MCP server, uses `JOBDUCK_HOME` when set, else the nearest `.jobduck/` with `jobduck.db` or `settings.toml` from the current folder (or `--workspace`) upward, like git finds `.git/`. A command run from `cv/` therefore still finds `<workspace>/.jobduck/`, and `init`, `doctor` and `dashboard` then treat the folder that holds `.jobduck/` as the workspace (`init` and `doctor` print `Workspace: <dir> (holds .jobduck/)`), so host files and `inbox/` uploads land there rather than in `cv/`. A workspace home is deleted with the workspace; move the `.jobduck/` folder along when you move it.
 
 There is no default home. With neither `JOBDUCK_HOME` nor a `.jobduck/` found, a command fails with `No Job Duck home in <folder> or any folder above it`: `doctor` reports a failing `home` check, and `mcp` and `dashboard` print the message and exit 1. A `.jobduck/` directly in your home folder is never found by the walk-up; to keep using one, set `JOBDUCK_HOME` to it, or move it into a dedicated folder (`mv ~/.jobduck <dedicated folder>/.jobduck`) and run `jobduck init` there.
 
@@ -178,7 +181,7 @@ Skills are plain markdown workflows any agent can follow, one [Agent Skills](htt
 
 | Skill | Ask your agent | What it does |
 |---|---|---|
-| `setup` | "set up Job Duck", "import my resume", "import my LinkedIn" | Opens the dashboard's setup wizard (`jobduck dashboard --background --view welcome`) for your resume, Career DNA, targets and modules (`cv`, `find`, `track`, `apply`, `interview`), then fills your profile from the resume or LinkedIn PDF or export in `inbox/`, asks the required answers still blank (`missing_fields`) in one message, points you at the Settings tab for `permissions.toml`, and runs `doctor`. Chat questions are only a fallback when you cannot use a browser. `setup --module <name>` re-runs one part. You never have to ask for the import: at session start any agent in the workspace calls `get_onboarding_status` (the MCP server's instructions say the same) and imports files no agent has imported yet, then records them with `mark_imported`. |
+| `setup` | "set up Job Duck", "import my resume", "import my LinkedIn" | Opens the dashboard's setup wizard (`jobduck dashboard --background --view welcome`) for your resume, Career DNA, targets and modules (`cv`, `find`, `track`, `apply`, `interview`), then fills your profile from the resume or LinkedIn PDF or export in `inbox/`, asks the required answers still blank (`missing_fields`) in one message, points you at the Settings tab for `settings.toml`, and runs `doctor`. Chat questions are only a fallback when you cannot use a browser. `setup --module <name>` re-runs one part. You never have to ask for the import: at session start any agent in the workspace calls `get_onboarding_status` (the MCP server's instructions say the same) and imports files no agent has imported yet, then records them with `mark_imported`. |
 | `find` | "find jobs" | `search_jobs` with your profile's filters, hard filters, a fit score, and a shortlist that marks postings you already track. A [scheduled](#schedule) `find_only` run saves the shortlist as `saved` applications. |
 | `apply` | "apply to jobs" / "apply to <url>" | Dedupes, picks your CV, fills the form with your browser tool, stops at the approval gate set by `[apply] autonomy`, submits, and records the application. CAPTCHAs and SMS codes always stop for you; emailed codes do too only under `[apply] email_codes = "ask"`, and the default `auto_from_mail` reads a code the open form just emailed with your agent's own mail tool. A [scheduled](#schedule) `apply` run never waits for you: it records every stop as `pending` and submits under `autonomy = "auto"` (the default) or once `auto_after_approvals` has its approvals. |
 | `track` | "show my applications" | Lists applications, says how many thank-you notes and follow-ups are due and offers `follow-up`, and updates statuses when you report news. No mail access. |
@@ -189,17 +192,17 @@ Skills are plain markdown workflows any agent can follow, one [Agent Skills](htt
 | `interview-mail` | "check my interview mail" / "schedule my interview" | Opt-in, and with `sort-mail` and `follow-up` the only skills that read mail, through your agent host's mail tool (`apply` with `[apply] email_codes = "auto_from_mail"` also reads the one code the open form just emailed). Finds Inbox threads without a `Job Duck/` label that wait on you (scheduling asks, invites, booking links, assessment deadlines, recruiter questions, offers), matches each to a tracked application, proposes times from your calendar's free slots or your stated availability with a reply draft, and records rounds via `record_interview` / `update_interview`. It asks before every send, accept, decline, RSVP or booking, confirms drafts, holds and records in one line, and never labels, archives, deletes or forwards mail or opens its links. |
 | `follow-up` | "any follow-ups due?" / "draft a thank-you note" / "follow up with <company>" | Lists the thank-you notes and follow-ups due (`list_follow_ups_due`), checks your mail through the host's mail tool for a company reply since the round (a reply means no nudge, and it offers to record the outcome), and drafts each note only from the posting, the round and your accepted profile facts. It creates a mail draft on a one-line confirm and never sends: you send from your mail client, then it records the note with `record_follow_up`, which resets the clock. After 2 follow-ups with no reply it suggests marking the round `ghosted`; you decide. `set_follow_up_wait` changes the wait (default 3 business days). No background daemon: reminders appear when you ask, in `track`, and on the dashboard. |
 
-Skills are owned by the package; your answers live in the database profile and `permissions.toml`, so upgrading never loses them. Questions the `apply` skill meets on a form and cannot answer from your profile are asked once and saved under `[apply.answers]`.
+Skills are owned by the package; your answers live in the database profile and `settings.toml`, so upgrading never loses them. Questions the `apply` skill meets on a form and cannot answer from your profile are asked once and saved under `[apply.answers]`.
 
 ## Tools
 
-Every tool returns compact JSON. Application writes (`record_application`, `update_status`, `update_application`, `record_interview`, `update_interview`, `delete_interview`, `record_follow_up`, `set_follow_up_wait`) are refused until `track = true` in `permissions.toml`, and profile fact writes (`save_profile_facts`, `update_profile_fact`, `delete_profile_fact`) until `cv = true`; `update_profile` always works.
+Every tool returns compact JSON. Application writes (`record_application`, `update_status`, `update_application`, `record_interview`, `update_interview`, `delete_interview`, `record_follow_up`, `set_follow_up_wait`) are refused until `track = true` in `settings.toml`, and profile fact writes (`save_profile_facts`, `update_profile_fact`, `delete_profile_fact`) until `cv = true`; `update_profile` always works.
 
 | Tool | Arguments | Returns |
 |---|---|---|
 | `get_profile` | none | `{ profile, revision, missing_fields }` from the database: every answered field ([Your profile](#your-profile)); `missing_fields` lists the required answers still blank for the modules that are on, each `{ key, label, type, options?, help?, skills }` |
 | `update_profile` | `fields` (only the keys given, each validated against the field schema; `links` merge key by key; lists such as `experience` are replaced whole; unknown keys rejected), `revision?` | the new `{ profile, revision, missing_fields, fields_written }`; nothing is written when a field is invalid or `revision` is stale |
-| `get_permissions` | `module?` | the whole `permissions.toml`, or `{ module, enabled, settings }` |
+| `get_settings` | `module?` | the whole `settings.toml`, or `{ module, enabled, settings }` |
 | `search_jobs` | `q?`, `countries?` (default `["US"]`), `posted_within_days?` (default 7), `company_slug?`, `skills?`, `is_tech?`, `seniority?`, `employment_type?`, `work_mode?` (any of `remote`, `hybrid`, `onsite`; postings with no stated work mode are left out), `sort?` (`relevance`, default, `posted_at` or `created_at`), `max_results?` (default 50, max 500), `offset?` (default 0, max 9 999) | `{ total, offset, next_offset, returned, jobs[] }`; `next_offset` is the offset to pass for the next page, or `null` when no rows are left; each job (with `location`, `work_mode`, `pay_min`, `pay_max`, `currency` when the source states them) is saved to `postings` and flagged `known` and with any live `application_id` / `application_status` |
 | `find_application` | `url?`, or `company?` / `title?` (exact, case-insensitive); `with_text?` (default false) | `{ found, application?, posting? }`; `posting` omits `description` and `raw`; with `with_text: true` it adds `text` (plain text with paragraph breaks, at most 12 000 chars) and `truncated`, first fetching the full description from freehire once when only the search excerpt is stored |
 | `record_application` | `url`, `title`, `company`, `location?`, `status?` (default `saved`), `pending_reason?` (required with `pending`), `applied_at?`, `note?`, `extracted?`, `source?`, `html?` / `text?` (the posting page as your agent's browser read it), `fields?` (`{ field, value, quote }` proposals) | `{ application, posting, marker, resolution }`, or `{ duplicate: true, application }` when the posting already has one. Every application starts as `saved` (chosen, not submitted yet); another `status` moves it there at once, logging both events. Saving fills the posting's empty fields (see [Posting fields](#posting-fields)); `resolution` is `{ missing, next, quality, pay_stated, sources, fetched, rejected }` |
@@ -249,8 +252,8 @@ A local page with five tabs:
 - **Applications**: the board over the same SQLite store (details below).
 - **Profile**: a form for every profile field in the field schema ([Your profile](#your-profile)), grouped as the schema groups them, with entries for Experience, Projects and Education. An empty profile shows a dismissible Your Profile Is Empty banner (also on Applications) with Upload A Resume, Import LinkedIn and Fill It In Yourself; while a file waits in `inbox/`, a modal that cannot be dismissed covers the Profile page: Your Resume Is Waiting For Your Agent names each file and the workspace path, and closes by itself once your agent has imported them.
 - **Experience facts**: the profile facts the `augment` skill proposed, under Proposed, Accepted and Archived (with counts), grouped by company and project. Each card shows the action, outcome, metrics, skills and tools, whether it is stated or inferred, and an inferred fact's confidence and rationale. Accept, archive or restore a fact to proposed, edit its action, outcome and metrics in place, or delete it. Only accepted facts go into CVs.
-- **Settings**: a mode picker (Full Auto, Balanced, Hands-On) at the top of Applications and of the Applications page's Settings sheet, then every `permissions.toml` choice as a form: modules, the `[apply]` manifest with its consents and saved answers, whether matched interview, assessment and offer emails are recorded without a confirm step, scheduled runs ([Schedule](#schedule)) and CV settings. Fields for modules you have off stay hidden.
-- **Setup**: the onboarding wizard, full-screen without the sidebar, in five steps. **Welcome** takes a resume or LinkedIn file (`.pdf`, `.docx`, `.doc`, `.md`, `.txt`, `.zip`, `.csv`) and saves it into the workspace `inbox/` (never overwriting: a second `resume.pdf` becomes `resume-1.pdf`); without an `inbox/` it tells you to put the file there yourself. **Career DNA** asks five questions: work mode goes to `work_modes`, startup or enterprise to `company_stages`, and all five answers to the `career_dna` profile field. **Targets** sets `target_titles`, `locations`, `seniority` and `pay_floor`. **Modules** switches modules on in `permissions.toml`. **Done** tells you to open any agent in the folder, which imports the uploaded file on its own. Every step but Career DNA has Skip for now; its answers always have a value, so Continue saves them. With no tab in the URL, the page opens here while your profile has no name and no target titles.
+- **Settings**: a mode picker (Full Auto, Balanced, Hands-On) at the top of Applications and of the Applications page's Settings sheet, then every `settings.toml` choice as a form: modules, the `[apply]` manifest with its consents and saved answers, whether matched interview, assessment and offer emails are recorded without a confirm step, scheduled runs ([Schedule](#schedule)) and CV settings. Fields for modules you have off stay hidden.
+- **Setup**: the onboarding wizard, full-screen without the sidebar, in five steps. **Welcome** takes a resume or LinkedIn file (`.pdf`, `.docx`, `.doc`, `.md`, `.txt`, `.zip`, `.csv`) and saves it into the workspace `inbox/` (never overwriting: a second `resume.pdf` becomes `resume-1.pdf`); without an `inbox/` it tells you to put the file there yourself. **Career DNA** asks five questions: work mode goes to `work_modes`, startup or enterprise to `company_stages`, and all five answers to the `career_dna` profile field. **Targets** sets `target_titles`, `locations`, `seniority` and `pay_floor`. **Modules** switches modules on in `settings.toml`. **Done** tells you to open any agent in the folder, which imports the uploaded file on its own. Every step but Career DNA has Skip for now; its answers always have a value, so Continue saves them. With no tab in the URL, the page opens here while your profile has no name and no target titles.
 
 Saving writes the file with mode 0600, keeps keys the form does not know, and refuses with "this file changed since you opened it" when your agent or an editor changed it in the meantime. Edits by hand still work; the page reloads them when you come back to it.
 
@@ -283,7 +286,7 @@ jobduck schedule remove              # delete the OS job and set [schedule] enab
 jobduck schedule run                 # one scheduled run now (what the OS job calls)
 ```
 
-`schedule` uses the home of the current folder, or of `--workspace <dir>`, and works in that workspace. Its settings are `[schedule]` in `permissions.toml` (Settings, Scheduled runs, shown while the find module is on): `enabled` (default `false`), `time` (`HH:MM`, local time, default `08:00`), `mode` (`find_only`, the default, or `apply`) `host` (`claude`, `codex` or `gemini`; unset means the first host registered for the workspace, else `claude`) and `sort_mail` (default `false`: the daily run also sorts job mail; the **Sort Mail Daily** switch). `install` takes `--time`, `--mode` and `--host` to change them as it installs, and writes the host it chose.
+`schedule` uses the home of the current folder, or of `--workspace <dir>`, and works in that workspace. Its settings are `[schedule]` in `settings.toml` (Settings, Scheduled runs, shown while the find module is on): `enabled` (default `false`), `time` (`HH:MM`, local time, default `08:00`), `mode` (`find_only`, the default, or `apply`) `host` (`claude`, `codex` or `gemini`; unset means the first host registered for the workspace, else `claude`) and `sort_mail` (default `false`: the daily run also sorts job mail; the **Sort Mail Daily** switch). `install` takes `--time`, `--mode` and `--host` to change them as it installs, and writes the host it chose.
 
 `install` adds one job per Job Duck home, named with a short hash of the home path, that runs `jobduck schedule run --workspace <workspace>` daily at `time` with `JOBDUCK_HOME` set and the installing shell's `PATH`:
 
@@ -315,7 +318,7 @@ Job Duck has no background service of its own. The parts of an always-on job-sea
     .gitignore         * (workspace homes only)
     jobduck.db         SQLite: postings, applications, application_events, outcomes, profile_facts, scheduled_runs,
                        settings (your profile: one profile.<key> row per field)
-    permissions.toml   [modules] switches (all off by default), the [apply] manifest,
+    settings.toml   [modules] switches (all off by default), the [apply] manifest,
                        [track], [cv] and [schedule] settings
     logs/              schedule-<date>.log from scheduled runs
     skills/            the ten skill folders and a .version stamp (package-owned)
@@ -332,7 +335,7 @@ Job Duck has no background service of its own. The parts of an always-on job-sea
   notes.md             notes the agent keeps between sessions (created on first use)
 ```
 
-Nothing is enabled until you turn a module on in `permissions.toml`; the `setup` skill or the dashboard Settings tab does that for you. The `[apply]` and `[track]` defaults are the Full Auto mode: submit with no approval, up to 50 per run, reuse your job-site accounts, read emailed codes, accept the standard agreements and the four consents, answer demographic questions from your settings, salary scaled within the posted range by your match score and never below your pay floor, tailor the CV only when the stock one hides a must-have, upload a CV and cover letter, answer free text from your profile and record matched interview emails at once. Settings → Applications switches to Balanced or Hands-On in one pick ([SETTINGS.md](docs/reference/SETTINGS.md#10-modes)). CAPTCHAs, passwords, questions only you can answer and a posting that refuses sponsorship stop for you in every mode.
+Nothing is enabled until you turn a module on in `settings.toml`; the `setup` skill or the dashboard Settings tab does that for you. The `[apply]` and `[track]` defaults are the Full Auto mode: submit with no approval, up to 50 per run, reuse your job-site accounts, read emailed codes, accept the standard agreements and the four consents, answer demographic questions from your settings, salary scaled within the posted range by your match score and never below your pay floor, tailor the CV only when the stock one hides a must-have, upload a CV and cover letter, answer free text from your profile and record matched interview emails at once. Settings → Applications switches to Balanced or Hands-On in one pick ([SETTINGS.md](docs/reference/SETTINGS.md#10-modes)). CAPTCHAs, passwords, questions only you can answer and a posting that refuses sponsorship stop for you in every mode.
 
 ## Development
 

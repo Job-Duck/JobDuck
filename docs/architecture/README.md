@@ -50,7 +50,7 @@ One word per thing, in every page, skill, tool description and message.
 | **Host adapter** | The one part of Job Duck that knows a host: it installs the skills and the tool server in the host's format and starts headless runs. |
 | **Engine** | Job Duck's own logic: the store, the profile schema, the gates, the schedule. It never names a host. |
 | **Store** | The local SQLite file that holds the profile, the postings, the applications and their events. |
-| **Job Duck home** | The folder that holds the store and `permissions.toml`: `.jobduck/` in the workspace. |
+| **Job Duck home** | The folder that holds the store and `settings.toml`: `.jobduck/` in the workspace. |
 | **Workspace** | The user's dedicated folder for the job search: the Job Duck home, the CVs, the inbox. |
 | **Tool server** | The MCP server (`jobduck mcp`) through which an agent reads and writes the store. |
 | **Skill** | A prompt file that tells the agent how to do one job: setup, find, apply, track and so on. |

@@ -2,7 +2,7 @@
 
 The parts of Job Duck, where each lives in the repo, and which part may depend on which. A contributor reads this before adding a file.
 
-The top-level folders are built. `src/` is sorted into `adapters/`, `cli/`, `dashboard/`, `engine/` and `mcp/`, and the lint rule for the table in section 3 is built (`eslint.config.js`). Temporary (issue: Restructure the repo): `web/` still imports the six schema files `engine/profile/profile-fields`, `engine/posting/fields`, `engine/permissions/modes`, `engine/cv/resume` (the `ResumeJSON` types and `buildResume`) and `engine/profile/profile-skill-schema` (the profile skill categories, statuses, levels and `skillKey`) and `engine/applications/pending-reasons` (the pending reason codes, their labels and the Not Submitted reason), allowed by name, until the dashboard's API serves the schema; and `engine/application/` is not yet split out of `engine/db/`.
+The top-level folders are built. `src/` is sorted into `adapters/`, `cli/`, `dashboard/`, `engine/` and `mcp/`, and the lint rule for the table in section 3 is built (`eslint.config.js`). Temporary (issue: Restructure the repo): `web/` still imports the six schema files `engine/profile/profile-fields`, `engine/posting/fields`, `engine/settings/modes`, `engine/cv/resume` (the `ResumeJSON` types and `buildResume`) and `engine/profile/profile-skill-schema` (the profile skill categories, statuses, levels and `skillKey`) and `engine/applications/pending-reasons` (the pending reason codes, their labels and the Not Submitted reason), allowed by name, until the dashboard's API serves the schema; and `engine/application/` is not yet split out of `engine/db/`.
 
 ```mermaid
 flowchart TD
@@ -54,7 +54,7 @@ JobDuck/
 | `engine/posting/` | Postings: URL identity, the fields read from a page |
 | `engine/cv/` | CVs: building the `ResumeJSON` from a CV's parts (`buildResume`, pure, no store), the CV file in the workspace |
 | `engine/applications/` | Applications: statuses, events, the marker, dedupe. Today it holds the hand-added applications and their documents; the rest is still in `engine/db/` |
-| `engine/permissions/` | Modules and gates: reading `permissions.toml`, answering "may this run?" |
+| `engine/settings/` | Modules and gates: reading `settings.toml`, answering "may this run?" |
 | `engine/schedule/` | Scheduled runs: the plan for a run, the record of each run |
 | `engine/onboarding/` | What setup has done and what is left |
 | `engine/sources/` | Extra sources of postings beside browsing |

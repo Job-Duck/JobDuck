@@ -169,10 +169,11 @@ export function addStage(db: Db, applicationId: number, input: AddStageInput): {
     const now = nowIso()
     const advance = STATUS_RANK[current.status] < STATUS_RANK[input.kind]
     const application = one<Application>(db.prepare(`UPDATE applications
-        SET status = ?, pending_reason = ?, applied_at = COALESCE(applied_at, ?), updated_at = ?
+        SET status = ?, pending_reason = ?, pending_blocker = ?, pending_key = ?, applied_at = COALESCE(applied_at, ?), updated_at = ?
         WHERE id = ?
         RETURNING *`),
-      advance ? input.kind : current.status, advance ? null : current.pending_reason, appliedAt, now, applicationId)
+      advance ? input.kind : current.status, advance ? null : current.pending_reason, advance ? null : current.pending_blocker,
+      advance ? null : current.pending_key, appliedAt, now, applicationId)
     if (!application) throw new Error(`application ${applicationId} not found`)
     const event = one<ApplicationEvent>(db.prepare(`INSERT INTO application_events
         (application_id, from_status, to_status, note, source, metadata, stage_type, scheduled_at, outcome, created_at)

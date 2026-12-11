@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import pkg from '../../../package.json'
@@ -11,7 +11,9 @@ export { EXECUTABLE_FILE_MODE, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from './mod
 export const HOME_DIR = '.jobduck'
 export const DB_FILE = 'jobduck.db'
 export const BACKUPS_DIR = 'backups'
-export const PERMISSIONS_FILE = 'permissions.toml'
+export const SETTINGS_FILE = 'settings.toml'
+/** The settings file's name in older binaries: it still marks a home, and is renamed to `SETTINGS_FILE` on first read. */
+export const LEGACY_SETTINGS_FILE = 'permissions.toml'
 export const SKILLS_DIR = 'skills'
 export const SKILLS_VERSION_FILE = '.version'
 export const DASHBOARD_STATE_FILE = 'dashboard.json'
@@ -28,7 +30,7 @@ export class NoHomeError extends Error {
 }
 
 export function isMarkedHome(dir: string): boolean {
-  return [DB_FILE, PERMISSIONS_FILE].some((file) => existsSync(join(dir, file)))
+  return [DB_FILE, SETTINGS_FILE, LEGACY_SETTINGS_FILE].some((file) => existsSync(join(dir, file)))
 }
 
 export function findHome(start: string, userHome = homedir()): string | undefined {
@@ -69,7 +71,26 @@ export const dbPath = (home = jobduckHome()): string => storePath(home)
 
 export const storeStatePath = (file: string, home = jobduckHome()): string => join(home, file)
 
-export const permissionsPath = (home = jobduckHome()) => join(home, PERMISSIONS_FILE)
+export const legacySettingsPath = (home = jobduckHome()) => join(home, LEGACY_SETTINGS_FILE)
+
+/** Renames a home's legacy settings file to `SETTINGS_FILE` when only the legacy one exists; with both, `SETTINGS_FILE` wins and the legacy one stays. */
+export function migrateLegacySettings(home: string): boolean {
+  const target = join(home, SETTINGS_FILE)
+  const legacy = legacySettingsPath(home)
+  if (existsSync(target) || !existsSync(legacy)) return false
+  try {
+    renameSync(legacy, target)
+  } catch (error) {
+    if (existsSync(target)) return false
+    throw error
+  }
+  return true
+}
+
+export function settingsPath(home = jobduckHome()): string {
+  migrateLegacySettings(home)
+  return join(home, SETTINGS_FILE)
+}
 export const installedSkillsPath = (home = jobduckHome()) => join(home, SKILLS_DIR)
 export const dashboardStatePath = (home = jobduckHome()) => storeStatePath(DASHBOARD_STATE_FILE, home)
 
@@ -131,7 +152,8 @@ export function ensureHome(home = jobduckHome()): EnsureHomeResult {
     chmodSync(home, PRIVATE_DIR_MODE)
     created.push(home)
   }
-  for (const file of [PERMISSIONS_FILE]) {
+  migrateLegacySettings(home)
+  for (const file of [SETTINGS_FILE]) {
     const target = join(home, file)
     if (existsSync(target)) continue
     writePrivateFile(target, TEMPLATES[file]!)

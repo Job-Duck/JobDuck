@@ -13,8 +13,8 @@ import { importsPath, markImported, readLedger, scanImports, sha256Of } from '..
 import { DASHBOARD_HINT, onboardingStatus, profileEmpty, serverInstructions, workspaceOf } from '../src/engine/onboarding/status'
 import { type FactInput, saveFacts, updateFact } from '../src/engine/db/profile-facts'
 import { BINARY_NAME_ENV } from '../src/engine/common/binary'
-import { ensureHome, permissionsPath } from '../src/engine/common/paths'
-import { writePermissions } from '../src/engine/permissions/permissions'
+import { ensureHome, settingsPath } from '../src/engine/common/paths'
+import { writeSettings } from '../src/engine/settings/settings'
 
 let box: Sandbox
 let inbox: string
@@ -169,9 +169,12 @@ describe('onboarding status and server instructions', () => {
     })
   })
 
-  test('missing_fields names work_authorization, us_person and relocation when unset, and us_person false is answered', () => {
-    writePermissions({ modules: { apply: true } }, undefined, permissionsPath(box.home))
+  test('missing_fields names work_authorization and relocation when unset, us_person only for a US search, and us_person false is answered', () => {
+    writeSettings({ modules: { apply: true } }, undefined, settingsPath(box.home))
     const missing = () => onboardingStatus(db, box.home, box.workspace).missing_fields.map((field) => field.key)
+    setProfile({ countries: ['CA'] })
+    expect(missing()).not.toContain('us_person')
+    setProfile({ countries: ['CA', 'US'] })
     expect(missing()).toEqual(expect.arrayContaining(['work_authorization', 'us_person', 'relocation']))
     setProfile({ us_person: false })
     expect(missing()).not.toContain('us_person')
@@ -182,7 +185,7 @@ describe('onboarding status and server instructions', () => {
 
   test('missing_fields names citizenship while it is blank, for find and for apply', () => {
     for (const module of ['find', 'apply']) {
-      writePermissions({ modules: { [module]: true } }, undefined, permissionsPath(box.home))
+      writeSettings({ modules: { [module]: true } }, undefined, settingsPath(box.home))
       const missing = () => onboardingStatus(db, box.home, box.workspace).missing_fields.map((field) => field.key)
       setProfile({ citizenship: [] })
       expect(missing()).toContain('citizenship')

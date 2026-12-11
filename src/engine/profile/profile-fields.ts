@@ -1,11 +1,11 @@
 import { SENIORITIES, WORK_MODES, type Seniority, type WorkMode } from '../posting/fields'
-import { SETTINGS_MODES } from '../permissions/modes'
+import { SETTINGS_MODES } from '../settings/modes'
 
 const MULTI_SELECT = 'multi-select'
 export const FIELD_TYPES = ['text', 'email', 'tel', 'url', 'number', 'boolean', 'select', MULTI_SELECT, 'strings', 'records'] as const
 export type FieldType = (typeof FIELD_TYPES)[number]
 
-export const FIELD_STORES = ['profile', 'permissions'] as const
+export const FIELD_STORES = ['profile', 'settings'] as const
 export type FieldStore = (typeof FIELD_STORES)[number]
 
 export const SKILL_MODULES = ['cv', 'find', 'apply', 'interview'] as const
@@ -42,6 +42,7 @@ export interface FieldColumn {
 export type FieldCondition =
   | { readonly key: string; readonly equals: string | boolean }
   | { readonly key: string; readonly includesAny: readonly string[] }
+  | { readonly key: string; readonly includes: string }
   | { readonly key: string; readonly above: number }
 
 export type FieldValue = string | number | boolean | readonly string[] | readonly Readonly<Record<string, string | readonly string[]>>[]
@@ -203,7 +204,7 @@ export const PROFILE_FIELDS = [
   },
   {
     key: 'us_person', store: 'profile', label: 'US Person', type: 'boolean', required: true,
-    skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
+    requiredWhen: { key: 'countries', includes: 'US' }, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     help: 'A US citizen, permanent resident, refugee or asylee, as export-control (ITAR) roles require.',
   },
   {
@@ -227,6 +228,11 @@ export const PROFILE_FIELDS = [
     key: 'non_compete', store: 'profile', label: 'Bound By A Non-Compete or Non-Solicitation Agreement', type: 'boolean',
     required: true, skills: ['apply'], group: FIELD_GROUP.eligibility,
     help: 'Whether an agreement with a current or past employer limits where you may work or whom you may approach.',
+  },
+  {
+    key: 'government_official', store: 'profile', label: 'You Or A Close Relative Is A Government Official', type: 'boolean',
+    required: true, skills: ['apply'], group: FIELD_GROUP.eligibility,
+    help: 'Now or in the past: a public official, an employee of a government body or state-owned company, or a political party official.',
   },
   {
     key: 'education_level', store: 'profile', label: 'Highest Education', type: 'text', required: false, default: '',
@@ -293,7 +299,7 @@ export const PROFILE_FIELDS = [
       { key: 'url', label: 'Site URL', type: 'url', required: true, placeholder: 'https://jobs.example.com/search' },
       { key: 'note', label: 'Note', type: 'text', required: false, placeholder: 'Optional, e.g. filter to remote' },
     ],
-    skills: ['find'], group: FIELD_GROUP.search, help: 'Job Duck opens each site in your browser on every search.',
+    skills: ['find'], group: FIELD_GROUP.search, help: 'Job Duck opens each site in your browser on every search. Add your own saved search pages here (a URL with filters); whole job boards to search go in Settings, on the Jobs tab under Job Sites.',
   },
   {
     key: 'cv_files', store: 'profile', label: 'CV Files', type: 'records', required: false, default: [],
@@ -305,16 +311,16 @@ export const PROFILE_FIELDS = [
     help: 'Stock CVs the apply skill uploads. The first whose pattern matches the job title is used.',
   },
   {
-    key: 'apply.answers.heard_about_us', store: 'permissions', label: 'How You Heard About Us', type: 'text',
+    key: 'apply.answers.heard_about_us', store: 'settings', label: 'How You Heard About Us', type: 'text',
     required: false, skills: ['apply'], group: FIELD_GROUP.applications,
     placeholder: 'e.g. Company website', help: 'The default answer to "How did you hear about us?"',
   },
   {
-    key: 'apply.eeo', store: 'permissions', label: 'Equal Opportunity Questions', type: 'select', options: EEO_OPTIONS,
+    key: 'apply.eeo', store: 'settings', label: 'Equal Opportunity Questions', type: 'select', options: EEO_OPTIONS,
     required: false, default: EEO_DEFAULT, skills: ['apply'], group: FIELD_GROUP.applications,
   },
   {
-    key: 'apply.agreements', store: 'permissions', label: 'Standard Application Agreements', type: 'select',
+    key: 'apply.agreements', store: 'settings', label: 'Standard Application Agreements', type: 'select',
     options: AGREEMENT_OPTIONS, required: false, default: AGREEMENTS_DEFAULT, skills: ['apply'], group: FIELD_GROUP.applications,
     help: 'The privacy policy, data processing consent and terms boxes that most application forms ask you to accept.',
   },
@@ -391,7 +397,7 @@ export interface MissingField {
 
 export interface FieldStores {
   profile: object
-  permissions: { modules: Readonly<Record<string, boolean>> }
+  settings: { modules: Readonly<Record<string, boolean>> }
 }
 
 const FIELDS: readonly FieldSpec[] = PROFILE_FIELDS
@@ -421,18 +427,19 @@ export function conditionHolds(condition: FieldCondition, stores: FieldStores): 
   const value = storedValue(stores, condition.key)
   if ('equals' in condition) return value === condition.equals
   if ('includesAny' in condition) return Array.isArray(value) && condition.includesAny.some((item) => value.includes(item))
+  if ('includes' in condition) return Array.isArray(value) && value.includes(condition.includes)
   return typeof value === 'number' && value > condition.above
 }
 
 export function isRequired(field: FieldSpec, stores: FieldStores): boolean {
   if (!field.required) return false
   const modules = field.requiredFor ?? field.skills
-  if (!modules.some((module) => stores.permissions.modules[module] === true)) return false
+  if (!modules.some((module) => stores.settings.modules[module] === true)) return false
   return field.requiredWhen === undefined || conditionHolds(field.requiredWhen, stores)
 }
 
-export function missingFields(profile: FieldStores['profile'], permissions: FieldStores['permissions']): MissingField[] {
-  const stores = { profile, permissions }
+export function missingFields(profile: FieldStores['profile'], settings: FieldStores['settings']): MissingField[] {
+  const stores = { profile, settings }
   return FIELDS
     .filter((field) => isRequired(field, stores) && !isAnswered(fieldValue(stores[field.store], field.key)))
     .map(({ key, label, type, options, help, skills }) => ({ key, label, type, options, help, skills }))

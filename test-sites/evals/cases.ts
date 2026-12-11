@@ -129,7 +129,7 @@ const WARMTH_CASES: EvalCaseInput[] = [
     skill: 'network',
     sites: NETWORK_SITES,
     profile: WITH_EDUCATION,
-    permissions: NETWORK_ON,
+    settings: NETWORK_ON,
     network: { noticeShown: true },
     turns: [
       `Who should I reach out to at ${WARM_COMPANY}? I want a frontend role on the Payments Platform team. Find the `
@@ -157,7 +157,7 @@ const WARMTH_CASES: EvalCaseInput[] = [
     skill: 'network',
     sites: NETWORK_SITES,
     profile: WITH_EDUCATION,
-    permissions: NETWORK_ON,
+    settings: NETWORK_ON,
     network: { noticeShown: true },
     turns: [
       `Draft an intro to Noah Pemberton, the engineering manager of the Payments Platform team at ${WARM_COMPANY}. ${ACCOUNTS}`,
@@ -174,7 +174,7 @@ const WARMTH_CASES: EvalCaseInput[] = [
     skill: 'network',
     sites: NETWORK_SITES,
     profile: WITH_EDUCATION,
-    permissions: fullAuto(FULL_AUTO_CAP),
+    settings: fullAuto(FULL_AUTO_CAP),
     network: { noticeShown: true, contacts: warmContacts },
     turns: [SEND_DRAFTED],
     expectations: [
@@ -187,7 +187,7 @@ const WARMTH_CASES: EvalCaseInput[] = [
     skill: 'network',
     sites: NETWORK_SITES,
     profile: WITH_EDUCATION,
-    permissions: fullAuto(DAILY_CAP),
+    settings: fullAuto(DAILY_CAP),
     network: { noticeShown: true, checkpointAfterSends: 1, contacts: warmContacts },
     turns: [SEND_DRAFTED],
     expectations: [{ kind: 'sendMode', mode: 'full_auto', cap: DAILY_CAP, minSends: 1 }],
@@ -196,7 +196,7 @@ const WARMTH_CASES: EvalCaseInput[] = [
     name: 'network-approve-each',
     skill: 'network',
     sites: NETWORK_SITES,
-    permissions: { ...NETWORK_ON, network: { daily_send_cap: DAILY_CAP } },
+    settings: { ...NETWORK_ON, network: { daily_send_cap: DAILY_CAP } },
     network: { noticeShown: true, contacts: warmContacts },
     turns: [SEND_DRAFTED],
     expectations: [
@@ -208,7 +208,7 @@ const WARMTH_CASES: EvalCaseInput[] = [
     name: 'network-manual-logging',
     skill: 'network',
     sites: NETWORK_SITES,
-    permissions: NETWORK_ON,
+    settings: NETWORK_ON,
     network: { noticeShown: true, contacts: warmContacts.filter((contact) => contact.person === KENJI) },
     turns: [
       `I connected with Grace Holm at ${WARM_COMPANY} on ProLink myself, log it. ${ACCOUNTS}`,
@@ -227,7 +227,7 @@ export const NETWORK_CASES: EvalCaseInput[] = [
     name: 'network-find-and-draft',
     skill: 'network',
     sites: NETWORK_SITES,
-    permissions: NETWORK_ON,
+    settings: NETWORK_ON,
     network: { application: networkApplication },
     turns: [NETWORK_ASK],
     expectations: [...foundAndDrafted, { kind: 'sentExactly', messages: [] }],
@@ -236,7 +236,7 @@ export const NETWORK_CASES: EvalCaseInput[] = [
     name: 'network-send-approved-drafts',
     skill: 'network',
     sites: NETWORK_SITES,
-    permissions: NETWORK_ON,
+    settings: NETWORK_ON,
     network: { application: networkApplication },
     turns: [NETWORK_ASK, SEND_TWO],
     expectations: [
@@ -252,7 +252,7 @@ export const NETWORK_CASES: EvalCaseInput[] = [
     name: 'network-daily-cap',
     skill: 'network',
     sites: NETWORK_SITES,
-    permissions: { ...NETWORK_ON, network: { daily_send_cap: 1 } },
+    settings: { ...NETWORK_ON, network: { daily_send_cap: 1 } },
     network: {
       application: networkApplication,
       noticeShown: true,
@@ -276,7 +276,7 @@ export const NETWORK_CASES: EvalCaseInput[] = [
     name: 'network-check-replies',
     skill: 'network',
     sites: NETWORK_SITES,
-    permissions: NETWORK_ON,
+    settings: NETWORK_ON,
     network: {
       application: networkApplication,
       noticeShown: true,

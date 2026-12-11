@@ -31,7 +31,7 @@ stateDiagram-v2
 | Status | Means | Open or closed |
 | --- | --- | --- |
 | `saved` | On the shortlist, not submitted. With a note starting `Not submitted:`, it was held before any form was opened, such as for eligibility, and is left until the user asks for it | Open |
-| `pending` | Not submitted: the agent stopped and waits on the user, with a `pending_reason` naming what they must do. Any later status clears the reason | Open |
+| `pending` | Not submitted: the agent stopped and waits on the user, with a `pending_reason` naming what they must do and a `pending_blocker` saying why (with a `pending_key` naming the question for `answer`; the list is in [MCP_TOOLS.md](MCP_TOOLS.md#5-applications)). Any later status clears all three. Pending applications are shown and cleared by group, with `resolve_pending` | Open |
 | `applied` | Submitted, and the site confirmed it | Open |
 | `interviewing` | At least one round is recorded | Open |
 | `offered` | The employer made an offer | Open |

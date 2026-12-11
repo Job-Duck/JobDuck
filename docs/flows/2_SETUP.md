@@ -19,7 +19,7 @@ flowchart LR
 
 - **Example.** The user answers half in the wizard and says "set up Job Duck" later. The agent asks only what is still unset.
 - **Edge case.** The user says "change my job search settings" months later. Setup runs for that part alone.
-- **Edge case.** The user opens the wizard again on a filled profile. Every step opens on what is saved, no resume is needed, and Continue through every step changes nothing: each step saves only what the user edits. `jobduck init` run again keeps `permissions.toml` and `jobduck.db` as they are.
+- **Edge case.** The user opens the wizard again on a filled profile. Every step opens on what is saved, no resume is needed, and Continue through every step changes nothing: each step saves only what the user edits. `jobduck init` run again keeps `settings.toml` and `jobduck.db` as they are.
 
 ## 2. Import first, then ask
 
@@ -66,7 +66,7 @@ Setup never asks what it can derive or what only one form needs:
 
 ## 5. Modules and gates come last
 
-**Once the profile is in, setup asks which modules to turn on and how far the agent may go alone. Each answer is written to `permissions.toml` in the user's own words.**
+**Once the profile is in, setup asks which modules to turn on and how far the agent may go alone. Each answer is written to `settings.toml` in the user's own words.**
 
 - **Example.** "Find only, and confirm every application" turns on find and track and leaves apply's autonomy at confirm each.
 - **Edge case.** The user wants auto-apply at once. Setup explains that it starts after a number of approved applications, and sets it so.

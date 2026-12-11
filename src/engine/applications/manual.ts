@@ -5,7 +5,7 @@ import {
 import { type Db, transaction } from '../db/client'
 import { checkEventDate } from '../db/dates'
 import { findPostingByUrl, upsertPosting } from '../db/postings'
-import { DEFAULT_REAPPLY_AFTER_DAYS } from '../permissions/permissions'
+import { DEFAULT_REAPPLY_AFTER_DAYS } from '../settings/settings'
 import { applicationDocuments } from './documents'
 
 export const MANUAL_STATUSES = ['saved', 'applied'] as const

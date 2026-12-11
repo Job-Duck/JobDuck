@@ -2,11 +2,12 @@ import { MailCheckIcon } from 'lucide-react'
 import { CopyPromptButton } from '@/components/composed/copy-prompt-button'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { CARD_FOLD_KEYS, followUpCount } from '@/lib/card-folds'
 import { GHOSTED_HINT, allFollowUpsPrompt, dueText, followUpKindLabel, followUpPrompt, waitLabel } from '@/lib/follow-ups'
 import { bareName, nameLine } from '@/lib/display-name'
 import { stageTypeLabel } from '@/lib/stages'
 import type { FollowUpItem, FollowUps } from '@/lib/types'
+import { FoldableCard } from '@/views/applications/foldable-card'
 
 interface FollowUpsCardProps {
   data: FollowUps | null
@@ -48,24 +49,18 @@ function FollowUpRow({ item, onOpen }: { item: FollowUpItem; onOpen: (applicatio
 export function FollowUpsCard({ data, onOpen }: FollowUpsCardProps) {
   if (data === null || data.items.length === 0) return null
   return (
-    <Card className="shadow-sm">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <MailCheckIcon className="size-4 text-primary" aria-hidden="true" />
-          <h2>Follow-Ups Due</h2>
-        </CardTitle>
-        <CardDescription>Thank-You Notes Within A Day, Follow-Ups {waitLabel(data.wait_business_days)}</CardDescription>
-        <CardAction>
+    <FoldableCard foldKey={CARD_FOLD_KEYS.followUps} icon={MailCheckIcon} title="Follow-Ups Due" summary={followUpCount(data.items.length)}>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">Thank-You Notes Within A Day, Follow-Ups {waitLabel(data.wait_business_days)}</p>
           <CopyPromptButton prompt={allFollowUpsPrompt()} label="Copy Prompt For All" />
-        </CardAction>
-      </CardHeader>
-      <CardContent>
+        </div>
         <ul className="flex flex-col divide-y divide-border">
           {data.items.map((item) => (
             <FollowUpRow key={`${item.kind}-${item.round_id}`} item={item} onOpen={onOpen} />
           ))}
         </ul>
-      </CardContent>
-    </Card>
+      </div>
+    </FoldableCard>
   )
 }

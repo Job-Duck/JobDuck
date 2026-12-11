@@ -15,7 +15,7 @@ import { getFact, saveFacts, updateFact } from '../src/engine/db/profile-facts'
 import { listSkills, proposeSkills, updateSkill } from '../src/engine/db/profile-skills'
 import { upsertPosting } from '../src/engine/db/postings'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
-import { permissionsPath } from '../src/engine/common/paths'
+import { settingsPath } from '../src/engine/common/paths'
 import { createCv } from '../src/engine/db/cvs'
 import { writeProfileFields } from '../src/engine/db/profile-store'
 import { cvView } from '../src/engine/cv/view'
@@ -522,7 +522,7 @@ test('the Applications, Jobs and CVs pages each open their own settings tab in a
   expect(button).toContain('<SettingsSaveBar form={form} />')
   const settings = read('views', 'settings', 'settings-view.tsx')
   expect(settings).toContain('<SettingsGroups formName="settings"')
-  expect(settings).toContain('<SettingsSaveBar form={form} />')
+  expect(settings).toContain('<SettingsAndProfileSaveBar forms={[form, profile]} />')
   expect(read('App.tsx')).toContain('<SettingsFormContext value={settings}>')
 })
 
@@ -548,12 +548,12 @@ test('the Settings page\'s Mode tab and the Applications page\'s Settings sheet 
 test('the print warning reads [cv] page_limit from the settings, falling back to the default', () => {
   expect(pageLimitOf({ cv: { page_limit: 1 } })).toBe(1)
   expect(pageLimitOf({ cv: { page_limit: 3 } })).toBe(3)
-  for (const permissions of [{}, null, { cv: {} }, { cv: { page_limit: 'two' } }, { cv: { page_limit: 0 } }, { cv: { page_limit: 1.5 } }]) {
-    expect(pageLimitOf(permissions)).toBe(2)
+  for (const settings of [{}, null, { cv: {} }, { cv: { page_limit: 'two' } }, { cv: { page_limit: 0 } }, { cv: { page_limit: 1.5 } }]) {
+    expect(pageLimitOf(settings)).toBe(2)
   }
   const web = join(import.meta.dir, '..', 'web', 'src', 'components', 'resume')
   const printer = readFileSync(join(web, 'print-cv-button.tsx'), 'utf8')
-  expect(printer).toContain("fetchJSON<PermissionsView>('/api/permissions')")
+  expect(printer).toContain("fetchJSON<SettingsFileView>('/api/settings')")
   expect(printer).toContain('count > limit')
   expect(printer).toContain('Print Anyway')
 })
@@ -934,7 +934,7 @@ test('outcomes queue: list, match and dismiss', async () => {
 })
 
 test('an interview outcome: match holds it, confirm needs the dashboard header and records the round', async () => {
-  writeFileSync(permissionsPath(box.home), '[track]\nauto_apply_interview_signals = false\n')
+  writeFileSync(settingsPath(box.home), '[track]\nauto_apply_interview_signals = false\n')
   const signal = insertOutcome(db, {
     message_id: 'i1', kind: 'interview_invite', company: 'Acme', received_at: '2026-10-01T00:00:00.000Z',
     status: 'needs_match', scheduled_at: '2026-10-08',
@@ -987,38 +987,38 @@ test('profile: GET reads the database fields, PUT saves and a stale revision get
   expect((await get('/api/profile')).body.fields.name).toBe('<your name>')
 })
 
-test('permissions: PUT saves, rejects unknown keys and stale revisions, and needs the dashboard header', async () => {
-  const first = await get('/api/permissions')
-  expect(first.body.permissions.modules.track).toBe(false)
-  const next = structuredClone(first.body.permissions)
+test('settings: PUT saves, rejects unknown keys and stale revisions, and needs the dashboard header', async () => {
+  const first = await get('/api/settings')
+  expect(first.body.settings.modules.track).toBe(false)
+  const next = structuredClone(first.body.settings)
   next.modules.track = true
 
-  const bare = await fetch(`${dash.url}/api/permissions`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ permissions: next }),
+  const bare = await fetch(`${dash.url}/api/settings`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: next }),
   })
   expect(bare.status).toBe(403)
 
-  const saved = await mutate('PUT', '/api/permissions', { permissions: next, revision: first.body.revision })
+  const saved = await mutate('PUT', '/api/settings', { settings: next, revision: first.body.revision })
   expect(saved.res.status).toBe(200)
-  expect(saved.body.permissions.modules.track).toBe(true)
-  expect((await mutate('PUT', '/api/permissions', { permissions: next, revision: first.body.revision })).res.status).toBe(409)
-  const unknown = await mutate('PUT', '/api/permissions', { permissions: { ...next, modules: { ...next.modules, fly: true } } })
+  expect(saved.body.settings.modules.track).toBe(true)
+  expect((await mutate('PUT', '/api/settings', { settings: next, revision: first.body.revision })).res.status).toBe(409)
+  const unknown = await mutate('PUT', '/api/settings', { settings: { ...next, modules: { ...next.modules, fly: true } } })
   expect(unknown.res.status).toBe(400)
-  expect((await get('/api/permissions')).body.permissions.modules.track).toBe(true)
+  expect((await get('/api/settings')).body.settings.modules.track).toBe(true)
 })
 
-test('the Sort Mail Daily switch saves [schedule] sort_mail through PUT /api/permissions', async () => {
-  const first = await get('/api/permissions')
-  expect(first.body.permissions.schedule.sort_mail).toBe(false)
+test('the Sort Mail Daily switch saves [schedule] sort_mail through PUT /api/settings', async () => {
+  const first = await get('/api/settings')
+  expect(first.body.settings.schedule.sort_mail).toBe(false)
   const field = SETTINGS_GROUPS.find((group) => group.title === 'Email Tracking')!.fields.find((each) => each.key === 'schedule.sort_mail')!
-  const next = withField(structuredClone(first.body.permissions), field, true)
-  const saved = await mutate('PUT', '/api/permissions', { permissions: next, revision: first.body.revision })
+  const next = withField(structuredClone(first.body.settings), field, true)
+  const saved = await mutate('PUT', '/api/settings', { settings: next, revision: first.body.revision })
   expect(saved.res.status).toBe(200)
-  expect(saved.body.permissions.schedule.sort_mail).toBe(true)
-  expect(readFileSync(permissionsPath(box.home), 'utf8')).toMatch(/^sort_mail = true/m)
+  expect(saved.body.settings.schedule.sort_mail).toBe(true)
+  expect(readFileSync(settingsPath(box.home), 'utf8')).toMatch(/^sort_mail = true/m)
 })
 
-test('wizard payloads save targets and modules through PUT /api/profile and /api/permissions', () => {
+test('wizard payloads save targets and modules through PUT /api/profile and /api/settings', () => {
   const ctx = { db, home: box.home }
   const call = (method: string, path: string, body?: unknown) =>
     handleApi(ctx, { method, path, query: new URLSearchParams(), body }) as { status: number; body: Json }
@@ -1041,11 +1041,11 @@ test('wizard payloads save targets and modules through PUT /api/profile and /api
     locations: ['Remote'], seniority: ['senior'], pay_floor: 120000,
   })
 
-  const current = call('GET', '/api/permissions').body
-  const permissions = structuredClone(current.permissions)
-  permissions.modules = { ...permissions.modules, apply: true, find: true, track: true }
-  expect(call('PUT', '/api/permissions', { permissions, revision: current.revision }).status).toBe(200)
-  expect(call('GET', '/api/permissions').body.permissions.modules).toMatchObject({ apply: true, find: true, track: true, cv: false })
+  const current = call('GET', '/api/settings').body
+  const settings = structuredClone(current.settings)
+  settings.modules = { ...settings.modules, apply: true, find: true, track: true }
+  expect(call('PUT', '/api/settings', { settings, revision: current.revision }).status).toBe(200)
+  expect(call('GET', '/api/settings').body.settings.modules).toMatchObject({ apply: true, find: true, track: true, cv: false })
 })
 
 const upload = (name: string, bytes: Buffer, origin = dash) => fetch(`${origin.url}/api/inbox`, {
@@ -1286,6 +1286,22 @@ test('skills: GET lists by status, PATCH accepts with a level, renames and moves
     .toEqual(['PyTorch Lightning', 'k8s', 'Rust'])
 })
 
+test('skills: GET adds years by [apply] skill_years, PATCH and POST take since, a bad since gets 400', async () => {
+  const [pytorch] = seedSkills()
+  writeProfileFields(db, { fields: { years_experience: 11 } })
+  const firstUsed = String(new Date().getFullYear() - 4)
+  const dated = await mutate('PATCH', `/api/skills/${pytorch!.id}`, { status: 'accepted', since: firstUsed })
+  expect(dated.body.skill).toMatchObject({ since: firstUsed })
+  expect((await mutate('POST', '/api/skills', { name: 'Rust', since: firstUsed })).body.skill).toMatchObject({ since: firstUsed })
+  const yearsOf = async () => (await get('/api/skills')).body.skills.map((skill: Json) => [skill.name, skill.since, skill.years])
+  expect(await yearsOf()).toEqual([['PyTorch', firstUsed, 4], ['Kubernetes', null, 11], ['Rust', firstUsed, 4]])
+  writeFileSync(settingsPath(box.home), '[apply]\nskill_years = "overall"\n')
+  expect(await yearsOf()).toEqual([['PyTorch', firstUsed, 11], ['Kubernetes', null, 11], ['Rust', firstUsed, 11]])
+  for (const since of ['20', '2020-13', '2020/01']) {
+    expect((await mutate('PATCH', `/api/skills/${pytorch!.id}`, { since })).res.status).toBe(400)
+  }
+})
+
 test('skills: bad input gets 400, a taken name 409, unknown ids 404, and mutations need the dashboard header', async () => {
   const [pytorch, k8s] = seedSkills()
   for (const bad of [{ status: 'maybe' }, { level: 'guru' }, { category: 'Spells' }, { name: '  ' }, { unknown: 1 }]) {
@@ -1477,7 +1493,7 @@ describe('Sort Mail API', () => {
   })
 
   async function mailDashboard(runHost: HostRunner, track = true, mailAccount = TEST_MAIL_ACCOUNT) {
-    writeFileSync(permissionsPath(box.home),
+    writeFileSync(settingsPath(box.home),
       `[modules]\ntrack = ${track}\n\n[track]\nmail_account = "${mailAccount}"\n\n[schedule]\nhost = "claude"\n`)
     mail = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined, mailSort: { runHost } })
     return mail

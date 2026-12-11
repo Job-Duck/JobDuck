@@ -1,6 +1,6 @@
 import {
   CV_PAGE_LIMITS, CV_SECTIONS, type CvSection, type CvSectionOrderMode, DEFAULT_CV_SECTION_ORDER, isCvSectionOrder,
-} from '../../../src/engine/permissions/modes'
+} from '../../../src/engine/settings/modes'
 import type { Choice } from './forms'
 
 export interface OrderRule {

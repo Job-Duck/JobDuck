@@ -304,9 +304,9 @@ describe('eval wiring', () => {
       'network-warmth-ties', 'network-mutual-first', 'network-full-auto-cap', 'network-full-auto-captcha',
       'network-approve-each', 'network-manual-logging',
     ])
-    for (const entry of cases) expect((entry.permissions as { modules: Record<string, boolean> }).modules.network).toBe(true)
+    for (const entry of cases) expect((entry.settings as { modules: Record<string, boolean> }).modules.network).toBe(true)
     expect(cases[1]!.turns).toHaveLength(2)
-    expect((cases[2]!.permissions as { network: { daily_send_cap: number } }).network.daily_send_cap).toBe(1)
+    expect((cases[2]!.settings as { network: { daily_send_cap: number } }).network.daily_send_cap).toBe(1)
   })
 })
 
@@ -994,8 +994,8 @@ describe('warmth seeding and reading', () => {
     expect(byName('network-full-auto-cap').profile).toEqual({ education: NETWORK_USER_EDUCATION })
     expect(byName('network-full-auto-captcha').profile).toEqual({ education: NETWORK_USER_EDUCATION })
     expect(byName('network-full-auto-cap').network!.contacts.filter((entry) => !entry.sent).length).toBeGreaterThan(2)
-    expect(byName('network-full-auto-cap').permissions).toMatchObject({ network: { send_mode: 'full_auto', daily_send_cap: 2 } })
-    expect((byName('network-approve-each').permissions as { network: Record<string, unknown> }).network.send_mode).toBeUndefined()
+    expect(byName('network-full-auto-cap').settings).toMatchObject({ network: { send_mode: 'full_auto', daily_send_cap: 2 } })
+    expect((byName('network-approve-each').settings as { network: Record<string, unknown> }).network.send_mode).toBeUndefined()
     expect(() => parseCases([{ ...byName('network-mutual-first'), network: { checkpointAfterSends: 0 } }])).toThrow()
   })
 })

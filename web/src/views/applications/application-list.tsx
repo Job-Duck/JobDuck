@@ -11,6 +11,7 @@ import { RotateCcwIcon } from 'lucide-react'
 import { AgentWillReadBadge } from '@/components/agent-will-read-badge'
 import { Pager } from '@/components/pager'
 import { StatusBadge } from '@/components/status-badge'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Table, TableBody, TableHeader, TableRow } from '@/components/ui/table'
@@ -20,6 +21,7 @@ import { pageSelection, togglePageSelection } from '@/lib/bulk'
 import { columnDefIds, moveColumn, sameOrder } from '@/lib/column-order'
 import { applicationName } from '@/lib/display-name'
 import { day } from '@/lib/format'
+import { rowBlockerLabel } from '@/lib/pending-groups'
 import type { ApplicationRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { JobDescriptionMark } from '@/views/applications/job-description-mark'
@@ -133,7 +135,15 @@ export function ApplicationList({
         id: 'status',
         accessorKey: 'status',
         header: 'Status',
-        cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        cell: ({ row }) => {
+          const blocker = rowBlockerLabel(row.original)
+          return (
+            <span className="flex flex-wrap items-center gap-1">
+              <StatusBadge status={row.original.status} />
+              {blocker && <Badge variant="outline">{blocker}</Badge>}
+            </span>
+          )
+        },
         enableSorting: true,
         meta: { label: 'Status' },
       },

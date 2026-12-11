@@ -4,12 +4,13 @@ import { z } from 'zod'
 import { TEMPLATES } from '../common/assets'
 import { SCHEDULE_MODES } from '../db/scheduled-runs'
 import { hostDirectory } from '../common/host-directory'
-import { permissionsPath } from '../common/paths'
+import { settingsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
 import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
+import { DEFAULT_SKILL_YEARS_MODE, SKILL_YEARS_MODES } from '../profile/profile-skill-schema'
 import {
   CV_PAGE_LIMITS, CV_SECTION_ORDER_MODES, CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, DEFAULT_JOB_SITE_HOSTS, isCvSectionOrder,
-  SETTINGS_MODES,
+  normalizeJobSiteHost, SETTINGS_MODES,
 } from './modes'
 import { type SettingFallback, lenientParse, setAt, valueAt } from './lenient-read'
 import { accountSetting } from './accounts'
@@ -118,6 +119,7 @@ export const ApplyManifest = z.object({
   skip_companies: z.array(z.string()).default(() => []),
   max_per_run: z.number().int().positive().default(FULL_AUTO.apply.max_per_run),
   reapply_after_days: z.number().int().min(0).default(DEFAULT_REAPPLY_AFTER_DAYS),
+  skill_years: z.enum(SKILL_YEARS_MODES).default(DEFAULT_SKILL_YEARS_MODE),
   marker: z.boolean().default(true),
   interview_accommodations: z.string().default(STANDARD_ANSWER_DEFAULT),
   knows_employee: z.string().default(STANDARD_ANSWER_DEFAULT),
@@ -157,9 +159,15 @@ export function sectionOrderFor(cv: CvSettings, postingTitle: string): CvSection
   return [...(rule?.order ?? cv.section_order)]
 }
 
-/** `[find]`: `job_sites` are the job board hosts the find skill searches beside freehire; a list the user saved is kept as it is. */
+const JobSiteHost = z.string().transform((input, context) => {
+  const host = normalizeJobSiteHost(input)
+  if (host === null) context.addIssue({ code: 'custom', message: `"${input}" is not a job board host such as wellfound.com` })
+  return host ?? z.NEVER
+})
+
+/** `[find]`: `job_sites` are the job board hosts the find skill searches beside freehire, each normalized to a bare lowercase host; a list the user saved is otherwise kept as it is. */
 export const FindSettings = z.looseObject({
-  job_sites: z.array(z.string().trim().min(1)).default(() => [...DEFAULT_JOB_SITE_HOSTS]),
+  job_sites: z.array(JobSiteHost).transform((hosts) => [...new Set(hosts)]).default(() => [...DEFAULT_JOB_SITE_HOSTS]),
 })
 
 export type FindSettings = z.infer<typeof FindSettings>
@@ -230,7 +238,7 @@ export const AgentSettings = z.looseObject(
 
 export type AgentSettings = z.infer<typeof AgentSettings>
 
-const PermissionsObject = z.object({
+const SettingsObject = z.object({
   modules: Modules.default(() => Modules.parse({})),
   apply: z.preprocess(migrateLegacyApply, ApplyManifest).default(() => ApplyManifest.parse({})),
   track: TrackSettings.default(() => TrackSettings.parse({})),
@@ -241,15 +249,15 @@ const PermissionsObject = z.object({
   network: NetworkSettings.default(() => NetworkSettings.parse({})),
 })
 
-type PermissionsShape = z.infer<typeof PermissionsObject>
+type SettingsShape = z.infer<typeof SettingsObject>
 
-function checkAgentChoices(permissions: PermissionsShape, context: z.RefinementCtx) {
-  const hostId = permissions.schedule.host ?? ''
+function checkAgentChoices(settings: SettingsShape, context: z.RefinementCtx) {
+  const hostId = settings.schedule.host ?? ''
   const offered = hostDirectory().runChoices(hostId)
   const agent = hostId === '' ? 'the default agent' : hostId
   for (const workflow of AGENT_WORKFLOWS) {
     for (const [key, choices] of [['model', offered.models], ['effort', offered.efforts]] as const) {
-      const value = permissions.agent[workflow][key]
+      const value = settings.agent[workflow][key]
       if (value !== '' && !choices.includes(value)) {
         context.addIssue({ code: 'custom', path: ['agent', workflow, key], message: `${agent} does not offer ${key} "${value}"` })
       }
@@ -257,49 +265,49 @@ function checkAgentChoices(permissions: PermissionsShape, context: z.RefinementC
   }
 }
 
-export const Permissions = PermissionsObject.superRefine(checkAgentChoices)
+export const Settings = SettingsObject.superRefine(checkAgentChoices)
 
-export type Permissions = z.infer<typeof Permissions>
+export type Settings = z.infer<typeof Settings>
 
-const PermissionsInput = PermissionsObject.extend({
+const SettingsInput = SettingsObject.extend({
   network: NetworkSettingsInput.default(() => NetworkSettingsInput.parse({})),
 }).superRefine(checkAgentChoices)
 
-export interface PermissionsRead {
-  permissions: Permissions
+export interface SettingsRead {
+  settings: Settings
   warnings: SettingFallback[]
 }
 
 function readLeniently(text: string) {
-  return lenientParse(Permissions, parse(text) as Record<string, unknown>)
+  return lenientParse(Settings, parse(text) as Record<string, unknown>)
 }
 
 const publicFallback = ({ key, value, default: used }: SettingFallback): SettingFallback => ({ key, value, default: used })
 
 /** Only text that is not TOML fails; a value this version does not accept reads as its default, with a warning. */
-export function readPermissions(text: string): PermissionsRead {
+export function readSettings(text: string): SettingsRead {
   const read = readLeniently(text)
-  return { permissions: read.data, warnings: read.fallbacks.map(publicFallback) }
+  return { settings: read.data, warnings: read.fallbacks.map(publicFallback) }
 }
 
-export function parsePermissions(text: string): Permissions {
-  return readPermissions(text).permissions
+export function parseSettings(text: string): Settings {
+  return readSettings(text).settings
 }
 
-export function readPermissionsFile(path = permissionsPath()): PermissionsRead {
-  return readPermissions(readFileSync(path, 'utf8'))
+export function readSettingsFile(path = settingsPath()): SettingsRead {
+  return readSettings(readFileSync(path, 'utf8'))
 }
 
-export function loadPermissions(path = permissionsPath()): Permissions {
-  return readPermissionsFile(path).permissions
+export function loadSettings(path = settingsPath()): Settings {
+  return readSettingsFile(path).settings
 }
 
-export function isModuleEnabled(name: ModuleName, path = permissionsPath()): boolean {
-  return loadPermissions(path).modules[name]
+export function isModuleEnabled(name: ModuleName, path = settingsPath()): boolean {
+  return loadSettings(path).modules[name]
 }
 
 const HEADER = [
-  '# Job Duck permissions. Edit them in the dashboard (jobduck dashboard, then Settings) or by hand.',
+  '# Job Duck settings. Edit them in the dashboard (jobduck dashboard, then Settings) or by hand.',
   '# Nothing runs until its module is switched on. CAPTCHAs and SMS codes always stop for you; emailed codes do too unless email_codes = "auto_from_mail".',
 ]
 
@@ -349,11 +357,11 @@ function commentFor(path: string): string | undefined {
 
 const isReleasedModule = (name: string) => (RELEASED_MODULES as readonly string[]).includes(name)
 
-function withoutUnreleasedModulesOff(permissions: Record<string, unknown>): Record<string, unknown> {
-  const modules = permissions.modules
-  if (!isTable(modules)) return permissions
+function withoutUnreleasedModulesOff(settings: Record<string, unknown>): Record<string, unknown> {
+  const modules = settings.modules
+  if (!isTable(modules)) return settings
   const kept = Object.fromEntries(Object.entries(modules).filter(([name, on]) => isReleasedModule(name) || on !== false))
-  return { ...permissions, modules: kept }
+  return { ...settings, modules: kept }
 }
 
 /** Released builds parse these tables strictly, so a setting added since is written only when it differs from its default. */
@@ -364,8 +372,8 @@ const OMITTED_AT_DEFAULT: readonly { table: string; key: string; value: unknown 
   { table: 'network', key: 'x_account', value: '' },
 ]
 
-function withoutSettingsAtDefault(permissions: Record<string, unknown>): Record<string, unknown> {
-  const result = { ...permissions }
+function withoutSettingsAtDefault(settings: Record<string, unknown>): Record<string, unknown> {
+  const result = { ...settings }
   for (const { table, key, value } of OMITTED_AT_DEFAULT) {
     const current = result[table]
     if (!isTable(current) || current[key] !== value) continue
@@ -374,10 +382,10 @@ function withoutSettingsAtDefault(permissions: Record<string, unknown>): Record<
   return result
 }
 
-export function serializePermissions(permissions: Record<string, unknown>): string {
+export function serializeSettings(settings: Record<string, unknown>): string {
   let table = ''
   const lines: string[] = [...HEADER]
-  for (const line of stringify(withoutSettingsAtDefault(withoutUnreleasedModulesOff(permissions))).trimEnd().split('\n')) {
+  for (const line of stringify(withoutSettingsAtDefault(withoutUnreleasedModulesOff(settings))).trimEnd().split('\n')) {
     const header = /^\[\[?([^\]]+)\]\]?$/.exec(line)
     if (header) {
       table = header[1]!
@@ -390,36 +398,36 @@ export function serializePermissions(permissions: Record<string, unknown>): stri
   return `${lines.join('\n')}\n`
 }
 
-export interface StoredPermissions extends PermissionsRead {
+export interface StoredSettings extends SettingsRead {
   revision: string
 }
 
-const storedFrom = (text: string): StoredPermissions => ({ ...readPermissions(text), revision: revisionOf(text) })
+const storedFrom = (text: string): StoredSettings => ({ ...readSettings(text), revision: revisionOf(text) })
 
-export function readStoredPermissions(path = permissionsPath()): StoredPermissions {
-  return storedFrom(readOr(path, TEMPLATES['permissions.toml']!))
+export function readStoredSettings(path = settingsPath()): StoredSettings {
+  return storedFrom(readOr(path, TEMPLATES['settings.toml']!))
 }
 
 /**
  * Keeps what the reader did not understand: an ignored unknown key, and the stored value of a key that fell back,
  * unless the caller set that key to something other than the default it was shown.
  */
-function keepUnderstoodOnly(text: string, permissions: Permissions): Record<string, unknown> {
+function keepUnderstoodOnly(text: string, settings: Settings): Record<string, unknown> {
   const stored = parse(text) as Record<string, unknown>
   const read = readLeniently(text)
-  const next = structuredClone({ ...stored, ...permissions }) as Record<string, unknown>
+  const next = structuredClone({ ...stored, ...settings }) as Record<string, unknown>
   for (const path of read.ignored) setAt(next, path, valueAt(stored, path))
   for (const fallback of read.fallbacks) {
-    if (Bun.deepEquals(valueAt(permissions, fallback.path), fallback.default)) setAt(next, fallback.path, fallback.value)
+    if (Bun.deepEquals(valueAt(settings, fallback.path), fallback.default)) setAt(next, fallback.path, fallback.value)
   }
   return next
 }
 
-export function writePermissions(input: unknown, revision?: string, path = permissionsPath()): StoredPermissions {
-  const text = readOr(path, TEMPLATES['permissions.toml']!)
-  checkRevision('permissions.toml', text, revision)
-  const permissions = parseOrExplain(PermissionsInput, input, 'permission')
-  const next = serializePermissions(keepUnderstoodOnly(text, permissions))
+export function writeSettings(input: unknown, revision?: string, path = settingsPath()): StoredSettings {
+  const text = readOr(path, TEMPLATES['settings.toml']!)
+  checkRevision('settings.toml', text, revision)
+  const settings = parseOrExplain(SettingsInput, input, 'setting')
+  const next = serializeSettings(keepUnderstoodOnly(text, settings))
   writePrivateFile(path, next)
   return storedFrom(next)
 }

@@ -68,12 +68,12 @@ async function refusal(name: string, args: Record<string, unknown> = {}): Promis
   return result.content[0]!.text
 }
 
-const permissionsFile = () => join(box.home, 'permissions.toml')
+const settingsFile = () => join(box.home, 'settings.toml')
 
-const editPermissions = (from: string, to: string) => {
-  const text = readFileSync(permissionsFile(), 'utf8')
+const editSettings = (from: string, to: string) => {
+  const text = readFileSync(settingsFile(), 'utf8')
   expect(text).toContain(from)
-  writeFileSync(permissionsFile(), text.replace(from, to))
+  writeFileSync(settingsFile(), text.replace(from, to))
 }
 
 const MAIL_ACCOUNT = 'you@example.com'
@@ -82,13 +82,13 @@ const X_ACCOUNT = '@your_handle'
 
 const setNetworkAccounts = (accounts: Record<string, string>) => {
   const lines = Object.entries(accounts).map(([key, value]) => `${key} = "${value}"\n`).join('')
-  editPermissions('[network]\n', `[network]\n${lines}`)
+  editSettings('[network]\n', `[network]\n${lines}`)
 }
 
 const enableNetwork = (accounts: Record<string, string> = {
   mail_account: MAIL_ACCOUNT, linkedin_account: LINKEDIN_ACCOUNT, x_account: X_ACCOUNT,
 }) => {
-  editPermissions('[modules]\n', '[modules]\nnetwork = true\n')
+  editSettings('[modules]\n', '[modules]\nnetwork = true\n')
   setNetworkAccounts(accounts)
 }
 
@@ -135,7 +135,7 @@ test('with the network module off the writing tools refuse and the reading tools
 test('contacts recorded while the module was on stay readable after it is turned off', async () => {
   enableNetwork()
   const contact = await person()
-  editPermissions('network = true', 'network = false')
+  editSettings('network = true', 'network = false')
 
   expect((await data<{ contacts: ContactView[] }>('list_contacts')).contacts.map((c) => c.id)).toEqual([contact.id])
   expect((await data<{ contact: ContactView }>('get_contact', { id: contact.id })).contact.id).toBe(contact.id)
@@ -260,7 +260,7 @@ test('networking tools surface data-layer errors as isError results', async () =
 
 test('log_contact_event refuses a sent past the daily cap, and get_network_status counts what is left', async () => {
   enableNetwork()
-  editPermissions('daily_send_cap = 10', 'daily_send_cap = 2')
+  editSettings('daily_send_cap = 10', 'daily_send_cap = 2')
   const status = await data('get_network_status')
   expect(status).toMatchObject({ daily_send_cap: 2, sent_today: 0, remaining_today: 2, no_reply_days: 14 })
 
@@ -281,7 +281,7 @@ test('log_contact_event refuses a sent past the daily cap, and get_network_statu
 
 test('get_network_status lists requested contacts with no reply after no_reply_days', async () => {
   enableNetwork()
-  editPermissions('no_reply_days = 14', 'no_reply_days = 7')
+  editSettings('no_reply_days = 14', 'no_reply_days = 7')
   const silent = await person()
   await data('log_contact_event', { id: silent.id, kind: 'sent', account: LINKEDIN_ACCOUNT, occurred_at: daysAgo(8) })
   const answered = await person()
@@ -309,8 +309,8 @@ test('terms_notice_due is true until mark_network_notice_shown is called, then f
 })
 
 const setSendMode = (mode: 'approve_each' | 'full_auto') => {
-  const text = readFileSync(permissionsFile(), 'utf8').replace(/^send_mode = .*\n/m, '')
-  writeFileSync(permissionsFile(), text.replace('[network]\n', `[network]\nsend_mode = "${mode}"\n`))
+  const text = readFileSync(settingsFile(), 'utf8').replace(/^send_mode = .*\n/m, '')
+  writeFileSync(settingsFile(), text.replace('[network]\n', `[network]\nsend_mode = "${mode}"\n`))
 }
 
 interface NoticeStatus { send_mode: string; terms_notice_due: boolean; terms_notice_kind: string | null }
@@ -386,7 +386,7 @@ for (const mode of ['approve_each', 'full_auto'] as const) {
   test(`in ${mode}, log_contact_event refuses a second sent for the same contact and the daily cap still applies`, async () => {
     enableNetwork()
     setSendMode(mode)
-    editPermissions('daily_send_cap = 10', 'daily_send_cap = 2')
+    editSettings('daily_send_cap = 10', 'daily_send_cap = 2')
     const first = await person()
     await data('log_contact_event', { id: first.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi' })
     expect(await refusal('log_contact_event', { id: first.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi again' })).toContain('one intro per person')
@@ -417,14 +417,14 @@ test('record_contact, set_contact_status and log_contact_event accept source use
 
 test('with the cap reached, a user sent is still logged, counts toward nothing, and blocks a later agent intro', async () => {
   enableNetwork()
-  editPermissions('daily_send_cap = 10', 'daily_send_cap = 1')
+  editSettings('daily_send_cap = 10', 'daily_send_cap = 1')
   const first = await person()
   await data('log_contact_event', { id: first.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi' })
   const mine = await person()
   const logged = await data('log_contact_event', { id: mine.id, kind: 'sent', body: 'I wrote to them', source: 'user' })
   expect(logged.event).toMatchObject({ kind: 'sent', source: 'user' })
   expect(await data('get_network_status')).toMatchObject({ sent_today: 1, remaining_today: 0 })
-  editPermissions('daily_send_cap = 1', 'daily_send_cap = 10')
+  editSettings('daily_send_cap = 1', 'daily_send_cap = 10')
   expect(await refusal('log_contact_event', { id: mine.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi' })).toContain('one intro per person')
   expect((await data('log_contact_event', { id: first.id, kind: 'sent', body: 'Following up', source: 'user' })).event.source)
     .toBe('user')

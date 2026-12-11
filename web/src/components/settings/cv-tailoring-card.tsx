@@ -11,7 +11,7 @@ import {
 } from '@/lib/cv-tailoring'
 import { type Draft, type SettingsGroup, fieldId, visibleFields } from '@/lib/forms'
 import { getPath, setPath } from '@/lib/paths'
-import type { CvSection } from '../../../../src/engine/permissions/modes'
+import type { CvSection } from '../../../../src/engine/settings/modes'
 
 interface CardProps {
   formName: string

@@ -6,6 +6,8 @@ import {
   attachJobDescription, resolveDocumentPath,
 } from '../engine/applications/documents'
 import { DuplicateApplicationError, MANUAL_STATUSES, createManualApplication } from '../engine/applications/manual'
+import { pendingGroups, RESOLVE_PENDING_TARGET, resolvePending } from '../engine/applications/pending'
+import { PENDING_ACTIONS } from '../engine/applications/pending-reasons'
 import { listApplicationDocuments } from '../engine/db/application-documents'
 import { getPosting } from '../engine/db/postings'
 import { BYTES_PER_MIB } from '../engine/common/bytes'
@@ -13,12 +15,12 @@ import { CURRENT_CV_ID, UPLOADED_CV_PREFIX, approvalRequired, currentCvView, cvL
 import { CvDocumentError } from '../engine/cv/document'
 import { approveCv, clearBaseCv, CvNotBaseable, CvNotFound, saveCvEdit, setBaseCv } from '../engine/db/cvs'
 import { RevisionConflict } from '../engine/common/files'
-import { accountsStatus } from '../engine/permissions/accounts'
-import { readStoredPermissions, writePermissions } from '../engine/permissions/permissions'
+import { accountsStatus } from '../engine/settings/accounts'
+import { readStoredSettings, writeSettings } from '../engine/settings/settings'
 import { missingFields } from '../engine/profile/profile-fields'
 import {
-  APPLICATION_STATUSES, type ApplicationFields, PAY_FIELDS, PENDING_REASON_ONLY_PENDING, PENDING_REASON_REQUIRED,
-  PendingReasonSchema, type PayField, TERMINAL_STATUSES, countAppliedToday, deleteEvent, getApplication,
+  APPLICATION_STATUSES, type ApplicationFields, PAY_FIELDS, PENDING_BLOCKER_ONLY_PENDING, PENDING_REASON_ONLY_PENDING,
+  PENDING_REASON_REQUIRED, PendingBlockerSchema, PendingKeySchema, PendingReasonSchema, type PayField, TERMINAL_STATUSES, countAppliedToday, deleteEvent, getApplication,
   POSTING_STATUS_FILTERS, getApplicationWithPosting, getEvent, listApplicationsWithPostings, listEvents,
   POSTINGS_PAGE_MAX_LIMIT, listPostingsPage, setStatus, softDeleteApplication,
   type ApplicationWithPosting, updateApplicationFields, updateEvent,
@@ -46,7 +48,7 @@ import {
   matchOutcome, notAwaitingConfirm,
 } from '../engine/db/outcomes'
 import {
-  addUserSkill, getSkill, listSkills, NewUserSkillSchema, SkillKeyConflict, SkillPatchSchema, updateSkill,
+  addUserSkill, getSkill, listSkills, NewUserSkillSchema, SkillKeyConflict, SkillPatchSchema, updateSkill, withSkillYears,
 } from '../engine/db/profile-skills'
 import { SKILL_STATUSES } from '../engine/profile/profile-skill-schema'
 import { readProfile, writeProfileFields } from '../engine/db/profile-store'
@@ -54,7 +56,7 @@ import { lastRun } from '../engine/db/scheduled-runs'
 import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK } from '../engine/common/http-status'
 import { IMPORT_EXTENSIONS } from '../engine/onboarding/ledger'
 import { onboardingStatus, workspaceOf } from '../engine/onboarding/status'
-import { PRIVATE_FILE_MODE, permissionsPath } from '../engine/common/paths'
+import { PRIVATE_FILE_MODE, settingsPath } from '../engine/common/paths'
 import { readSchedule } from '../engine/schedule/settings'
 import { type LaunchExec, revealCommand } from './reveal'
 
@@ -120,6 +122,8 @@ const patchSchema = z.object({
   ...versioned,
   status: z.enum(APPLICATION_STATUSES).optional(),
   pending_reason: PendingReasonSchema.optional(),
+  pending_blocker: PendingBlockerSchema.optional(),
+  pending_key: PendingKeySchema.optional(),
   occurred_at: z.string().max(TIMESTAMP_MAX_LENGTH).optional(),
   note: text(NOTE_MAX_LENGTH),
   title_override: text(OVERRIDE_MAX_LENGTH),
@@ -136,6 +140,18 @@ const patchSchema = z.object({
     { message: PENDING_REASON_REQUIRED, path: ['pending_reason'] })
   .refine((input) => input.pending_reason === undefined || input.status === 'pending',
     { message: PENDING_REASON_ONLY_PENDING, path: ['pending_reason'] })
+  .refine((input) => (input.pending_blocker === undefined && input.pending_key === undefined) || input.status === 'pending',
+    { message: PENDING_BLOCKER_ONLY_PENDING, path: ['pending_blocker'] })
+
+const PENDING_RESOLVE_MAX_IDS = 5000
+const resolvePendingSchema = z.object({
+  ids: z.array(z.number().int().positive()).min(1).max(PENDING_RESOLVE_MAX_IDS).optional(),
+  blocker: PendingBlockerSchema.optional(),
+  key: PendingKeySchema.optional(),
+  action: z.enum(PENDING_ACTIONS),
+  note: z.string().trim().min(1).max(NOTE_MAX_LENGTH).optional(),
+}).strict()
+  .refine((input) => (input.ids === undefined) !== (input.blocker === undefined), { message: RESOLVE_PENDING_TARGET, path: ['ids'] })
 
 const stageFields = {
   scheduled_at: z.string().max(TIMESTAMP_MAX_LENGTH).nullable().optional()
@@ -260,7 +276,7 @@ const profileSchema = z.object({
   revision: z.string().max(REVISION_MAX_LENGTH).optional(),
 }).strict()
 
-const permissionsSchema = z.object({ permissions: z.unknown(), revision: z.string().max(REVISION_MAX_LENGTH).optional() }).strict()
+const settingsSchema = z.object({ settings: z.unknown(), revision: z.string().max(REVISION_MAX_LENGTH).optional() }).strict()
 
 export const INBOX_PATH = '/api/inbox'
 export const INBOX_EXTENSIONS = IMPORT_EXTENSIONS
@@ -374,7 +390,7 @@ const withCandidates = (outcome: Outcome) => ({ ...outcome, candidates: parseCan
 
 function autoApplyInterviewSignals(home: string): boolean {
   try {
-    return readStoredPermissions(permissionsPath(home)).permissions.track.auto_apply_interview_signals
+    return readStoredSettings(settingsPath(home)).settings.track.auto_apply_interview_signals
   } catch {
     return false
   }
@@ -391,21 +407,35 @@ function currentApplication(db: Db, id: number, expected: string | undefined) {
   return current
 }
 
+const PATCH_STATUS_KEYS: readonly string[] = ['status', 'pending_reason', 'pending_blocker', 'pending_key', 'occurred_at']
+
+function pendingGroupsView(db: Db, home: string) {
+  const stores = { profile: readProfile(db).profile, settings: readStoredSettings(settingsPath(home)).settings }
+  return { groups: pendingGroups(db, stores) }
+}
+
+function resolvePendingFromDashboard(db: Db, body: unknown) {
+  const input = parse(resolvePendingSchema, body ?? {})
+  return saving(() => resolvePending(db, { ...input, source: 'dashboard' }))
+}
+
 function patchApplication(db: Db, id: number, body: unknown) {
   const { expected_updated_at: expected, ...input } = parse(patchSchema, body ?? {})
   return transaction(db, () => {
     const current = currentApplication(db, id, expected)
     const changing = input.status !== undefined
-      && (input.status !== current.status || (input.status === 'pending' && input.pending_reason !== current.pending_reason))
+      && (input.status !== current.status || (input.status === 'pending' && (input.pending_reason !== current.pending_reason
+        || (input.pending_blocker !== undefined && input.pending_blocker !== current.pending_blocker)
+        || (input.pending_key !== undefined && input.pending_key !== current.pending_key))))
     if (changing && !UNDATED_STATUSES.includes(input.status!) && input.occurred_at === undefined) throw new ApiError(HTTP_BAD_REQUEST, OCCURRED_AT_REQUIRED)
     const fields = Object.fromEntries(Object.entries(input)
-      .filter(([key, value]) => key !== 'status' && key !== 'pending_reason' && key !== 'occurred_at'
+      .filter(([key, value]) => !PATCH_STATUS_KEYS.includes(key)
         && !(key === 'note' && changing) && value !== undefined)) as ApplicationFields
     if (Object.keys(fields).length > 0) saving(() => updateApplicationFields(db, id, fields))
     if (changing && input.status !== undefined) {
-      const { status, pending_reason: pendingReason, occurred_at: occurredAt } = input
+      const { status, pending_reason: pendingReason, pending_blocker: pendingBlocker, pending_key: pendingKey, occurred_at: occurredAt } = input
       saving(() => setStatus(db, id, status, {
-        source: 'dashboard', pendingReason, occurredAt, note: input.note ?? undefined,
+        source: 'dashboard', pendingReason, pendingBlocker, pendingKey, occurredAt, note: input.note ?? undefined,
       }))
     }
     return requireApplication(db, id)
@@ -518,13 +548,13 @@ function profileView(db: Db, home: string) {
   const { profile, revision } = readProfile(db)
   return {
     fields: profile,
-    missing_fields: missingFields(profile, readStoredPermissions(permissionsPath(home)).permissions),
+    missing_fields: missingFields(profile, readStoredSettings(settingsPath(home)).settings),
     revision,
   }
 }
 
-function permissionsView(home: string) {
-  return { ...readStoredPermissions(permissionsPath(home)), path: permissionsPath(home) }
+function settingsFileView(home: string) {
+  return { ...readStoredSettings(settingsPath(home)), path: settingsPath(home) }
 }
 
 /** Read-only: the `[schedule]` settings (with the host a run would use) and the latest scheduled run, or null. */
@@ -579,7 +609,7 @@ function withApplications<T extends Contact>(db: Db, contacts: T[]) {
 function contactsView(db: Db, home: string, query: URLSearchParams) {
   const filter = parse(contactsQuerySchema, queryObject(query))
   return {
-    accounts: accountsStatus(readStoredPermissions(permissionsPath(home)).permissions).network,
+    accounts: accountsStatus(readStoredSettings(settingsPath(home)).settings).network,
     contacts: withApplications(db, listContacts(db, { limit: MAX_CONTACT_LIST_LIMIT, ...filter })),
     statuses: CONTACT_STATUSES,
     roles: CONTACT_ROLES,
@@ -678,7 +708,7 @@ function createApplicationFromDashboard(ctx: ApiContext, body: unknown) {
     const { application, reopened } = creating(() => createManualApplication(ctx.db, {
       company: input.company ?? undefined, title: input.title ?? undefined, url, status: input.status,
       appliedAt: input.applied_at ?? undefined, note: input.note ?? undefined,
-    }, { reapplyAfterDays: readStoredPermissions(permissionsPath(ctx.home)).permissions.apply.reapply_after_days }))
+    }, { reapplyAfterDays: readStoredSettings(settingsPath(ctx.home)).settings.apply.reapply_after_days }))
     if (pdf) attachUndoable(workspace, ctx.db, application, pdf.bytes, pdf.name)
     return { id: application.id, created: !reopened, reopened, application: withDocuments(ctx, application) }
   })
@@ -712,7 +742,7 @@ function requireCvView(ctx: ApiContext, id: number) {
   const view = cvView(ctx.db, ctx.workspace ?? workspaceOf(ctx.home), id)
   if (!view) throw new ApiError(HTTP_NOT_FOUND, `CV ${id} not found`)
   const posting = view.cv.posting_id === null ? undefined : getPosting(ctx.db, view.cv.posting_id)
-  const approveTailoredCv = readStoredPermissions(permissionsPath(ctx.home)).permissions.apply.approve_tailored_cv
+  const approveTailoredCv = readStoredSettings(settingsPath(ctx.home)).settings.apply.approve_tailored_cv
   return {
     ...view,
     posting: posting ? { id: posting.id, title: posting.title, company: posting.company } : null,
@@ -796,13 +826,13 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
       return profileView(db, home)
     },
   },
-  { method: 'GET', pattern: /^\/api\/permissions$/, handler: ({ home }) => permissionsView(home) },
+  { method: 'GET', pattern: /^\/api\/settings$/, handler: ({ home }) => settingsFileView(home) },
   {
-    method: 'PUT', pattern: /^\/api\/permissions$/,
+    method: 'PUT', pattern: /^\/api\/settings$/,
     handler: ({ home }, req) => {
-      const input = parse(permissionsSchema, req.body ?? {})
-      saving(() => writePermissions(input.permissions, input.revision, permissionsPath(home)))
-      return permissionsView(home)
+      const input = parse(settingsSchema, req.body ?? {})
+      saving(() => writeSettings(input.settings, input.revision, settingsPath(home)))
+      return settingsFileView(home)
     },
   },
   { method: 'POST', pattern: new RegExp(`^${INBOX_PATH}$`), handler: ({ workspace }, req) => saveToInbox(workspace, req.body) },
@@ -827,6 +857,11 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
       .map((row) => withDocuments(ctx, row)),
   },
   { method: 'POST', pattern: /^\/api\/applications$/, handler: (ctx, req) => createApplicationFromDashboard(ctx, req.body) },
+  { method: 'GET', pattern: /^\/api\/applications\/pending$/, handler: ({ db, home }) => pendingGroupsView(db, home) },
+  {
+    method: 'POST', pattern: /^\/api\/applications\/pending\/resolve$/,
+    handler: ({ db }, req) => resolvePendingFromDashboard(db, req.body),
+  },
   {
     method: 'GET', pattern: /^\/api\/postings$/,
     handler: ({ db }, req) => listPostingsPage(db, parse(postingsQuerySchema, queryObject(req.query))),
@@ -903,7 +938,13 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   },
   {
     method: 'GET', pattern: /^\/api\/skills$/,
-    handler: ({ db }, req) => ({ skills: listSkills(db, parse(skillsQuerySchema, queryObject(req.query))) }),
+    handler: ({ db, home }, req) => ({
+      skills: withSkillYears(listSkills(db, parse(skillsQuerySchema, queryObject(req.query))), {
+        mode: readStoredSettings(settingsPath(home)).settings.apply.skill_years,
+        yearsExperience: readProfile(db).profile.years_experience,
+        today: new Date(),
+      }),
+    }),
   },
   {
     method: 'POST', pattern: /^\/api\/skills$/,

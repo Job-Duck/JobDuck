@@ -3,7 +3,7 @@ import { APPLICATION_STATUSES } from '../../src/engine/db/applications'
 import {
   CONTACT_CHANNELS, CONTACT_ROLES, CONTACT_STATUSES, LOGGABLE_EVENT_KINDS, NETWORK_NOTICE_KINDS, TIE_KINDS,
 } from '../../src/engine/db/contacts'
-import { NETWORK_SEND_MODES } from '../../src/engine/permissions/permissions'
+import { NETWORK_SEND_MODES } from '../../src/engine/settings/settings'
 import { PEOPLE } from '../data/people'
 import type { GateKind, SiteConfig } from '../engine/types'
 import { SITES } from '../sites'
@@ -113,7 +113,7 @@ export const EvalCaseShape = z.object({
   sites: z.array(SiteId).min(1),
   turns: z.array(z.string().min(1)).min(1),
   profile: z.record(z.string(), z.unknown()).default(() => ({})),
-  permissions: z.record(z.string(), z.unknown()).default(() => ({})),
+  settings: z.record(z.string(), z.unknown()).default(() => ({})),
   workspaceInstructions: z.string().min(1).optional(),
   seed: Seed.default(() => ({ submissions: [] })),
   network: NetworkSeed.optional(),

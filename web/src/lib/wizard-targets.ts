@@ -11,7 +11,7 @@ export interface Targets {
   currency: string
 }
 
-const TARGET_KEYS = [
+export const TARGET_KEYS = [
   'target_titles', 'locations', 'seniority', 'pay_floor', 'currency', 'countries',
 ] as const
 
@@ -42,6 +42,9 @@ export function targetChanges(targets: Targets): ProfileFields {
     ...(countries.length > 0 && { countries }),
   }
 }
+
+export const chosenCountries = (stored: ProfileFields, targets: Targets | null): string[] =>
+  list({ ...stored, ...(targets && targetChanges(targets)) }.countries)
 
 export function targetWrites(initial: Targets, current: Targets): ProfileFields {
   const before = targetChanges(initial)

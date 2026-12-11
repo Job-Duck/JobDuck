@@ -24,13 +24,13 @@ Every tool checks its module's switch first and refuses, with the reason, when t
 - **Example.** `get_profile` for the apply skill returns the eligibility fields and "unset: notice_period".
 - **Edge case.** An agent tries to store a guess. The tool cannot tell, so the rule is in the skills: write only what the user said or confirmed.
 
-## 3. Permissions
+## 3. Settings
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `get_permissions` | Returns the modules and the gates as they stand | Nothing |
+| `get_settings` | Returns the modules and the gates as they stand | Nothing |
 
-No tool writes `permissions.toml`. The user changes it by hand, in the dashboard, or by answering setup.
+No tool writes `settings.toml`. The user changes it by hand, in the dashboard, or by answering setup.
 
 ## 4. Postings
 
@@ -44,11 +44,12 @@ No tool writes `permissions.toml`. The user changes it by hand, in the dashboard
 | Tool | Does | Refuses |
 | --- | --- | --- |
 | `find_application` | Finds the application for a posting, a company or a marker, with its documents, its `cv_id`, `match_score`, `poor_fit_reason`, `salary_asked`, `salary_asked_currency` and submission fields. For the posting's newest application it adds `can_reapply` (true when that application is closed and the reapply window has passed) and, while it is closed, `reapply_after` (the date the role opens again, or null once it has) | Nothing |
-| `record_application` | Records a posting and an application on it, as saved or applied, with the CV submitted (`cv_id`), an optional `match_score` (0 to 100, how well the posting fits the profile), `poor_fit_reason` (why the cv skill wrote no CV for it: too few accepted facts fit), `salary_asked` and `salary_asked_currency` (the salary asked on the form), and the submission fields. Without `cv_id` the application gets the newest original CV, or a new original CV built from the current profile blocks | A `match_score` outside 0 to 100; an empty `poor_fit_reason`; an unknown `cv_id`; a second application on one posting, except that past `reapply_after_days` a closed one is reopened (`reopened: true`, the same `id`, the posting read again so a changed description replaces the stored one; a blocked or gone page keeps it); a reapply inside the window (the refusal names the date it opens again); any application on a posting with an `accepted` one; applied without a quoted confirmation; a posting with no URL |
-| `list_applications` | Lists applications, filtered by status, with the ones waiting on the user marked and each one's `cv_id`, `match_score`, `poor_fit_reason`, `salary_asked` and `salary_asked_currency` | Nothing |
+| `record_application` | Records a posting and an application on it, as saved, pending (with a `pending_reason`, a `pending_blocker` and, for `answer`, a `pending_key`) or applied, with the CV submitted (`cv_id`), an optional `match_score` (0 to 100, how well the posting fits the profile), `poor_fit_reason` (why the cv skill wrote no CV for it: too few accepted facts fit), `salary_asked` and `salary_asked_currency` (the salary asked on the form), and the submission fields. Without `cv_id` the application gets the newest original CV, or a new original CV built from the current profile blocks | A `match_score` outside 0 to 100; an empty `poor_fit_reason`; an unknown `cv_id`; a second application on one posting, except that past `reapply_after_days` a closed one is reopened (`reopened: true`, the same `id`, the posting read again so a changed description replaces the stored one; a blocked or gone page keeps it); a reapply inside the window (the refusal names the date it opens again); any application on a posting with an `accepted` one; applied without a quoted confirmation; a posting with no URL |
+| `list_applications` | Lists applications, filtered by status, with the ones waiting on the user marked and each one's `pending_reason`, `pending_blocker`, `pending_key`, `cv_id`, `match_score`, `poor_fit_reason`, `salary_asked` and `salary_asked_currency`. When the status filter includes `pending`, it adds `pending_groups`: every live pending application grouped by blocker and key, largest first, each with `blocker`, `label`, `key`, `count`, `ids`, `companies` (up to 10 `Company — Title`), `sample_pending_reason`, the `actions` it allows and, for `answer`, `answered` (true once the key has a value in the profile or `[apply.answers]`, so the group resumes with no user step) | Nothing |
+| `resolve_pending` | Clears pending applications in one call: the `ids` given, or a whole group named by `blocker` (with its `key`; without one, every key of that blocker). `action` `close` closes each as `deny_by_candidate` with the note `Closed from pending: <label>` or the `note` given; `ready` keeps it pending with blocker `ready`, for the agent to resume; `applied_myself` moves it to `applied` with source `user`. Logs one status event per application and returns `{ changed, ids, skipped }`, `skipped` being the ids asked for that are not pending | Both or neither of `ids` and `blocker`; `answer` without its `key`; an action a touched application's blocker does not allow, and then nothing changes; the track module off |
 | `get_application` | Returns one application with its `cv_id`, `match_score`, `poor_fit_reason` and a summary of that CV (`id`, `kind`, `label`, `posting_id`, `parent_id`, `file_path`, `created_at`, `part_count`), its events and its documents, each with its absolute path and whether the file exists | An unknown id |
 | `update_application` | Edits an application's fields: the note, the CV submitted (`cv_id`, never cleared), the score, the flags, `match_score`, `poor_fit_reason` (null clears it), `salary_asked`, `salary_asked_currency` and the submission fields | A change of status: that is `update_status`; a `match_score` outside 0 to 100; an empty `poor_fit_reason`; an unknown `cv_id` |
-| `update_status` | Changes the status, with the evidence; adds a note on an open application | A change the [statuses](STATUSES.md) do not allow; a change with no evidence |
+| `update_status` | Changes the status, with the evidence; adds a note on an open application. `pending` takes a `pending_reason`, a `pending_blocker` and, for `answer`, a `pending_key`; a pending repeat may replace them | A change the [statuses](STATUSES.md) do not allow; a change with no evidence; `pending` without a reason or a blocker, or `answer` without a key |
 
 The submission fields say how an application was sent; each is optional, and null clears it.
 
@@ -62,8 +63,25 @@ The submission fields say how an application was sent; each is optional, and nul
 
 - **Example.** `record_application` on a URL the store already has returns the existing application and says so; nothing is duplicated.
 - **Edge case.** A posting held before any form is opened, such as for eligibility: `update_status` keeps it `saved` and stores the note starting `Not submitted:`.
-- **Edge case.** An application the agent stopped on and the user must act on (a code, a CAPTCHA, an unanswered question): `update_status` or `record_application` sets it `pending` with a `pending_reason` naming what the user must do. Any later status clears the reason.
+- **Edge case.** An application the agent stopped on and the user must act on (a code, a CAPTCHA, an unanswered question): `update_status` or `record_application` sets it `pending` with a `pending_reason` naming what the user must do and a `pending_blocker` saying why, from the list below. Any later status clears the reason, the blocker and the key.
+- **Example.** 108 applications wait on the user. `list_applications` with `status: "pending"` returns 6 groups, the largest `answer` / `government_official` with 40; the user answers that field once, the group comes back `answered: true`, and the agent resumes those 40 without a question. The 30 in `posting_closed` are closed with one `resolve_pending` call.
 - **Edge case.** An application the user added in the dashboard without a URL has a `url` of null in every tool's answer; lists name it by company and title.
+
+The pending blockers are one constant, `PENDING_BLOCKERS` in `src/engine/applications/pending-reasons.ts`, which also holds each one's label and the `resolve_pending` actions it allows.
+
+| `pending_blocker` | Means | Actions |
+| --- | --- | --- |
+| `answer` | A question only the user can answer. `pending_key` names it: a profile field key (`government_official`), an `[apply.answers]` key as `apply.answers.<key>`, or a short slug for a question with no field (`gpa`, `street_address`) | `close`, `ready`, `applied_myself` |
+| `verification` | A CAPTCHA, an SMS or emailed code, a login or an account wall | `close`, `ready`, `applied_myself` |
+| `user_action` | Something only the user can do: an upload the agent cannot make, an exercise, a form that forbids AI help | `close`, `ready`, `applied_myself` |
+| `essay_approval`, `cv_approval`, `gap_proposal` | Waiting on the user's approval, or their accept or reject | `close`, `ready`, `applied_myself` |
+| `posting_closed` | The posting is gone | `close` |
+| `not_eligible` | The posting requires what the profile rules out (citizenship, US person, no sponsorship) | `close`, `applied_myself` |
+| `poor_fit` | The cv skill judged it a poor fit | `close`, `ready`, `applied_myself` |
+| `check_submission` | A submit with no confirmation | `close`, `ready`, `applied_myself` |
+| `review` | Approval before submitting (confirm modes, scheduled runs) | `close`, `ready`, `applied_myself` |
+| `ready` | The user cleared it; the agent resumes it next | `close`, `applied_myself` |
+| `other` | None of these | `close`, `ready`, `applied_myself` |
 
 ## 6. Interviews and follow-ups
 
@@ -104,7 +122,7 @@ The submission fields say how an application was sent; each is optional, and nul
 
 ## 8. Networking
 
-The writing networking tools (`record_contact`, `update_contact`, `set_contact_status`, `log_contact_event`, `mark_network_notice_shown`) need the network module; with it off, each refuses with `network module is disabled in permissions.toml; run the setup skill`; the reading tools (`list_contacts`, `get_contact`, `get_network_status`) work with it off. The agent finds people and drafts intros. In `[network] send_mode` `approve_each` it sends one only after the user's OK on that exact text; in `full_auto` it sends each drafted intro without the per-message OK, still within every limit. Either way it sends at most one intro per person, and the user carries the conversation after it.
+The writing networking tools (`record_contact`, `update_contact`, `set_contact_status`, `log_contact_event`, `mark_network_notice_shown`) need the network module; with it off, each refuses with `network module is disabled in settings.toml; run the setup skill`; the reading tools (`list_contacts`, `get_contact`, `get_network_status`) work with it off. The agent finds people and drafts intros. In `[network] send_mode` `approve_each` it sends one only after the user's OK on that exact text; in `full_auto` it sends each drafted intro without the per-message OK, still within every limit. Either way it sends at most one intro per person, and the user carries the conversation after it.
 
 `record_contact`, `set_contact_status` and `log_contact_event` take `source`: `agent` (default) or `user`, stored on the event and returned by `get_contact` for each event (the dashboard's own edits store `dashboard`). `user` records something the user did themselves and told the agent about; a `user` sent is the user's own message, never one the agent sent, and logging the agent's send as `user` to get around a limit is forbidden. The daily cap and the one-intro rule count only the agent's sends: a `user` sent is never refused and never counts toward `sent_today`, but an agent sent is refused once the contact has any sent, the user's included. The statuses are in [STATUSES.md](STATUSES.md).
 
@@ -157,7 +175,7 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 
 | Never a tool | Why |
 | --- | --- |
-| Write `permissions.toml` | The user holds the gates |
+| Write `settings.toml` | The user holds the gates |
 | Run SQL, or read the store's file | The engine's rules would be skipped |
 | Read mail or open a page | Those are the host's own tools |
 | Delete an application for good | A removed record is hidden, so later mail cannot recreate it |

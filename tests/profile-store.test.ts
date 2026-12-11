@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import { RevisionConflict } from '../src/engine/common/files'
-import { Permissions, writePermissions } from '../src/engine/permissions/permissions'
+import { Settings, writeSettings } from '../src/engine/settings/settings'
 import { PROFILE_SPECS } from '../src/engine/profile/profile'
 import { FIELD_TYPES } from '../src/engine/profile/profile-fields'
 import { type ApiResponse, handleApi } from '../src/dashboard/api'
@@ -12,7 +12,7 @@ import {
   PROFILE_KEY_PREFIX, answeredProfile, hasProfileRows, profileRevision, readProfile, writeProfileFields,
 } from '../src/engine/db/profile-store'
 import { onboardingStatus } from '../src/engine/onboarding/status'
-import { ensureHome, permissionsPath } from '../src/engine/common/paths'
+import { ensureHome, settingsPath } from '../src/engine/common/paths'
 
 const NO_DEFAULT_KEYS = PROFILE_SPECS.filter((field) => field.default === undefined).map((field) => field.key)
 const SECTION_KEYS = ['summary', 'experience', 'projects', 'education', 'skills', 'writing_style', 'fixed_facts']
@@ -148,10 +148,10 @@ describe('storage', () => {
 })
 
 describe('missing fields and onboarding', () => {
-  const modulesOn = (...on: string[]) => Permissions.parse({ modules: Object.fromEntries(on.map((name) => [name, true])) })
+  const modulesOn = (...on: string[]) => Settings.parse({ modules: Object.fromEntries(on.map((name) => [name, true])) })
 
   test('missing_fields drops a field once it is written and profile_empty follows the stored fields', () => {
-    writePermissions(modulesOn('find'), undefined, permissionsPath(box.home))
+    writeSettings(modulesOn('find'), undefined, settingsPath(box.home))
     const before = onboardingStatus(db, box.home, box.workspace)
     expect(before.profile_empty).toBe(true)
     expect(before.missing_fields.map((field) => field.key)).toContain('pay_floor')

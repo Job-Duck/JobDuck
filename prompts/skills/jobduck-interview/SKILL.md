@@ -4,7 +4,7 @@ description: Prepares the user for one real interview on a tracked application a
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "interview track"
-  tools: "get_profile update_profile get_permissions find_application update_status list_applications get_application update_application record_interview update_interview get_cv"
+  tools: "get_profile update_profile get_settings find_application update_status list_applications get_application update_application record_interview update_interview get_cv"
   model: large
 ---
 
@@ -15,7 +15,7 @@ Build a prep pack for one real interview from the posting and the CV the applica
 ## When
 
 - The user has an interview coming up, wants practice, or reports an outcome.
-- `get_permissions` with `module: "interview"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module interview`). Recording outcomes also needs `track`.
+- `get_settings` with `module: "interview"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module interview`). Recording outcomes also needs `track`.
 
 ## Inputs
 

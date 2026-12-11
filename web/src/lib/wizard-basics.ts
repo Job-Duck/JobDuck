@@ -4,7 +4,7 @@ import {
 } from '../../../src/engine/profile/profile-fields'
 import { targetCountries } from './locations'
 import { sameValue, setPath } from './paths'
-import type { Permissions, PermissionsView, ProfileView } from './types'
+import type { Settings, SettingsFileView, ProfileView } from './types'
 
 export type { CountryQuestionnaire, Question }
 export { applicationFormTitle }
@@ -53,19 +53,19 @@ export function profileChanges(
 }
 
 export interface BasicsRevisions {
-  savedPermissions: Permissions
-  permissionsRevision: string
+  savedSettings: Settings
+  settingsRevision: string
   profileRevision: string
 }
 
 export const BASICS_CONFLICT_MESSAGE =
   'This changed elsewhere since you opened it, perhaps by your agent. Press Continue again to save your answers over the latest.'
 
-export const latestRevisions = (profile: ProfileView, permissions: PermissionsView): BasicsRevisions => ({
-  savedPermissions: permissions.permissions,
-  permissionsRevision: permissions.revision,
+export const latestRevisions = (profile: ProfileView, settingsFile: SettingsFileView): BasicsRevisions => ({
+  savedSettings: settingsFile.settings,
+  settingsRevision: settingsFile.revision,
   profileRevision: profile.revision,
 })
 
-export const permissionsChanged = (initial: FieldStores, current: FieldStores) =>
-  JSON.stringify(initial.permissions) !== JSON.stringify(current.permissions)
+export const settingsChanged = (initial: FieldStores, current: FieldStores) =>
+  JSON.stringify(initial.settings) !== JSON.stringify(current.settings)

@@ -6,7 +6,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 import { type Db, openDb } from '../src/engine/db/client'
 import {
-  PENDING_REASON_ONLY_PENDING, PENDING_REASON_REQUIRED, createApplication, getApplication, listEvents, setStatus,
+  PENDING_BLOCKER_REQUIRED, PENDING_REASON_ONLY_PENDING, PENDING_REASON_REQUIRED, createApplication, getApplication, listEvents, setStatus,
 } from '../src/engine/db/applications'
 import { FOREIGN_KEYS_OFF, currentVersion, loadMigrations, migrate } from '../src/engine/db/migrate'
 import { upsertPosting } from '../src/engine/db/postings'
@@ -14,7 +14,7 @@ import { createServer, type JobduckServer } from '../src/mcp/server'
 import { dbPath } from '../src/engine/common/paths'
 import { toolCaller } from './fixtures/mcp'
 
-const REASON = 'Enter the code emailed to you on the Acme form, then tell me to continue.'
+const REASON = 'Enter the code emailed to you on the Acme form, then Mark Ready on the dashboard.'
 const NOW = '2026-01-02T03:04:05.000Z'
 
 let box: Sandbox
@@ -76,7 +76,8 @@ test('the migrated CHECK rejects an unknown status and pending without a reason'
   expect(() => insert('withdrawn', null)).toThrow()
   expect(() => insert('pending', null)).toThrow()
   expect(() => db.prepare("UPDATE applications SET status = 'pending' WHERE id = 1").run()).toThrow()
-  db.prepare("UPDATE applications SET status = 'pending', pending_reason = ? WHERE id = 1").run(REASON)
+  expect(() => db.prepare("UPDATE applications SET status = 'pending', pending_reason = ? WHERE id = 1").run(REASON)).toThrow()
+  db.prepare("UPDATE applications SET status = 'pending', pending_reason = ?, pending_blocker = 'other' WHERE id = 1").run(REASON)
   expect(() => db.prepare('UPDATE applications SET pending_reason = NULL WHERE id = 1').run()).toThrow()
   db.close()
 })
@@ -146,8 +147,8 @@ test('record_application starts as saved, stores pending_reason, and both tools 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'jobduck-test', version: '0.0.0' })
   await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
-  const permissions = join(box.home, 'permissions.toml')
-  writeFileSync(permissions, readFileSync(permissions, 'utf8').replace('track = false', 'track = true'))
+  const settings = join(box.home, 'settings.toml')
+  writeFileSync(settings, readFileSync(settings, 'utf8').replace('track = false', 'track = true'))
   const { call, data } = toolCaller(() => client)
   try {
     const posting = { url: 'https://jobs.lever.co/acme/abc-123', title: 'Staff Engineer', company: 'Acme' }
@@ -155,8 +156,15 @@ test('record_application starts as saved, stores pending_reason, and both tools 
     expect(missing.isError).toBe(true)
     expect(missing.content[0]?.text).toContain(PENDING_REASON_REQUIRED)
 
-    const { application } = await data('record_application', { ...posting, status: 'pending', pending_reason: REASON })
-    expect(application).toMatchObject({ status: 'pending', pending_reason: REASON, applied_at: null })
+    const noBlocker = await call('record_application', { ...posting, status: 'pending', pending_reason: REASON })
+    expect(noBlocker.isError).toBe(true)
+    expect(noBlocker.content[0]?.text).toContain(PENDING_BLOCKER_REQUIRED)
+    const { application } = await data('record_application', {
+      ...posting, status: 'pending', pending_reason: REASON, pending_blocker: 'verification',
+    })
+    expect(application).toMatchObject({
+      status: 'pending', pending_reason: REASON, pending_blocker: 'verification', pending_key: null, applied_at: null,
+    })
     const { application: saved } = await data('record_application', {
       url: 'https://example.com/jobs/acme-saved', title: 'Platform Engineer', company: 'Acme',
     })
@@ -184,11 +192,15 @@ test('record_application starts as saved, stores pending_reason, and both tools 
     const refused = await call('update_status', { id: application.id, status: 'pending' })
     expect(refused.isError).toBe(true)
     expect(refused.content[0]?.text).toContain(PENDING_REASON_REQUIRED)
-    const reworded = await data('update_status', { id: application.id, status: 'pending', pending_reason: 'Upload the transcript.' })
-    expect(reworded.application.pending_reason).toBe('Upload the transcript.')
+    const reworded = await data('update_status', {
+      id: application.id, status: 'pending', pending_reason: 'Upload the transcript.', pending_blocker: 'user_action',
+    })
+    expect(reworded.application).toMatchObject({ pending_reason: 'Upload the transcript.', pending_blocker: 'user_action' })
     const applied = await data('update_status', { id: application.id, status: 'applied', note: 'Approval: yes' })
-    expect(applied.application).toMatchObject({ status: 'applied', pending_reason: null })
-    const reopened = await call('update_status', { id: application.id, status: 'pending', pending_reason: 'Upload the transcript.' })
+    expect(applied.application).toMatchObject({ status: 'applied', pending_reason: null, pending_blocker: null, pending_key: null })
+    const reopened = await call('update_status', {
+      id: application.id, status: 'pending', pending_reason: 'Upload the transcript.', pending_blocker: 'user_action',
+    })
     expect(reopened.isError).toBe(true)
     expect(reopened.content[0]?.text).toContain('cannot move application')
     const interviewing = await data('record_interview', { application_id: application.id, stage_type: 'phone_screen' })

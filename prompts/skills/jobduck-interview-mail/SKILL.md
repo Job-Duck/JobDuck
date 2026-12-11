@@ -4,7 +4,7 @@ description: Reads the user's interview mail through the host's mail tool when t
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "interview track"
-  tools: "get_permissions check_account find_application update_status list_applications get_application record_interview update_interview"
+  tools: "get_settings check_account find_application update_status list_applications get_application record_interview update_interview"
   model: medium
 ---
 
@@ -21,7 +21,7 @@ Approval tiers:
 ## When
 
 - The user asks to check their interview mail, reply to a recruiter or schedule an interview. Never run it on your own.
-- `get_permissions` with `module: "interview"` returns `enabled: true`, and with `module: "track"` too for recording rounds. If not, stop and offer the setup skill (`setup --module interview`).
+- `get_settings` with `module: "interview"` returns `enabled: true`, and with `module: "track"` too for recording rounds. If not, stop and offer the setup skill (`setup --module interview`).
 
 ## Inputs
 

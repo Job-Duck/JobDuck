@@ -204,7 +204,7 @@ export function AugmentRoles({ roles, facts, status, onDraftsSaved, onProfileSav
   if (roles.length === 0) return null
   const factCount = (role: ExperienceRole) => facts.filter((fact) => fact.status !== 'archived' && isRoleFact(fact, role)).length
   return (
-    <section aria-labelledby="augment-roles-title" className="space-y-2">
+    <section aria-labelledby="augment-roles-title" data-tour="facts-roles" className="space-y-2">
       <h2 id="augment-roles-title" className="text-sm font-medium">Your Roles</h2>
       <ul className="space-y-1.5">
         {roles.map((role) => (

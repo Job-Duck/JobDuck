@@ -2,20 +2,20 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { ApplyManifest, Permissions, writePermissions } from '../src/engine/permissions/permissions'
+import { ApplyManifest, Settings, writeSettings } from '../src/engine/settings/settings'
 import { Profile, ProfileUpdate } from '../src/engine/profile/profile'
-import { PROFILE_FIELDS, SKILL_MODULES, START_DATES, VISA_TYPES, missingFields, type FieldSpec } from '../src/engine/profile/profile-fields'
+import { FIELD_GROUP, PROFILE_FIELDS, SKILL_MODULES, START_DATES, VISA_TYPES, missingFields, type FieldSpec } from '../src/engine/profile/profile-fields'
 import { handleApi } from '../src/dashboard/api'
 import type { Db } from '../src/engine/db/client'
 import { createServer } from '../src/mcp/server'
 import { onboardingStatus } from '../src/engine/onboarding/status'
 import { readProfile, writeProfileFields } from '../src/engine/db/profile-store'
-import { ensureHome, permissionsPath } from '../src/engine/common/paths'
+import { ensureHome, settingsPath } from '../src/engine/common/paths'
 
 const FIELDS: readonly FieldSpec[] = PROFILE_FIELDS
 const NO_DEFAULT_KEYS = [
   'us_work_authorized', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation', 'start_date', 'years_experience',
-  'pay_floor', 'non_compete',
+  'pay_floor', 'non_compete', 'government_official',
 ]
 const titleCased = (text: string) =>
   text.split(/[\s-]+/).filter((word) => word !== 'or' && /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
@@ -38,7 +38,7 @@ function sample(field: FieldSpec): unknown {
   return 'answered'
 }
 
-const modulesOn = (...on: string[]) => Permissions.parse({ modules: Object.fromEntries(on.map((name) => [name, true])) })
+const modulesOn = (...on: string[]) => Settings.parse({ modules: Object.fromEntries(on.map((name) => [name, true])) })
 const keysOf = (fields: { key: string }[]) => fields.map((field) => field.key)
 
 describe('the field schema', () => {
@@ -50,24 +50,38 @@ describe('the field schema', () => {
     expect(Object.keys(ProfileUpdate.shape).sort()).toEqual([...new Set(profileKeys.map((key) => key.split('.')[0]!))].sort())
   })
 
-  test('holds apply.eeo and apply.answers.heard_about_us as permissions fields matching the permissions schema', () => {
+  test('holds apply.eeo and apply.answers.heard_about_us as settings fields matching the settings schema', () => {
     const eeo = FIELDS.find((field) => field.key === 'apply.eeo')!
-    expect(eeo.store).toBe('permissions')
+    expect(eeo.store).toBe('settings')
     expect(eeo.options?.map((option) => option.value)).toEqual(ApplyManifest.shape.eeo.unwrap().options)
     expect(ApplyManifest.parse({}).eeo).toBe(eeo.default as 'from_profile')
     const heard = FIELDS.find((field) => field.key === 'apply.answers.heard_about_us')!
-    expect(heard).toMatchObject({ store: 'permissions', type: 'text', required: false, skills: ['apply'] })
+    expect(heard).toMatchObject({ store: 'settings', type: 'text', required: false, skills: ['apply'] })
     expect(heard.default).toBeUndefined()
   })
 
-  test('holds apply.agreements as a permissions field matching the permissions schema, defaulting to accept', () => {
+  test('holds apply.agreements as a settings field matching the settings schema, defaulting to accept', () => {
     const agreements = FIELDS.find((field) => field.key === 'apply.agreements')!
-    expect(agreements).toMatchObject({ store: 'permissions', type: 'select', required: false, default: 'accept', skills: ['apply'] })
+    expect(agreements).toMatchObject({ store: 'settings', type: 'select', required: false, default: 'accept', skills: ['apply'] })
     expect(agreements.options?.map((option) => option.value)).toEqual(ApplyManifest.shape.agreements.unwrap().options)
     expect(agreements.options?.map((option) => option.label)).toEqual(['Your Agent Accepts Them', 'Ask Me Each Time'])
     expect(ApplyManifest.parse({}).agreements).toBe('accept')
     expect(ApplyManifest.parse({ agreements: 'ask' }).agreements).toBe('ask')
     expect(() => ApplyManifest.parse({ agreements: 'always' })).toThrow()
+  })
+
+  test('government_official is a required apply boolean in the eligibility group, listed in missing_fields while blank', () => {
+    expect(FIELDS.find((field) => field.key === 'government_official')).toMatchObject({
+      store: 'profile', label: 'You Or A Close Relative Is A Government Official', type: 'boolean', required: true,
+      skills: ['apply'], group: FIELD_GROUP.eligibility,
+    })
+    expect(FIELDS.find((field) => field.key === 'government_official')?.help).toContain('state-owned company')
+    expect(ProfileUpdate.parse({ government_official: false })).toEqual({ government_official: false })
+    expect(ProfileUpdate.parse({ government_official: true })).toEqual({ government_official: true })
+    expect(() => ProfileUpdate.parse({ government_official: 'no' })).toThrow()
+    expect(keysOf(missingFields(Profile.parse({}), modulesOn('apply')))).toContain('government_official')
+    expect(keysOf(missingFields(Profile.parse({ government_official: false }), modulesOn('apply')))).not.toContain('government_official')
+    expect(keysOf(missingFields(Profile.parse({}), modulesOn('find')))).not.toContain('government_official')
   })
 
   test('non_compete is a required apply boolean; postal_code, languages, preferred_name and pronouns are optional', () => {
@@ -145,7 +159,7 @@ describe('missingFields', () => {
   test('reports the find fields when find is on, with label, type, options, help and skills', () => {
     const missing = missingFields(empty(), modulesOn('find'))
     expect(keysOf(missing)).toEqual([
-      'citizenship', 'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation',
+      'citizenship', 'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'relocation',
       'work_modes', 'countries', 'pay_floor',
     ])
     expect(missing.find((field) => field.key === 'sponsorship_required')).toMatchObject({
@@ -156,21 +170,33 @@ describe('missingFields', () => {
 
   test('reports the apply fields when apply is on', () => {
     expect(keysOf(missingFields(empty(), modulesOn('apply')))).toEqual([
-      'citizenship', 'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation',
-      'start_date', 'non_compete',
+      'citizenship', 'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'relocation',
+      'start_date', 'non_compete', 'government_official',
     ])
   })
 
   test('work_authorization, us_person and relocation are required for find and apply, and false is an answer', () => {
     for (const module of ['find', 'apply']) {
-      const missing = keysOf(missingFields(empty(), modulesOn(module)))
+      const missing = keysOf(missingFields({ ...empty(), countries: ['US'] }, modulesOn(module)))
       expect(missing).toEqual(expect.arrayContaining(['work_authorization', 'us_person', 'relocation']))
-      const answered = { ...empty(), work_authorization: 'US: citizen', us_person: false, relocation: 'no' as const }
+      const answered = { ...empty(), countries: ['US'], work_authorization: 'US: citizen', us_person: false, relocation: 'no' as const }
       expect(keysOf(missingFields(answered, modulesOn(module))))
         .toEqual(expect.not.arrayContaining(['work_authorization', 'us_person', 'relocation']))
     }
     const blank = { ...empty(), work_authorization: '  ', us_person: true, relocation: 'ask' as const }
     expect(keysOf(missingFields(blank, modulesOn('apply')))).toContain('work_authorization')
+  })
+
+  test('us_person is required only while the target countries include the US', () => {
+    expect(FIELDS.find((field) => field.key === 'us_person')?.requiredWhen).toEqual({ key: 'countries', includes: 'US' })
+    for (const module of ['find', 'apply']) {
+      const on = modulesOn(module)
+      expect(keysOf(missingFields(empty(), on))).not.toContain('us_person')
+      expect(keysOf(missingFields({ ...empty(), countries: ['CA'] }, on))).not.toContain('us_person')
+      expect(keysOf(missingFields({ ...empty(), countries: ['CA', 'US'] }, on))).toContain('us_person')
+      expect(keysOf(missingFields({ ...empty(), countries: ['US'], us_person: false }, on))).not.toContain('us_person')
+    }
+    expect(keysOf(missingFields({ ...empty(), countries: ['US'] }, modulesOn('cv')))).not.toContain('us_person')
   })
 
   test('citizenship is a required find and apply list of ISO codes, entered and validated like countries', () => {
@@ -266,7 +292,7 @@ describe('missingFields', () => {
   test('an empty string or empty list counts as unanswered; a full profile has nothing missing', () => {
     const blank = { ...fullProfile(), relocation_locations: [], relocation: 'yes' as const, countries: [] }
     expect(keysOf(missingFields(blank, modulesOn('find')))).toEqual(['countries'])
-    const answered = Permissions.parse({ modules: { cv: true, find: true, apply: true, interview: true } })
+    const answered = Settings.parse({ modules: { cv: true, find: true, apply: true, interview: true } })
     expect(missingFields(fullProfile(), answered)).toEqual([])
   })
 })
@@ -279,7 +305,7 @@ describe('missing_fields on the read surfaces', () => {
     box = sandbox()
     ensureHome(box.home)
     db = migratedDb(box.home)
-    writePermissions({ modules: { find: true } }, undefined, permissionsPath(box.home))
+    writeSettings({ modules: { find: true } }, undefined, settingsPath(box.home))
     writeProfileFields(db, { fields: { work_authorization: 'Citizen', years_experience: 4 } })
   })
 

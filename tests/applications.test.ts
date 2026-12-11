@@ -3,11 +3,12 @@ import { type Sandbox, migratedDb, sandbox } from './helpers'
 import { seedPosting, seedPostings } from './fixtures/seed'
 import type { Db } from '../src/engine/db/client'
 import {
-  type ApplicationStatus, checkPostingApplication, createApplication, getApplication, getLiveApplicationForPosting,
+  type ApplicationStatus, checkPostingApplication, countAppliedToday, createApplication, getApplication, getLiveApplicationForPosting,
   listApplications, listEvents, listPostingsPage, listPostingsWithApplications, REOPENING_STATUSES, reapplyState,
   reopenApplication, setStatus, updateApplicationFields,
 } from '../src/engine/db/applications'
 import { createCv } from '../src/engine/db/cvs'
+import { resolvePending } from '../src/engine/applications/pending'
 import { findPostingByUrl, upsertPosting } from '../src/engine/db/postings'
 
 let box: Sandbox
@@ -309,4 +310,49 @@ test('listPostingsPage caps limit at 200', () => {
   const page = listPostingsPage(db, { limit: 1000 })
   expect(page.limit).toBe(200)
   expect(page.postings).toHaveLength(200)
+})
+
+const pendingApplication = (slug: string) => createApplication(db, {
+  postingId: upsertPosting(db, { source: 'manual', url: `https://acme.com/jobs/${slug}`, title: 'Engineer', company: 'Acme' }).id,
+  status: 'pending', pendingReason: 'Enter the code emailed to you, then Mark Ready on the dashboard.', pendingBlocker: 'verification',
+})
+
+test('closing a pending or saved application one by one leaves applied_at null and the applied-today count unchanged', () => {
+  const pending = pendingApplication('pending-one')
+  const saved = createApplication(db, { postingId: posting().id })
+  const before = countAppliedToday(db)
+
+  expect(setStatus(db, pending.id, 'deny_by_candidate', { source: 'dashboard' }))
+    .toMatchObject({ status: 'deny_by_candidate', applied_at: null })
+  expect(setStatus(db, saved.id, 'deny_by_candidate', { occurredAt: '2026-01-02' }))
+    .toMatchObject({ status: 'deny_by_candidate', applied_at: null })
+  expect(getApplication(db, pending.id)?.closed_at).not.toBeNull()
+  expect(countAppliedToday(db)).toBe(before)
+})
+
+test('closing a group of pending applications leaves applied_at null and the applied-today count unchanged', () => {
+  createApplication(db, { postingId: posting().id, status: 'applied' })
+  const ids = ['a', 'b', 'c', 'd', 'e'].map((slug) => pendingApplication(slug).id)
+  expect(countAppliedToday(db)).toBe(1)
+
+  expect(resolvePending(db, { blocker: 'verification', action: 'close', source: 'dashboard' })).toMatchObject({ changed: 5, ids })
+  for (const id of ids) expect(getApplication(db, id)).toMatchObject({ status: 'deny_by_candidate', applied_at: null })
+  expect(countAppliedToday(db)).toBe(1)
+})
+
+test('a move that means submitted still stamps applied_at, and a later close keeps an existing applied_at', () => {
+  const pending = pendingApplication('submitted')
+  const applied = setStatus(db, pending.id, 'applied')
+  expect(applied.applied_at).not.toBeNull()
+  expect(setStatus(db, applied.id, 'deny_by_candidate').applied_at).toBe(applied.applied_at)
+
+  const rejected = setStatus(db, pendingApplication('rejected').id, 'deny_by_employer')
+  expect(rejected.applied_at).not.toBeNull()
+  expect(setStatus(db, pendingApplication('ghosted').id, 'no_response').applied_at).not.toBeNull()
+
+  const fromApplied = createApplication(db, {
+    postingId: upsertPosting(db, { source: 'manual', url: 'https://acme.com/jobs/withdrawn', title: 'PM', company: 'Acme' }).id,
+    status: 'applied', appliedAt: '2026-01-02',
+  })
+  expect(setStatus(db, fromApplied.id, 'deny_by_candidate').applied_at).toBe('2026-01-02')
 })

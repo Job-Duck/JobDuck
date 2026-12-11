@@ -5,20 +5,19 @@ import { errorMessage, fetchJSON, isConflict, putJSON } from '@/lib/api'
 import { PROFILE_DOC, SETTINGS_DOC } from '@/lib/docs'
 import { MODULES } from '@/lib/forms'
 import { clone } from '@/lib/paths'
-import type { InboxUpload, OnboardingStatus, PermissionsView, ProfileFields, ProfileView } from '@/lib/types'
+import type { InboxUpload, OnboardingStatus, SettingsFileView, ProfileFields, ProfileView } from '@/lib/types'
 import { uploadToInbox } from '@/lib/upload'
 import { DEFAULT_QUIZ, moduleChanges, quizChanges, WIZARD_STEPS, type Quiz } from '@/lib/wizard'
 import {
-  BASICS_CONFLICT_MESSAGE, basicsQuestionnaires, latestRevisions, permissionsChanged, profileChanges, type BasicsRevisions,
+  BASICS_CONFLICT_MESSAGE, basicsQuestionnaires, latestRevisions, settingsChanged, profileChanges, type BasicsRevisions,
   type CountryQuestionnaire,
 } from '@/lib/wizard-basics'
 import {
-  agreementsChanged, asksSponsorship, commonAnswersOf, commonChanges, residenceAsked, withAgreements, type CommonAnswers,
-  type ResidenceKey,
+  agreementsChanged, asksSponsorship, commonAnswersOf, commonChanges, withAgreements, type CommonAnswers,
 } from '@/lib/wizard-common'
 import { doneSummary, NOTHING_SAVED, type SavedSteps } from '@/lib/wizard-done'
 import { ONBOARDING_URL, wizardStart, type WizardStart } from '@/lib/wizard-start'
-import { targetsMissing, targetsOf, targetWrites, type Targets } from '@/lib/wizard-targets'
+import { chosenCountries, targetsMissing, targetsOf, targetWrites, type Targets } from '@/lib/wizard-targets'
 import { cn } from '@/lib/utils'
 import { BasicsStep, type WizardStores } from '@/views/welcome/basics-step'
 import { CommonStep } from '@/views/welcome/common-step'
@@ -48,7 +47,6 @@ const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(Str
 interface Common {
   answers: CommonAnswers
   stored: ProfileFields
-  residence: ResidenceKey[]
   sponsorship: boolean
 }
 
@@ -117,12 +115,12 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
 
   const open = useCallback(async () => {
     try {
-      const [profile, permissions, status] = await Promise.all([
+      const [profile, settingsFile, status] = await Promise.all([
         fetchJSON<ProfileView>(PROFILE_DOC.url),
-        fetchJSON<PermissionsView>(SETTINGS_DOC.url),
+        fetchJSON<SettingsFileView>(SETTINGS_DOC.url),
         fetchJSON<OnboardingStatus>(ONBOARDING_URL),
       ])
-      const opened = wizardStart(profile, permissions, status)
+      const opened = wizardStart(profile, settingsFile, status)
       setStart(opened)
       setQuiz(opened.quiz)
       setTargets(opened.targets)
@@ -164,29 +162,28 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
 
   const fetchStores = () => Promise.all([
     fetchJSON<ProfileView>(PROFILE_DOC.url),
-    fetchJSON<PermissionsView>(SETTINGS_DOC.url),
+    fetchJSON<SettingsFileView>(SETTINGS_DOC.url),
   ])
 
   const enterCommon = async () => {
-    const [profile, permissions] = await fetchStores()
+    const [profile, settingsFile] = await fetchStores()
     const hasApplicationForm = basicsQuestionnaires(list(profile.fields.locations)).length > 0
     setHasBasics(hasApplicationForm)
     setCommon({
-      answers: commonAnswersOf(profile.fields, permissions.permissions),
+      answers: commonAnswersOf(profile.fields, settingsFile.settings),
       stored: profile.fields,
-      residence: residenceAsked(profile.fields),
       sponsorship: asksSponsorship(hasApplicationForm),
     })
     goTo(COMMON_STEP)
   }
 
   const enterBasics = async () => {
-    const [profile, permissions] = await fetchStores()
+    const [profile, settingsFile] = await fetchStores()
     const questionnaires = basicsQuestionnaires(list(profile.fields.locations))
     setHasBasics(questionnaires.length > 0)
     if (questionnaires.length === 0) return finish(profile)
-    const stores: WizardStores = { profile: profile.fields, permissions: permissions.permissions }
-    setBasics({ questionnaires, initial: stores, current: clone(stores), ...latestRevisions(profile, permissions) })
+    const stores: WizardStores = { profile: profile.fields, settings: settingsFile.settings }
+    setBasics({ questionnaires, initial: stores, current: clone(stores), ...latestRevisions(profile, settingsFile) })
     goTo(BASICS_STEP)
   }
 
@@ -236,10 +233,10 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const saveModules = () => guarded(async () => {
     const changes = start && modules ? moduleChanges(start.modules, modules) : {}
     if (Object.keys(changes).length > 0) {
-      const current = await fetchJSON<PermissionsView>(SETTINGS_DOC.url)
-      const permissions = clone(current.permissions)
-      permissions.modules = { ...permissions.modules, ...changes }
-      await putJSON<PermissionsView>(SETTINGS_DOC.url, { permissions, revision: current.revision })
+      const current = await fetchJSON<SettingsFileView>(SETTINGS_DOC.url)
+      const settings = clone(current.settings)
+      settings.modules = { ...settings.modules, ...changes }
+      await putJSON<SettingsFileView>(SETTINGS_DOC.url, { settings, revision: current.revision })
       onSettingsSaved()
       setStart((prev) => prev && { ...prev, modules: { ...prev.modules, ...changes } })
       setSaved((prev) => ({ ...prev, modules: true }))
@@ -251,16 +248,16 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
 
   const saveCommon = () => guarded(async () => {
     if (!common) return
-    const permissions = await fetchJSON<PermissionsView>(SETTINGS_DOC.url)
-    if (agreementsChanged(common.answers, permissions.permissions)) {
-      await putJSON<PermissionsView>(SETTINGS_DOC.url, {
-        permissions: withAgreements(permissions.permissions, common.answers.agreements),
-        revision: permissions.revision,
+    const settingsFile = await fetchJSON<SettingsFileView>(SETTINGS_DOC.url)
+    if (agreementsChanged(common.answers, settingsFile.settings)) {
+      await putJSON<SettingsFileView>(SETTINGS_DOC.url, {
+        settings: withAgreements(settingsFile.settings, common.answers.agreements),
+        revision: settingsFile.revision,
       })
       onSettingsSaved()
       setSaved((prev) => ({ ...prev, common: true }))
     }
-    const changes = commonChanges(common.answers, common.stored, common.sponsorship)
+    const changes = commonChanges(common.answers, common.stored, common.sponsorship, chosenCountries(storedFields, targets))
     if (Object.keys(changes).length > 0) {
       setStoredFields((await saveProfile(changes)).fields)
       setSaved((prev) => ({ ...prev, common: true }))
@@ -273,8 +270,8 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const skipBasics = () => guarded(async () => finish(await fetchJSON<ProfileView>(PROFILE_DOC.url)))
 
   const rebaseBasics = async () => {
-    const [profile, permissions] = await fetchStores()
-    setBasics((prev) => prev && { ...prev, ...latestRevisions(profile, permissions) })
+    const [profile, settingsFile] = await fetchStores()
+    setBasics((prev) => prev && { ...prev, ...latestRevisions(profile, settingsFile) })
     flash(BASICS_CONFLICT_MESSAGE, true)
   }
 
@@ -290,9 +287,9 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const saveBasicsOnce = async () => {
     if (!basics) return
     const { questionnaires, initial, current } = basics
-    if (permissionsChanged({ ...initial, permissions: basics.savedPermissions }, current)) {
-      const stored = await putJSON<PermissionsView>(SETTINGS_DOC.url, { permissions: current.permissions, revision: basics.permissionsRevision })
-      setBasics((prev) => prev && { ...prev, savedPermissions: stored.permissions, permissionsRevision: stored.revision })
+    if (settingsChanged({ ...initial, settings: basics.savedSettings }, current)) {
+      const stored = await putJSON<SettingsFileView>(SETTINGS_DOC.url, { settings: current.settings, revision: basics.settingsRevision })
+      setBasics((prev) => prev && { ...prev, savedSettings: stored.settings, settingsRevision: stored.revision })
       onSettingsSaved()
       setSaved((prev) => ({ ...prev, basics: true }))
     }
@@ -339,7 +336,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
             {step === COMMON_STEP && common && (
               <CommonStep
                 answers={common.answers}
-                residence={common.residence}
+                countries={chosenCountries(storedFields, targets)}
                 sponsorship={common.sponsorship}
                 onChange={(answers) => setCommon((prev) => prev && { ...prev, answers })}
                 onSkip={skipCommon}

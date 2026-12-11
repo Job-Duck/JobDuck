@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { ExternalLinkIcon, FileTextIcon, SparklesIcon, StarIcon, StarOffIcon } from 'lucide-react'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { CvSheet } from '@/components/resume/cv-sheet'
+import { PageTour } from '@/components/page-tour'
 import { PaperSelect, usePaper } from '@/components/resume/paper-select'
 import { PrintCvButton } from '@/components/resume/print-cv-button'
 import {
@@ -48,7 +49,7 @@ const listDetail = (cv: CvSummary) => {
 
 function CvList({ cvs, selected, onSelect }: { cvs: CvSummary[]; selected: CvId | null; onSelect: (id: CvId) => void }) {
   return (
-    <nav aria-label="CVs" className="space-y-1">
+    <nav aria-label="CVs" data-tour="cvs-list" className="space-y-1">
       {cvs.map((cv) => (
         <button
           key={cv.id}
@@ -173,7 +174,7 @@ function CvPreview({ summary, active, running, onSaved, onDirtyChange, onBaseCha
       <PreviewHeader cv={summary}>
         {draft.draft === null
           ? (
-            <>
+            <div data-tour="cvs-preview-actions" className="flex flex-wrap items-center gap-2">
               <PaperSelect paper={paper} onChange={setPaper} />
               <PrintCvButton resume={cv.resume} paper={paper} />
               {canEditCv(cv.cv) && (
@@ -186,7 +187,7 @@ function CvPreview({ summary, active, running, onSaved, onDirtyChange, onBaseCha
                   <EditButton onClick={() => draft.edit(cv.resume)} />
                 </>
               )}
-            </>
+            </div>
           )
           : <DraftButtons draft={draft} dirty={dirty} />}
       </PreviewHeader>
@@ -268,70 +269,76 @@ export function CvsView({ active }: { active: boolean }) {
     else setSelected(id)
   }
 
-  if (error && !cvs) return <LoadError message={error} onRetry={() => void refresh()} />
-  if (!cvs) return <LoadSkeleton />
-  if (cvs.length === 0) return <EmptyState />
+  const tour = <PageTour page="cvs" active={active} ready={(cvs?.length ?? 0) > 0} />
+  if (error && !cvs) return <><LoadError message={error} onRetry={() => void refresh()} />{tour}</>
+  if (!cvs) return <><LoadSkeleton />{tour}</>
+  if (cvs.length === 0) return <><EmptyState />{tour}</>
   const chosen = cvs.find((cv) => cv.id === selected) ?? null
   const running = run.state.status === 'running'
   const parentId = chosen ? comparedParent(chosen, justSaved) : null
   const hasBase = cvs.some((cv) => cv.is_base)
   return (
-    <div className="space-y-4">
-      <CvsHeader hint={hasBase ? null : NO_BASE_HINT}>
-        <TailorJobPicker disabled={running} onTailor={(postingId) => void runAgent({ mode: 'tailor', posting_id: postingId })} />
-      </CvsHeader>
-      <CvAgentRunStatus state={run.state} onCancel={run.cancel} onDismiss={run.reset} />
-      <div className="grid gap-6 @3xl/content:grid-cols-[16rem_1fr]">
-        <CvList cvs={cvs} selected={selected} onSelect={select} />
-        {chosen && (chosen.kind === 'uploaded'
-          ? <UploadedPreview cv={chosen} />
-          : typeof chosen.id === 'number' && parentId !== null
-            ? (
-              <CvComparison
-                key={chosen.id}
-                cvId={chosen.id}
-                parentId={parentId}
-                onDiscard={() => setSelected(parentId)}
-                onSaved={onSaved}
-                onApproved={() => void refresh()}
-              />
-            )
-            : (
-              <CvPreview
-                key={chosen.id}
-                summary={chosen}
-                active={active}
-                running={running}
-                onSaved={onSaved}
-                onDirtyChange={setDirty}
-                onBaseChange={onBaseChange}
-                onPolish={(id) => void runAgent({ mode: 'polish', cv_id: id })}
-              />
-            ))}
+    <>
+      <div className="space-y-4">
+        <CvsHeader hint={hasBase ? null : NO_BASE_HINT}>
+          <div data-tour="cvs-tailor">
+            <TailorJobPicker disabled={running} onTailor={(postingId) => void runAgent({ mode: 'tailor', posting_id: postingId })} />
+          </div>
+        </CvsHeader>
+        <CvAgentRunStatus state={run.state} onCancel={run.cancel} onDismiss={run.reset} />
+        <div className="grid gap-6 @3xl/content:grid-cols-[16rem_1fr]">
+          <CvList cvs={cvs} selected={selected} onSelect={select} />
+          {chosen && (chosen.kind === 'uploaded'
+            ? <UploadedPreview cv={chosen} />
+            : typeof chosen.id === 'number' && parentId !== null
+              ? (
+                <CvComparison
+                  key={chosen.id}
+                  cvId={chosen.id}
+                  parentId={parentId}
+                  onDiscard={() => setSelected(parentId)}
+                  onSaved={onSaved}
+                  onApproved={() => void refresh()}
+                />
+              )
+              : (
+                <CvPreview
+                  key={chosen.id}
+                  summary={chosen}
+                  active={active}
+                  running={running}
+                  onSaved={onSaved}
+                  onDirtyChange={setDirty}
+                  onBaseChange={onBaseChange}
+                  onPolish={(id) => void runAgent({ mode: 'polish', cv_id: id })}
+                />
+              ))}
+        </div>
+        <AlertDialog open={leavingFor !== null} onOpenChange={(open) => { if (!open) setLeavingFor(null) }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Discard Your Edits?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This CV has edits you haven't saved. Opening another CV discards them.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep Editing</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                onClick={() => {
+                  setDirty(false)
+                  setSelected(leavingFor)
+                  setLeavingFor(null)
+                }}
+              >
+                Discard Edits
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
-      <AlertDialog open={leavingFor !== null} onOpenChange={(open) => { if (!open) setLeavingFor(null) }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard Your Edits?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This CV has edits you haven't saved. Opening another CV discards them.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep Editing</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                setDirty(false)
-                setSelected(leavingFor)
-                setLeavingFor(null)
-              }}
-            >
-              Discard Edits
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+      {tour}
+    </>
   )
 }

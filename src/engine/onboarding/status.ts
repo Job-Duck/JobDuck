@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { basename, dirname, resolve } from 'node:path'
-import { readStoredPermissions } from '../permissions/permissions'
+import { readStoredSettings } from '../settings/settings'
 import { type Profile, PROFILE_SPECS } from '../profile/profile'
 import { FIELD_GROUP, fieldValue, isAnswered, missingFields, type MissingField } from '../profile/profile-fields'
 import type { Db } from '../db/client'
@@ -8,7 +8,7 @@ import { type ProfileMigrationReport, profileMigrationReport } from '../db/profi
 import { readProfile } from '../db/profile-store'
 import { listFacts } from '../db/profile-facts'
 import { roleIndexOfFact } from '../cv/resume'
-import { HOME_DIR, permissionsPath } from '../common/paths'
+import { HOME_DIR, settingsPath } from '../common/paths'
 import { type PostingToRead, postingsToRead } from '../applications/manual'
 import { type ImportCandidate, scanImports } from './ledger'
 
@@ -61,7 +61,7 @@ export function onboardingStatus(db: Db, home: string, workspace: string): Onboa
   return {
     profile_empty: profileEmpty(profile),
     pending_imports: scanImports(home, workspace).pending,
-    missing_fields: missingFields(profile, readStoredPermissions(permissionsPath(home)).permissions),
+    missing_fields: missingFields(profile, readStoredSettings(settingsPath(home)).settings),
     profile_migration: profileMigrationReport(db) ?? null,
     postings_to_read: postingsToRead(db, workspace),
     roles_without_facts: rolesWithoutFacts(db, profile),

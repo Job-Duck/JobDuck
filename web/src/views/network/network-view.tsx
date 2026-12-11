@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useRef, useState } from 'react'
 import { AlertCircleIcon, LockIcon, PlusIcon, SearchIcon, UsersIcon, XCircleIcon } from 'lucide-react'
 import { Pager } from '@/components/pager'
+import { PageTour } from '@/components/page-tour'
 import { PageSettingsButton } from '@/components/settings/page-settings-button'
 import { ContactStatusBadge } from '@/components/status-badge'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -19,7 +20,7 @@ import {
   SEND_ACCOUNTS_NOT_SET_TITLE, contactSection, contactStatusLabel, contactWarmthLabel, contactsPathFor, filterContacts,
   sendAccountsNotice, statusCounts,
 } from '@/lib/network'
-import type { ContactRow, ContactsResponse, PermissionsView } from '@/lib/types'
+import type { ContactRow, ContactsResponse, SettingsFileView } from '@/lib/types'
 import { AddContactDialog } from '@/views/network/add-contact-dialog'
 import { ContactSheet } from '@/views/network/contact-sheet'
 import { FilterSelect } from '@/views/network/filter-select'
@@ -81,13 +82,13 @@ export function NetworkView({ active, section }: NetworkViewProps) {
   const refresh = useCallback(async () => {
     const request = ++latestRequest.current
     try {
-      const [contacts, permissions] = await Promise.all([
+      const [contacts, settingsFile] = await Promise.all([
         fetchJSON<ContactsResponse>(contactsPathFor(order)),
-        fetchJSON<PermissionsView>('/api/permissions'),
+        fetchJSON<SettingsFileView>('/api/settings'),
       ])
       if (request !== latestRequest.current) return
       setData(contacts)
-      setModuleOn(Boolean((permissions.permissions.modules as Record<string, unknown> | undefined)?.network))
+      setModuleOn(Boolean((settingsFile.settings.modules as Record<string, unknown> | undefined)?.network))
       setFailed(false)
     } catch {
       if (request === latestRequest.current) setFailed(true)
@@ -169,7 +170,7 @@ export function NetworkView({ active, section }: NetworkViewProps) {
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead>Name</TableHead>
+                <TableHead data-tour="network-name-column">Name</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead>Warmth</TableHead>
                 <TableHead>Company</TableHead>
@@ -224,14 +225,14 @@ export function NetworkView({ active, section }: NetworkViewProps) {
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <PageSettingsButton tab="network" />
-          <Button type="button" onClick={() => setAdding(true)} disabled={!data}>
+          <Button type="button" data-tour="network-add" onClick={() => setAdding(true)} disabled={!data}>
             <PlusIcon data-icon="inline-start" aria-hidden />
             Add Contact
           </Button>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div data-tour="network-filters" className="flex flex-wrap items-center gap-3">
         <FilterSelect label="Status" items={statusItems} value={status} onChange={filterBy(setStatus)} />
         <FilterSelect label="Channel" items={channelItems} value={channel} onChange={filterBy(setChannel)} />
         <FilterSelect label="Role" items={roleItems} value={role} onChange={filterBy(setRole)} />
@@ -297,6 +298,7 @@ export function NetworkView({ active, section }: NetworkViewProps) {
         onAdded={added}
         onOpenExisting={openExisting}
       />
+      <PageTour page="network" active={active} ready={contacts.length > 0} />
     </div>
   )
 }

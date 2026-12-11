@@ -12,6 +12,7 @@ import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { ChevronRightIcon, LightbulbIcon, SparklesIcon } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
+import { PageTour } from '@/components/page-tour'
 import { Button } from '@/components/ui/button'
 import { useAgentStatus } from '@/hooks/use-agent-status'
 import { deleteJSON, patchJSON } from '@/lib/api'
@@ -203,11 +204,13 @@ export function FactsView({ facts, loaded, mutate, reorder, refresh, active, exp
 
       <AugmentRoles roles={roles} facts={facts} status={agent} onDraftsSaved={refreshFacts} onProfileSaved={onProfileSaved} />
 
-      <AgentChatCard onDone={refreshFacts} onProfileSaved={onProfileSaved} />
+      <div data-tour="facts-chat">
+        <AgentChatCard onDone={refreshFacts} onProfileSaved={onProfileSaved} />
+      </div>
 
       {loaded && facts.length === 0 ? <EmptyState /> : (
         <>
-          <nav aria-label="Filter by status" className="flex flex-wrap gap-1.5">
+          <nav aria-label="Filter by status" data-tour="facts-status" className="flex flex-wrap gap-1.5">
             {TABS.map(({ status, label }) => (
               <Button
                 key={status}
@@ -232,7 +235,7 @@ export function FactsView({ facts, loaded, mutate, reorder, refresh, active, exp
 
           {groups.length > 0 && (
             <div className="space-y-4">
-              <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <p data-tour="facts-groups" className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <SparklesIcon className="size-3 text-primary" aria-hidden="true" />
                 {plural(counts[tab], 'fact', 'facts')} · {plural(projectCount, 'project', 'projects')}
               </p>
@@ -258,6 +261,8 @@ export function FactsView({ facts, loaded, mutate, reorder, refresh, active, exp
           )}
         </>
       )}
+
+      <PageTour page="facts" active={active} ready={loaded && facts.length > 0} />
     </div>
   )
 }

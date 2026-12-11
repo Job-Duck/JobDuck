@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   CATEGORY_CHOICES, groupSkills, LEVEL_CHOICES, levelFromValue, levelValue, marketShareText, NO_LEVEL, type ProfileSkill,
-  SKILL_CATEGORIES, skillPatch,
+  SKILL_CATEGORIES, sinceValid, skillBody, skillEditOf, skillPatch, yearsText,
 } from '../web/src/lib/skills'
 import { PROFILE_SECTIONS } from '../web/src/views/profile/profile-sections'
 import { CVS_TABS, cvsTab, cvsTabHref, FACTS_HREF } from '../web/src/lib/cvs'
@@ -9,7 +9,7 @@ import { routeFromHash } from '../web/src/lib/routing'
 
 const skill = (overrides: Partial<ProfileSkill>): ProfileSkill => ({
   id: 1, name: 'PyTorch', key: 'pytorch', category: 'ML & AI', source: 'market', status: 'proposed', level: null,
-  market_share: null, target_title: null, sort_order: 1, revision_id: 1, updated_at: '2026-01-01T00:00:00.000Z', ...overrides,
+  market_share: null, target_title: null, since: null, years: null, sort_order: 1, revision_id: 1, updated_at: '2026-01-01T00:00:00.000Z', ...overrides,
 })
 
 describe('the Skills page helpers', () => {
@@ -52,10 +52,28 @@ describe('the Skills page helpers', () => {
 
   test('an edit sends only what changed, with the name trimmed', () => {
     const saved = skill({ name: 'PyTorch', category: 'ML & AI', level: null, status: 'accepted' })
-    expect(skillPatch(saved, { name: ' PyTorch ', category: 'ML & AI', level: null })).toEqual({})
-    expect(skillPatch(saved, { name: 'PyTorch Lightning', category: 'Tools', level: 'expert' }))
+    expect(skillPatch(saved, { name: ' PyTorch ', category: 'ML & AI', level: null, since: ' ' })).toEqual({})
+    expect(skillPatch(saved, { name: 'PyTorch Lightning', category: 'Tools', level: 'expert', since: '' }))
       .toEqual({ name: 'PyTorch Lightning', category: 'Tools', level: 'expert' })
-    expect(skillPatch({ ...saved, level: 'expert' }, { name: 'PyTorch', category: 'ML & AI', level: null })).toEqual({ level: null })
+    expect(skillPatch({ ...saved, level: 'expert' }, { name: 'PyTorch', category: 'ML & AI', level: null, since: '' })).toEqual({ level: null })
+  })
+
+  test('First Used sends a trimmed YYYY or YYYY-MM, a blank one clears it, and a bad one is caught before saving', () => {
+    const saved = skill({ status: 'accepted', since: '2019' })
+    expect(skillEditOf(saved).since).toBe('2019')
+    expect(skillEditOf(skill({})).since).toBe('')
+    expect(skillPatch(saved, { ...skillEditOf(saved), since: ' 2018-06 ' })).toEqual({ since: '2018-06' })
+    expect(skillPatch(saved, { ...skillEditOf(saved), since: '' })).toEqual({ since: null })
+    expect(skillBody({ name: ' Go ', category: 'Languages', level: null, since: '' })).toEqual({ name: 'Go', category: 'Languages', level: null, since: null })
+    for (const since of ['', '2019', '2019-06', ' 2019 ']) expect(sinceValid(since)).toBe(true)
+    for (const since of ['19', '2019-13', '2019/06']) expect(sinceValid(since)).toBe(false)
+  })
+
+  test('years read as a count with its unit, and nothing when unknown', () => {
+    expect(yearsText(4)).toBe('4 Years')
+    expect(yearsText(1)).toBe('1 Year')
+    expect(yearsText(0)).toBe('0 Years')
+    expect(yearsText(null)).toBeNull()
   })
 
   test('the CVs page has the tabs CVs, Experience Facts and Skills, each reachable by its hash', () => {

@@ -229,8 +229,8 @@ export const pageContentHeight = (paper: Paper) => PAPERS[paper].heightPx - 2 * 
 
 const DEFAULT_PAGE_LIMIT = 2
 
-/** `[cv] page_limit` from GET /api/permissions, the default when it is unset or not a positive whole number. */
-export function pageLimitOf(permissions: unknown): number {
-  const limit = (permissions as { cv?: { page_limit?: unknown } } | null)?.cv?.page_limit
+/** `[cv] page_limit` from GET /api/settings, the default when it is unset or not a positive whole number. */
+export function pageLimitOf(settings: unknown): number {
+  const limit = (settings as { cv?: { page_limit?: unknown } } | null)?.cv?.page_limit
   return typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? limit : DEFAULT_PAGE_LIMIT
 }

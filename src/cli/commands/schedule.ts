@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
-import { ScheduleSettings, readStoredPermissions, writePermissions } from '../../engine/permissions/permissions'
+import { ScheduleSettings, readStoredSettings, writeSettings } from '../../engine/settings/settings'
 import { type Db, openDb } from '../../engine/db/client'
 import { type ScheduledRun, lastRun, lastSuccessfulRun } from '../../engine/db/scheduled-runs'
 import { type MailSort, lastMailSort } from '../../engine/db/mail-sorts'
@@ -9,7 +9,7 @@ import { describeMailSort } from '../../engine/mail/run-sort-mail'
 import { adapterById } from '../../adapters/registry'
 import type { Env } from '../../engine/common/deps'
 import { errorMessage } from '../../engine/common/errors'
-import { LOGS_DIR, NoHomeError, discoverHome, permissionsPath, resolveWorkspace, storePath } from '../../engine/common/paths'
+import { LOGS_DIR, NoHomeError, discoverHome, settingsPath, resolveWorkspace, storePath } from '../../engine/common/paths'
 import {
   CRONTAB_LIST, type JobCommand, type JobKind, type JobPlan, type JobSpec, type PlatformState, SYSTEMD_PROBE, readCrontab,
   type SchedulePlatform, crontabLine, currentCrontabLine, installPlan, jobName, launchAgentPath, launchdPlist, nextRunAt,
@@ -167,18 +167,18 @@ function summaryLine(schedule: EffectiveSchedule): string {
 export async function runScheduleInstall(options: InstallOptions = {}): Promise<number> {
   const ctx = contextOrReport(options)
   if (ctx === null) return 1
-  const path = permissionsPath(ctx.home)
-  const stored = readStoredPermissions(path)
+  const path = settingsPath(ctx.home)
+  const stored = readStoredSettings(path)
   const overrides = Object.fromEntries(Object.entries({ time: options.time, mode: options.mode, host: options.host })
     .filter(([, value]) => value !== undefined))
-  const parsed = ScheduleSettings.safeParse({ ...stored.permissions.schedule, ...overrides })
+  const parsed = ScheduleSettings.safeParse({ ...stored.settings.schedule, ...overrides })
   if (!parsed.success) {
     const issue = parsed.error.issues[0]
     ctx.err(`invalid schedule setting ${issue?.path.join('.') ?? ''}: ${issue?.message ?? 'invalid'}`)
     return 2
   }
   const schedule = effectiveSchedule(parsed.data, ctx.workspace, ctx.home, ctx.userHome)
-  const { modules } = stored.permissions
+  const { modules } = stored.settings
   if (schedule.mode === 'find_only' && !modules.find) ctx.err('Note: the find module is off, so scheduled runs stop at its gate until you turn it on.')
   if (schedule.mode === 'apply' && !modules.apply) ctx.err('Note: the apply module is off, so scheduled runs stop at its gate until you turn it on.')
 
@@ -209,7 +209,7 @@ export async function runScheduleInstall(options: InstallOptions = {}): Promise<
       ctx.err(failed)
       return 1
     }
-    writePermissions({ ...stored.permissions, schedule: { ...parsed.data, enabled: true, host: schedule.host } }, stored.revision, path)
+    writeSettings({ ...stored.settings, schedule: { ...parsed.data, enabled: true, host: schedule.host } }, stored.revision, path)
   } catch (error) {
     ctx.err(errorMessage(error))
     return 1
@@ -230,21 +230,21 @@ function installed(ctx: Context, state: PlatformState): { unitsPresent: boolean;
 export async function runScheduleRemove(options: ScheduleOptions = {}): Promise<number> {
   const ctx = contextOrReport(options)
   if (ctx === null) return 1
-  const path = permissionsPath(ctx.home)
-  const stored = readStoredPermissions(path)
+  const path = settingsPath(ctx.home)
+  const stored = readStoredSettings(path)
   const state = platformState(ctx)
   if ('error' in state) {
     ctx.err(state.error)
     return 1
   }
   const { present, unitsPresent } = installed(ctx, state)
-  const plans = present ? removePlans(ctx.spec(stored.permissions.schedule.time), { ...state, unitsPresent }) : []
+  const plans = present ? removePlans(ctx.spec(stored.settings.schedule.time), { ...state, unitsPresent }) : []
   if (plans.length === 0) ctx.out('No OS job is installed for this Job Duck home.')
   for (const plan of plans) {
     ctx.out(`Job: ${plan.kind} ${plan.name}`)
     describe(plan, options.dryRun ?? false, ctx.out)
   }
-  const enabled = stored.permissions.schedule.enabled
+  const enabled = stored.settings.schedule.enabled
   if (options.dryRun) {
     if (enabled) ctx.out(`Would set [schedule] enabled = false in ${path}`)
     ctx.out(DRY_RUN_NOTE)
@@ -259,7 +259,7 @@ export async function runScheduleRemove(options: ScheduleOptions = {}): Promise<
       }
     }
     if (enabled) {
-      writePermissions({ ...stored.permissions, schedule: { ...stored.permissions.schedule, enabled: false } }, stored.revision, path)
+      writeSettings({ ...stored.settings, schedule: { ...stored.settings.schedule, enabled: false } }, stored.revision, path)
     }
   } catch (error) {
     ctx.err(errorMessage(error))
@@ -339,8 +339,8 @@ const mailSortLine = (sort: MailSort | null) => (sort
 export async function runScheduleStatus(options: ScheduleOptions = {}): Promise<number> {
   const ctx = contextOrReport(options)
   if (ctx === null) return 1
-  const stored = readStoredPermissions(permissionsPath(ctx.home))
-  const settings = effectiveSchedule(stored.permissions.schedule, ctx.workspace, ctx.home, ctx.userHome)
+  const stored = readStoredSettings(settingsPath(ctx.home))
+  const settings = effectiveSchedule(stored.settings.schedule, ctx.workspace, ctx.home, ctx.userHome)
   const job = jobState(ctx, settings)
   const next = job.installed && settings.enabled ? nextRunAt(settings.time, ctx.now()) : null
   const status: ScheduleStatus = {
@@ -366,7 +366,7 @@ export async function runScheduleRun(options: RunOptions = {}): Promise<number> 
   if (ctx === null) return 1
   try {
     if (options.dryRun) {
-      const settings = effectiveSchedule(readStoredPermissions(permissionsPath(ctx.home)).permissions.schedule, ctx.workspace, ctx.home, ctx.userHome)
+      const settings = effectiveSchedule(readStoredSettings(settingsPath(ctx.home)).settings.schedule, ctx.workspace, ctx.home, ctx.userHome)
       const now = ctx.now()
       const last = readLastSuccess(ctx.home, now.toISOString())
       ctx.out(summaryLine(settings))

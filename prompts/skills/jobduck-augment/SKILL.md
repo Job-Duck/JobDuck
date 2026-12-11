@@ -4,7 +4,7 @@ description: Augments the user's experience into atomic, reviewable profile fact
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "cv"
-  tools: "get_permissions get_profile update_profile get_onboarding_status request_profile_field list_profile_facts update_profile_fact delete_profile_fact save_fact_drafts list_fact_drafts list_profile_skills propose_skills update_profile_skill search_jobs find_application"
+  tools: "get_settings get_profile update_profile get_onboarding_status request_profile_field list_profile_facts update_profile_fact delete_profile_fact save_fact_drafts list_fact_drafts list_profile_skills propose_skills update_profile_skill search_jobs find_application"
   model: large
   effort: high
 ---
@@ -20,7 +20,7 @@ Turn the short bullets in the profile's `experience` and `projects` into atomic 
 - The user asks to augment, enrich or expand their experience, or to prepare facts for better CVs.
 - The user added a role or project to the profile and wants facts for it.
 - The user asks which skills their target roles ask for, or to augment their skills; or the rules or the setup skill offered the Skills part and the user said yes.
-- `get_permissions` with `module: "cv"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module cv`).
+- `get_settings` with `module: "cv"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module cv`).
 - Each part runs only while its switch in that module's `settings` is not `false`: `augment_experience` for Experience, `augment_skills` for Skills (both on when unset). When the part asked for is off, say so and point to the dashboard CVs page, Settings, Profile Augmentation; never turn it on yourself.
 
 ## Inputs
@@ -85,7 +85,7 @@ Turn the short bullets in the profile's `experience` and `projects` into atomic 
    - Leave out soft skills ("communication"), degrees, years of experience and job titles.
    - Category, one of `Languages`, `ML & AI`, `Data`, `Cloud & Infra`, `Tools`, `Domain`; `Other` when none fits.
    - Drop a skill whose key `list_profile_skills` already shows as accepted or rejected.
-4. **Propose** with `propose_skills`, one call per target title with its `target_title`, the skills most common first. They land as proposed; `skipped` names the ones the user already decided. When it refuses because `augment_skills` is off, stop and say so.
+4. **Propose** with `propose_skills`, one call per target title with its `target_title`, the skills most common first, each with `since` the start (`YYYY-MM`) of the earliest role in `experience` that shows it (none when no role does). They land as proposed; `skipped` names the ones the user already decided. When it refuses because `augment_skills` is off, stop and say so.
 5. **Hand over.** Tell the user how many skills were proposed per title, the five most common with their share, and that they confirm each on the dashboard CVs page, Skills tab (I Have This with an optional level, or Not Me). Or confirm a short list here in chat: for each skill the user says they have, `update_profile_skill` with its `id`, `status: "accepted"` and the `level` they name; for each they do not, `status: "rejected"`. Only accepted skills reach a CV.
 
 ## Examples

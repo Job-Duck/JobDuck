@@ -15,7 +15,7 @@ flowchart LR
 
 ## 1. Tools are the only way in
 
-**An agent never opens the store or `permissions.toml` itself. It asks a tool.**
+**An agent never opens the store or `settings.toml` itself. It asks a tool.**
 
 - **Example 1.** To learn the user's pay floor, the agent calls the profile tool. It does not read a file in the Job Duck home.
 - **Example 2.** To mark an application applied, the agent calls the status tool, which checks the evidence.
@@ -42,7 +42,7 @@ flowchart LR
 | --- | --- |
 | Onboarding | Report what setup has left to do; mark an imported file as done |
 | Profile | Read the profile with its unset required fields; write validated fields |
-| Permissions | Read the modules and the gates. There is no tool that writes them |
+| Settings | Read the modules and the gates. There is no tool that writes them |
 | Postings | Find a posting by URL; fill its fields from what the agent read; search an extra source |
 | Applications | Find, record, list and read applications; change a status; add a note |
 | Permits | Answer whether one outside action may run for one application, and ask the user when the gate needs it. Planned (issue: Most actions should be MCP, ours or external, instead of pure skills): [ENFORCEMENT.md](ENFORCEMENT.md) |

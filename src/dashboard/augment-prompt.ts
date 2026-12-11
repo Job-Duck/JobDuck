@@ -1,6 +1,6 @@
 import { HTTP_BAD_REQUEST } from '../engine/common/http-status'
 import { FILL_GAPS } from '../engine/db/fact-drafts'
-import { AUGMENT_SKILLS_OFF_MESSAGE } from '../engine/permissions/messages'
+import { AUGMENT_SKILLS_OFF_MESSAGE } from '../engine/settings/messages'
 import { ApiError } from './api'
 
 /** The model and effort a chat runs with; blank means the host's default for each. */
@@ -47,7 +47,7 @@ export interface AugmentContext {
 }
 
 export { AUGMENT_SKILLS_OFF_MESSAGE }
-export const CV_OFF_MESSAGE = 'the cv module is off in permissions.toml; turn it on in the dashboard settings to augment your profile'
+export const CV_OFF_MESSAGE = 'the cv module is off in settings.toml; turn it on in the dashboard settings to augment your profile'
 
 const sameName = (a: string | null | undefined, b: string) => (a ?? '').trim().toLowerCase() === b.trim().toLowerCase()
 

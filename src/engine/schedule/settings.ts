@@ -1,6 +1,6 @@
-import { type ScheduleSettings, readStoredPermissions } from '../permissions/permissions'
+import { type ScheduleSettings, readStoredSettings } from '../settings/settings'
 import { hostDirectory } from '../common/host-directory'
-import { permissionsPath } from '../common/paths'
+import { settingsPath } from '../common/paths'
 
 export interface EffectiveSchedule {
   enabled: boolean
@@ -24,5 +24,5 @@ export function effectiveSchedule(settings: ScheduleSettings, workspace: string,
 }
 
 export function readSchedule(home: string, workspace: string, userHome?: string): EffectiveSchedule {
-  return effectiveSchedule(readStoredPermissions(permissionsPath(home)).permissions.schedule, workspace, home, userHome)
+  return effectiveSchedule(readStoredSettings(settingsPath(home)).settings.schedule, workspace, home, userHome)
 }

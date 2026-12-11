@@ -67,7 +67,7 @@ export function SortMailButton({ state }: { state: MailSortState }) {
   const label = sortMailButtonLabel(state.view, state.starting, now)
   const Icon = busy ? Loader2Icon : label === MAIL_NOT_CONNECTED_LABEL ? MailXIcon : MailIcon
   const button = (
-    <Button type="button" variant="outline" size="sm" disabled={busy || blocked} onClick={state.start}>
+    <Button type="button" variant="outline" size="sm" data-tour="applications-sort-mail" disabled={busy || blocked} onClick={state.start}>
       <Icon data-icon="inline-start" className={busy ? 'animate-spin motion-reduce:animate-none' : undefined} aria-hidden />
       <span className="tabular-nums">{label}</span>
     </Button>

@@ -11,7 +11,7 @@ interface AccountSetting {
   key: string
 }
 
-/** Each page's channels and the permissions.toml setting holding the account that page acts from. */
+/** Each page's channels and the settings.toml setting holding the account that page acts from. */
 export const PAGE_ACCOUNTS = {
   applications: { mail: { table: 'track', key: 'mail_account' } },
   network: {
@@ -85,7 +85,7 @@ const DESCRIBED: Record<AccountChannel, string> = {
   x: 'an X handle such as @your_handle or its x.com URL',
 }
 
-/** A permissions.toml account: blank (not set) or a value that normalizes for its channel. */
+/** A settings.toml account: blank (not set) or a value that normalizes for its channel. */
 export const accountSetting = (channel: AccountChannel) => z.string().trim()
   .refine((value) => value === '' || normalizeAccount(channel, value) !== null, `must be blank or ${DESCRIBED[channel]}`)
   .default('')

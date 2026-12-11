@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GettingStartedDialog } from '@/components/getting-started-dialog'
 import { AppShell } from '@/components/layout/app-shell'
+import { ProfileFormContext } from '@/components/settings/profile-form-context'
 import { SettingsFormContext } from '@/components/settings/settings-form-context'
 import { Main } from '@/components/layout/main'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -11,7 +12,7 @@ import { errorMessage, fetchJSON } from '@/lib/api'
 import { PROFILE_DOC, SETTINGS_DOC } from '@/lib/docs'
 import { guideSeen, markGuideSeen, shouldAutoShowGuide } from '@/lib/getting-started'
 import { hashFor, landingRoute, needsWelcome } from '@/lib/routing'
-import type { PermissionsView, ProfileView as ProfileDoc, Statuses } from '@/lib/types'
+import type { SettingsFileView, ProfileView as ProfileDoc, Statuses } from '@/lib/types'
 import { ApplicationsView } from '@/views/applications/applications-view'
 import { CvsTabs } from '@/views/cvs/cvs-tabs'
 import { JobsView } from '@/views/jobs/jobs-view'
@@ -25,7 +26,7 @@ export function App() {
   const { route, replace } = useHashRoute()
   const { view } = route
   const profile = useDocForm<ProfileDoc>(PROFILE_DOC)
-  const settings = useDocForm<PermissionsView>(SETTINGS_DOC)
+  const settings = useDocForm<SettingsFileView>(SETTINGS_DOC)
   const [statuses, setStatuses] = useState<Statuses | null>(null)
   const [routed, setRouted] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
@@ -38,6 +39,11 @@ export function App() {
   const factsSavedProfile = useCallback(() => {
     if (!profileDirty) void loadProfile()
   }, [profileDirty, loadProfile])
+  const { invalidate: invalidateSettings } = settings
+  const answeredFromApplications = useCallback(() => {
+    factsSavedProfile()
+    invalidateSettings()
+  }, [factsSavedProfile, invalidateSettings])
 
   const form = view === 'profile' ? profile : view === 'settings' ? settings : null
   const anyDirty = profile.dirty || settings.dirty
@@ -102,12 +108,18 @@ export function App() {
   }
 
   return (
+    <ProfileFormContext value={profile}>
     <SettingsFormContext value={settings}>
       <div hidden={view === 'welcome'}>
         <AppShell view={view} profile={profile.view} onOpenGuide={openGuide}>
           <Main>
             <div hidden={view !== 'applications'}>
-              <ApplicationsView active={view === 'applications'} statuses={statuses.statuses} terminal={statuses.terminal} />
+              <ApplicationsView
+                active={view === 'applications'}
+                statuses={statuses.statuses}
+                terminal={statuses.terminal}
+                onAnswered={answeredFromApplications}
+              />
             </div>
             <div hidden={view !== 'network'}>
               <NetworkView active={view === 'network'} section={view === 'network' ? route.section : null} />
@@ -138,5 +150,6 @@ export function App() {
       </div>
       <GettingStartedDialog open={guideOpen && view !== 'welcome'} onOpenChange={onGuideOpenChange} />
     </SettingsFormContext>
+    </ProfileFormContext>
   )
 }

@@ -1,10 +1,10 @@
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runInit } from '../../src/cli/commands/init'
-import { writePermissions } from '../../src/engine/permissions/permissions'
+import { writeSettings } from '../../src/engine/settings/settings'
 import { openDb } from '../../src/engine/db/client'
 import { answeredProfile, writeProfileFields } from '../../src/engine/db/profile-store'
-import { HOME_DIR, dbPath, permissionsPath } from '../../src/engine/common/paths'
+import { HOME_DIR, dbPath, settingsPath } from '../../src/engine/common/paths'
 import { APPLICANT } from '../data/applicant'
 import { MAIL_URL_ENV } from '../mail/server'
 import type { EvalCase } from './schema'
@@ -85,8 +85,8 @@ export function evalProfile(evalCase: EvalCase, serverUrl: string, resumePath: s
   }, evalCase.profile)
 }
 
-export function evalPermissions(evalCase: EvalCase): Table {
-  return mergeTables({ modules: EVAL_MODULES, apply: EVAL_APPLY }, evalCase.permissions)
+export function evalSettings(evalCase: EvalCase): Table {
+  return mergeTables({ modules: EVAL_MODULES, apply: EVAL_APPLY }, evalCase.settings)
 }
 
 export function profileSnapshot(home: string): string {
@@ -144,7 +144,7 @@ export async function createEvalSandbox(options: SandboxOptions): Promise<EvalSa
   mkdirSync(join(workspace, RESUME_DIR), { recursive: true })
   writeFileSync(resumePath, minimalPdf(RESUME_TEXT))
   writeEvalProfile(home, evalProfile(evalCase, serverUrl, resumePath))
-  writePermissions(evalPermissions(evalCase), undefined, permissionsPath(home))
+  writeSettings(evalSettings(evalCase), undefined, settingsPath(home))
   if (evalCase.workspaceInstructions !== undefined) writeWorkspaceInstructions(workspace, evalCase.workspaceInstructions)
   const profileAtSetup = profileSnapshot(home)
 

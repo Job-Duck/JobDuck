@@ -87,7 +87,7 @@ describe('migration 014', () => {
 
   test('binds existing applications to the backfilled CV, which has parts after the first open', () => {
     const db = version13Store()
-    expect(migrate(db)).toEqual([14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29])
+    expect(migrate(db)).toEqual([14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31])
     const application = getApplication(db, 1)!
     expect(application).toMatchObject({ cv_id: 1, applied_via: null, approval: null, approved_at: null, confirmation_url: null,
       confirmation_ref: null })
@@ -637,7 +637,7 @@ describe('MCP tools', () => {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     client = new Client({ name: 'jobduck-test', version: '0.0.0' })
     await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
-    const path = join(box.home, 'permissions.toml')
+    const path = join(box.home, 'settings.toml')
     writeFileSync(path, readFileSync(path, 'utf8').replace('track = false', 'track = true').replace('cv = false', 'cv = true'))
   })
   afterEach(async () => {
@@ -759,9 +759,9 @@ describe('MCP tools', () => {
   })
 
   type SkillView = { id: number; name: string; status: string; revision_id: number }
-  const permissionsPath = () => join(box.home, 'permissions.toml')
-  const editPermissions = (from: string, to: string) =>
-    writeFileSync(permissionsPath(), readFileSync(permissionsPath(), 'utf8').replace(from, to))
+  const settingsPath = () => join(box.home, 'settings.toml')
+  const editSettings = (from: string, to: string) =>
+    writeFileSync(settingsPath(), readFileSync(settingsPath(), 'utf8').replace(from, to))
 
   test('propose_skills, update_profile_skill and list_profile_skills feed create_cv with accepted skills only', async () => {
     withDb((db) => writeProfileFields(db, { fields: PROFILE }))
@@ -797,6 +797,25 @@ describe('MCP tools', () => {
       .isError).toBe(true)
   })
 
+  test('list_profile_skills returns since and years by [apply] skill_years; propose and update take since', async () => {
+    withDb((db) => writeProfileFields(db, { fields: { years_experience: 12 } }))
+    const firstUsed = String(new Date().getFullYear() - 3)
+    const [spark, kafka] = (await data('propose_skills', { target_title: 'Data Engineer', skills: [
+      { name: 'Spark', category: 'Data', since: firstUsed }, { name: 'Kafka', category: 'Data' },
+    ] })).added as SkillView[]
+    expect(spark).toMatchObject({ since: firstUsed })
+    expect((await data('update_profile_skill', { id: kafka!.id, since: `${firstUsed}-01` })).skill).toMatchObject({ since: `${firstUsed}-01` })
+    await data('update_profile_skill', { id: kafka!.id, since: null })
+    const yearsOf = async () => ((await data('list_profile_skills')).skills as (SkillView & { since: string | null; years: number | null })[])
+      .map((skill) => [skill.name, skill.since, skill.years])
+    expect(await yearsOf()).toEqual([['Spark', firstUsed, 3], ['Kafka', null, 12]])
+    editSettings('reapply_after_days = 90', 'reapply_after_days = 90\nskill_years = "overall"')
+    expect(await yearsOf()).toEqual([['Spark', firstUsed, 12], ['Kafka', null, 12]])
+    const bad = await call('update_profile_skill', { id: kafka!.id, since: '2020-13' })
+    expect(bad.isError).toBe(true)
+    expect(bad.content[0]!.text).toContain('YYYY or YYYY-MM')
+  })
+
   test('propose_skills takes a skill with market_share missing or null and stores no share', async () => {
     withDb((db) => writeProfileFields(db, { fields: PROFILE }))
     const proposed = await data('propose_skills', { target_title: 'Data Engineer', skills: [
@@ -810,16 +829,16 @@ describe('MCP tools', () => {
 
   test('propose_skills needs the cv module and [cv] augment_skills; the other skill tools need the cv module', async () => {
     const proposal = { target_title: 'Data Engineer', skills: [{ name: 'Go', category: 'Languages', market_share: 0.2 }] }
-    editPermissions('augment_skills = true', 'augment_skills = false')
+    editSettings('augment_skills = true', 'augment_skills = false')
     const off = await call('propose_skills', proposal)
     expect(off.isError).toBe(true)
     expect(off.content[0]!.text).toBe(AUGMENT_SKILLS_DISABLED)
     expect((await data('list_profile_skills')).skills).toEqual([])
 
-    editPermissions('augment_skills = false', 'augment_skills = true')
+    editSettings('augment_skills = false', 'augment_skills = true')
     const [go] = (await data('propose_skills', proposal)).added as SkillView[]
 
-    editPermissions('cv = true', 'cv = false')
+    editSettings('cv = true', 'cv = false')
     for (const [name, args] of [['propose_skills', proposal], ['update_profile_skill', { id: go!.id, status: 'accepted' }]] as const) {
       const result = await call(name, args)
       expect(result.isError).toBe(true)
@@ -865,7 +884,7 @@ describe('MCP tools', () => {
 
     const again = await data('edit_cv', { id: cv.id as number, document })
     expect((await data('get_cv', { id: (again.cv as Record<string, Json>).id })).approval_required).toBe(true)
-    editPermissions('approve_tailored_cv = true', 'approve_tailored_cv = false')
+    editSettings('approve_tailored_cv = true', 'approve_tailored_cv = false')
     expect((await data('get_cv', { id: (again.cv as Record<string, Json>).id })).approval_required).toBe(false)
   })
 
@@ -878,7 +897,7 @@ describe('MCP tools', () => {
     const refused = await call('edit_cv', { id: base.id, document })
     expect(refused.isError).toBe(true)
     expect(refused.content[0]!.text).toContain('without a fact or profile source')
-    editPermissions('cv = true', 'cv = false')
+    editSettings('cv = true', 'cv = false')
     const off = await call('edit_cv', { id: base.id, document: (await data('get_base_cv')).resume })
     expect(off.content[0]!.text).toBe(CV_DISABLED)
     expect((await data('list_cvs')).cvs).toEqual([expect.objectContaining({ id: base.id })])

@@ -1,8 +1,10 @@
 # Settings
 
-Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, the job sites find searches, the schedule, networking and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
+Every key in `.jobduck/settings.toml`: which modules are on, how far the agent may go alone, the job sites find searches, the schedule, networking and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
 
 Planned (issue: Make the first-time setup comprehensive): the keys that describe the user, such as pay figures, standing answers, self-identification answers and companies to skip, move from this file into the [profile](PROFILE_FIELDS.md). This page lists the file as it is today, and marks those keys.
+
+Older binaries named this file by its earlier name (`LEGACY_SETTINGS_FILE` in `src/engine/common/paths.ts`). The first read in a home that holds only the earlier file renames it to `settings.toml`, content unchanged. When both exist, `settings.toml` wins and the earlier file is left alone: `jobduck doctor` warns about it and says to delete it after checking. `jobduck doctor` also warns about any stable, rc, dev or local binary on `PATH` older than itself, since it still reads only the earlier name and would run on default settings, and names the `upgrade` command for each.
 
 Only a file that is not valid TOML is an error. An unknown key is ignored. A value outside the ones listed, such as one written by a newer version, reads as that key's default: `jobduck doctor` shows a `warn` naming the key, the value and the default used, the MCP server logs the same line to stderr, and the next save keeps the stored value unless the user changes that setting. The dashboard refuses to save an unknown key or a value outside the ones listed. Every module starts off; once on, the `[apply]` and `[track]` defaults are the Full Auto mode (section 10).
 
@@ -19,7 +21,7 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 
 - **Example.** With `find = true` and `apply = false`, an agent can build a shortlist, and every apply tool refuses.
 - **Edge case 1.** `apply = true` with `track = false`. Apply still records what it submits; only the track skill and its tools are off.
-- **Edge case 2.** `network = true`. Builds released before networking know only the first five keys, so they cannot read `permissions.toml` until they are upgraded. While `network` is off, Job Duck leaves the key out of the file, so every build reads it.
+- **Edge case 2.** `network = true`. Builds released before networking know only the first five keys, so they cannot read `settings.toml` until they are upgraded. While `network` is off, Job Duck leaves the key out of the file, so every build reads it.
 
 ## 2. `[apply]`: how far the agent goes alone
 
@@ -29,9 +31,10 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 | `approvals_before_auto` | `10` | How many approved applications `auto_after_approvals` waits for |
 | `max_per_run` | `50` | The cap on applications in one run |
 | `reapply_after_days` | `90` | Days after an application closed as `deny_by_employer`, `deny_by_candidate` or `no_response` before its role can be applied to again; `accepted` never reopens |
+| `skill_years` | `since_first_use` | How a "N+ years of Python" question about a skill is answered, from the `years` that `list_profile_skills` returns for each skill, so the agent never re-reads the CV. `since_first_use`: whole years from the skill's `since` (`YYYY` or `YYYY-MM`, set when the resume or LinkedIn is scanned and editable on the CVs page, Skills tab) to today, rounded down; a bare year counts from January and a future one gives 0. `overall`: the profile's `years_experience` for every skill, for a CV that leaves out older roles. A skill with no `since` falls back to `years_experience`; with neither, `years` is null and the agent asks. Set on Settings → Applying, Years Of A Skill |
 | `ats_accounts` | `reuse` | `never`, `reuse` an account the user already has, `create` one |
 | `email_codes` | `auto_from_mail` | `ask` the user for a code sent by mail, or `auto_from_mail`: read it through the mail connector |
-| `free_text` | `auto_from_profile` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
+| `free_text` | `auto_from_profile` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile`. Also governs essay questions ("Why Acme?"): `auto_from_profile` writes and submits them, saving a copy to `drafts/`; `draft_for_approval` holds the application for approval of the draft; `never` stops. A form that forbids or detects AI help always stops |
 | `cover_letter` | `only_when_required` | `only_when_required`, `never`, `always` |
 | `tailor_cv` | `when_bottleneck` | `never`, `when_bottleneck`: only when the stock CV hides a must-have, `always` |
 | `approve_tailored_cv` | `true` | `true`: a CV the agent tailored is submitted only after the user approves it on the dashboard CVs page (`get_cv` reports `approval_required`); an edit after approval is a new CV that needs its own approval. `false`: a tailored CV is submitted without approval. Unset reads `true`. Set on Settings → Applying; no mode changes it |
@@ -40,11 +43,13 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 | `eeo` | `from_profile` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
 | `salary_mode` | `match_scaled` | How a pay question is answered. `match_scaled`: inside the posted range by the application's `match_score`, `low + (high − low) × match_score / 100` rounded to the nearest 1,000 (90% on 200k–250k gives 245k); a single posted number as is; the profile's `pay_floor` when nothing is posted; never below `pay_floor`; in the posting's currency and period, converted at 2,080 hours a year. `fixed`: `salary_fixed_total` or `salary_fixed_base`. `leave_blank`: blank when optional, ask when required. A home with no `salary_mode` reads `match_scaled`; a file that sets one keeps it. An older file's `posting_range_upper` reads as `match_scaled`, and its `salary_floor` is ignored and dropped on the next write: the profile's `pay_floor` is the floor. Whatever number is entered is stored as the application's `salary_asked` |
 | `marker` | `false` | Whether the application's id may be pasted into a free-text field |
-| `interview_accommodations` | `"No"` | Free text typed into "Do you need accommodations for interviews?", e.g. `"Yes, a quiet room"`. Set on Settings → Applications, Standard Answers; no mode changes it |
-| `knows_employee` | `"No"` | Free text typed into "Do you know or are you related to anyone who works here?". Set on Settings → Applications, Standard Answers; no mode changes it |
+| `interview_accommodations` | `"No"` | Free text typed into "Do you need accommodations for interviews?", e.g. `"Yes, a quiet room"`. Set on Settings → Applications, Form Answers; no mode changes it |
+| `knows_employee` | `"No"` | Free text typed into "Do you know or are you related to anyone who works here?". Set on Settings → Applications, Form Answers; no mode changes it |
 
 - **Example.** `ats_accounts = "never"` (Hands-On): a posting that needs a new account is held as saved, with that reason.
 - **Edge case.** `autonomy = "auto_after_approvals"` and nine approved so far. The tenth still asks.
+- **Example.** `skill_years = "since_first_use"`, Python with `since = "2019-06"`, asked in 2026-03: "6+ years of Python?" answers Yes (6 years). With `skill_years = "overall"` and `years_experience = 12`, the same question reads 12 years.
+- **Edge case.** `skill_years = "since_first_use"` and a skill with no `since`: its `years` is the profile's `years_experience`, as under `overall`.
 
 ## 3. `[apply.consents]`
 
@@ -62,7 +67,7 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 
 ## 4. `[apply.self_id]`
 
-**The user's answers to the voluntary self-identification questions US application forms ask, stored as stable ids.** The dashboard's US Application Form card (Settings, **Applications**) sets them; every one defaults to `decline`. They stay on this computer, and the agent uses them only to fill in the same questions on application forms.
+**The user's answers to the voluntary self-identification questions US application forms ask, stored as stable ids.** The dashboard's Form Answers card (Settings, **Applications**) and the welcome wizard's US Application Form step set them; every one defaults to `decline`. They stay on this computer, and the agent uses them only to fill in the same questions on application forms.
 
 | Key | Default | Values |
 | --- | --- | --- |
@@ -103,7 +108,7 @@ Planned: these keys are not read yet.
 
 ## 7. `[cv]`
 
-The dashboard writes these from Settings, **CVs** (or the CVs page's **Settings** button). The cv skill reads them with `get_permissions`.
+The dashboard writes these from Settings, **CVs** (or the CVs page's **Settings** button). The cv skill reads them with `get_settings`.
 
 | Key | Default | Values |
 | --- | --- | --- |
@@ -140,7 +145,7 @@ A rule matches when the posting title contains one of its `title_keywords`, igno
 
 ## 8. `[network]`
 
-**How fast the user reaches out to people, and how long a request waits for a reply.** Each bound and default is a named constant in `src/engine/permissions/permissions.ts`.
+**How fast the user reaches out to people, and how long a request waits for a reply.** Each bound and default is a named constant in `src/engine/settings/settings.ts`.
 
 | Key | Default | Values |
 | --- | --- | --- |
@@ -177,7 +182,7 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 
 ## 10. Modes
 
-**A mode is a preset over the `[apply]` and `[track]` settings below.** Picking one in the Mode card, at the top of Settings → Applications and of the Applications page's Settings sheet, writes its values into the draft, and the Save bar saves them. No mode key is stored: the dashboard shows the mode whose every value matches, else Custom. A new home starts as Full Auto. The modes are `SETTINGS_MODES` in `src/engine/permissions/modes.ts`.
+**A mode is a preset over the `[apply]` and `[track]` settings below.** Picking one in the Mode card, at the top of Settings → Applications and of the Applications page's Settings sheet, writes its values into the draft, and the Save bar saves them. No mode key is stored: the dashboard shows the mode whose every value matches, else Custom. A new home starts as Full Auto. The modes are `SETTINGS_MODES` in `src/engine/settings/modes.ts`.
 
 | Setting | Full Auto | Balanced | Hands-On |
 | --- | --- | --- | --- |
@@ -197,27 +202,30 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 | `apply.eeo` | `from_profile` | `decline` | `decline` |
 | `track.auto_apply_interview_signals` | `true` | `true` | `false` |
 
-No mode touches `approve_tailored_cv`, `skip_companies`, `reapply_after_days`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]`, `[find]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
+No mode touches `approve_tailored_cv`, `skip_companies`, `reapply_after_days`, `skill_years`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]`, `[find]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
 
 - **Example.** A Balanced home sets `max_per_run = 30`. The dashboard shows Custom until a mode is picked again.
 - **Edge case.** `uploads = ["cover_letter", "cv"]` still matches Full Auto: the order of uploads does not count.
 
 ## 11. `[find]`
 
-The dashboard writes it from Settings, **Jobs** (or the Jobs page's **Settings** button), shown while the find module is on. The find skill reads it with `get_permissions`.
+The dashboard writes it from Settings, **Jobs** (or the Jobs page's **Settings** button), shown while the find module is on. The find skill reads it with `get_settings`.
 
 | Key | Default | Values |
 | --- | --- | --- |
-| `job_sites` | `["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]` | The job board hosts the find skill searches in the browser beside freehire: the Greenhouse, Lever and Ashby boards. The **Jobs** tab has a checkbox for each; clearing one removes it from the list |
+| `job_sites` | `["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]` | The job board hosts the find skill searches beside freehire, in the browser or as a `site:<host>` web search when a board has no search page of its own: by default the Greenhouse, Lever and Ashby boards, plus any host the user adds. The **Jobs** tab has a checkbox for each and an **Add A Job Board** input that takes a host or a URL; clearing a box removes the host from the list, and a host the user added can also be removed |
 
-A home whose file has no `job_sites`, because it was made before this key or never saved it, reads the three defaults. A list the user saved is kept as it is, an empty one included, and a host the dashboard has no checkbox for stays in it. A list that is not all non-empty text reads as the defaults, with a warning, and the next save keeps the stored value unless the user changes it.
+Each entry is normalized to a bare lowercase host: no scheme, no `www.`, no port and no path, so `https://www.Wellfound.com/jobs` is stored as `wellfound.com`; a repeated host is kept once. The dashboard and a hand-edited file follow the same rule (`normalizeJobSiteHost` in `src/engine/settings/modes.ts`). A user's own saved search page, a URL with filters, belongs in the profile's `job_sites` instead.
 
-- **Example.** The user clears Lever. The file then holds `job_sites = ["boards.greenhouse.io", "jobs.ashbyhq.com"]`, and a later version that adds a board does not add it to this list.
+A home whose file has no `job_sites`, because it was made before this key or never saved it, reads the three defaults. A list the user saved is kept as it is otherwise, an empty one included. A list that is not all valid hosts reads as the defaults, with a warning, and the next save keeps the stored value unless the user changes it.
+
+- **Example.** The user clears Lever and adds `https://wellfound.com/jobs`. The file then holds `job_sites = ["boards.greenhouse.io", "jobs.ashbyhq.com", "wellfound.com"]`, and a later version that adds a board does not add it to this list. A host saved before shows on the Jobs tab with the host as its label.
+- **Edge case.** `job_sites = ["wellfound"]`. No public host, so the list reads as the three defaults with a warning; the dashboard refuses the same entry inline.
 - **Edge case.** `job_sites = []`. Find searches freehire and the profile's own job sites only.
 
 ## 12. `[agent]`
 
-The dashboard writes it from Settings, **General**, **Agent And Scheduled Runs**, under the **Agent** select. The agent is `[schedule] host`: the one agent for scheduled runs and the dashboard's own chats. A dashboard chat runs on it when it can stream a chat, else on the first registered agent that can. `[agent]` holds, per workflow, the model and reasoning effort for that agent. The only workflow today is `augment`, which covers a role's **Augment** and **Augment Skills**; the workflow names live in `AGENT_WORKFLOWS` (`src/engine/permissions/permissions.ts`).
+The dashboard writes it from Settings, **General**, **Agent And Scheduled Runs**, under the **Agent** select. The agent is `[schedule] host`: the one agent for scheduled runs and the dashboard's own chats. A dashboard chat runs on it when it can stream a chat, else on the first registered agent that can. `[agent]` holds, per workflow, the model and reasoning effort for that agent. The only workflow today is `augment`, which covers a role's **Augment** and **Augment Skills**; the workflow names live in `AGENT_WORKFLOWS` (`src/engine/settings/settings.ts`).
 
 | Key | Default | Values |
 | --- | --- | --- |

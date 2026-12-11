@@ -40,7 +40,7 @@ function Cell({ column, value, labelled, onChange }: { column: Column; value: st
     : <Input {...props} onChange={(event) => onChange(event.target.value)} />
   if (!labelled) return control
   return (
-    <div className={column.lines ? 'space-y-1 sm:col-span-2' : 'space-y-1'}>
+    <div className={column.lines ? 'space-y-1 col-span-full' : 'space-y-1'}>
       <Label className="text-xs font-normal text-muted-foreground">{column.label}</Label>
       {control}
     </div>
@@ -62,17 +62,17 @@ export function RowList({ id, initial, columns, addLabel, onChange }: RowListPro
       variant="ghost"
       size="icon-sm"
       aria-label="Remove row"
-      className="self-end sm:self-auto"
+      className="self-end @md:self-auto"
       onClick={() => update(rows.filter((_, i) => i !== index))}
     >
       <Trash2Icon />
     </Button>
   )
   return (
-    <div id={id} className="space-y-2">
+    <div id={id} className="@container space-y-2">
       {rows.map((row, index) => stacked ? (
         <div key={index} className="space-y-2 rounded-lg border p-3">
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 @md:grid-cols-2">
             {columns.map((column) => (
               <Cell key={column.name} column={column} labelled value={row[column.name] ?? ''} onChange={(value) => setCell(index, column.name, value)} />
             ))}
@@ -80,7 +80,7 @@ export function RowList({ id, initial, columns, addLabel, onChange }: RowListPro
           <div className="flex justify-end">{remove(index)}</div>
         </div>
       ) : (
-        <div key={index} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div key={index} className="flex flex-col gap-2 @md:flex-row @md:items-center">
           {columns.map((column) => (
             <Cell key={column.name} column={column} labelled={false} value={row[column.name] ?? ''} onChange={(value) => setCell(index, column.name, value)} />
           ))}

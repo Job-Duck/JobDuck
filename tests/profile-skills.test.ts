@@ -6,10 +6,10 @@ import { dbPath } from '../src/engine/common/paths'
 import { loadMigrations, migrate } from '../src/engine/db/migrate'
 import { putSetting, writeProfileFields } from '../src/engine/db/profile-store'
 import {
-  addUserSkill, getSkill, listSkills, proposeSkills, SKILL_IMPORT_PENDING_KEY, SkillKeyConflict, updateSkill,
+  addUserSkill, getSkill, listSkills, proposeSkills, SKILL_IMPORT_PENDING_KEY, SkillKeyConflict, updateSkill, withSkillYears,
 } from '../src/engine/db/profile-skills'
 import { createCv, getCvDetail } from '../src/engine/db/cvs'
-import { skillKey } from '../src/engine/profile/profile-skill-schema'
+import { isSkillSince, skillKey, skillYears } from '../src/engine/profile/profile-skill-schema'
 import { buildResume } from '../src/engine/cv/resume'
 
 let box: Sandbox
@@ -45,7 +45,7 @@ describe('migration 016', () => {
     const before = db.prepare('SELECT * FROM cv_parts ORDER BY cv_id, position').all() as Record<string, unknown>[]
     const triggersBefore = cvPartTriggers(db)
     expect(triggersBefore).toHaveLength(3)
-    expect(migrate(db)).toEqual([16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29])
+    expect(migrate(db)).toEqual([16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31])
     expect(db.prepare('SELECT * FROM cv_parts ORDER BY cv_id, position').all())
       .toEqual(before.map((row) => ({ ...row, skill_revision_id: null })))
     expect(cvPartTriggers(db)).toEqual(triggersBefore)
@@ -265,6 +265,88 @@ describe('the skills data layer', () => {
     expect(() => addUserSkill(db, { name: '!!' })).toThrow(/name/)
     expect(() => addUserSkill(db, { name: 'Go', category: 'Spells' as never })).toThrow(/category/)
     expect(listSkills(db)).toHaveLength(3)
+  })
+})
+
+describe('skill years', () => {
+  const TODAY = new Date(2026, 5, 15)
+
+  test('since_first_use counts whole years from since, a bare year from January, rounding down', () => {
+    expect(skillYears('2019', 'since_first_use', 10, TODAY)).toBe(7)
+    expect(skillYears('2019-06', 'since_first_use', 10, TODAY)).toBe(7)
+    expect(skillYears('2019-07', 'since_first_use', 10, TODAY)).toBe(6)
+    expect(skillYears('2026', 'since_first_use', 10, TODAY)).toBe(0)
+    expect(skillYears('2025-12', 'since_first_use', 10, TODAY)).toBe(0)
+  })
+
+  test('a since in the future gives 0', () => {
+    expect(skillYears('2027', 'since_first_use', 10, TODAY)).toBe(0)
+    expect(skillYears('2026-09', 'since_first_use', 10, TODAY)).toBe(0)
+  })
+
+  test('overall uses years_experience rounded down, whatever since says', () => {
+    expect(skillYears('2024', 'overall', 12, TODAY)).toBe(12)
+    expect(skillYears(null, 'overall', 4.5, TODAY)).toBe(4)
+    expect(skillYears('2010', 'overall', undefined, TODAY)).toBeNull()
+  })
+
+  test('a blank or malformed since falls back to years_experience, and null when that is blank too', () => {
+    expect(skillYears(null, 'since_first_use', 8, TODAY)).toBe(8)
+    expect(skillYears('2019-13', 'since_first_use', 8, TODAY)).toBe(8)
+    expect(skillYears(null, 'since_first_use', undefined, TODAY)).toBeNull()
+    expect(skillYears(null, 'since_first_use', null, TODAY)).toBeNull()
+  })
+
+  test('isSkillSince takes YYYY or YYYY-MM only', () => {
+    for (const since of ['2019', '2019-01', '2019-12']) expect(isSkillSince(since)).toBe(true)
+    for (const since of ['19', '2019-1', '2019-00', '2019-13', '2019/06', '2019-06-01', 'June 2019', '']) {
+      expect(isSkillSince(since)).toBe(false)
+    }
+  })
+})
+
+describe('skill since', () => {
+  let db: Db
+  beforeEach(() => { db = migratedDb(box.home) })
+  afterEach(() => db.close())
+
+  test('a skill stores since through propose, add and update, and since adds no revision', () => {
+    const [kafka] = proposeSkills(db, { target_title: 'X', skills: [{ name: 'Kafka', category: 'Data', since: '2018-04' }] }).added
+    expect(kafka!.since).toBe('2018-04')
+    expect(proposeSkills(db, { target_title: 'X', skills: [{ name: 'Kafka', category: 'Data' }] }).updated[0]!.since).toBe('2018-04')
+    expect(proposeSkills(db, { target_title: 'X', skills: [{ name: 'Kafka', category: 'Data', since: '2017' }] }).updated[0]!.since)
+      .toBe('2017')
+    const rust = addUserSkill(db, { name: 'Rust', since: '2021' })
+    expect(rust.since).toBe('2021')
+    expect(addUserSkill(db, { name: 'Go' }).since).toBeNull()
+    const dated = updateSkill(db, rust.id, { since: '2020-02' })
+    expect(dated.since).toBe('2020-02')
+    expect(dated.revision_id).toBe(rust.revision_id)
+    expect(updateSkill(db, rust.id, { level: 'expert' }).since).toBe('2020-02')
+    expect(updateSkill(db, rust.id, { since: null }).since).toBeNull()
+    expect(addUserSkill(db, { name: 'kafka' })).toMatchObject({ id: kafka!.id, since: '2017', status: 'accepted' })
+  })
+
+  test('an invalid since is refused with what to send, saving nothing', () => {
+    const rust = addUserSkill(db, { name: 'Rust', since: '2021' })
+    for (const since of ['21', '2021-13', '2021/01', 'last year']) {
+      expect(() => updateSkill(db, rust.id, { since })).toThrow(/since: must be a year or a year and month \(YYYY or YYYY-MM\)/)
+      expect(() => addUserSkill(db, { name: 'Zig', since })).toThrow(/since/)
+      expect(() => proposeSkills(db, { target_title: 'X', skills: [{ name: 'Zig', category: 'Languages', since }] })).toThrow(/since/)
+    }
+    expect(listSkills(db).map((skill) => [skill.name, skill.since])).toEqual([['Rust', '2021']])
+    expect(() => db.prepare("UPDATE profile_skills SET since = '2021-13' WHERE id = ?").run(rust.id)).toThrow(/CHECK/)
+  })
+
+  test('withSkillYears adds years by the chosen mode, falling back to years_experience without since', () => {
+    addUserSkill(db, { name: 'Rust', since: '2021-03' })
+    addUserSkill(db, { name: 'Go' })
+    const today = new Date(2026, 2, 1)
+    const years = (mode: 'since_first_use' | 'overall', yearsExperience?: number) =>
+      withSkillYears(listSkills(db), { mode, yearsExperience, today }).map((skill) => [skill.name, skill.since, skill.years])
+    expect(years('since_first_use', 9)).toEqual([['Rust', '2021-03', 5], ['Go', null, 9]])
+    expect(years('overall', 9)).toEqual([['Rust', '2021-03', 9], ['Go', null, 9]])
+    expect(years('since_first_use')).toEqual([['Rust', '2021-03', 5], ['Go', null, null]])
   })
 })
 

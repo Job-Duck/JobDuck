@@ -65,16 +65,16 @@ test('a store whose migration name differs from the build\'s still fails the doc
   expect(check.detail).toContain(`migration ${latest.version} is from_another_branch.sql`)
 })
 
-function permissionsCheck(): DatabaseCheck {
+function settingsCheck(): DatabaseCheck {
   runDoctor({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', json: true, out })
   const report = JSON.parse(lines.join('\n')) as { checks: Array<DatabaseCheck & { name: string }> }
-  return report.checks.find((check) => check.name === 'permissions.toml')!
+  return report.checks.find((check) => check.name === 'settings.toml')!
 }
 
-test('a permissions.toml value this binary does not accept is a warning naming key, value and default, never a failure', () => {
+test('a settings.toml value this binary does not accept is a warning naming key, value and default, never a failure', () => {
   migratedDb(box.home).close()
-  writeFileSync(join(box.home, 'permissions.toml'), '[modules]\ntrack = true\n[apply]\nsalary_mode = "future_mode"\n')
-  const check = permissionsCheck()
+  writeFileSync(join(box.home, 'settings.toml'), '[modules]\ntrack = true\n[apply]\nsalary_mode = "future_mode"\n')
+  const check = settingsCheck()
   expect(check.ok).toBe(true)
   expect(check.warn).toBe(true)
   expect(check.detail).toBe(
@@ -83,13 +83,13 @@ test('a permissions.toml value this binary does not accept is a warning naming k
 
   lines = []
   runDoctor({ workspace: box.workspace, userHome: box.userHome, pathEnv: '', out })
-  expect(lines.find((line) => line.includes(' permissions.toml: '))).toStartWith('warn permissions.toml: ')
+  expect(lines.find((line) => line.includes(' settings.toml: '))).toStartWith('warn settings.toml: ')
 })
 
-test('a permissions.toml that is not valid TOML still fails the doctor', () => {
+test('a settings.toml that is not valid TOML still fails the doctor', () => {
   migratedDb(box.home).close()
-  writeFileSync(join(box.home, 'permissions.toml'), '[apply\n')
-  const check = permissionsCheck()
+  writeFileSync(join(box.home, 'settings.toml'), '[apply\n')
+  const check = settingsCheck()
   expect(check.ok).toBe(false)
   expect(check.warn).toBeUndefined()
 })

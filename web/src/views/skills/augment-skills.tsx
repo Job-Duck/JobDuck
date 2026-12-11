@@ -6,7 +6,7 @@ import { useAgentStatus } from '@/hooks/use-agent-status'
 import { SKILLS_CHAT_SCOPE, augmentSkillsBlock } from '@/lib/agent-chat'
 import { fetchJSON } from '@/lib/api'
 import { SETTINGS_DOC } from '@/lib/docs'
-import type { PermissionsView } from '@/lib/types'
+import type { SettingsFileView } from '@/lib/types'
 import { AgentChatCard } from '@/views/facts/agent-chat-card'
 import { AgentRunNote } from '@/views/facts/agent-run-note'
 
@@ -14,15 +14,15 @@ import { AgentRunNote } from '@/views/facts/agent-run-note'
 export function AugmentSkills({ active, onDone }: { active: boolean; onDone: () => void }) {
   const agent = useAgentStatus()
   const { store, state } = useAgentChat(SKILLS_CHAT_SCOPE)
-  const [permissions, setPermissions] = useState<PermissionsView['permissions'] | null>(null)
+  const [settings, setSettings] = useState<SettingsFileView['settings'] | null>(null)
   const [chatOpen, setChatOpen] = useState(false)
 
   useEffect(() => {
     if (!active) return
     let live = true
-    fetchJSON<PermissionsView>(SETTINGS_DOC.url)
-      .then((view) => live && setPermissions(view.permissions))
-      .catch(() => live && setPermissions(null))
+    fetchJSON<SettingsFileView>(SETTINGS_DOC.url)
+      .then((view) => live && setSettings(view.settings))
+      .catch(() => live && setSettings(null))
     return () => {
       live = false
     }
@@ -30,7 +30,7 @@ export function AugmentSkills({ active, onDone }: { active: boolean; onDone: () 
 
   const reason = agent !== null && !agent.available
     ? 'Set up an agent to augment from the dashboard.'
-    : permissions === null ? 'Loading your settings…' : augmentSkillsBlock(permissions) ?? (state.running ? 'Your agent is researching skills.' : null)
+    : settings === null ? 'Loading your settings…' : augmentSkillsBlock(settings) ?? (state.running ? 'Your agent is researching skills.' : null)
 
   const start = () => {
     setChatOpen(true)
@@ -39,7 +39,7 @@ export function AugmentSkills({ active, onDone }: { active: boolean; onDone: () 
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
+      <div data-tour="skills-augment" className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" disabled={reason !== null} onClick={start}>
           <SparklesIcon data-icon="inline-start" aria-hidden="true" />
           Augment Skills

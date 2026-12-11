@@ -6,9 +6,9 @@ import { openMigratedStore } from '../db/migrate'
 import {
   type ScheduledRun, finishRun, lastSuccessfulRun, runCounts, startRun,
 } from '../db/scheduled-runs'
-import { readStoredPermissions } from '../permissions/permissions'
+import { readStoredSettings } from '../settings/settings'
 import { type HostRunTrace, hostDirectory } from '../common/host-directory'
-import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, permissionsPath } from '../common/paths'
+import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, settingsPath } from '../common/paths'
 import { localDate, MS_PER_DAY, MS_PER_MINUTE } from '../common/time'
 import { SORT_MAIL_TIMEOUT_MS, describeMailSort, runSortMail } from '../mail/run-sort-mail'
 import { readSchedule } from './settings'
@@ -67,7 +67,7 @@ export function applyPrompt(rows: readonly ApplyPromptRow[]): string {
  * apply skill held are left out: they wait for the user, and passing them back would only re-hold them.
  */
 export function openApplications(db: Db, home: string): ApplyPromptRow[] {
-  const limit = readStoredPermissions(permissionsPath(home)).permissions.apply.max_per_run
+  const limit = readStoredSettings(settingsPath(home)).settings.apply.max_per_run
   return listApplicationsWithPostings(db, {
     status: [...OPEN_APPLICATION_STATUSES],
     excludeNoted: { status: 'saved', noteContains: HELD_NOTE_MARKER },

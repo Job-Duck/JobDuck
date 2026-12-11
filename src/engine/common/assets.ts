@@ -27,6 +27,8 @@ import migration026 from '../db/migrations/026_reapply.sql' with { type: 'text' 
 import migration027 from '../db/migrations/027_one_application_per_posting.sql' with { type: 'text' }
 import migration028 from '../db/migrations/028_action_accounts.sql' with { type: 'text' }
 import migration029 from '../db/migrations/029_mail_sort_account_outcome.sql' with { type: 'text' }
+import migration030 from '../db/migrations/030_pending_blocker.sql' with { type: 'text' }
+import migration031 from '../db/migrations/031_skill_since.sql' with { type: 'text' }
 import skillApply from '../../../prompts/skills/jobduck-apply/SKILL.md' with { type: 'text' }
 import skillApplyTriggers from '../../../prompts/skills/jobduck-apply/evals/triggers.json' with { type: 'text' }
 import skillApplyFormQuestions from '../../../prompts/skills/jobduck-apply/references/form-questions.md' with { type: 'text' }
@@ -74,7 +76,7 @@ import skillTrackTriggers from '../../../prompts/skills/jobduck-track/evals/trig
 import skillTrackImport from '../../../prompts/skills/jobduck-track/references/import.md' with { type: 'text' }
 import skillTrackNeedsAMatch from '../../../prompts/skills/jobduck-track/references/needs-a-match.md' with { type: 'text' }
 import templateAgents from '../../../prompts/rules/AGENTS.md' with { type: 'text' }
-import templatePermissions from '../../../templates/permissions.toml' with { type: 'text' }
+import templateSettings from '../../../templates/settings.toml' with { type: 'text' }
 
 export const SKILL_FILE = 'SKILL.md'
 export const SKILL_EVALS_DIR = 'evals'
@@ -159,7 +161,7 @@ export const SKILLS: Record<string, Record<string, string>> = {
 
 export const TEMPLATES: Record<string, string> = {
   'AGENTS.md': templateAgents,
-  'permissions.toml': templatePermissions,
+  'settings.toml': templateSettings,
 }
 
 export const MIGRATIONS: { name: string; sql: string }[] = [
@@ -192,4 +194,6 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
   { name: '027_one_application_per_posting.sql', sql: migration027 },
   { name: '028_action_accounts.sql', sql: migration028 },
   { name: '029_mail_sort_account_outcome.sql', sql: migration029 },
+  { name: '030_pending_blocker.sql', sql: migration030 },
+  { name: '031_skill_since.sql', sql: migration031 },
 ]

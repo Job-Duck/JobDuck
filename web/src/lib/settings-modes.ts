@@ -1,6 +1,6 @@
 import {
   currentMode, SETTINGS_MODE_IDS, withMode, type CurrentSettingsMode,
-} from '../../../src/engine/permissions/modes'
+} from '../../../src/engine/settings/modes'
 import { type Draft, SETTINGS_GROUPS } from './forms'
 import { getPath } from './paths'
 
@@ -34,6 +34,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 
 export function changedSettingLabels(draft: Draft, original: Draft): string[] {
   return SETTINGS_GROUPS
+    .filter((group) => group.store !== 'profile')
     .flatMap((group) => group.fields)
     .filter((field) => !same(getPath(draft, field.key), getPath(original, field.key)))
     .map((field) => field.label)
