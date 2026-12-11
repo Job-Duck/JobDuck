@@ -3,6 +3,7 @@ import {
   type FieldGroup, type FieldOption, type FieldSpec, type FieldStores, type FieldType,
 } from '../../../src/engine/profile/profile-fields'
 import { SENIORITIES } from '../../../src/engine/posting/fields'
+import { SKILL_YEARS_MODES, type SkillYearsMode } from '../../../src/engine/profile/profile-skill-schema'
 import { DEFAULT_JOB_SITES, normalizeJobSiteHost } from '../../../src/engine/permissions/modes'
 import { DAILY_SEND_CAP_BOUNDS, NO_REPLY_DAYS_BOUNDS } from './network'
 import { setPath } from './paths'
@@ -197,6 +198,8 @@ const JOB_SITE_CHOICES: Choice[] = DEFAULT_JOB_SITES.map(({ host, label }) => [h
 const selfIdOptions = (questionId: string): Choice[] => (questionFor('US', questionId)?.choices ?? [])
   .map(({ value, label }) => [value, label] as const)
 
+const SKILL_YEARS_LABELS: Readonly<Record<SkillYearsMode, string>> = { since_first_use: 'Since First Use', overall: 'Overall' }
+
 export const AGENT_GROUP_TITLE = 'Agent And Scheduled Runs'
 export const AGENT_HOST_KEY = 'schedule.host'
 export const AUGMENT_MODEL_KEY = 'agent.augment.model'
@@ -223,6 +226,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { key: 'apply.approvals_before_auto', label: 'Approvals Before Submitting On Its Own', type: 'number', min: 1, when: (d) => applyValue(d, 'autonomy') === 'auto_after_approvals' },
       { key: 'apply.max_per_run', label: 'Most Applications Per Run', type: 'number', min: 1 },
       { key: 'apply.reapply_after_days', label: 'Reapply After (Days)', type: 'number', min: 0, help: 'A role closed as rejected, withdrawn or unanswered can be applied to again after this many days.' },
+      { key: 'apply.skill_years', label: 'Years Of A Skill', type: 'select', options: SKILL_YEARS_MODES.map((mode) => [mode, SKILL_YEARS_LABELS[mode]] as const), help: "For \"N+ years of <skill>\" questions. Since First Use counts from each skill's first-use date; Overall uses your total Years Of Experience, for when your CV leaves out older roles." },
       { key: 'apply.uploads', label: 'Files It May Upload', type: 'checks', options: [['cv', 'CV'], ['cover_letter', 'Cover letter'], ['portfolio', 'Portfolio'], ['transcript', 'Transcript']] },
       { key: 'apply.cover_letter', label: 'Cover Letters', type: 'select', options: [['only_when_required', 'Only when required'], ['never', 'Never'], ['always', 'Always']] },
       { key: 'apply.tailor_cv', label: 'Tailor The CV', type: 'select', options: [['never', 'Never, use my stock CV'], ['when_bottleneck', 'Only when the stock CV hides a must-have'], ['always', 'Always']] },

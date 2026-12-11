@@ -14,6 +14,7 @@ import {
   CV_SECTIONS, type CvSection, currentMode, DEFAULT_CV_SECTION_ORDER, DEFAULT_JOB_SITE_HOSTS, normalizeJobSiteHost, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode,
 } from '../src/engine/permissions/modes'
 import { Profile } from '../src/engine/profile/profile'
+import { DEFAULT_SKILL_YEARS_MODE } from '../src/engine/profile/profile-skill-schema'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 import { effectiveSchedule } from '../src/engine/schedule/settings'
 import {
@@ -122,6 +123,14 @@ test('[apply] reapply_after_days defaults to 90 and takes any whole number of da
   }
 })
 
+test('[apply] skill_years defaults to since_first_use and takes overall', () => {
+  expect(readPermissions('').permissions.apply.skill_years).toBe(DEFAULT_SKILL_YEARS_MODE)
+  expect(DEFAULT_SKILL_YEARS_MODE).toBe('since_first_use')
+  const overall = readPermissions('[apply]\nskill_years = "overall"\n')
+  expect(overall.warnings).toEqual([])
+  expect(overall.permissions.apply.skill_years).toBe('overall')
+})
+
 test('apply manifest input rejects unknown keys and bad values, and a file holding one reads it as the default', () => {
   for (const [bad, key] of [
     ['[apply]\nautonomy = "confirm"\n', 'apply.autonomy'],
@@ -141,6 +150,7 @@ test('apply manifest input rejects unknown keys and bad values, and a file holdi
     ['[apply]\nreapply_after_days = -1\n', 'apply.reapply_after_days'],
     ['[apply]\nreapply_after_days = 1.5\n', 'apply.reapply_after_days'],
     ['[apply]\nreapply_after_days = "soon"\n', 'apply.reapply_after_days'],
+    ['[apply]\nskill_years = "max"\n', 'apply.skill_years'],
     ['[apply]\nmarker = "yes"\n', 'apply.marker'],
     ['[apply.consents]\narbitration = "yes"\n', 'apply.consents.arbitration'],
     ['[apply.answers]\nrelocation = true\n', 'apply.answers.relocation'],

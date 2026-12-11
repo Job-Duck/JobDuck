@@ -162,6 +162,16 @@ describe('settings apply fields', () => {
     expect(field).toMatchObject({ label: 'Reapply After (Days)', type: 'number', min: 0 })
     expect(field?.help).toContain('applied to again after this many days')
   })
+
+  test('apply.skill_years is a select of Since First Use, then Overall, on the Applying card, with help for each', () => {
+    const applying = SETTINGS_GROUPS.find((group) => group.title === 'Applying')!
+    const field = applying.fields.find((f) => f.key === 'apply.skill_years')
+    expect(field).toMatchObject({ label: 'Years Of A Skill', type: 'select' })
+    expect(field?.options).toEqual([['since_first_use', 'Since First Use'], ['overall', 'Overall']])
+    expect(field?.options?.map(([value]) => value)).toEqual([...ApplyManifest.shape.skill_years.unwrap().options])
+    expect(field?.help).toContain("Since First Use counts from each skill's first-use date")
+    expect(field?.help).toContain('Overall uses your total Years Of Experience, for when your CV leaves out older roles')
+  })
 })
 
 describe('page accounts', () => {

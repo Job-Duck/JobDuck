@@ -1,9 +1,10 @@
 import {
-  SKILL_CATEGORIES, SKILL_LEVELS, type SkillCategory, type SkillLevel, type SkillSource, type SkillStatus, UNCATEGORIZED_SKILL,
+  isSkillSince, SKILL_CATEGORIES, SKILL_LEVELS, SKILL_SINCE_FORMAT, type SkillCategory, type SkillLevel, type SkillSource,
+  type SkillStatus, UNCATEGORIZED_SKILL,
 } from '../../../src/engine/profile/profile-skill-schema'
 import type { Choice } from './forms'
 
-export { SKILL_CATEGORIES, UNCATEGORIZED_SKILL, type SkillCategory, type SkillLevel, type SkillStatus }
+export { SKILL_CATEGORIES, SKILL_SINCE_FORMAT, UNCATEGORIZED_SKILL, type SkillCategory, type SkillLevel, type SkillStatus }
 
 export const SKILLS_PATH = '/api/skills'
 export const skillPath = (id: number) => `${SKILLS_PATH}/${id}`
@@ -19,6 +20,9 @@ export interface ProfileSkill {
   level: SkillLevel | null
   market_share: number | null
   target_title: string | null
+  since: string | null
+  /** Whole years of the skill as [apply] skill_years counts them; null when neither since nor years of experience is set. */
+  years: number | null
   sort_order: number
   revision_id: number
   updated_at: string
@@ -73,18 +77,36 @@ export function groupSkills(skills: readonly ProfileSkill[], status: SkillStatus
 export const countSkills = (skills: readonly ProfileSkill[], status: SkillStatus) =>
   skills.filter((skill) => skill.status === status).length
 
+/** "4 Years", "1 Year", or null when the years are unknown. */
+export const yearsText = (years: number | null): string | null =>
+  (years === null ? null : `${years} ${years === 1 ? 'Year' : 'Years'}`)
+
+/** A skill as the form edits it; since is the typed text, blank for none. */
 export interface SkillEdit {
   name: string
   category: SkillCategory
   level: SkillLevel | null
+  since: string
 }
 
+export type SkillBody = Omit<SkillEdit, 'since'> & { since: string | null }
+
+export const sinceValid = (since: string) => since.trim() === '' || isSkillSince(since.trim())
+export const sinceFromText = (since: string): string | null => (since.trim() === '' ? null : since.trim())
+
+export const skillEditOf = (skill: ProfileSkill): SkillEdit =>
+  ({ name: skill.name, category: skill.category, level: skill.level, since: skill.since ?? '' })
+
+/** The edit as the API takes it: the name trimmed and a blank since as null. */
+export const skillBody = (edit: SkillEdit): SkillBody => ({ ...edit, name: edit.name.trim(), since: sinceFromText(edit.since) })
+
 /** Only the fields that differ from the saved skill, with the name trimmed; empty when nothing changed. */
-export function skillPatch(skill: ProfileSkill, edit: SkillEdit): Partial<SkillEdit> {
-  const patch: Partial<SkillEdit> = {}
-  const name = edit.name.trim()
-  if (name !== skill.name) patch.name = name
-  if (edit.category !== skill.category) patch.category = edit.category
-  if (edit.level !== skill.level) patch.level = edit.level
+export function skillPatch(skill: ProfileSkill, edit: SkillEdit): Partial<SkillBody> {
+  const patch: Partial<SkillBody> = {}
+  const body = skillBody(edit)
+  if (body.name !== skill.name) patch.name = body.name
+  if (body.category !== skill.category) patch.category = body.category
+  if (body.level !== skill.level) patch.level = body.level
+  if (body.since !== skill.since) patch.since = body.since
   return patch
 }

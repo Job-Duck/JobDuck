@@ -29,6 +29,7 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 | `approvals_before_auto` | `10` | How many approved applications `auto_after_approvals` waits for |
 | `max_per_run` | `50` | The cap on applications in one run |
 | `reapply_after_days` | `90` | Days after an application closed as `deny_by_employer`, `deny_by_candidate` or `no_response` before its role can be applied to again; `accepted` never reopens |
+| `skill_years` | `since_first_use` | How a "N+ years of Python" question about a skill is answered, from the `years` that `list_profile_skills` returns for each skill, so the agent never re-reads the CV. `since_first_use`: whole years from the skill's `since` (`YYYY` or `YYYY-MM`, set when the resume or LinkedIn is scanned and editable on the CVs page, Skills tab) to today, rounded down; a bare year counts from January and a future one gives 0. `overall`: the profile's `years_experience` for every skill, for a CV that leaves out older roles. A skill with no `since` falls back to `years_experience`; with neither, `years` is null and the agent asks. Set on Settings → Applying, Years Of A Skill |
 | `ats_accounts` | `reuse` | `never`, `reuse` an account the user already has, `create` one |
 | `email_codes` | `auto_from_mail` | `ask` the user for a code sent by mail, or `auto_from_mail`: read it through the mail connector |
 | `free_text` | `auto_from_profile` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile`. Also governs essay questions ("Why Acme?"): `auto_from_profile` writes and submits them, saving a copy to `drafts/`; `draft_for_approval` holds the application for approval of the draft; `never` stops. A form that forbids or detects AI help always stops |
@@ -45,6 +46,8 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 
 - **Example.** `ats_accounts = "never"` (Hands-On): a posting that needs a new account is held as saved, with that reason.
 - **Edge case.** `autonomy = "auto_after_approvals"` and nine approved so far. The tenth still asks.
+- **Example.** `skill_years = "since_first_use"`, Python with `since = "2019-06"`, asked in 2026-03: "6+ years of Python?" answers Yes (6 years). With `skill_years = "overall"` and `years_experience = 12`, the same question reads 12 years.
+- **Edge case.** `skill_years = "since_first_use"` and a skill with no `since`: its `years` is the profile's `years_experience`, as under `overall`.
 
 ## 3. `[apply.consents]`
 
@@ -197,7 +200,7 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 | `apply.eeo` | `from_profile` | `decline` | `decline` |
 | `track.auto_apply_interview_signals` | `true` | `true` | `false` |
 
-No mode touches `approve_tailored_cv`, `skip_companies`, `reapply_after_days`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]`, `[find]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
+No mode touches `approve_tailored_cv`, `skip_companies`, `reapply_after_days`, `skill_years`, `[apply.answers]`, `[apply.self_id]`, `marker`, `interview_accommodations`, `knows_employee`, `[schedule]`, `[cv]`, `[find]` or `[modules]`. In every mode, CAPTCHAs, passwords, questions only the user can answer and a posting that refuses sponsorship stop for the user.
 
 - **Example.** A Balanced home sets `max_per_run = 30`. The dashboard shows Custom until a mode is picked again.
 - **Edge case.** `uploads = ["cover_letter", "cv"]` still matches Full Auto: the order of uploads does not count.

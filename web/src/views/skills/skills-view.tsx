@@ -12,7 +12,8 @@ import { patchJSON, postJSON } from '@/lib/api'
 import type { Choice } from '@/lib/forms'
 import {
   CATEGORY_CHOICES, countSkills, groupSkills, LEVEL_CHOICES, levelFromValue, levelValue, marketShareText, type ProfileSkill,
-  type SkillCategory, type SkillEdit, type SkillGroup, type SkillLevel, skillPatch, skillPath, SKILLS_PATH, UNCATEGORIZED_SKILL,
+  sinceValid, type SkillBody, skillBody, type SkillCategory, type SkillEdit, skillEditOf, type SkillGroup, type SkillLevel,
+  skillPatch, skillPath, SKILL_SINCE_FORMAT, SKILLS_PATH, UNCATEGORIZED_SKILL, yearsText,
 } from '@/lib/skills'
 import { AugmentSkills } from '@/views/skills/augment-skills'
 import type { ProfileSkills } from '@/views/skills/use-profile-skills'
@@ -45,6 +46,31 @@ const LevelPicker = ({ id, value, onChange }: { id: string; value: SkillLevel | 
 const CategoryPicker = ({ id, value, onChange }: { id: string; value: SkillCategory; onChange: (category: SkillCategory) => void }) => (
   <Picker id={id} label="Category" value={value} choices={CATEGORY_CHOICES} onChange={(next) => onChange(next as SkillCategory)} />
 )
+
+function SinceInput({ id, value, onChange }: { id: string; value: string; onChange: (since: string) => void }) {
+  const invalid = !sinceValid(value)
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id} className="text-xs text-muted-foreground">First Used</Label>
+      <Input
+        id={id} className="w-28" placeholder="e.g. 2019-06" value={value} aria-invalid={invalid || undefined}
+        title={`The year, or year and month, you first used it (${SKILL_SINCE_FORMAT})`}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  )
+}
+
+function YearsReadout({ years }: { years: number | null }) {
+  return (
+    <div className="space-y-1">
+      <p className="text-xs text-muted-foreground">Years</p>
+      <p className="flex h-8 items-center text-sm tabular-nums" title="Counted as Settings → Applying → Years Of A Skill says">
+        {yearsText(years) ?? '—'}
+      </p>
+    </div>
+  )
+}
 
 function CategoryGroups({ groups, children }: { groups: SkillGroup[]; children: (skill: ProfileSkill) => ReactNode }) {
   return (
@@ -84,9 +110,9 @@ function ProposedRow({ skill, onDecide }: { skill: ProfileSkill; onDecide: (body
 }
 
 function AcceptedRow({ skill, onSave }: { skill: ProfileSkill; onSave: (body: Record<string, unknown>, done: string) => void }) {
-  const [edit, setEdit] = useState<SkillEdit>({ name: skill.name, category: skill.category, level: skill.level })
+  const [edit, setEdit] = useState<SkillEdit>(skillEditOf(skill))
   const patch = skillPatch(skill, edit)
-  const changed = Object.keys(patch).length > 0 && edit.name.trim() !== ''
+  const changed = Object.keys(patch).length > 0 && edit.name.trim() !== '' && sinceValid(edit.since)
   const id = `skill-${skill.id}`
   const save = (event: FormEvent) => {
     event.preventDefault()
@@ -101,6 +127,8 @@ function AcceptedRow({ skill, onSave }: { skill: ProfileSkill; onSave: (body: Re
         </div>
         <CategoryPicker id={`${id}-category`} value={edit.category} onChange={(category) => setEdit({ ...edit, category })} />
         <LevelPicker id={`${id}-level`} value={edit.level} onChange={(level) => setEdit({ ...edit, level })} />
+        <SinceInput id={`${id}-since`} value={edit.since} onChange={(since) => setEdit({ ...edit, since })} />
+        <YearsReadout years={skill.years} />
         <div className="flex gap-1.5">
           <Button type="submit" size="sm" disabled={!changed}>Save</Button>
           <Button
@@ -115,13 +143,14 @@ function AcceptedRow({ skill, onSave }: { skill: ProfileSkill; onSave: (body: Re
   )
 }
 
-function AddSkillForm({ onAdd }: { onAdd: (edit: SkillEdit) => Promise<boolean> }) {
-  const empty: SkillEdit = { name: '', category: UNCATEGORIZED_SKILL, level: null }
+function AddSkillForm({ onAdd }: { onAdd: (skill: SkillBody) => Promise<boolean> }) {
+  const empty: SkillEdit = { name: '', category: UNCATEGORIZED_SKILL, level: null, since: '' }
   const [edit, setEdit] = useState<SkillEdit>(empty)
+  const ready = edit.name.trim() !== '' && sinceValid(edit.since)
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (edit.name.trim() === '') return
-    if (await onAdd({ ...edit, name: edit.name.trim() })) setEdit(empty)
+    if (!ready) return
+    if (await onAdd(skillBody(edit))) setEdit(empty)
   }
   return (
     <form onSubmit={(event) => void submit(event)} aria-label="Add A Skill" data-tour="skills-add" className="flex flex-wrap items-end gap-3 rounded-lg border border-dashed px-3 py-2">
@@ -131,7 +160,8 @@ function AddSkillForm({ onAdd }: { onAdd: (edit: SkillEdit) => Promise<boolean> 
       </div>
       <CategoryPicker id="skill-new-category" value={edit.category} onChange={(category) => setEdit({ ...edit, category })} />
       <LevelPicker id="skill-new-level" value={edit.level} onChange={(level) => setEdit({ ...edit, level })} />
-      <Button type="submit" size="sm" disabled={edit.name.trim() === ''}>
+      <SinceInput id="skill-new-since" value={edit.since} onChange={(since) => setEdit({ ...edit, since })} />
+      <Button type="submit" size="sm" disabled={!ready}>
         <PlusIcon />
         Add Skill
       </Button>
@@ -175,7 +205,7 @@ export function SkillsView({ skills, loaded, mutate, refresh, active }: ProfileS
 
   const change = (skill: ProfileSkill) => (body: Record<string, unknown>, done: string) =>
     void mutate(() => patchJSON(skillPath(skill.id), body), done)
-  const add = async (edit: SkillEdit) => (await mutate(() => postJSON(SKILLS_PATH, edit), `${edit.name} added to your skills`)) === 'saved'
+  const add = async (skill: SkillBody) => (await mutate(() => postJSON(SKILLS_PATH, skill), `${skill.name} added to your skills`)) === 'saved'
   const restore = (skill: ProfileSkill) => change(skill)({ status: 'proposed' }, `${skill.name} restored to proposed`)
 
   return (
@@ -203,7 +233,7 @@ export function SkillsView({ skills, loaded, mutate, refresh, active }: ProfileS
 
       <SectionCard
         title={<h2 data-tour="skills-yours">Your Skills <span className="text-muted-foreground tabular-nums">{countSkills(skills, 'accepted')}</span></h2>}
-        description="Fix a name, move a skill to another category or set its level, then Save. Add any skill the research missed."
+        description="Fix a name, move a skill to another category, set its level or the year you first used it, then Save. Add any skill the research missed."
       >
         <div className="space-y-4">
           {loaded && accepted.length === 0 && <p className="text-sm text-muted-foreground">No skills yet.</p>}
