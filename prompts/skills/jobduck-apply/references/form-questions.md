@@ -94,15 +94,12 @@ These are answered from `[apply]` in every mode, never as a stop; neither belong
 
 ## Skill and experience screeners
 
-These never stop the form, in any mode. They are derived from the profile's `experience` every time and never saved to `[apply.answers]`.
+These never stop the form, in any mode, and are never saved to `[apply.answers]`. Answer them from `list_profile_skills`, never by reading the CV or adding up roles: each accepted skill's `years` is already counted the way the user chose in `[apply] skill_years` (from its first-use date `since`, or their overall `years_experience`).
 
-- **Years with a skill, tool or area** ("How many years of work experience do you have with IT Integration?"):
-  1. Count the roles in `experience` whose title, description, facts or `skills` show that skill or clearly matching work. For example, IT Integration matches API, systems or data integration work.
-  2. Add up their dates, counting overlapping time once, and round down to whole years.
-  3. When nothing in the profile relates, it is an experience gap (Experience gaps below). Never invent a number.
-- **"Do you have experience with X?"**: yes when that same evidence exists; otherwise an experience gap (below), never a guessed yes.
+- **Years with a skill, tool or area** ("How many years of work experience do you have with TypeScript?"): the matching accepted skill's `years` (same key, or clearly the same thing: IT Integration matches an accepted API or systems integration skill). A threshold question ("6+ years of TypeScript?") is yes when `years` reaches it. A skill with `years` null, or no matching accepted skill: it is an experience gap (Experience gaps below). Never invent a number.
+- **"Do you have experience with X?"**: yes for any matching accepted skill; otherwise an experience gap (below), never a guessed yes.
 - **Proficiency scales**: set from those years. Under 1 is beginner, 1–3 intermediate, 3–6 advanced, over 6 expert.
-- **At the approval gate**, show each one as `derived from <role titles>`, or `0: nothing related in the profile`, so the user can correct it.
+- **At the approval gate**, show each one as `<years> from skill <name>`, so the user can correct the skill's first-use date on the dashboard Skills tab.
 
 ## A question nothing above covers
 

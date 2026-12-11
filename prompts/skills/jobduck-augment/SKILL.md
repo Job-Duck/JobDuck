@@ -85,7 +85,7 @@ Turn the short bullets in the profile's `experience` and `projects` into atomic 
    - Leave out soft skills ("communication"), degrees, years of experience and job titles.
    - Category, one of `Languages`, `ML & AI`, `Data`, `Cloud & Infra`, `Tools`, `Domain`; `Other` when none fits.
    - Drop a skill whose key `list_profile_skills` already shows as accepted or rejected.
-4. **Propose** with `propose_skills`, one call per target title with its `target_title`, the skills most common first. They land as proposed; `skipped` names the ones the user already decided. When it refuses because `augment_skills` is off, stop and say so.
+4. **Propose** with `propose_skills`, one call per target title with its `target_title`, the skills most common first, each with `since` the start (`YYYY-MM`) of the earliest role in `experience` that shows it (none when no role does). They land as proposed; `skipped` names the ones the user already decided. When it refuses because `augment_skills` is off, stop and say so.
 5. **Hand over.** Tell the user how many skills were proposed per title, the five most common with their share, and that they confirm each on the dashboard CVs page, Skills tab (I Have This with an optional level, or Not Me). Or confirm a short list here in chat: for each skill the user says they have, `update_profile_skill` with its `id`, `status: "accepted"` and the `level` they name; for each they do not, `status: "rejected"`. Only accepted skills reach a CV.
 
 ## Examples
