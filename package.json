@@ -31,6 +31,7 @@
     "install:local": "bun scripts/install-local.ts",
     "lint": "eslint .",
     "lint:md": "markdownlint-cli2 --config .markdownlint-cli2.jsonc \"docs/**/*.md\"",
+    "shipped-texts": "bun scripts/shipped-texts.ts",
     "smoke": "bun scripts/smoke.ts",
     "smoke:dev": "bun scripts/dev-smoke.ts",
     "test": "bun test",

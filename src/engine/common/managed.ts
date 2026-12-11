@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { parseJsonOr } from './json'
 import { readIfExists, sha256Hex, writePrivateFile } from './files'
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from './modes'
+import { SHIPPED_TEXTS_DIGEST } from './shipped'
 
 export const MANAGED_DIR = 'managed'
 export const MANAGED_MANIFEST_FILE = 'manifest.json'
@@ -25,6 +26,8 @@ export interface ManagedText {
   private?: boolean
   /** The whole file to write from the file as it is now; the default writes `text` alone. */
   render?: (before: string | null) => string
+  /** Whether a managed part is a text an earlier Job Duck build installed here, so a copy no manifest records is still unmodified. */
+  shipped?: (part: string) => boolean
 }
 
 /** write: the file is missing or unmodified since Job Duck wrote it. record: it already holds the new text. merge: the user changed it. */
@@ -112,12 +115,15 @@ export function managedPart(region: ManagedRegion, fileText: string | null): str
   return region === 'file' ? fileText : agentsBlock(fileText)
 }
 
-export function decideManaged(entry: FileEntry | undefined, queued: MergeEntry | undefined, text: string, current: string | null): ManagedAction {
+export function decideManaged(
+  entry: FileEntry | undefined, queued: MergeEntry | undefined, text: string, current: string | null, shipped?: (part: string) => boolean,
+): ManagedAction {
   const next = sha256Hex(text)
   if (current === null) return 'write'
   if (current === text) return entry?.sha256 === next && entry.base === next && queued === undefined ? 'none' : 'record'
   const now = sha256Hex(current)
   if (entry !== undefined && now === entry.base) return 'write'
+  if (entry === undefined && shipped?.(current) === true) return 'write'
   if (entry !== undefined && now === entry.sha256 && entry.base === next) return 'none'
   if (queued !== undefined && queued.new === next && queued.base === (entry?.base ?? null)) return 'none'
   return 'merge'
@@ -159,7 +165,7 @@ export function syncManaged(home: string, files: readonly ManagedText[], { dryRu
   const outcomes = files.map((file) => {
     const before = readIfExists(file.path) ?? null
     const key = keyOf(file.path)
-    const action = decideManaged(manifest.files[key], manifest.merges[key], file.text, managedPart(file.region, before))
+    const action = decideManaged(manifest.files[key], manifest.merges[key], file.text, managedPart(file.region, before), file.shipped)
     return { file, action, before, after: action === 'write' ? render(file, before) : before ?? file.text }
   })
   if (dryRun || outcomes.every((outcome) => outcome.action === 'none' && !outcome.file.private)) return outcomes
@@ -213,9 +219,9 @@ export function recordManagedWorkspace(home: string, workspace: string): void {
   saveManifest(home, manifest)
 }
 
-/** A digest of every managed path and text this build would install, so a refresh can skip when nothing changed. */
+/** A digest of every managed path and text this build would install and of the texts it knows were shipped, so a refresh can skip when nothing changed. */
 export function managedFingerprint(files: readonly ManagedText[]): string {
-  return sha256Hex(files.map((file) => `${keyOf(file.path)}\0${file.region}\0${file.text}`).sort().join('\0\0'))
+  return sha256Hex([SHIPPED_TEXTS_DIGEST, ...files.map((file) => `${keyOf(file.path)}\0${file.region}\0${file.text}`).sort()].join('\0\0'))
 }
 
 export function managedFingerprintMatches(home: string, fingerprint: string): boolean {

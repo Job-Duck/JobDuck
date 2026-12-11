@@ -6,6 +6,7 @@ import { SKILL_EVALS_DIR, SKILLS, TEMPLATES } from './assets'
 import { isInside, writePrivateFile } from './files'
 import { type ManagedText, syncManaged } from './managed'
 import { PRIVATE_DIR_MODE } from './modes'
+import { shippedSkillKey, wasShipped } from './shipped'
 
 export { EXECUTABLE_FILE_MODE, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from './modes'
 
@@ -149,7 +150,13 @@ export function skillsUpToDate(home = jobduckHome()): boolean {
 export function homeSkillTexts(home = jobduckHome()): ManagedText[] {
   const target = installedSkillsPath(home)
   return skillNames().flatMap((name) => installableSkillFiles(name)
-    .map(([file, text]): ManagedText => ({ path: join(target, name, file), text, region: 'file', private: true })))
+    .map(([file, text]): ManagedText => ({
+      path: join(target, name, file),
+      text,
+      region: 'file',
+      private: true,
+      shipped: (part) => wasShipped(shippedSkillKey(name, file), part),
+    })))
 }
 
 /** Installs the home's skill copies through the managed-file sync; returns the paths that hold this build's text. */

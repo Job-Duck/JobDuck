@@ -1,0 +1,171 @@
+{
+  "agents-block": [
+    "2ded0cd6807fb165b751371a954ed54396916a611ec5666afedea53335ccb7ec",
+    "3a5b7f7fe2e8cbbbf9ca2dbf2925bdab97e833c97b5600dab836d76b2dd7aa1a",
+    "3c83ff8b3fc66136359ccebca6face8145a8c9f2a4851b1c2058f96f710ad03b",
+    "4be9d772d1bc8d8a441b0a933f4151959cff443f2e523e9728b3760bebe0b363",
+    "4e00ea4db9d776ef12725519617ebcb251a48eebbffd44382927319df9032910",
+    "4f914655d5d923df871033c01a6e44ccc977e8529756c8b5645cfb08c03891c8",
+    "56d764763744840ea7b5d97069338059629746ba247352d4074c329c59e32d14",
+    "5873242aaadd4290a8ace144fc8f4742eb6b7816887bf5afa1ce4e2faa8fbe9a",
+    "64d6fa6f8b36ac2c37db99e9bfe22239cf1507d470b76368bc16b3d44c426916",
+    "6692790998680784dfc2fa4e7617eb446e6b2298c1c63bdc83442c7e1f95bcb7",
+    "8f445a63c6705380f5363f5f5733bd1358ae46b32e32b8b69528cad34780cfff",
+    "ab5251e668dd65f87868f5c1b6f5f1832f98d5ab1043eb62ffe6c42e7e1c310f",
+    "bdd105cb0cb7a2501600cf6c76aba7d1f790a5fdfb78db2c3a42c3e621f69c40",
+    "ca39ca1a350386b2cd369949b8bb1833a001cdd35268ab5fafbe7e0f03a042f6",
+    "cbc652864c8f4daee121763a3ada2206ed4662eca62cf939c4ba543e48ffc325",
+    "d04aff844b6b1a885456bd80526f43342cfc502c810e15506177a2cd25317508",
+    "eb5f164769c452bf12ced78579f9b53bc4e78a24aa029e9fc79acf292461a42d",
+    "f9b7c93d79d6f362a2c030828770b84721016deb582ff0a0b4902ba53f88ee37"
+  ],
+  "agents-file": [
+    "13c655e0f0d6006fa4bdee2f162a22a1871bc208531d5ab2f4e7eef2e4abca7b",
+    "5cbfac408ceef99a9c03fdada87f33cff1eeba799773f8865dfc5501b9c3d444",
+    "8a7cfdd54c987a9705a64eb83d8d2f814e62e0dbd53af19a9e7a2d89d5a4273a",
+    "ec67e528cddd8fce35769cb100a17741926cb3a32e3c893b5c2bf79a29a4aac5"
+  ],
+  "skills/jobduck-apply/references/form-questions.md": [
+    "131492c1138f21f3f96b99e4de4980fe4cfde7a6aff6675152ca1fc1e10fddac",
+    "8535d6632e088cac39e623758cb13044f682f888170d594c8789a469d9ef1903",
+    "a08b5900a1dd03713c884c819b175e064f764507f7d9472bc48ccf4e3394fb99"
+  ],
+  "skills/jobduck-apply/references/recording-a-posting.md": [
+    "3623fcb42ce6665f9982b32f46310e76e1a4c8571682779152b9e161d2e3abc8"
+  ],
+  "skills/jobduck-apply/references/site-flows.md": [
+    "9e0a40b3fc2d0e35090e3dc251b166154c0e15d07c12d2e9e82ec07aa72b4169",
+    "a4630591acebb0a461274823241690893faa4607384185e51b8a45c8838c29cb",
+    "d702c2305a42a5def54cab3b6342ee18cbe2f5854ffe7d2cd7e91e4a2c9db874"
+  ],
+  "skills/jobduck-apply/references/verification-and-accounts.md": [
+    "4d767bc4a2dcf09254ec4808bef97d0f3e0f963fd2db414ec58b3b637975b443",
+    "5cb9b343105e701c7644d347b1475f654a0f894b35ff7797dc2ae15ef7245c50"
+  ],
+  "skills/jobduck-apply/SKILL.md": [
+    "3bb78dc87e2598485a5e51d39fc82b4573b7c763329a762666eafae2fd4f3be1",
+    "5fb366f2455830bf1fc7a7bdc3606bfb699675b3a03033626713667b3a2d66a0",
+    "e6b5a0717799d8b3637d9f070f53bf4922e220d9d4ab85c5877f4eef4cc59bc3"
+  ],
+  "skills/jobduck-augment/references/fact-fields.md": [
+    "b418b11e35e556c7a3cd2372b9a5d70ff6332e48755c14ad5f6a29110c1d22ed",
+    "c4d9fae2100e17388da19a4a4c0f998e749801be7ad2d75dfb15d8f287e34327"
+  ],
+  "skills/jobduck-augment/references/review.md": [
+    "3273d8affdad5240ddc52a869976ff99017228fef108f71b1385fcbd569073df",
+    "8878279a410d615c467bf2e127e8e3d1de41d42fb735e056437d435d2396a419"
+  ],
+  "skills/jobduck-augment/SKILL.md": [
+    "2e03a5d7de276d4737ca107c749e7040066ad7db06482f38069b22b3e9a41243",
+    "b973c1543f00a81d6a124b3c882bbb6cfa4a0dae1d6705cd4570090d5db71bb2",
+    "bdcf02912953fa77ec0bb3286272afd4aabbfb5d8dbabf67225cfaec3db350af"
+  ],
+  "skills/jobduck-cv/references/facts-to-bullets.md": [
+    "9ddb35c16b9b77d70f93d75cae6a776eccf0f820d0e5d91be8b7b4a4a8d1d1d9",
+    "b3725d9381b859bcaea8bc481482c5b0924fa7936f464448e79ce5681ca18c3c"
+  ],
+  "skills/jobduck-cv/references/tailoring.md": [
+    "c74aa62db2c5a6a95c0917c69438f5c044ab8e32c34ac7676c09223d0556abac",
+    "caa1fa10e4761358541d9eec66af1a26c4c404eafbd9253c8b8041e4efc58ff0"
+  ],
+  "skills/jobduck-cv/SKILL.md": [
+    "0e3c3b59c1bdbdcf70f527ee8ecfad60802a26046e34257fdccd8d8bf4f339ff",
+    "3a3a6903e1bacd0905e1a5ddf32749afe9e1e0cf51152fdf6745f0607792a4b8",
+    "52a2587b173f5bfcc73dfadb1cb57ccd730ba1519270e353858c71d22969288d"
+  ],
+  "skills/jobduck-find/references/job-sites.md": [
+    "4ba623c0558be234edf271cdaa2c2d4c4ff7db9b36f9dab901484a6e0c135236",
+    "58fba431265ace17eb9c8de5433a9b46dc61a035d91db172f2f32c1e093f8a73",
+    "bbe7606f0cfd20a71147e482e8112f92d0f12a8c8624bedbcd2b52716235390f"
+  ],
+  "skills/jobduck-find/SKILL.md": [
+    "644de70def20a3fcc20115f79d21ac7d66c2119f499ed388fdd310e1cc6c8e01",
+    "6b91a588d24f16c272191a69552d2664110c8af5ff32f6985a35084798813183",
+    "9357805bebc4a15d2821ede6d5c4bb24be767fee2125ae5c4bdeff91f3bce414"
+  ],
+  "skills/jobduck-follow-up/references/drafting-notes.md": [
+    "c1c23910579a31f82f8c48b773930ba45900f232e5e4e78539ab77ba87aa68f9"
+  ],
+  "skills/jobduck-follow-up/references/scheduled-run.md": [
+    "32434d662a9b3bf1705a9313b9411743b7c3da06f17fc4d186134dc097740311"
+  ],
+  "skills/jobduck-follow-up/SKILL.md": [
+    "1afaecbe87b93e812828d7e294665b432cfea7f31ea17ec8ee0c36fde0483ec7",
+    "5203ec936fdbfdd8ab541565babe9c5971dd349dcd083a71be9358680e474c00",
+    "c9a9a26effb514f4bf8f240ba0e510831a1fb9e8a11684a344ceee7054e21173"
+  ],
+  "skills/jobduck-interview-mail/references/recording-rounds.md": [
+    "89db3b298dfc4b3b30bb067ae2b980242b39bfa59addc64dc97a8e46b2b52625"
+  ],
+  "skills/jobduck-interview-mail/references/thread-kinds.md": [
+    "ed431771a6be0c58e46b38e7e848ce7d15c3887c397d0ec4afd68ec3b52cfac8"
+  ],
+  "skills/jobduck-interview-mail/SKILL.md": [
+    "799edef3f22a544c4ba4bfd109c909bc10d194034d5feb528520654a39a4f6fd",
+    "caf9ebcec684d7426b2d9ad2ddfc92ba09a3f0ee0254afa9fa5ed0b0e5b056dc",
+    "e7b10c49cb472f9307d061109f307d5bd84061cfc977d0b82630215f7242a1ee"
+  ],
+  "skills/jobduck-interview/references/prep-pack.md": [
+    "19c36f479a261aa2a6c9986fc013c62394fe69f836e16547c3d12086b6849ab8",
+    "ea01399e8303698c22187e7c260c02cb910c64c827e3bfa20bda413c04b7f1ec"
+  ],
+  "skills/jobduck-interview/references/recording-outcomes.md": [
+    "ad39764e55892b6dc955a12b7638d78d06c419f070a2e44155922ec0f8ad746d"
+  ],
+  "skills/jobduck-interview/SKILL.md": [
+    "26f18e9f289514fe4e23643357f349003959e4e110e62349d7708c1068ab6ebb",
+    "c3664e706a4ece2ff260a36697c2c68a296416c1e7b9a6b858295336b01fa778",
+    "f45a6948f9f18c0b4fd31752a29c7b6d0ba1a72ca078709284aad9d5c8b3d114"
+  ],
+  "skills/jobduck-network/references/drafting-intros.md": [
+    "758063f13d893a477e26288235977404f5501fa11f45d4b3d8ca4d056f531585"
+  ],
+  "skills/jobduck-network/references/finding-people.md": [
+    "6ef3d8aa865229b228a1a30c3f3fe9677cbf5d20362900fb02a8549a5c8071e8"
+  ],
+  "skills/jobduck-network/references/reading-replies.md": [
+    "13726c17718769f09a30230e950ee9d1e04e09b395b9c4550b20abf4b705c4af"
+  ],
+  "skills/jobduck-network/references/sending.md": [
+    "a4e9b0413b4dbf334a06ae9617976150dcddbf26a5e42867553e8552fbe5add0"
+  ],
+  "skills/jobduck-network/SKILL.md": [
+    "09c02580b14ba906d25fbf9d917e3101d6e9dd87967baa6199d10ff1bffd9a28",
+    "90b89039b870b430b7cbabb06de94dfff0cf2ae5014b8efbe2e8512f7948e232"
+  ],
+  "skills/jobduck-setup/references/modules-in-chat.md": [
+    "12627bb0e773347e95d8428020fc58449dd574a5c56f0e6d40a37e1d97dd761a",
+    "9b92c737c015c0a309c693e4583c5c17598b6bad357b77c415ff5779dab8fc8d",
+    "9d3bb80f64cd0cb6f2c252f9809c0cbb950bf40b0139cfd8443206d30274e7dc"
+  ],
+  "skills/jobduck-setup/references/modules.md": [
+    "30e050b0aa05c766bd9915b44d0e54da7fd7a1ff9d578eee4af05467a23a0975",
+    "6937d4ed05d71a20855204842c8102ebb3110d3214acaedc1655f6154ef8c947",
+    "71674770f2098be995ec69b2aa9b2d5f20f366ce0f77e346dbec79f039d0f7b9"
+  ],
+  "skills/jobduck-setup/SKILL.md": [
+    "26d9e39d86b8b4cfe1b7b2f8b3e682f43d151280143d9c099af29b94d898fbb3",
+    "2feb6d319eeb26ec15a9afd14667b4e1ad42e91aa6c4fac87045640f4dde7da0",
+    "d4460fc68b563c4f27d74c759c9514d0dbc925aaf6d02c18c60d2be2f5533762"
+  ],
+  "skills/jobduck-sort-mail/references/mail-hosts.md": [
+    "393b190263fa76030df1e6e66823223c822550957942b0186467f2108f58c1b4",
+    "65a5097f0aebf69b98112972ad3110f544f8ca95d904eda6491fd9e541d474c5"
+  ],
+  "skills/jobduck-sort-mail/SKILL.md": [
+    "37639e427926abceccf57bcd4617285a0032474e72e14e1c7f9a44be386c130d",
+    "9cf7bd92591e3a07d3cfc6577c97104c628c8cd020aa5a66d5c914addb195409",
+    "fa6882a3377f243276a2c1ca0823c0491efedd940b84b01e06b3a804b8e3d7ee"
+  ],
+  "skills/jobduck-track/references/import.md": [
+    "01b4305ebcbfd69fc06932360bc4a04d8810b0851b69f53ac4e1f00201e44e90"
+  ],
+  "skills/jobduck-track/references/needs-a-match.md": [
+    "2985e7277c4e4bea242302c571a7177c62abc79d943c9dd3fdf99cf5704609ff"
+  ],
+  "skills/jobduck-track/SKILL.md": [
+    "058233cd678ab225513fcf502c742be4ab159552fde402398db45f5f297edc02",
+    "7dc7fe5fcb4ea934cb23e1263658403f55586fbb40099677410a071190ffd9cc",
+    "988188be96921796a4f1dd7a0cbd8a89092862d3b358d5983b611a4b42b0a6c2"
+  ]
+}
