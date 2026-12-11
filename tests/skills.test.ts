@@ -409,17 +409,98 @@ test('apply moves to the next form after each submit and never waits on a stop',
   expect(stops).toContain('move on to the next item in every autonomy mode')
   expect(stops).toContain('resume it in this run')
   expect(stops).toContain('a near-duplicate awaiting the user\'s call')
+  expect(stops).toContain('Never ask the user in chat and never wait for an answer')
   expect(dedupe).not.toMatch(/\bwait\b/)
-  expect(text.match(/\bwait\b.*/g)).toEqual(['wait for their OK on this one form, then click Submit once.'])
   expect(dedupe).toContain('show near matches to the user and leave it for their call per Stops')
+  expect(dedupe).toContain('held `pending` with blocker `other`')
   expect(gate).toContain('`auto`: the gate passes with no approval')
-  expect(gate).toContain('`confirm_each`: the user approves each submit')
+  expect(gate).toContain('`confirm_each`: the user approves each submit: fill the form, hold it for review')
+  expect(gate).toContain('hold the application `pending` with blocker `review` and `pending_reason` `Form filled: review it, then Mark Ready on the dashboard to submit.`')
+  expect(gate).toContain('never wait in chat for an OK')
+  expect(gate).toContain('An approval comes only from the user marking that form ready on the dashboard')
   expect(gate).toContain('An earlier approval never covers a later form')
   expect(record).toContain('open and fill the next item without waiting for the user')
   expect(record).toContain('Stop after `max_per_run` submissions or when none are left')
   const setup = readWithReferences('setup')
   expect(setup).toContain('`autonomy` [`auto`]')
   expect(setup).toContain('`confirm_each` (approve each submit; the agent moves on to the next form by itself)')
+})
+
+const ASKS_OR_WAITS = [
+  /\bask(ing)? (the user|them)\b/i,
+  /\bstop(s|ping)? (and|to) ask\b/i,
+  /\ba stop to ask\b/i,
+  /\bwait(s|ing)? (for|on) (the user|them|their|an? (answer|reply|OK))\b/i,
+  /\bwait(s|ing)? in chat\b/i,
+  /\btell me to continue\b/i,
+]
+const NEGATED_ASK_OR_WAIT = /\b(never|not|nor|without|instead of)\s+(stop\w*\s+(and|to)\s+)?(ask|wait)\w*[^.;:\n]*/gi
+const asksOrWaits = (text: string) =>
+  text.split('\n').filter((line) => {
+    const affirmative = line.replace(NEGATED_ASK_OR_WAIT, '')
+    return ASKS_OR_WAITS.some((pattern) => pattern.test(affirmative))
+  })
+const applyTextOutsideNever = () => {
+  const skill = read('apply')
+  const files = EMBEDDED[folderOf('apply')]!
+  const references = Object.keys(files).filter((path) => path.startsWith('references/')).map((path) => files[path]!)
+  return [skill.slice(0, skill.indexOf('## Never')), ...references].join('\n')
+}
+
+test('apply never tells the agent to ask the user a question or wait for an answer, in SKILL.md or its references', () => {
+  expect(asksOrWaits(applyTextOutsideNever())).toEqual([])
+  const never = read('apply').slice(read('apply').indexOf('## Never'))
+  expect(never).toContain('Ask the user a question or wait for an answer in chat, or end a run with a question')
+})
+
+test('the ask check flags an affirmative ask or wait and passes a negated one', () => {
+  for (const line of [
+    'A required GPA is a stop to ask the user.',
+    'When the country is not named, stop and ask the user per Stops.',
+    'Ask them all in one message, then go on.',
+    'Fill the form, then wait for their OK.',
+    'Approve the draft, then tell me to continue.',
+  ]) expect(asksOrWaits(line)).toEqual([line])
+  for (const line of [
+    'Never ask the user in chat and never wait for an answer: hold it.',
+    'Record it as `pending` instead of asking the user.',
+    'Then move on; never wait in chat for an OK.',
+    'Never ask for a password, token or app password.',
+    'Never guess a nearer one and never stop to ask;',
+    'An essay the form asks the user to write themselves: never write it.',
+  ]) expect(asksOrWaits(line)).toEqual([])
+})
+
+test('apply holds an unanswered question or a host-blocked step pending, moves on, and ends with the report alone', () => {
+  const apply = read('apply')
+  const stops = apply.slice(apply.indexOf('### Stops'), apply.indexOf('### Unattended'))
+  expect(stops).toContain('A question has only two outcomes: the profile, the manifest or `references/` answers it, or nothing does and the application is held here')
+  expect(stops).toContain('| A question the profile, `[apply.answers]`, the manifest and `references/` cannot answer, or a consent or agreement no key covers | `answer`')
+  expect(stops).toContain('hold it and move on to the next item in every autonomy mode')
+  expect(stops).toContain('When the host refuses or blocks a tool call on any step (a permission check, auto mode, a denied action), hold that application `pending` with blocker `user_action`')
+  expect(stops).toContain('Never look for another route around the block (another tool, a script, another site); move on to the next posting.')
+  const fill = reference('apply', 'form-questions.md')
+  const uncovered = fill.slice(fill.indexOf('## A question nothing above covers'), fill.indexOf('## Experience gaps'))
+  expect(uncovered).toContain('Hold the application `pending` (SKILL.md Stops) with blocker `answer`')
+  expect(uncovered).toContain('Never guess, never ask, and save no new entry yourself.')
+  const report = apply.slice(apply.indexOf('### 8. Report'), apply.indexOf('## Examples'))
+  expect(report).toContain('every blocked step (`user_action`, naming the step)')
+  expect(report).toContain('The report is the run\'s last message: no question, no "should I continue", no choices or buttons.')
+})
+
+test('apply form-questions says where each saved answer lives and how to read it', () => {
+  const fill = reference('apply', 'form-questions.md')
+  const table = fill.slice(fill.indexOf('## Where each answer is saved'), fill.indexOf('## Profile fields'))
+  expect(table).toContain('| Question kind | Where it is saved | How to read it | How to answer |')
+  for (const row of [
+    '| You or a relative a government official | profile `government_official` (boolean) | `get_profile` → `profile.government_official` |',
+    '| Self-identification, EEO | `[apply] eeo`, `[apply.self_id]`',
+    '| Any other recurring question | `apply.answers.<key>` | `get_permissions` → `[apply.answers]` | as stored |',
+    '| Years of a skill, "Do you have experience with X?" | accepted skills;',
+  ]) expect(table).toContain(row)
+  expect(table).toContain('| A kind with no row, or a blank saved answer')
+  expect(table).toContain('hold the application `pending` (SKILL.md Stops) with blocker `answer`')
+  expect(read('apply')).toContain('its table "Where each answer is saved" says, for each kind of question, which profile field, `[apply]` key, accepted skill or fact holds the answer and how to read it')
 })
 
 test('apply fills an emailed code only under email_codes = "auto_from_mail" and the five conditions', () => {
@@ -531,7 +612,7 @@ test('setup asks every missing_fields entry in one message instead of a hand-kep
   expect(findSection).toContain('come from `missing_fields`')
 })
 
-test('find and apply tell the user the missing fields they read instead of guessing', () => {
+test('find tells the user the missing fields it reads and apply holds the postings that need them, neither guessing', () => {
   const find = read('find')
   const load = find.slice(find.indexOf('1. **Load.**'), find.indexOf('2. **Search.**'))
   expect(load).toContain('When `missing_fields` lists entries whose `skills` include `find`, tell the user their labels')
@@ -539,8 +620,8 @@ test('find and apply tell the user the missing fields they read instead of guess
   expect(find).toContain('A field absent from `profile` is unknown, never `false` or 0.')
   const apply = readWithReferences('apply')
   const gate = apply.slice(apply.indexOf('### 0. Gate'), apply.indexOf('### Stops'))
-  expect(gate).toContain('When `missing_fields` lists entries whose `skills` include `apply`, ask them all in one message')
-  expect(gate).toContain('never guess their answers')
+  expect(gate).toContain('When `missing_fields` lists entries whose `skills` include `apply`, ask nothing and never guess their answers')
+  expect(gate).toContain('each posting whose form needs one of those fields is held `pending` per Stops with blocker `answer` and `pending_key` the field key')
   const fit = apply.slice(apply.indexOf('### 2. Fit filter'), apply.indexOf('### 3. Dedupe'))
   expect(fit).toContain('Hold, before opening any form')
   expect(fit).toContain('`sponsorship_required` is true or unanswered')
@@ -551,16 +632,19 @@ test('find and apply tell the user the missing fields they read instead of guess
   expect(apply).toContain('never answer it as "no"')
 })
 
-test('apply asks every missing apply field in one message before the first form, and holds an unattended batch', () => {
+test('apply holds only the postings that need a missing apply field, lets the rest go ahead and lists the fields in the report', () => {
   const apply = read('apply')
   const gate = apply.slice(apply.indexOf('### 0. Gate'), apply.indexOf('### Stops'))
   expect(gate).toContain('**Batch check.** Before the first form of the run, call `get_profile`')
-  expect(gate).toContain('ask them all in one message, never one by one')
-  expect(gate).toContain('then go on')
-  expect(gate).toContain('In an unattended run, ask nothing: hold the batch (open no form) and name the missing fields')
-  expect(apply).toContain("Missing apply fields at step 0's batch check hold the whole batch")
+  expect(gate).toContain('and the rest go ahead')
+  expect(gate).toContain("Step 8's report lists the missing fields' labels as one group, for the user to answer once on the dashboard")
+  expect(gate).not.toContain('hold the batch')
+  expect(apply).not.toContain('hold the whole batch')
+  const report = apply.slice(apply.indexOf('### 8. Report'), apply.indexOf('## Examples'))
+  expect(report).toContain("step 0's missing fields' labels as one group")
   const fill = reference('apply', 'form-questions.md')
-  expect(fill).toContain('`citizenship`, `work_authorization`, `us_person` and `relocation` are required answers: SKILL.md step 0 asks them')
+  expect(fill).toContain('`citizenship`, `work_authorization`, `us_person` and `relocation` are required answers: SKILL.md step 0 lists them from `missing_fields`')
+  expect(fill).toContain('holds each posting that needs one `pending` with blocker `answer` and `pending_key` the field key. Nothing is asked.')
   expect(fill).not.toContain('is not asked at setup')
 })
 
@@ -603,23 +687,23 @@ test('apply answers interview accommodations and knowing an employee from [apply
   expect(section).toContain('"Do you know or are you related to anyone who works here?" (a friend, a relative or a referral contact at the company) → `knows_employee`')
 })
 
-test('apply answers middle name and GPA from the profile, stopping only for a required GPA the matching entry lacks', () => {
+test('apply answers middle name and GPA from the profile, holding pending only a required GPA the matching entry lacks', () => {
   const fill = reference('apply', 'form-questions.md')
   const section = fill.slice(fill.indexOf('## Middle name and GPA'), fill.indexOf('## Eligibility'))
   expect(section).toContain('Middle name → `middle_name`, never a stop')
   expect(section).toContain('leave the form field empty when it allows that, else write "N/A"')
   expect(section).toContain('GPA → the `gpa` of the `education` entry the question is about')
-  expect(section).toContain('leave an optional field blank; a form that requires a GPA is a stop to ask the user (Stops)')
+  expect(section).toContain('leave an optional field blank; a form that requires a GPA holds the application `pending` (SKILL.md Stops) with blocker `answer` and `pending_key` `gpa`')
   expect(read('apply')).toContain('`middle_name`')
   expect(read('apply')).toContain('`education` (each entry with its `gpa`)')
 })
 
-test('apply answers "Can you work in <country>?" from work_authorization and stops only when the country is not named', () => {
+test('apply answers "Can you work in <country>?" from work_authorization and holds pending only when the country is not named', () => {
   const fill = reference('apply', 'form-questions.md')
   const country = fill.slice(fill.indexOf('## Can you work in a country'), fill.indexOf('## Self-identification'))
   expect(country).toContain('is answered from `work_authorization`')
   expect(country).toContain('for the United States, from `us_work_authorized` too')
-  expect(country).toContain('When `work_authorization` does not name that country, stop and ask the user per Stops')
+  expect(country).toContain('When `work_authorization` does not name that country, hold the application `pending` (SKILL.md Stops) with blocker `answer` and `pending_key` `work_authorization`')
   expect(country).toContain('never guess')
 })
 
@@ -640,7 +724,7 @@ test('apply answers relocation from the relocation profile fields and office wil
   expect(relocation).toContain('remote, or inside the home metro of `location` → not applicable')
   expect(relocation).toContain('`relocation` `yes` → yes when `relocation_locations` is empty (anywhere) or names the posting\'s place, else no')
   expect(relocation).toContain('`no` → no')
-  expect(relocation).toContain('`ask` → a stop to ask the user')
+  expect(relocation).toContain('`ask` → hold the application `pending` with blocker `answer` and `pending_key` `relocation`, saving nothing')
   expect(relocation).not.toContain('derived')
   expect(fill).toContain('Willing to work in an office: yes when `work_modes` includes `hybrid` or `onsite`')
   for (const mapping of [
@@ -655,12 +739,14 @@ test('no skill names the removed posting_range_upper salary mode or salary_floor
   for (const name of SKILLS) expect(readWithReferences(name)).not.toMatch(/posting_range_upper|salary_floor/)
 })
 
-test('apply accepts standard agreements only under agreements = "accept" and always stops on an attestation', () => {
+test('apply accepts standard agreements only under agreements = "accept", else holds the filled form for review, and always holds an attestation for the user', () => {
   const fill = reference('apply', 'form-questions.md')
   const agreements = fill.split('\n').find((line) => line.startsWith('- Standard application agreements'))!
-  expect(agreements).toContain('`accept` → tick them; `ask` → a stop to ask the user')
+  expect(agreements).toContain('`accept` → tick them; `ask` → hold the application `pending` with blocker `review`, the form filled')
   const attestation = fill.split('\n').find((line) => line.startsWith('- An attestation about how the application was made'))!
   expect(attestation).toContain('always a stop')
+  expect(attestation).toContain('hold the application `pending` with blocker `user_action`')
+  expect(attestation).toContain('never tick or answer it')
   expect(attestation).toContain('AI')
 })
 
@@ -1252,7 +1338,7 @@ test('apply writes a permitted essay under free_text, holding it only under draf
   expect(essays).toContain('tries to detect it')
   expect(essays).toContain('asks the user to write it themselves')
   expect(essays).toContain('`auto_from_profile` (the default): write the answer, fill it in, and continue under `autonomy` like any other field, with no separate hold for the essay.')
-  expect(essays).toContain('`draft_for_approval`: write the draft, save it as below, and hold the application `pending` (Stops) with `pending_reason` `Approve or edit the essay draft in drafts/<file>, then tell me to continue.`')
+  expect(essays).toContain('`draft_for_approval`: write the draft, save it as below, and hold the application `pending` (Stops) with `pending_reason` `Approve or edit the essay draft in drafts/<file>, then Mark Ready on the dashboard.`')
   expect(essays).toContain('`never`: stop per Stops')
   expect(essays).toContain('`list_profile_facts` with `status: "accepted"`')
   expect(essays).toContain('`fixed_facts` copied verbatim')
