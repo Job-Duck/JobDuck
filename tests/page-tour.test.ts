@@ -12,7 +12,7 @@ import {
   shouldStartTour,
   tourProgress,
 } from '../web/src/lib/page-tour'
-import { PAGE_GUIDE_ANCHOR, PAGE_TOURS, TOUR_PAGES, agentPhrase } from '../web/src/lib/page-tours'
+import { GETTING_STARTED_LINK, PAGE_GUIDE_ANCHOR, PAGE_TOURS, TOUR_PAGES, agentPhrase } from '../web/src/lib/page-tours'
 
 const web = join(import.meta.dir, '..', 'web', 'src')
 
@@ -111,11 +111,19 @@ test('the last step of every tour points to the Page Guide button', () => {
   for (const page of TOUR_PAGES) expect(PAGE_TOURS[page].steps.at(-1)?.anchor).toBe(PAGE_GUIDE_ANCHOR)
 })
 
-test('every anchor is a data-tour attribute in its page view, and the Page Guide anchor is in the app shell', () => {
-  const shell = readFileSync(join(web, 'components', 'page-tour.tsx'), 'utf8')
+test('the last step links to the Getting Started guide', () => {
+  expect(GETTING_STARTED_LINK).toBe('Open The Getting Started Guide')
+  expect(isTitleCase(GETTING_STARTED_LINK)).toBe(true)
+  const card = readFileSync(join(web, 'components', 'page-tour.tsx'), 'utf8')
+  expect(card).toContain('{GETTING_STARTED_LINK}')
+  expect(card).toContain('step.anchor === PAGE_GUIDE_ANCHOR')
+})
+
+test('every anchor is a data-tour attribute in its page view, and the help button in the app shell is the Page Guide anchor', () => {
   const appShell = readFileSync(join(web, 'components', 'layout', 'app-shell.tsx'), 'utf8')
-  expect(shell).toContain('data-tour={PAGE_GUIDE_ANCHOR}')
-  expect(appShell).toContain('<PageGuideButton />')
+  expect(appShell).toContain('data-tour={PAGE_GUIDE_ANCHOR}')
+  expect(appShell).toContain('onClick={openPageGuide}')
+  expect(appShell).not.toContain('PageGuideButton')
   for (const page of TOUR_PAGES) {
     const source = viewSource(page)
     expect(source).toContain(`<PageTour page="${page}"`)

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { BriefcaseIcon, CircleHelpIcon, FileTextIcon, type LucideIcon, SearchIcon, UsersIcon } from 'lucide-react'
 import { NavUser } from '@/components/layout/nav-user'
-import { PageGuideButton, PageTourProvider } from '@/components/page-tour'
+import { PageTourProvider, usePageGuide } from '@/components/page-tour'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { View } from '@/hooks/use-hash-route'
+import { PAGE_GUIDE_ANCHOR, PAGE_GUIDE_LABEL } from '@/lib/page-tours'
 import type { ProfileView } from '@/lib/types'
 
 const NAV_GROUP: { title: string; items: { view: View; label: string; icon: LucideIcon }[] } = {
@@ -90,21 +91,30 @@ function NavGroup({ view }: { view: View }) {
   )
 }
 
-function Header({ title, onOpenGuide }: { title: string; onOpenGuide: () => void }) {
+function Header({ title }: { title: string }) {
+  const openPageGuide = usePageGuide()
   return (
     <header className="z-50 h-16 shrink-0 border-b border-border bg-background">
       <div className="relative flex h-full items-center gap-3 p-4 sm:gap-4">
         <SidebarTrigger variant="outline" className="max-md:scale-125" />
         <Separator orientation="vertical" className="h-6" />
         <h1 className="truncate text-sm font-medium text-muted-foreground">{title}</h1>
-        <PageGuideButton />
         <Tooltip>
           <TooltipTrigger
-            render={<Button variant="ghost" size="icon" aria-label="Open Getting Started Guide" onClick={onOpenGuide} />}
+            render={(
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ms-auto"
+                aria-label={`Open ${PAGE_GUIDE_LABEL}`}
+                data-tour={PAGE_GUIDE_ANCHOR}
+                onClick={openPageGuide}
+              />
+            )}
           >
             <CircleHelpIcon aria-hidden="true" />
           </TooltipTrigger>
-          <TooltipContent side="bottom">Getting Started Guide</TooltipContent>
+          <TooltipContent side="bottom">{PAGE_GUIDE_LABEL}</TooltipContent>
         </Tooltip>
       </div>
     </header>
@@ -121,7 +131,7 @@ interface AppShellProps {
 export function AppShell({ view, profile, onOpenGuide, children }: AppShellProps) {
   return (
     <TooltipProvider>
-      <PageTourProvider>
+      <PageTourProvider onOpenGettingStarted={onOpenGuide}>
         <SidebarProvider>
           <Sidebar collapsible="icon">
             <SidebarHeader>
@@ -137,7 +147,7 @@ export function AppShell({ view, profile, onOpenGuide, children }: AppShellProps
             <SidebarRail />
           </Sidebar>
           <SidebarInset className="@container/content h-svh min-w-0 overflow-auto">
-            <Header title={TITLES[view]} onOpenGuide={onOpenGuide} />
+            <Header title={TITLES[view]} />
             {children}
           </SidebarInset>
         </SidebarProvider>

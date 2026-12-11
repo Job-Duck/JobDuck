@@ -1,14 +1,14 @@
-import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useState } from 'react'
+import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
-import { CompassIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import {
   type TourStep, getTourStorage, hasSeenTour, markTourSeen, nextPresentStep, pageTourStorageKey, shouldStartTour, tourProgress,
 } from '@/lib/page-tour'
-import { PAGE_GUIDE_ANCHOR, PAGE_GUIDE_LABEL, PAGE_TOURS, type TourPage } from '@/lib/page-tours'
+import { GETTING_STARTED_LINK, PAGE_GUIDE_ANCHOR, PAGE_TOURS, type TourPage } from '@/lib/page-tours'
 
 const FULL_PERCENT = 100
-const OPEN_MODAL = '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]'
+const OPEN_MODAL = '[data-slot="dialog-content"][data-open], [data-slot="alert-dialog-content"][data-open], [data-slot="sheet-content"][data-open]'
 
 function findAnchor(anchor: string): HTMLElement | null {
   const candidates = document.querySelectorAll<HTMLElement>(`[data-tour="${anchor}"]`)
@@ -23,65 +23,48 @@ const isAnchorPresent = (step: TourStep) => findAnchor(step.anchor) !== null
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** Runs once no modal dialog is open, so the guide never opens behind the Getting Started dialog or an import prompt. */
-function whenNoModal(run: () => void): () => void {
-  let frame = 0
-  const attempt = () => {
-    if (document.querySelector(OPEN_MODAL)) return false
-    frame = requestAnimationFrame(run)
-    return true
-  }
-  if (attempt()) return () => cancelAnimationFrame(frame)
-  const observer = new MutationObserver(() => {
-    if (attempt()) observer.disconnect()
-  })
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-modal', 'hidden'] })
-  return () => {
-    observer.disconnect()
-    cancelAnimationFrame(frame)
-  }
+function subscribeToModals(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange)
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open'] })
+  return () => observer.disconnect()
 }
+
+const modalOpen = () => document.querySelector(OPEN_MODAL) !== null
+
+/** Whether a dialog or sheet is open: the guide waits behind it, so it never covers the Getting Started dialog or an import prompt. */
+const useModalOpen = () => useSyncExternalStore(subscribeToModals, modalOpen)
 
 interface PageTourState {
   current: TourPage | null
   replayCount: number
   setCurrent: (update: (current: TourPage | null) => TourPage | null) => void
   replay: () => void
+  openGettingStarted: () => void
 }
 
 const PageTourContext = createContext<PageTourState | null>(null)
 
-export function PageTourProvider({ children }: { children: ReactNode }) {
+export function PageTourProvider({ onOpenGettingStarted, children }: { onOpenGettingStarted: () => void; children: ReactNode }) {
   const [current, setCurrent] = useState<TourPage | null>(null)
   const [replayCount, setReplayCount] = useState(0)
   const replay = useCallback(() => setReplayCount((count) => count + 1), [])
-  const state = useMemo(() => ({ current, replayCount, setCurrent, replay }), [current, replayCount, replay])
+  const state = useMemo(
+    () => ({ current, replayCount, setCurrent, replay, openGettingStarted: onOpenGettingStarted }),
+    [current, replayCount, replay, onOpenGettingStarted],
+  )
   return <PageTourContext value={state}>{children}</PageTourContext>
 }
 
 function usePageTourState(): PageTourState {
   const state = use(PageTourContext)
-  if (state === null) throw new Error('PageTour and PageGuideButton must sit inside a PageTourProvider')
+  if (state === null) throw new Error('PageTour and usePageGuide must sit inside a PageTourProvider')
   return state
 }
 
-/** Replays the guide of the page on screen. */
-export function PageGuideButton() {
-  const { current, replay } = usePageTourState()
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="ms-auto"
-      data-tour={PAGE_GUIDE_ANCHOR}
-      disabled={current === null}
-      onClick={replay}
-    >
-      <CompassIcon data-icon="inline-start" aria-hidden="true" />
-      <span className="max-sm:sr-only">{PAGE_GUIDE_LABEL}</span>
-    </Button>
-  )
+/** Opens the guide of the page on screen, or the Getting Started guide where the page has none. */
+export function usePageGuide(): () => void {
+  const { current, replay, openGettingStarted } = usePageTourState()
+  return current === null ? openGettingStarted : replay
 }
 
 interface PageTourProps {
@@ -92,13 +75,14 @@ interface PageTourProps {
   ready: boolean
 }
 
-/** A page's step-by-step guide: shown once per page and tour version on its first loaded visit, and again from the Page Guide button. */
+/** A page's step-by-step guide: shown once per page and tour version on its first loaded visit, and again from the help button. */
 export function PageTour({ page, active, ready }: PageTourProps) {
   const { version, steps } = PAGE_TOURS[page]
   const storageKey = pageTourStorageKey(page, version)
-  const { replayCount, setCurrent } = usePageTourState()
+  const { replayCount, setCurrent, openGettingStarted } = usePageTourState()
   const [stepIndex, setStepIndex] = useState<number | null>(null)
   const [handledReplay, setHandledReplay] = useState(replayCount)
+  const [moved, setMoved] = useState(false)
 
   useEffect(() => {
     if (!active) return
@@ -110,14 +94,17 @@ export function PageTour({ page, active, ready }: PageTourProps) {
 
   const replaying = active && replayCount !== handledReplay
   const autoStart = shouldStartTour({ active, ready, seen: hasSeenTour(getTourStorage(), storageKey) })
-  const wantsStart = replaying || (stepIndex === null && autoStart)
+  const blocked = useModalOpen()
+  const wantsStart = !blocked && (replaying || (stepIndex === null && autoStart))
 
   useEffect(() => {
     if (!wantsStart) return
-    return whenNoModal(() => {
+    const frame = requestAnimationFrame(() => {
       setHandledReplay(replayCount)
+      setMoved(false)
       setStepIndex(nextPresentStep(steps, 0, isAnchorPresent))
     })
+    return () => cancelAnimationFrame(frame)
   }, [wantsStart, replayCount, steps])
 
   if (!active && replayCount !== handledReplay) setHandledReplay(replayCount)
@@ -129,7 +116,9 @@ export function PageTour({ page, active, ready }: PageTourProps) {
     findAnchor(step.anchor)?.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
   }, [step])
 
-  if (stepIndex === null || !step) return null
+  const anchor = step ? findAnchor(step.anchor) : null
+
+  if (stepIndex === null || !step || blocked) return null
 
   const nextIndex = nextPresentStep(steps, stepIndex + 1, isAnchorPresent)
   const { position, total } = tourProgress(steps, stepIndex, isAnchorPresent)
@@ -138,7 +127,15 @@ export function PageTour({ page, active, ready }: PageTourProps) {
     markTourSeen(getTourStorage(), storageKey)
     setStepIndex(null)
   }
-  const next = () => (nextIndex === null ? finish() : setStepIndex(nextIndex))
+  const gettingStarted = () => {
+    finish()
+    openGettingStarted()
+  }
+  const next = () => {
+    if (nextIndex === null) return finish()
+    setMoved(true)
+    setStepIndex(nextIndex)
+  }
 
   return (
     <PopoverPrimitive.Root
@@ -150,11 +147,11 @@ export function PageTour({ page, active, ready }: PageTourProps) {
     >
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Positioner
-          anchor={() => findAnchor(step.anchor)}
+          anchor={anchor}
           side="bottom"
           align="start"
           sideOffset={8}
-          className="isolate z-50 transition-[top,left,transform] duration-300 ease-out motion-reduce:transition-none"
+          className={cn('isolate z-50', moved && 'transition-transform duration-300 ease-out motion-reduce:transition-none')}
         >
           <PopoverPrimitive.Popup
             initialFocus={false}
@@ -169,6 +166,11 @@ export function PageTour({ page, active, ready }: PageTourProps) {
             >
               <PopoverPrimitive.Title className="font-medium">{step.title}</PopoverPrimitive.Title>
               <PopoverPrimitive.Description className="text-muted-foreground">{step.body}</PopoverPrimitive.Description>
+              {step.anchor === PAGE_GUIDE_ANCHOR && (
+                <Button size="sm" variant="link" className="h-auto self-start p-0" onClick={gettingStarted}>
+                  {GETTING_STARTED_LINK}
+                </Button>
+              )}
             </div>
             <div
               role="progressbar"

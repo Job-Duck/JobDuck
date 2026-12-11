@@ -6,6 +6,7 @@ export type TourPage = (typeof TOUR_PAGES)[number]
 
 export const PAGE_GUIDE_ANCHOR = 'page-guide'
 export const PAGE_GUIDE_LABEL = 'Page Guide'
+export const GETTING_STARTED_LINK = 'Open The Getting Started Guide'
 
 /** An example request for the agent, quoted from the Getting Started guide so both say the same words. */
 export function agentPhrase(skill: string, index = 0): string {
@@ -17,7 +18,7 @@ export function agentPhrase(skill: string, index = 0): string {
 const replayStep: TourStep = {
   anchor: PAGE_GUIDE_ANCHOR,
   title: 'Replay This Guide',
-  body: `Click ${PAGE_GUIDE_LABEL} any time to see these tips again.`,
+  body: 'Click the ? button any time to see these tips again. For what to ask your agent, open the Getting Started guide.',
 }
 
 export const PAGE_TOURS: Readonly<Record<TourPage, PageTourDefinition>> = {
