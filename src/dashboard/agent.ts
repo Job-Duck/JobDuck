@@ -16,9 +16,19 @@ export const AUGMENT_PATH = '/api/agent/augment'
 export const AGENT_SESSIONS_PATH = '/api/agent/sessions'
 export const RESUME_COMMAND_PATH = '/api/agent/resume-command'
 export const AUGMENT_SKILL = 'jobduck-augment'
-/** Response headers naming the model and effort a turn runs with, blank for the host's default; a chat keeps them for its follow-ups. */
+/** Response headers naming the model and effort a turn runs with; a chat keeps them for its follow-ups. */
 export const RUN_MODEL_HEADER = 'X-JobDuck-Model'
 export const RUN_EFFORT_HEADER = 'X-JobDuck-Effort'
+/** Stands for a blank model or effort (the host's default) on the wire, since Bun 1.3 drops a header whose value is empty. */
+export const BLANK_RUN_HEADER_VALUE = '-'
+
+const runHeaderValue = (value: string) => value === '' ? BLANK_RUN_HEADER_VALUE : value
+
+/** The response headers that name a turn's model and effort, never with an empty value. */
+export const runChoiceHeaders = (choice: RunChoice): Record<string, string> => ({
+  [RUN_MODEL_HEADER]: runHeaderValue(choice.model),
+  [RUN_EFFORT_HEADER]: runHeaderValue(choice.effort),
+})
 export const SESSION_PICKER_LIMIT = 20
 export const DASHBOARD_EXPAND_CAP = 10
 export const EXPAND_CAP_MESSAGE = `target expand:N takes N from 1 to ${DASHBOARD_EXPAND_CAP} from the dashboard`

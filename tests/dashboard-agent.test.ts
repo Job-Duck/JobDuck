@@ -8,7 +8,7 @@ import {
 import { type SessionHostOptions, chatSessionHost } from '../src/cli/commands/dashboard'
 import {
   AUGMENT_SKILL, CHAT_RESULT_TOOLS, DASHBOARD_EXPAND_CAP, EXPAND_CAP_MESSAGE, MAX_MESSAGE_CHARS, NO_SESSION_HOST_MESSAGE, type AgentEvent, type SessionHost, agentStatus,
-  RUN_EFFORT_HEADER, RUN_MODEL_HEADER, augmentSystemPrompt, augmentTools, augmentTurn, chatEvents, chatRunChoice, createAgent, parseAugmentBody,
+  BLANK_RUN_HEADER_VALUE, RUN_EFFORT_HEADER, RUN_MODEL_HEADER, augmentSystemPrompt, augmentTools, augmentTurn, chatEvents, chatRunChoice, createAgent, parseAugmentBody,
 } from '../src/dashboard/agent'
 import { type Permissions } from '../src/engine/permissions/permissions'
 import { HOST_DIRECTORY } from '../src/adapters/registry'
@@ -707,7 +707,9 @@ test('with both settings blank an augment run gets --model opus and no --effort'
   seedHome()
   await start({ command: fake() })
   const res = await post({ mode: 'skills' })
-  expect(res.headers.get(RUN_MODEL_HEADER)).toBe('')
+  expect(res.headers.get(RUN_MODEL_HEADER)).toBe(BLANK_RUN_HEADER_VALUE)
+  expect(res.headers.get(RUN_EFFORT_HEADER)).toBe(BLANK_RUN_HEADER_VALUE)
+  expect([...res.headers].filter(([, value]) => value === '')).toEqual([])
   await collect(res)
   await collect(await post({ message: 'hi', sessionId: FAKE_SESSION_ID, model: '', effort: '' }))
   expect(records()).toHaveLength(2)

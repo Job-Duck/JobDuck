@@ -34,6 +34,7 @@
     "smoke": "bun scripts/smoke.ts",
     "smoke:dev": "bun scripts/dev-smoke.ts",
     "test": "bun test",
+    "test:ci": "bun scripts/test-ci.ts",
     "test-sites": "bun test-sites/main.ts",
     "test-sites:eval": "bun test-sites/evals/main.ts",
     "test-sites:eval:key": "bun test-sites/evals/key.ts",

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import {
   AGENT_SESSIONS_PATH as SERVER_AGENT_SESSIONS_PATH, AUGMENT_PATH as SERVER_AUGMENT_PATH, RESUME_COMMAND_PATH as SERVER_RESUME_COMMAND_PATH,
   augmentTools, MAX_MESSAGE_CHARS as SERVER_MAX, parseAugmentBody, SKILLS_MODE,
-  RUN_EFFORT_HEADER as SERVER_RUN_EFFORT_HEADER, RUN_MODEL_HEADER as SERVER_RUN_MODEL_HEADER,
+  BLANK_RUN_HEADER_VALUE as SERVER_BLANK_RUN_HEADER_VALUE, RUN_EFFORT_HEADER as SERVER_RUN_EFFORT_HEADER, RUN_MODEL_HEADER as SERVER_RUN_MODEL_HEADER, runChoiceHeaders,
   type AgentEvent as ServerAgentEvent,
 } from '../src/dashboard/agent'
 import { ApiError } from '../web/src/lib/api'
@@ -40,6 +40,7 @@ import {
   type ChatState,
   type FetchLike,
   type AgentHost,
+  BLANK_RUN_HEADER_VALUE,
   RUN_EFFORT_HEADER,
   RUN_MODEL_HEADER,
   runChoiceOf,
@@ -590,9 +591,19 @@ describe('the run choice a chat starts with', () => {
   })
 
   test('runChoiceOf needs both headers, named as the server names them', () => {
-    expect(runChoiceOf(new Headers({ [RUN_MODEL_HEADER]: '', [RUN_EFFORT_HEADER]: '' }))).toEqual({ model: '', effort: '' })
+    expect(runChoiceOf(new Headers({ [RUN_MODEL_HEADER]: 'm-big', [RUN_EFFORT_HEADER]: 'high' }))).toEqual({ model: 'm-big', effort: 'high' })
     expect(runChoiceOf(new Headers({ [RUN_MODEL_HEADER]: 'm-big' }))).toBeNull()
+    expect(runChoiceOf(new Headers())).toBeNull()
     expect([SERVER_RUN_MODEL_HEADER, SERVER_RUN_EFFORT_HEADER]).toEqual([RUN_MODEL_HEADER, RUN_EFFORT_HEADER])
+  })
+
+  test('a blank model or effort travels as the shared non-empty token and reads back blank', () => {
+    expect(BLANK_RUN_HEADER_VALUE).toBe(SERVER_BLANK_RUN_HEADER_VALUE)
+    expect(BLANK_RUN_HEADER_VALUE).not.toBe('')
+    const blank = runChoiceHeaders({ model: '', effort: '' })
+    expect(Object.values(blank)).toEqual([BLANK_RUN_HEADER_VALUE, BLANK_RUN_HEADER_VALUE])
+    expect(runChoiceOf(new Headers(blank))).toEqual({ model: '', effort: '' })
+    expect(runChoiceOf(new Headers(runChoiceHeaders({ model: 'fable', effort: '' })))).toEqual({ model: 'fable', effort: '' })
   })
 })
 

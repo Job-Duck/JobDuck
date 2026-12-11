@@ -19,7 +19,7 @@ import { readProfile } from '../engine/db/profile-store'
 import { hostDirectory } from '../engine/common/host-directory'
 import { readStoredPermissions } from '../engine/permissions/permissions'
 import {
-  AGENT_PATH, AGENT_SESSIONS_PATH, AUGMENT_PATH, RESUME_COMMAND_PATH, RUN_EFFORT_HEADER, RUN_MODEL_HEADER, type Agent, type AgentEvent,
+  AGENT_PATH, AGENT_SESSIONS_PATH, AUGMENT_PATH, RESUME_COMMAND_PATH, runChoiceHeaders, type Agent, type AgentEvent,
   type AgentOptions, type RunChoice, createAgent, parseAugmentBody,
 } from './agent'
 import { type AugmentContext, augmentPrompt } from './augment-prompt'
@@ -213,7 +213,7 @@ async function streamAugment(
   const choice = agent.runChoice(request, savedRunChoice(home))
   const turn = { ...augmentPrompt(request, context), ...choice }
   if (agent.busy) return sendJson(res, HTTP_CONFLICT, { error: 'an agent turn is already running' })
-  await streamRun<AgentEvent>(req, res, { [RUN_MODEL_HEADER]: choice.model, [RUN_EFFORT_HEADER]: choice.effort },
+  await streamRun<AgentEvent>(req, res, runChoiceHeaders(choice),
     (emit, signal) => agent.run(turn, emit, signal))
 }
 

@@ -38,6 +38,7 @@ export interface RunChoice {
 
 export const RUN_MODEL_HEADER = 'X-JobDuck-Model'
 export const RUN_EFFORT_HEADER = 'X-JobDuck-Effort'
+export const BLANK_RUN_HEADER_VALUE = '-'
 
 export interface AgentStatus {
   available: boolean
@@ -226,7 +227,9 @@ const defaultFetch: FetchLike = (input, init) => fetch(input, init)
 export function runChoiceOf(headers: Headers): RunChoice | null {
   const model = headers.get(RUN_MODEL_HEADER)
   const effort = headers.get(RUN_EFFORT_HEADER)
-  return model === null || effort === null ? null : { model, effort }
+  if (model === null || effort === null) return null
+  const blankable = (value: string) => value === BLANK_RUN_HEADER_VALUE ? '' : value
+  return { model: blankable(model), effort: blankable(effort) }
 }
 
 /** POSTs a run to the dashboard and reads its event stream to the end; a refusal before the stream throws its error. */
