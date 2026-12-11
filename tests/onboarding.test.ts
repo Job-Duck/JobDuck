@@ -169,9 +169,12 @@ describe('onboarding status and server instructions', () => {
     })
   })
 
-  test('missing_fields names work_authorization, us_person and relocation when unset, and us_person false is answered', () => {
+  test('missing_fields names work_authorization and relocation when unset, us_person only for a US search, and us_person false is answered', () => {
     writePermissions({ modules: { apply: true } }, undefined, permissionsPath(box.home))
     const missing = () => onboardingStatus(db, box.home, box.workspace).missing_fields.map((field) => field.key)
+    setProfile({ countries: ['CA'] })
+    expect(missing()).not.toContain('us_person')
+    setProfile({ countries: ['CA', 'US'] })
     expect(missing()).toEqual(expect.arrayContaining(['work_authorization', 'us_person', 'relocation']))
     setProfile({ us_person: false })
     expect(missing()).not.toContain('us_person')
