@@ -88,14 +88,25 @@ export const settingsTextOfCopy = (copyText: string): string =>
 /** Writes a settings file and, beside it, its compatibility copy under `LEGACY_SETTINGS_FILE`. */
 export function writeSettingsFile(path: string, text: string): void {
   writePrivateFile(path, text)
-  writePrivateFile(join(dirname(path), LEGACY_SETTINGS_FILE), compatibilityCopyOf(text))
+  writeCompatibilityCopy(path, text)
 }
 
-/** Renames a home's legacy settings file to `SETTINGS_FILE` when only the legacy one exists, then writes the compatibility copy; with both, `SETTINGS_FILE` wins and the legacy one stays. */
+const writeCompatibilityCopy = (settingsFile: string, text: string) =>
+  writePrivateFile(join(dirname(settingsFile), LEGACY_SETTINGS_FILE), compatibilityCopyOf(text))
+
+/**
+ * Renames a home's legacy settings file to `SETTINGS_FILE` when only the legacy one exists, then writes the compatibility copy;
+ * with both, `SETTINGS_FILE` wins and the legacy one stays. With only `SETTINGS_FILE`, writes the missing copy so an older binary
+ * does not recreate a default one. Returns whether it renamed.
+ */
 export function migrateLegacySettings(home: string): boolean {
   const target = join(home, SETTINGS_FILE)
   const legacy = legacySettingsPath(home)
-  if (existsSync(target) || !existsSync(legacy)) return false
+  if (existsSync(target)) {
+    if (!existsSync(legacy)) writeCompatibilityCopy(target, readFileSync(target, 'utf8'))
+    return false
+  }
+  if (!existsSync(legacy)) return false
   try {
     renameSync(legacy, target)
   } catch (error) {

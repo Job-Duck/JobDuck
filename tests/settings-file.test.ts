@@ -9,7 +9,7 @@ import { isOlder } from '../src/cli/commands/doctor'
 import { CHANNEL_BINARIES, FIRST_SETTINGS_TOML_VERSION } from '../src/engine/common/binary'
 import { TEMPLATES } from '../src/engine/common/assets'
 import {
-  COMPATIBILITY_COPY_HEADER, HOME_DIR, LEGACY_SETTINGS_FILE, PACKAGE_VERSION, SETTINGS_FILE, ensureHome, findHome, legacySettingsPath,
+  COMPATIBILITY_COPY_HEADER, HOME_DIR, LEGACY_SETTINGS_FILE, PACKAGE_VERSION, PRIVATE_FILE_MODE, SETTINGS_FILE, ensureHome, findHome, legacySettingsPath,
   settingsPath,
 } from '../src/engine/common/paths'
 import { parseSettings, readStoredSettings, writeSettings } from '../src/engine/settings/settings'
@@ -32,7 +32,7 @@ const CUSTOM = TEMPLATES[SETTINGS_FILE]!.replace(/^cv = false$/m, 'cv = true')
 function homeWith(files: { legacy?: string; current?: string }): string {
   mkdirSync(box.home, { recursive: true })
   if (files.legacy !== undefined) writeFileSync(join(box.home, LEGACY_SETTINGS_FILE), files.legacy)
-  if (files.current !== undefined) writeFileSync(join(box.home, SETTINGS_FILE), files.current)
+  if (files.current !== undefined) writeFileSync(join(box.home, SETTINGS_FILE), files.current, { mode: PRIVATE_FILE_MODE })
   return box.home
 }
 
@@ -121,6 +121,27 @@ describe('the compatibility copy', () => {
 
     writeFileSync(legacySettingsPath(box.home), CUSTOM)
     expect(doctorChecks().find((check) => check.name === LEGACY_SETTINGS_FILE)!.warn).toBeUndefined()
+  })
+
+  test('a home with only settings.toml gets it on the next read, without a settings save', () => {
+    const home = homeWith({ current: CUSTOM })
+    expect(readStoredSettings(settingsPath(home)).settings.modules.cv).toBe(true)
+    expect(readFileSync(join(home, SETTINGS_FILE), 'utf8')).toBe(CUSTOM)
+    expectCompatibilityCopy(home)
+  })
+
+  test('a home with only settings.toml gets it from ensureHome', () => {
+    const home = homeWith({ current: CUSTOM })
+    expect(ensureHome(home).created).toEqual([])
+    expectCompatibilityCopy(home)
+  })
+
+  test('an existing permissions file is never overwritten by reading or ensuring the home', () => {
+    const home = homeWith({ legacy: TEMPLATES[SETTINGS_FILE]!, current: CUSTOM })
+    settingsPath(home)
+    ensureHome(home)
+    expect(copyIn(home)).toBe(TEMPLATES[SETTINGS_FILE]!)
+    expect(readFileSync(join(home, SETTINGS_FILE), 'utf8')).toBe(CUSTOM)
   })
 
   test('is not counted as a leftover from an older jobduck', () => {
