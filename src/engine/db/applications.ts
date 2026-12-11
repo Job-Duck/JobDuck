@@ -23,6 +23,11 @@ export type EventSource = (typeof EVENT_SOURCES)[number]
 
 export const isTerminal = (status: ApplicationStatus) => (TERMINAL_STATUSES as readonly string[]).includes(status)
 const isUnsubmitted = (status: ApplicationStatus) => status === 'saved' || status === 'pending'
+/** Closed statuses that do not imply the application was submitted: the candidate dropping it before submitting. */
+export const UNSUBMITTED_CLOSE_STATUSES = ['deny_by_candidate'] as const
+const closesUnsubmitted = (from: ApplicationStatus, to: ApplicationStatus) =>
+  isUnsubmitted(from) && (UNSUBMITTED_CLOSE_STATUSES as readonly string[]).includes(to)
+const meansSubmitted = (from: ApplicationStatus, to: ApplicationStatus) => !isUnsubmitted(to) && !closesUnsubmitted(from, to)
 
 export const STATUS_RANK: Record<ApplicationStatus, number> = {
   saved: 0, pending: 0, applied: 1, interviewing: 2, offered: 3,
@@ -288,7 +293,7 @@ export function setStatus(db: Db, id: number, status: ApplicationStatus, options
     const pending = keepBlockerOnReword(current, checked, options)
     const now = nowIso()
     const terminal = isTerminal(status)
-    const appliedAt = current.applied_at ?? (isUnsubmitted(status) ? null : (occurredAt ?? now))
+    const appliedAt = current.applied_at ?? (meansSubmitted(current.status, status) ? (occurredAt ?? now) : null)
     const note = options.note ?? null
     const row = one<Application>(db.prepare(`UPDATE applications
         SET status = ?, pending_reason = ?, pending_blocker = ?, pending_key = ?, applied_at = ?, closed_at = ?, closed_by = ?,
