@@ -9,7 +9,7 @@ Always stop, in every mode, and record `pending` per Stops with blocker `verific
 - "Verify you are human" or any human check, even a single checkbox: never tick, solve or get around it.
 - A page that asks to set, choose or confirm a password: the user types it; never type, generate or store one.
 - An emailed verification code: per `email_codes` below; `ask` stops here.
-- Sign-in: per `ats_accounts` below. When the user has cleared a gate in the browser, continue from that page.
+- Sign-in: per `ats_accounts` below. When the user has cleared a gate and marked it ready, a later run continues from that page.
 
 ## Accounts
 
@@ -23,7 +23,7 @@ Never type or store a password.
 
 ## CAPTCHA and SMS codes
 
-- CAPTCHA or SMS verification code: always stop, record it as `pending` (Stops) and ask the user to complete it. Never solve or fetch it.
+- CAPTCHA or SMS verification code: always stop: record it as `pending` (Stops) with a `pending_reason` telling the user to complete it, then move on. Never solve or fetch it.
 
 ## Emailed verification codes
 
