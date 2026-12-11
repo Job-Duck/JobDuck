@@ -3,7 +3,7 @@ import {
   type FieldGroup, type FieldOption, type FieldSpec, type FieldStores, type FieldType,
 } from '../../../src/engine/profile/profile-fields'
 import { SENIORITIES } from '../../../src/engine/posting/fields'
-import { DEFAULT_JOB_SITES } from '../../../src/engine/permissions/modes'
+import { DEFAULT_JOB_SITES, normalizeJobSiteHost } from '../../../src/engine/permissions/modes'
 import { DAILY_SEND_CAP_BOUNDS, NO_REPLY_DAYS_BOUNDS } from './network'
 import { setPath } from './paths'
 
@@ -33,6 +33,9 @@ export interface Field {
   columns?: readonly Column[]
   addLabel?: string
   anyLabel?: string
+  /** For `checks`: an input below the boxes adds an entry `normalize` accepts, checked, and each added entry can be removed. */
+  allowCustom?: boolean
+  normalize?: (input: string) => string | null
   when?: (draft: Draft) => boolean
   after?: (draft: Draft, value: unknown) => Draft
 }
@@ -287,10 +290,13 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   {
     title: 'Job Sites',
     tab: 'jobs',
-    help: 'Job boards your agent searches in your browser beside freehire. Clear one to stop searching it. Save to keep your changes.',
+    help: "Job boards your agent searches beside freehire: in your browser, or as a site:<host> web search when a board has no search page of its own. Add any board by its host or URL, and clear one to stop searching it. Your own saved searches (a URL with filters) go in Job Sites on the Profile page. Save to keep your changes.",
     when: findOn,
     fields: [
-      { key: 'find.job_sites', label: 'Job Boards', type: 'checks', wide: true, options: JOB_SITE_CHOICES },
+      {
+        key: 'find.job_sites', label: 'Job Boards', type: 'checks', wide: true, options: JOB_SITE_CHOICES,
+        allowCustom: true, normalize: normalizeJobSiteHost, addLabel: 'Add A Job Board', placeholder: 'wellfound.com or https://wellfound.com/jobs',
+      },
     ],
   },
   {

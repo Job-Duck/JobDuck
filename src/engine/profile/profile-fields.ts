@@ -299,7 +299,7 @@ export const PROFILE_FIELDS = [
       { key: 'url', label: 'Site URL', type: 'url', required: true, placeholder: 'https://jobs.example.com/search' },
       { key: 'note', label: 'Note', type: 'text', required: false, placeholder: 'Optional, e.g. filter to remote' },
     ],
-    skills: ['find'], group: FIELD_GROUP.search, help: 'Job Duck opens each site in your browser on every search.',
+    skills: ['find'], group: FIELD_GROUP.search, help: 'Job Duck opens each site in your browser on every search. Add your own saved search pages here (a URL with filters); whole job boards to search go in Settings, on the Jobs tab under Job Sites.',
   },
   {
     key: 'cv_files', store: 'profile', label: 'CV Files', type: 'records', required: false, default: [],

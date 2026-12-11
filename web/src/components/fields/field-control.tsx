@@ -4,7 +4,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { CareerSeniority } from '@/components/fields/career-seniority'
-import { CheckGroup } from '@/components/fields/check-group'
+import { CheckGroup, type CustomChecks } from '@/components/fields/check-group'
 import { ChipInput } from '@/components/fields/chip-input'
 import { LocationPicker } from '@/components/fields/location-picker'
 import { NumberInput } from '@/components/fields/number-input'
@@ -23,6 +23,9 @@ interface FieldControlProps {
 
 const asStrings = (value: unknown) => (Array.isArray(value) ? value.map(String) : [])
 const LONG_TEXT_ROWS = 6
+
+const customChecksOf = ({ allowCustom, normalize, addLabel, placeholder }: Field): CustomChecks | undefined =>
+  allowCustom && normalize ? { normalize, addLabel: addLabel ?? 'Add', placeholder: placeholder ?? '' } : undefined
 
 function YesNoChoice({ id, field, value, onChange }: { id: string; field: Field; value: unknown; onChange: (next: boolean) => void }) {
   const choice = yesNoOf(value)
@@ -70,7 +73,7 @@ function Control({ id, field, value, onChange }: FieldControlProps & { id: strin
     case 'tags':
       return <ChipInput id={id} label={field.label} value={asStrings(value)} onChange={onChange} placeholder={field.placeholder} suggest={field.suggest} />
     case 'checks':
-      return <CheckGroup id={id} value={asStrings(value)} options={field.options ?? []} anyLabel={field.anyLabel} onChange={onChange} />
+      return <CheckGroup id={id} value={asStrings(value)} options={field.options ?? []} anyLabel={field.anyLabel} custom={customChecksOf(field)} onChange={onChange} />
     case 'locations':
       return <LocationPicker id={id} value={asStrings(value)} onChange={onChange} />
     case 'seniority':

@@ -208,11 +208,14 @@ The dashboard writes it from Settings, **Jobs** (or the Jobs page's **Settings**
 
 | Key | Default | Values |
 | --- | --- | --- |
-| `job_sites` | `["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]` | The job board hosts the find skill searches in the browser beside freehire: the Greenhouse, Lever and Ashby boards. The **Jobs** tab has a checkbox for each; clearing one removes it from the list |
+| `job_sites` | `["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]` | The job board hosts the find skill searches beside freehire, in the browser or as a `site:<host>` web search when a board has no search page of its own: by default the Greenhouse, Lever and Ashby boards, plus any host the user adds. The **Jobs** tab has a checkbox for each and an **Add A Job Board** input that takes a host or a URL; clearing a box removes the host from the list, and a host the user added can also be removed |
 
-A home whose file has no `job_sites`, because it was made before this key or never saved it, reads the three defaults. A list the user saved is kept as it is, an empty one included, and a host the dashboard has no checkbox for stays in it. A list that is not all non-empty text reads as the defaults, with a warning, and the next save keeps the stored value unless the user changes it.
+Each entry is normalized to a bare lowercase host: no scheme, no `www.`, no port and no path, so `https://www.Wellfound.com/jobs` is stored as `wellfound.com`; a repeated host is kept once. The dashboard and a hand-edited file follow the same rule (`normalizeJobSiteHost` in `src/engine/permissions/modes.ts`). A user's own saved search page, a URL with filters, belongs in the profile's `job_sites` instead.
 
-- **Example.** The user clears Lever. The file then holds `job_sites = ["boards.greenhouse.io", "jobs.ashbyhq.com"]`, and a later version that adds a board does not add it to this list.
+A home whose file has no `job_sites`, because it was made before this key or never saved it, reads the three defaults. A list the user saved is kept as it is otherwise, an empty one included. A list that is not all valid hosts reads as the defaults, with a warning, and the next save keeps the stored value unless the user changes it.
+
+- **Example.** The user clears Lever and adds `https://wellfound.com/jobs`. The file then holds `job_sites = ["boards.greenhouse.io", "jobs.ashbyhq.com", "wellfound.com"]`, and a later version that adds a board does not add it to this list. A host saved before shows on the Jobs tab with the host as its label.
+- **Edge case.** `job_sites = ["wellfound"]`. No public host, so the list reads as the three defaults with a warning; the dashboard refuses the same entry inline.
 - **Edge case.** `job_sites = []`. Find searches freehire and the profile's own job sites only.
 
 ## 12. `[agent]`

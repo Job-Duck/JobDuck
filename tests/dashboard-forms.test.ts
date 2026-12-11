@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { SENIORITIES } from '../src/engine/posting/fields'
-import { allChecked, setAllChecked, toggleChecked } from '../web/src/lib/checks'
+import { allChecked, customCheck, customOptions, setAllChecked, toggleChecked } from '../web/src/lib/checks'
 import { numberText, parseNumberText } from '../web/src/lib/number-input'
 import {
   changedFields, fieldOf, fromYesNo, PROFILE_GROUPS, SENIORITY, SETTINGS_GROUPS, SETTINGS_TABS, settingsTab, settingsTabLabel, visibleSettingsGroups, visibleSettingsTabs, visibleFields, withField, YES_NO, yesNoOf,
@@ -10,7 +10,7 @@ import * as forms from '../web/src/lib/forms'
 import * as wizard from '../web/src/lib/wizard'
 import { changedSettingLabels, currentMode, MODE_CHOICES, modeChoices, withSettingsMode } from '../web/src/lib/settings-modes'
 import { Permissions } from '../src/engine/permissions/permissions'
-import { CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, SETTINGS_MODES } from '../src/engine/permissions/modes'
+import { CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, normalizeJobSiteHost, SETTINGS_MODES } from '../src/engine/permissions/modes'
 import {
   keywordsFromText, keywordsText, moveSection, newOrderRule, ORDER_MODE_CHOICES, orderModeOf, orderRulesOf, PAGE_CHOICES, SECTION_LABELS, sectionOrderOf,
 } from '../web/src/lib/cv-tailoring'
@@ -406,6 +406,14 @@ describe('settings groups', () => {
     expect(field!.options?.map(([host]) => host)).toEqual(Permissions.parse({}).find.job_sites)
   })
 
+  test("Job Boards takes the user's own board through the host rule the permissions schema uses", () => {
+    const field = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Job Sites')!.fields[0]!
+    expect([field.allowCustom, field.normalize, field.addLabel]).toEqual([true, normalizeJobSiteHost, 'Add A Job Board'])
+    const known = field.options!.map(([host]) => host)
+    expect(customCheck('https://www.Wellfound.com/jobs', known, field.normalize!, field.placeholder!)).toEqual({ value: 'wellfound.com' })
+    expect(Permissions.parse({ find: { job_sites: [...known, 'wellfound.com'] } }).find.job_sites).toEqual([...known, 'wellfound.com'])
+  })
+
   test('each page tab lists only the groups visible for the draft, and is labelled like its page', () => {
     const on = { modules: { find: true, apply: true, track: true, cv: true } }
     expect(visibleSettingsGroups('jobs', on).map(({ title }) => title)).toEqual(['Job Sites'])
@@ -552,5 +560,34 @@ describe('number boxes', () => {
 
   test('a cleared profile number is not sent as a change', () => {
     expect(changedFields({ years_experience: undefined }, { years_experience: 3 })).toEqual({})
+  })
+})
+
+describe('checks with entries the user adds', () => {
+  const known = ['boards.greenhouse.io', 'jobs.lever.co']
+
+  test('an entry is added as its normalized form', () => {
+    expect(customCheck('www.ycombinator.com/jobs', known, normalizeJobSiteHost, 'wellfound.com')).toEqual({ value: 'ycombinator.com' })
+  })
+
+  test('an invalid entry is refused with what to try', () => {
+    expect(customCheck('not a board', known, normalizeJobSiteHost, 'wellfound.com')).toEqual({ error: '"not a board" is not valid. Try wellfound.com.' })
+  })
+
+  test('an entry already listed, built in or added, is refused', () => {
+    expect(customCheck('https://jobs.lever.co/acme', known, normalizeJobSiteHost, 'wellfound.com')).toEqual({ error: 'jobs.lever.co is already in the list.' })
+    expect(customCheck('WELLFOUND.com', [...known, 'wellfound.com'], normalizeJobSiteHost, 'wellfound.com')).toEqual({ error: 'wellfound.com is already in the list.' })
+  })
+
+  test('custom options keep an unchecked entry already shown and add saved ones outside the known options', () => {
+    expect(customOptions(['jobs.lever.co', 'wellfound.com'], known, [])).toEqual(['wellfound.com'])
+    expect(customOptions(['jobs.lever.co'], known, ['wellfound.com'])).toEqual(['wellfound.com'])
+    expect(customOptions(['example.com', 'wellfound.com'], known, ['wellfound.com'])).toEqual(['wellfound.com', 'example.com'])
+    expect(customOptions([], known, [])).toEqual([])
+  })
+
+  test('checking an added entry appends it after the known options, unchecking drops it from the value', () => {
+    expect(toggleChecked(['jobs.lever.co'], known, 'wellfound.com', true)).toEqual(['jobs.lever.co', 'wellfound.com'])
+    expect(toggleChecked(['jobs.lever.co', 'wellfound.com'], known, 'wellfound.com', false)).toEqual(['jobs.lever.co'])
   })
 })

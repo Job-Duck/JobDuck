@@ -12,3 +12,19 @@ export function setAllChecked(value: readonly string[], known: readonly string[]
   const others = value.filter((v) => !known.includes(v))
   return on ? [...known, ...others] : others
 }
+
+export type CustomCheck = { value: string } | { error: string }
+
+/** The option a typed entry adds once `normalize` accepts it and it is not listed yet, else why it is refused. */
+export function customCheck(
+  input: string, listed: readonly string[], normalize: (input: string) => string | null, example: string,
+): CustomCheck {
+  const value = normalize(input)
+  if (value === null) return { error: `"${input.trim()}" is not valid. Try ${example}.` }
+  if (listed.includes(value)) return { error: `${value} is already in the list.` }
+  return { value }
+}
+
+/** The options outside `known`: those already shown, checked or not, then any other in the value, each once. */
+export const customOptions = (value: readonly string[], known: readonly string[], shown: readonly string[]): string[] =>
+  [...new Set([...shown, ...value.filter((option) => !known.includes(option))])]
