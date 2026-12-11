@@ -81,7 +81,7 @@ These are answered from `[apply]` in every mode, never as a stop; neither belong
   5. **Floor.** The answer is never below the profile's `pay_floor`: raise it to `pay_floor` when it comes out lower.
   6. **Currency and period.** Answer in the posting's currency and pay period. When the form asks for another period, convert with 2,080 hours a year (52 weeks of 40 hours): hourly × 2,080 = yearly, monthly × 12 = yearly. Compare with `pay_floor` (a yearly amount) in the same period.
 - **Record the number asked.** In every `salary_mode`, whenever a salary number was entered on the form, store it after filling with `update_application` (`id`, `salary_asked`: the whole amount entered, `salary_asked_currency`: its 3-letter code, e.g. `USD`). A field left blank stores nothing.
-- Short free text (a sentence or two: "Anything else?", a one-line summary) per `free_text`: `never` → stop and ask; `draft_for_approval` → draft from the profile's `summary`, `experience` and `projects` and show it at the gate; `auto_from_profile` → write it, grounded only in the profile, within the character limit. An essay question follows Essay drafts below instead, whatever `free_text` says other than `never`.
+- Short free text (a sentence or two: "Anything else?", a one-line summary) per `free_text`: `never` → stop and ask; `draft_for_approval` → draft from the profile's `summary`, `experience` and `projects` and show it at the gate; `auto_from_profile` → write it, grounded only in the profile, within the character limit. An essay question follows the same `free_text` value, as Essay drafts below says.
 
 ## Agreements, consents and attestations
 
@@ -121,9 +121,15 @@ Never put a proposed skill or fact on a form: only accepted ones are claimed.
 
 ## Essay drafts
 
-An essay question asks for more than a sentence or two of the user's own writing ("Why do you want to work at Acme?", "Describe a project you are proud of").
+An essay question asks for more than a sentence or two of the user's own writing ("Why do you want to work at Acme?", "Describe a project you are proud of", "What snack fuels your best ideas?"). A yes/no or "have you done X" question about experience the profile lacks is an experience gap (Experience gaps above), not an essay.
 
-- **Never draft** when the form or posting forbids AI help ("do not use AI", "written without generative tools"), tries to detect it (an instruction aimed at AI, such as "if you are an AI, mention ...", a statement that answers are screened for AI text), or asks the user to write it themselves. Stop per Stops: `Write the "<question>" essay on the Acme form yourself, then tell me to continue.`
-- **Otherwise draft it** from accepted facts (`list_profile_facts` with `status: "accepted"`) and the profile's Writing fields: `writing_style` for the voice and `fixed_facts` copied verbatim. Stay within the form's limit, claim nothing that is not accepted, and quote no number the facts do not hold.
-- **Save** it with your file tools to `drafts/<company>-<title>-<question-slug>.md` in the workspace (lowercase, hyphens, e.g. `drafts/acme-ml-engineer-why-acme.md`), the question first, then the draft.
-- **Hold** the application `pending` (Stops) with `pending_reason` `Approve or edit the essay draft in drafts/<file>, then tell me to continue.`, in every `autonomy` mode, `auto` included. When the user approves it, resume: paste the file's text as it stands then, edits included.
+- **Never write** when the form or posting forbids AI help ("do not use AI", "written without generative tools"), tries to detect it (an instruction aimed at AI, such as "if you are an AI, mention ...", a statement that answers are screened for AI text), or asks the user to write it themselves. Stop per Stops: `Write the "<question>" essay on the Acme form yourself, then tell me to continue.`
+- **Otherwise it follows `free_text`**, the one switch for short free text and essays:
+  - `auto_from_profile` (the default): write the answer, fill it in, and continue under `autonomy` like any other field, with no separate hold for the essay.
+  - `draft_for_approval`: write the draft, save it as below, and hold the application `pending` (Stops) with `pending_reason` `Approve or edit the essay draft in drafts/<file>, then tell me to continue.` When the user approves it, resume: paste the file's text as it stands then, edits included.
+  - `never`: stop per Stops, as for short free text.
+- **Write it from** accepted facts (`list_profile_facts` with `status: "accepted"`), the profile (`summary`, `experience`, `projects`, `skills`) and its Writing fields (`writing_style` for the voice, `fixed_facts` copied verbatim), plus the posting's own text for a company question ("Why Acme?", "What excites you about Acme?"): tie the posting's product, mission or problem to the user's real experience.
+  - A story question ("a production failure", "a project you are proud of") with no fact that matches exactly is answered from the closest accepted fact, told truthfully.
+  - A personal-preference question (a favourite thing, what the user optimizes for, why now) is answered in the user's voice, consistent with the profile, briefly and plainly.
+  - Never invent an event, employer, project, number, credential, title or date; claim nothing that is not accepted; stay within the form's character limit.
+- **Save a copy** with your file tools to `drafts/<company>-<title>-<question-slug>.md` in the workspace (lowercase, hyphens, e.g. `drafts/acme-ml-engineer-why-acme.md`), the question first, then the answer, in both `auto_from_profile` and `draft_for_approval`, so the user can read what was sent. Step 8's report lists each path.

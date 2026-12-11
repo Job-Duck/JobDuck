@@ -31,7 +31,7 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 | `reapply_after_days` | `90` | Days after an application closed as `deny_by_employer`, `deny_by_candidate` or `no_response` before its role can be applied to again; `accepted` never reopens |
 | `ats_accounts` | `reuse` | `never`, `reuse` an account the user already has, `create` one |
 | `email_codes` | `auto_from_mail` | `ask` the user for a code sent by mail, or `auto_from_mail`: read it through the mail connector |
-| `free_text` | `auto_from_profile` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile` |
+| `free_text` | `auto_from_profile` | `never` write free-text answers, `draft_for_approval`, or `auto_from_profile`. Also governs essay questions ("Why Acme?"): `auto_from_profile` writes and submits them, saving a copy to `drafts/`; `draft_for_approval` holds the application for approval of the draft; `never` stops. A form that forbids or detects AI help always stops |
 | `cover_letter` | `only_when_required` | `only_when_required`, `never`, `always` |
 | `tailor_cv` | `when_bottleneck` | `never`, `when_bottleneck`: only when the stock CV hides a must-have, `always` |
 | `approve_tailored_cv` | `true` | `true`: a CV the agent tailored is submitted only after the user approves it on the dashboard CVs page (`get_cv` reports `approval_required`); an edit after approval is a new CV that needs its own approval. `false`: a tailored CV is submitted without approval. Unset reads `true`. Set on Settings → Applying; no mode changes it |
