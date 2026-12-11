@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
 import { agentsBlockText } from '../src/adapters/common/agents-file'
-import { applyInstall } from '../src/adapters/common/managed'
+import { applyInstall, refreshInstalledFiles } from '../src/adapters/common/managed'
 import { sha256Hex } from '../src/engine/common/files'
 import {
-  MANAGED_DIR, type ManagedText, managedTextPath, markMerged, pendingMerges, syncManaged,
+  MANAGED_DIR, type ManagedText, managedTextPath, markMerged, pendingMerges, recordManagedWorkspace, syncManaged,
 } from '../src/engine/common/managed'
-import type { HostContext } from '../src/adapters/host-adapter'
+import type { HostAdapter, HostContext } from '../src/adapters/host-adapter'
+import { homeSkillTexts } from '../src/engine/common/paths'
 
 let box: Sandbox
 let ctx: HostContext
@@ -136,4 +137,26 @@ test('applyInstall reports writes as changes, a queued merge as a pending merge,
   expect(changes.map((change) => [change.path, change.pendingMerge === true, change.after])).toEqual([[path, true, 'v2\n'], [fresh, false, 'find\n']])
   expect(existsSync(fresh)).toBe(false)
   expect(readdirSync(join(box.home, MANAGED_DIR, 'texts'))).toHaveLength(1)
+})
+
+test('a refresh of the same build skips when nothing is missing and writes a deleted host skill copy again', () => {
+  mkdirSync(box.home, { recursive: true })
+  recordManagedWorkspace(box.home, box.workspace)
+  const host = { install: { isRegistered: () => true, managedFiles: () => [skill('v1\n')] } } as unknown as HostAdapter
+  const refresh = () => refreshInstalledFiles(box.home, [host], { userHome: box.userHome, pathEnv: '' })
+
+  expect(refresh()).toBe(true)
+  expect(readFileSync(path, 'utf8')).toBe('v1\n')
+  expect(refresh()).toBe(false)
+
+  rmSync(path)
+  expect(refresh()).toBe(true)
+  expect(readFileSync(path, 'utf8')).toBe('v1\n')
+  expect(manifest().files[path]).toMatchObject({ sha256: sha256Hex('v1\n') })
+  expect(refresh()).toBe(false)
+
+  const homeSkill = homeSkillTexts(box.home)[0]!
+  rmSync(homeSkill.path)
+  expect(refresh()).toBe(true)
+  expect(readFileSync(homeSkill.path, 'utf8')).toBe(homeSkill.text)
 })

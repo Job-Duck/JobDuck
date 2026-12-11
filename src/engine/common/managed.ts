@@ -222,6 +222,10 @@ export function managedFingerprintMatches(home: string, fingerprint: string): bo
   return readManifest(home).fingerprint === fingerprint
 }
 
+export function anyManagedFileMissing(files: readonly ManagedText[]): boolean {
+  return files.some((file) => !existsSync(file.path))
+}
+
 export function recordManagedFingerprint(home: string, fingerprint: string): void {
   const manifest = readManifest(home)
   manifest.fingerprint = fingerprint

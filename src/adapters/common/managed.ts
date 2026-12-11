@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 import type { Env } from '../../engine/common/deps'
 import {
-  type ManagedText, managedFingerprint, managedFingerprintMatches, managedWorkspaces, recordManagedFingerprint, syncManaged,
+  type ManagedText, anyManagedFileMissing, managedFingerprint, managedFingerprintMatches, managedWorkspaces, recordManagedFingerprint, syncManaged,
 } from '../../engine/common/managed'
 import { HOME_DIR, homeSkillTexts, installSkills } from '../../engine/common/paths'
 import type { FileChange, HostAdapter, HostContext } from '../host-adapter'
@@ -53,13 +53,15 @@ export function workspaceManagedFiles(home: string, adapters: readonly HostAdapt
 
 /**
  * Brings every file Job Duck installed (the home's skills, each registered host's skill copies and the AGENTS.md block)
- * up to this build, keeping the user's edits queued for the agent to merge. Skips when this build already refreshed them.
+ * up to this build, keeping the user's edits queued for the agent to merge, and writes any that went missing.
+ * Skips when this build already refreshed them and none is missing.
  */
 export function refreshInstalledFiles(home: string, adapters: readonly HostAdapter[], env: Pick<Env, 'userHome' | 'pathEnv'> = {}): boolean {
   if (!existsSync(home)) return false
   const hostFiles = workspaceManagedFiles(home, adapters, env)
-  const fingerprint = managedFingerprint([...homeSkillTexts(home), ...hostFiles])
-  if (managedFingerprintMatches(home, fingerprint)) return false
+  const files = [...homeSkillTexts(home), ...hostFiles]
+  const fingerprint = managedFingerprint(files)
+  if (managedFingerprintMatches(home, fingerprint) && !anyManagedFileMissing(files)) return false
   installSkills(home)
   syncManaged(home, hostFiles, { dryRun: false })
   recordManagedFingerprint(home, fingerprint)
