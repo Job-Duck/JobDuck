@@ -68,7 +68,9 @@ The list is ranked warmest first and, within the same warmth, by who decides on 
 
 | The situation | The agent |
 | --- | --- |
-| `approve_each`, the user approves the text | Sends it, logs it as sent with the channel and the text |
+| The channel's Networking account is not set | Sends nothing on that channel and says where to set it |
+| The account signed in on the channel is not the Networking account for it (`check_account` answers `mismatch`) | Sends nothing on that channel and names the expected and signed-in accounts |
+| `approve_each`, the user approves the text | Checks the account, then sends it, logs it as sent with the channel and the text |
 | `approve_each`, the user edits the text | Shows the new text and asks again |
 | The text about to be sent differs in any way from the latest logged draft | First logs the exact text as a new draft and shows it; in `approve_each` sends it only after the OK on that text |
 | `full_auto`, a drafted intro | Sends it without asking, logs it as sent |

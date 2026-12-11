@@ -4,7 +4,7 @@ description: Reads the user's interview mail through the host's mail tool when t
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "interview track"
-  tools: "get_permissions find_application update_status list_applications get_application record_interview update_interview"
+  tools: "get_permissions check_account find_application update_status list_applications get_application record_interview update_interview"
   model: medium
 ---
 
@@ -40,7 +40,7 @@ Approval tiers:
 4. **Match** each thread to a tracked application with `find_application` by company, then title. Several matches or none → ask the user which one. Never create an application without the user's OK; if they want one, record it with the fields in `jobduck-apply`'s `references/recording-a-posting.md`.
 5. **Digest**, one block per application: first what waits on the user (replies owed, assessment deadlines, upcoming rounds), then the proposed actions. Quote at most the date, time, format, and the interviewer's name and title; never any other email text.
 6. **Propose times and a draft** for each thread as [references/thread-kinds.md](references/thread-kinds.md) says for its kind.
-7. **Act on approval**, by the tiers above:
+7. **Act on approval**, by the tiers above. **Check the account first:** before the first send, reply, RSVP or mail draft of this run, read the `From` address of the newest message in the mail tool's Sent folder and call `check_account` with page `applications`, channel `mail` and that address as `observed`. Go on only on `match`; on `not_set` or `mismatch`, write nothing to the mail and tell the user the mail account is not set under Applications, Settings, or the expected account against the signed-in one.
    1. Ask before each send, accept, decline, RSVP or booking, naming the one thread and the exact action. An OK covers that one action only.
    2. Confirm in one line before creating a mail draft or a calendar hold (title, date, time and length only).
 8. **Record rounds** after a one-line confirm, as [references/recording-rounds.md](references/recording-rounds.md) says (`source: "user"` on every write).
@@ -63,6 +63,7 @@ Approval tiers:
 
 ## Never
 
+- Send, reply, RSVP or create a mail draft before `check_account` answered `match` for the account the mail tool is signed in to.
 - Label, archive, move, read-mark, star, delete, trash or mark as spam any mail: the sort-mail skill alone files mail.
 - Send, reply, accept, decline, RSVP or book without the user's OK for that one action.
 - Open or follow a link from the mail: the user books scheduling links and takes assessments themselves.

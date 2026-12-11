@@ -86,6 +86,7 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 | Key | Default | Values |
 | --- | --- | --- |
 | `auto_apply_interview_signals` | `false` | `true` records a matched interview, assessment or offer email without asking; `false` leaves each one for the user to confirm or dismiss |
+| `mail_account` | `""` (not set) | The Applications page's mail account: the address Sort Mail, interview mail and follow-up drafts act from. The agent checks the signed-in mailbox against it with `check_account` before it moves mail or writes a draft; while it is blank those features are blocked. The dashboard's **Mail Account**, under Settings → Applications → Email Tracking |
 
 How long to wait before a follow-up is due is not a key here: `set_follow_up_wait` stores it in the database (1 to 30 business days, default 3).
 
@@ -146,6 +147,8 @@ A rule matches when the posting title contains one of its `title_keywords`, igno
 | `daily_send_cap` | `10` | A whole number from 1 to 50: the most connection requests and first messages logged as sent on one local calendar day |
 | `no_reply_days` | `14` | A whole number from 1 to 90: days after the last request with no reply before the contact is due to be marked no reply |
 | `send_mode` | `approve_each` | `approve_each`: the agent sends an intro only after the user's OK on that exact text. `full_auto`: the agent sends each drafted intro without asking, still within `daily_send_cap` and one intro per person. Reads as `approve_each` when missing or unrecognised (such as `"auto"`, `"FULL_AUTO"`, `true` or a mode from a newer build), so the rest of the file still loads; a write from the dashboard refuses an unknown value. Only the Send Mode select or an explicit `send_mode = "full_auto"` turns full auto on: no `[apply] autonomy` value or settings preset changes it. Left out of the file at its default, so a build from before it still reads the file; written only as `full_auto` |
+
+| `mail_account`, `linkedin_account`, `x_account` | not set | The Networking page's accounts: the mail address, the LinkedIn profile URL and the X handle intros go out from. They may differ from `[track] mail_account`. Before each send the agent checks the signed-in account on that channel with `check_account`; a channel whose account is not set is blocked. Left out of the file while blank. The dashboard's **Mail Account**, **LinkedIn Profile** and **X Handle**, under Settings → Networking |
 
 - **Example.** `daily_send_cap = 10` and ten messages already logged as sent today. The eleventh is refused until tomorrow, local time.
 - **Edge case.** A contact replies on day 15, after it was listed as due. The reply moves it to replied, so it is no longer listed.

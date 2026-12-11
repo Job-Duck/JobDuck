@@ -28,7 +28,7 @@ Type the text as approved (in `full_auto`, as logged): no added signature, link 
 ## After the send
 
 1. Check the page or the mail tool shows the message as sent. When it can't confirm it (a security check, an error page, a page that never loaded), the message may have gone out: treat it as possibly sent. Log `kind: "note"` on the contact with the channel and the text, saying it may have gone out and the page could not confirm it. Tell the user; never retry it or offer to retry it, and send nothing more to that person. A security check or a site warning also stops the run (below).
-2. When the page confirms it, call `log_contact_event` with `kind: "sent"`, the `channel` it went on, and the exact text sent as `body`, which equals the latest `drafted` body. The contact moves to `requested`.
+2. When the page confirms it, call `log_contact_event` with `kind: "sent"`, the `channel` it went on, the exact text sent as `body`, which equals the latest `drafted` body, and as `account` the signed-in account `check_account` matched before the send. The tool refuses a `sent` whose account is missing, not set for the channel or another account. The contact moves to `requested`.
 3. When `log_contact_event` refuses with the daily cap, the message still went out: tell the user, and log it with `kind: "note"` saying it was sent past the cap. Send nothing more today. When it refuses because the person already has a sent message, tell the user and send nothing more to them.
 
 When the user sent the message themselves, log it as the network skill's step 8 says, with `source: "user"`: it never counts toward the cap. Never log a message you sent as the user's.

@@ -192,6 +192,7 @@ The Base CV, the one CV agents tailor from, is the user's data: the setting `cv.
 | `body` | The message text, the reply text or the note |
 | `from_status`, `to_status` | Set when the event moved the status |
 | `source` | Who made it (migration 021), as on application events: `agent` (the default, and every event from before 021), `user` (something the user did and reported) or `dashboard` (the user's edit in the dashboard) |
+| `account` | The normalized account an agent `sent` went from (migration 028), checked against the Networking account for its channel; optional on a `user` event; null on events from before 028 |
 | `occurred_at` | When it happened; the daily send cap counts the agent's `sent` events by the local calendar day of this time |
 
 | Event | Moves the status to |
@@ -218,3 +219,12 @@ A contact's warmth is the warmest kind it holds, in the order `known`, `mutual`,
 - **Edge case 2.** A contact in requested has no reply event after the last sent one for `[network] no_reply_days`. It is listed as due to be marked no reply; the status changes only when the user or the agent sets it.
 - **Edge case 3.** A contact recorded before migration 020 has no ties and reads as `cold` until the agent records one the page shows.
 - **Edge case 4.** The user messaged a person themselves and logged it as a `user` sent. An agent sent to that person is refused: the agent sends at most one intro, and none once anyone messaged the person. A `user` or `dashboard` sent is never refused for an earlier one.
+
+## 11. A sorted mail thread is a ledger row, and a move names its account
+
+**The store keeps a verdict per mail thread, never the mail.** `mail_sorts` holds one row per Sort Mail run (who started it, the host, the outcome and its counts), and `mail_threads` one row per thread the sort checked: the thread id, its newest message id, the `result` (`applications`, `rejections` or `untouched`), the reason for an untouched one, whether its body was read, the run's `sort_id` and when it was checked. No sender, subject or body is stored. A thread is read again only when its newest message changes.
+
+`mail_threads.account` (migration 028) is the normalized mail address a moved thread was moved in, which `record_mail_threads` checked against `[track] mail_account`. It is null for an untouched thread and for rows from before 028.
+
+- **Example.** A sort moves a rejection in `you@example.com`: its row holds `result` `rejections` and `account` `you@example.com`.
+- **Edge case.** The connector is signed in to another mailbox: `record_mail_threads` refuses the move and no row is written, so the next sort reads that thread again.
