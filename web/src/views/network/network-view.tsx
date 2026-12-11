@@ -82,13 +82,13 @@ export function NetworkView({ active, section }: NetworkViewProps) {
   const refresh = useCallback(async () => {
     const request = ++latestRequest.current
     try {
-      const [contacts, permissions] = await Promise.all([
+      const [contacts, settingsFile] = await Promise.all([
         fetchJSON<ContactsResponse>(contactsPathFor(order)),
         fetchJSON<SettingsFileView>('/api/settings'),
       ])
       if (request !== latestRequest.current) return
       setData(contacts)
-      setModuleOn(Boolean((permissions.permissions.modules as Record<string, unknown> | undefined)?.network))
+      setModuleOn(Boolean((settingsFile.settings.modules as Record<string, unknown> | undefined)?.network))
       setFailed(false)
     } catch {
       if (request === latestRequest.current) setFailed(true)

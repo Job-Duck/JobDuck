@@ -10,6 +10,6 @@ export const PROFILE_DOC = {
 
 export const SETTINGS_DOC = {
   url: '/api/settings',
-  fromView: (view: SettingsFileView): Draft => view.permissions,
-  body: (draft: Draft, _original: Draft, view: SettingsFileView) => ({ permissions: draft, revision: view.revision }),
+  fromView: (view: SettingsFileView): Draft => view.settings,
+  body: (draft: Draft, _original: Draft, view: SettingsFileView) => ({ settings: draft, revision: view.revision }),
 }

@@ -276,7 +276,7 @@ const profileSchema = z.object({
   revision: z.string().max(REVISION_MAX_LENGTH).optional(),
 }).strict()
 
-const settingsSchema = z.object({ permissions: z.unknown(), revision: z.string().max(REVISION_MAX_LENGTH).optional() }).strict()
+const settingsSchema = z.object({ settings: z.unknown(), revision: z.string().max(REVISION_MAX_LENGTH).optional() }).strict()
 
 export const INBOX_PATH = '/api/inbox'
 export const INBOX_EXTENSIONS = IMPORT_EXTENSIONS
@@ -390,7 +390,7 @@ const withCandidates = (outcome: Outcome) => ({ ...outcome, candidates: parseCan
 
 function autoApplyInterviewSignals(home: string): boolean {
   try {
-    return readStoredSettings(settingsPath(home)).permissions.track.auto_apply_interview_signals
+    return readStoredSettings(settingsPath(home)).settings.track.auto_apply_interview_signals
   } catch {
     return false
   }
@@ -410,7 +410,7 @@ function currentApplication(db: Db, id: number, expected: string | undefined) {
 const PATCH_STATUS_KEYS: readonly string[] = ['status', 'pending_reason', 'pending_blocker', 'pending_key', 'occurred_at']
 
 function pendingGroupsView(db: Db, home: string) {
-  const stores = { profile: readProfile(db).profile, permissions: readStoredSettings(settingsPath(home)).permissions }
+  const stores = { profile: readProfile(db).profile, settings: readStoredSettings(settingsPath(home)).settings }
   return { groups: pendingGroups(db, stores) }
 }
 
@@ -548,7 +548,7 @@ function profileView(db: Db, home: string) {
   const { profile, revision } = readProfile(db)
   return {
     fields: profile,
-    missing_fields: missingFields(profile, readStoredSettings(settingsPath(home)).permissions),
+    missing_fields: missingFields(profile, readStoredSettings(settingsPath(home)).settings),
     revision,
   }
 }
@@ -609,7 +609,7 @@ function withApplications<T extends Contact>(db: Db, contacts: T[]) {
 function contactsView(db: Db, home: string, query: URLSearchParams) {
   const filter = parse(contactsQuerySchema, queryObject(query))
   return {
-    accounts: accountsStatus(readStoredSettings(settingsPath(home)).permissions).network,
+    accounts: accountsStatus(readStoredSettings(settingsPath(home)).settings).network,
     contacts: withApplications(db, listContacts(db, { limit: MAX_CONTACT_LIST_LIMIT, ...filter })),
     statuses: CONTACT_STATUSES,
     roles: CONTACT_ROLES,
@@ -708,7 +708,7 @@ function createApplicationFromDashboard(ctx: ApiContext, body: unknown) {
     const { application, reopened } = creating(() => createManualApplication(ctx.db, {
       company: input.company ?? undefined, title: input.title ?? undefined, url, status: input.status,
       appliedAt: input.applied_at ?? undefined, note: input.note ?? undefined,
-    }, { reapplyAfterDays: readStoredSettings(settingsPath(ctx.home)).permissions.apply.reapply_after_days }))
+    }, { reapplyAfterDays: readStoredSettings(settingsPath(ctx.home)).settings.apply.reapply_after_days }))
     if (pdf) attachUndoable(workspace, ctx.db, application, pdf.bytes, pdf.name)
     return { id: application.id, created: !reopened, reopened, application: withDocuments(ctx, application) }
   })
@@ -742,7 +742,7 @@ function requireCvView(ctx: ApiContext, id: number) {
   const view = cvView(ctx.db, ctx.workspace ?? workspaceOf(ctx.home), id)
   if (!view) throw new ApiError(HTTP_NOT_FOUND, `CV ${id} not found`)
   const posting = view.cv.posting_id === null ? undefined : getPosting(ctx.db, view.cv.posting_id)
-  const approveTailoredCv = readStoredSettings(settingsPath(ctx.home)).permissions.apply.approve_tailored_cv
+  const approveTailoredCv = readStoredSettings(settingsPath(ctx.home)).settings.apply.approve_tailored_cv
   return {
     ...view,
     posting: posting ? { id: posting.id, title: posting.title, company: posting.company } : null,
@@ -831,7 +831,7 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
     method: 'PUT', pattern: /^\/api\/settings$/,
     handler: ({ home }, req) => {
       const input = parse(settingsSchema, req.body ?? {})
-      saving(() => writeSettings(input.permissions, input.revision, settingsPath(home)))
+      saving(() => writeSettings(input.settings, input.revision, settingsPath(home)))
       return settingsFileView(home)
     },
   },
@@ -940,7 +940,7 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
     method: 'GET', pattern: /^\/api\/skills$/,
     handler: ({ db, home }, req) => ({
       skills: withSkillYears(listSkills(db, parse(skillsQuerySchema, queryObject(req.query))), {
-        mode: readStoredSettings(settingsPath(home)).permissions.apply.skill_years,
+        mode: readStoredSettings(settingsPath(home)).settings.apply.skill_years,
         yearsExperience: readProfile(db).profile.years_experience,
         today: new Date(),
       }),

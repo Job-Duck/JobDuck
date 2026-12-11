@@ -348,8 +348,8 @@ describe('MCP', () => {
   }
 
   const connect = async () => {
-    const permissions = join(box.home, 'settings.toml')
-    writeFileSync(permissions, readFileSync(permissions, 'utf8').replace('track = false', 'track = true'))
+    const settings = join(box.home, 'settings.toml')
+    writeFileSync(settings, readFileSync(settings, 'utf8').replace('track = false', 'track = true'))
     const jobduck = createServer({ home: box.home, workspace: box.workspace, db, fetch: toolFetch, lookup, sleep: async () => {} })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: 'jobduck-test', version: '0.0.0' })

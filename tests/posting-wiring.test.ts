@@ -51,8 +51,8 @@ beforeEach(async () => {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   client = new Client({ name: 'jobduck-test', version: '0.0.0' })
   await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
-  const permissions = join(box.home, 'settings.toml')
-  writeFileSync(permissions, readFileSync(permissions, 'utf8').replace('track = false', 'track = true'))
+  const settings = join(box.home, 'settings.toml')
+  writeFileSync(settings, readFileSync(settings, 'utf8').replace('track = false', 'track = true'))
 })
 
 afterEach(async () => {

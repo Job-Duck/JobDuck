@@ -35,7 +35,7 @@ function setTrack(track: boolean, mailAccount = TEST_MAIL_ACCOUNT) {
   mkdirSync(box.home, { recursive: true })
   const stored = readStoredSettings(settingsPath(box.home))
   writeSettings({
-    ...stored.permissions, modules: { ...stored.permissions.modules, track }, track: { ...stored.permissions.track, mail_account: mailAccount },
+    ...stored.settings, modules: { ...stored.settings.modules, track }, track: { ...stored.settings.track, mail_account: mailAccount },
   }, stored.revision, settingsPath(box.home))
 }
 

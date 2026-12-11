@@ -67,7 +67,7 @@ export function applyPrompt(rows: readonly ApplyPromptRow[]): string {
  * apply skill held are left out: they wait for the user, and passing them back would only re-hold them.
  */
 export function openApplications(db: Db, home: string): ApplyPromptRow[] {
-  const limit = readStoredSettings(settingsPath(home)).permissions.apply.max_per_run
+  const limit = readStoredSettings(settingsPath(home)).settings.apply.max_per_run
   return listApplicationsWithPostings(db, {
     status: [...OPEN_APPLICATION_STATUSES],
     excludeNoted: { status: 'saved', noteContains: HELD_NOTE_MARKER },

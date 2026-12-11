@@ -56,7 +56,7 @@ const SAMSARA_GREENHOUSE_DEMOGRAPHICS: QuestionSource = {
 }
 
 const profileWrite = (key: string, value: boolean): QuestionWrite => ({ store: 'profile', key, value })
-const settingsWrite = (key: string, value: string): QuestionWrite => ({ store: 'permissions', key, value })
+const settingsWrite = (key: string, value: string): QuestionWrite => ({ store: 'settings', key, value })
 
 function yesNo(key: string | readonly string[]): QuestionChoice[] {
   const keys = typeof key === 'string' ? [key] : key

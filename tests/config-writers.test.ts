@@ -18,12 +18,12 @@ test('writeSettings round-trips, keeps unknown tables and comments the choices',
   const path = settingsPath(box.home)
   writeFileSync(path, `${readFileSync(path, 'utf8')}\n[custom]\nkeep = true\n`)
   const before = readStoredSettings(path)
-  const next = structuredClone(before.permissions)
+  const next = structuredClone(before.settings)
   next.modules.track = true
   next.apply.answers = { 'How did you hear about us?': 'Job board' }
   const after = writeSettings(next, before.revision, path)
 
-  expect(after.permissions).toEqual(next)
+  expect(after.settings).toEqual(next)
   expect(loadSettings(path)).toEqual(next)
   const text = readFileSync(path, 'utf8')
   expect(text).toContain('[custom]')
@@ -35,8 +35,8 @@ test('writeSettings round-trips, keeps unknown tables and comments the choices',
 test('writeSettings rejects a stale revision and unknown keys without writing', () => {
   const path = settingsPath(box.home)
   const original = readFileSync(path, 'utf8')
-  const { permissions } = readStoredSettings(path)
-  expect(() => writeSettings(permissions, 'stale', path)).toThrow(RevisionConflict)
-  expect(() => writeSettings({ ...permissions, modules: { ...permissions.modules, fly: true } }, undefined, path)).toThrow(/fly/)
+  const { settings } = readStoredSettings(path)
+  expect(() => writeSettings(settings, 'stale', path)).toThrow(RevisionConflict)
+  expect(() => writeSettings({ ...settings, modules: { ...settings.modules, fly: true } }, undefined, path)).toThrow(/fly/)
   expect(readFileSync(path, 'utf8')).toBe(original)
 })

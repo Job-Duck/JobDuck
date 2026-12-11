@@ -5,7 +5,7 @@ const MULTI_SELECT = 'multi-select'
 export const FIELD_TYPES = ['text', 'email', 'tel', 'url', 'number', 'boolean', 'select', MULTI_SELECT, 'strings', 'records'] as const
 export type FieldType = (typeof FIELD_TYPES)[number]
 
-export const FIELD_STORES = ['profile', 'permissions'] as const
+export const FIELD_STORES = ['profile', 'settings'] as const
 export type FieldStore = (typeof FIELD_STORES)[number]
 
 export const SKILL_MODULES = ['cv', 'find', 'apply', 'interview'] as const
@@ -311,16 +311,16 @@ export const PROFILE_FIELDS = [
     help: 'Stock CVs the apply skill uploads. The first whose pattern matches the job title is used.',
   },
   {
-    key: 'apply.answers.heard_about_us', store: 'permissions', label: 'How You Heard About Us', type: 'text',
+    key: 'apply.answers.heard_about_us', store: 'settings', label: 'How You Heard About Us', type: 'text',
     required: false, skills: ['apply'], group: FIELD_GROUP.applications,
     placeholder: 'e.g. Company website', help: 'The default answer to "How did you hear about us?"',
   },
   {
-    key: 'apply.eeo', store: 'permissions', label: 'Equal Opportunity Questions', type: 'select', options: EEO_OPTIONS,
+    key: 'apply.eeo', store: 'settings', label: 'Equal Opportunity Questions', type: 'select', options: EEO_OPTIONS,
     required: false, default: EEO_DEFAULT, skills: ['apply'], group: FIELD_GROUP.applications,
   },
   {
-    key: 'apply.agreements', store: 'permissions', label: 'Standard Application Agreements', type: 'select',
+    key: 'apply.agreements', store: 'settings', label: 'Standard Application Agreements', type: 'select',
     options: AGREEMENT_OPTIONS, required: false, default: AGREEMENTS_DEFAULT, skills: ['apply'], group: FIELD_GROUP.applications,
     help: 'The privacy policy, data processing consent and terms boxes that most application forms ask you to accept.',
   },
@@ -397,7 +397,7 @@ export interface MissingField {
 
 export interface FieldStores {
   profile: object
-  permissions: { modules: Readonly<Record<string, boolean>> }
+  settings: { modules: Readonly<Record<string, boolean>> }
 }
 
 const FIELDS: readonly FieldSpec[] = PROFILE_FIELDS
@@ -434,12 +434,12 @@ export function conditionHolds(condition: FieldCondition, stores: FieldStores): 
 export function isRequired(field: FieldSpec, stores: FieldStores): boolean {
   if (!field.required) return false
   const modules = field.requiredFor ?? field.skills
-  if (!modules.some((module) => stores.permissions.modules[module] === true)) return false
+  if (!modules.some((module) => stores.settings.modules[module] === true)) return false
   return field.requiredWhen === undefined || conditionHolds(field.requiredWhen, stores)
 }
 
-export function missingFields(profile: FieldStores['profile'], permissions: FieldStores['permissions']): MissingField[] {
-  const stores = { profile, permissions }
+export function missingFields(profile: FieldStores['profile'], settings: FieldStores['settings']): MissingField[] {
+  const stores = { profile, settings }
   return FIELDS
     .filter((field) => isRequired(field, stores) && !isAnswered(fieldValue(stores[field.store], field.key)))
     .map(({ key, label, type, options, help, skills }) => ({ key, label, type, options, help, skills }))

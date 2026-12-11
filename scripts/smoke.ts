@@ -184,7 +184,7 @@ try {
   await check('init points at profile intake', () => contains('jobduck dashboard --view profile', apply))
   await check('init creates document folders', () => ['inbox', 'cv', 'cover-letters'].every((name) => isDir(join(workspace, name))))
   await check('AGENTS.md carries the managed block', () => contains('<!-- jobduck:end -->', read(join(workspace, 'AGENTS.md'))))
-  await check('home has permissions and db', () => ['settings.toml', 'jobduck.db'].every((name) => isFile(join(jobduckHome, name))))
+  await check('home has settings and db', () => ['settings.toml', 'jobduck.db'].every((name) => isFile(join(jobduckHome, name))))
   await check('ten skills installed', () => {
     const skills = join(jobduckHome, 'skills')
     return skillFolders(skills) === SKILL_COUNT && isFile(join(skills, '.version'))
@@ -245,7 +245,7 @@ try {
       })
       await check('dashboard API answers', async () => (await body(`${url}/api/summary`)).includes('{'))
       await check('dashboard serves the profile', async () => (await body(`${url}/api/profile`)).includes('"revision"'))
-      await check('dashboard serves the permissions', async () => (await body(`${url}/api/settings`)).includes('"modules"'))
+      await check('dashboard serves the settings', async () => (await body(`${url}/api/settings`)).includes('"modules"'))
       await check('dashboard refuses a PUT without its header', async () => {
         const response = await fetch(`${url}/api/profile`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{}' })
         await response.body?.cancel()

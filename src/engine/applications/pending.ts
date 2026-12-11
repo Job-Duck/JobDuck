@@ -25,7 +25,7 @@ export interface PendingGroup {
 /** The stores an answer key is looked up in: the profile and the parsed settings.toml. */
 export interface AnswerStores {
   profile: object
-  permissions: object
+  settings: object
 }
 
 interface PendingRow {
@@ -37,14 +37,14 @@ interface PendingRow {
   title: string
 }
 
-const PERMISSIONS_STORE = 'permissions'
+const SETTINGS_STORE = 'settings'
 
 function keyAnswered(key: string, stores: AnswerStores): boolean {
   const answerKey = key.startsWith(APPLY_ANSWERS_PREFIX) ? key.slice(APPLY_ANSWERS_PREFIX.length) : key
-  const answers = fieldValue(stores.permissions, APPLY_ANSWERS_PREFIX.slice(0, -1))
+  const answers = fieldValue(stores.settings, APPLY_ANSWERS_PREFIX.slice(0, -1))
   const fieldStore = PROFILE_FIELDS.find((field) => field.key === key)?.store
-  const inSettings = fieldStore === PERMISSIONS_STORE || key.startsWith(APPLY_ANSWERS_PREFIX)
-  const fieldAnswer = fieldValue(inSettings ? stores.permissions : stores.profile, key)
+  const inSettings = fieldStore === SETTINGS_STORE || key.startsWith(APPLY_ANSWERS_PREFIX)
+  const fieldAnswer = fieldValue(inSettings ? stores.settings : stores.profile, key)
   const listedAnswer = answers !== null && typeof answers === 'object' ? (answers as Record<string, unknown>)[answerKey] : undefined
   return isAnswered(fieldAnswer) || isAnswered(listedAnswer)
 }

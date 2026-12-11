@@ -50,7 +50,7 @@ export const MAIL_ACCOUNT_NOT_SET_ERROR =
 /** A settings.toml that is not TOML reads as the defaults, where every module is off. */
 function trackModuleOn(home: string): boolean {
   try {
-    return readStoredSettings(settingsPath(home)).permissions.modules.track
+    return readStoredSettings(settingsPath(home)).settings.modules.track
   } catch {
     return false
   }
@@ -59,7 +59,7 @@ function trackModuleOn(home: string): boolean {
 /** Whether `[track] mail_account` holds an address; a settings.toml that is not TOML reads as the defaults, where it is blank. */
 export function mailAccountSet(home: string): boolean {
   try {
-    return accountsStatus(readStoredSettings(settingsPath(home)).permissions).applications.mail.set
+    return accountsStatus(readStoredSettings(settingsPath(home)).settings).applications.mail.set
   } catch {
     return false
   }

@@ -367,38 +367,38 @@ const contactPatch = Object.fromEntries(Object.entries(contactFields).map(([key,
 export function registerTools(server: McpServer, deps: ToolDeps): void {
   const { db, home, workspace } = deps
   const reportedFallbacks = new Set<string>()
-  const permissions = () => {
+  const currentSettings = () => {
     const read = readStoredSettings(settingsPath(home))
     for (const line of read.warnings.map(describeFallback)) {
       if (reportedFallbacks.has(line)) continue
       reportedFallbacks.add(line)
       process.stderr.write(`[jobduck] settings.toml: ${line}\n`)
     }
-    return read.permissions
+    return read.settings
   }
   const now = deps.now ?? (() => new Date())
-  const reapplyAfterDays = () => permissions().apply.reapply_after_days
+  const reapplyAfterDays = () => currentSettings().apply.reapply_after_days
   const withReapply = (application: Application) => ({ ...application, ...reapplyState(db, application, reapplyAfterDays(), now()) })
-  const answerStores = () => ({ profile: readProfile(db).profile, permissions: permissions() })
+  const answerStores = () => ({ profile: readProfile(db).profile, settings: currentSettings() })
   const requireTrack = () => {
-    if (!permissions().modules.track) throw new Error(TRACK_DISABLED)
+    if (!currentSettings().modules.track) throw new Error(TRACK_DISABLED)
   }
   const requireCv = () => {
-    if (!permissions().modules.cv) throw new Error(CV_DISABLED)
+    if (!currentSettings().modules.cv) throw new Error(CV_DISABLED)
   }
   const requireSkillAugment = () => {
-    const read = permissions()
+    const read = currentSettings()
     if (!read.modules.cv) throw new Error(CV_DISABLED)
     if (!read.cv.augment_skills) throw new Error(AUGMENT_SKILLS_DISABLED)
   }
   const requireNetwork = () => {
-    const parsed = permissions()
+    const parsed = currentSettings()
     if (!parsed.modules.network) throw new Error(NETWORK_DISABLED)
     return parsed.network
   }
   const agentSendAccount = (channel: ContactChannelName | null, observed: string | undefined) => {
     if (channel === null) throw new Error('a sent needs a channel: pass channel, or set the contact\'s channel first')
-    return requireAccount(permissions(), 'network', ACCOUNT_CHANNEL_OF[channel], observed)
+    return requireAccount(currentSettings(), 'network', ACCOUNT_CHANNEL_OF[channel], observed)
   }
   const userAccount = (channel: ContactChannelName | null, observed: string | undefined) => {
     const named = observed?.trim() || null
@@ -438,7 +438,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   const profileView = () => {
     const stored = readProfile(db)
-    return { ...stored, missing_fields: missingFields(stored.profile, permissions()) }
+    return { ...stored, missing_fields: missingFields(stored.profile, currentSettings()) }
   }
 
   server.registerTool('get_profile', {
@@ -470,7 +470,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     inputSchema: { module: z.enum(MODULES).optional() },
     annotations: { readOnlyHint: true },
   }, ({ module }) => run(() => {
-    const parsed = permissions()
+    const parsed = currentSettings()
     if (module === undefined) return parsed
     const settings = (parsed as Record<string, unknown>)[module]
     return { module, enabled: parsed.modules[module], settings: isPlainObject(settings) ? settings : {} }
@@ -1016,7 +1016,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     annotations: { readOnlyHint: true },
   }, (filter) => run(() => ({
     skills: withSkillYears(listSkills(db, filter), {
-      mode: permissions().apply.skill_years, yearsExperience: readProfile(db).profile.years_experience, today: now(),
+      mode: currentSettings().apply.skill_years, yearsExperience: readProfile(db).profile.years_experience, today: now(),
     }),
   })))
 
@@ -1118,7 +1118,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }, () => run(() => {
     const view = baseCvView(db, workspace)
     if (!view) return { cv: null }
-    return { ...view, approval_required: approvalRequired(view.cv, permissions().apply.approve_tailored_cv) }
+    return { ...view, approval_required: approvalRequired(view.cv, currentSettings().apply.approve_tailored_cv) }
   }))
 
   server.registerTool('get_cv', {
@@ -1137,7 +1137,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   }, ({ id }) => run(() => {
     const view = cvView(db, workspace, id)
     if (!view) throw new Error(`CV ${id} not found`)
-    return { ...view, approval_required: approvalRequired(view.cv, permissions().apply.approve_tailored_cv) }
+    return { ...view, approval_required: approvalRequired(view.cv, currentSettings().apply.approve_tailored_cv) }
   }))
 
   server.registerTool('list_cvs', {
@@ -1273,7 +1273,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'is blocked: never send on it, and tell the user to set it in the dashboard Settings, Networking tab.',
     annotations: { readOnlyHint: true },
   }, () => run(() => {
-    const read = permissions()
+    const read = currentSettings()
     const settings = read.network
     const sent = sentToday(db)
     const notice = networkNoticeDue(db, settings.send_mode === 'full_auto')
@@ -1346,7 +1346,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     requireTrack()
     const moved = threads.some((thread) => thread.result !== 'untouched')
     const sortedIn = moved
-      ? requireAccount(permissions(), 'applications', 'mail', account)
+      ? requireAccount(currentSettings(), 'applications', 'mail', account)
       : normalizeAccount('mail', account) ?? (account?.trim() || null)
     return { recorded: recordMailThreads(db, sortId ?? null, threads, undefined, sortedIn) }
   }))
@@ -1379,5 +1379,5 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       observed: ObservedAccount.describe('the account you are signed in as'),
     },
     annotations: { readOnlyHint: true },
-  }, ({ page, channel, observed }) => run(() => ({ ...checkAccount(permissions(), page, channel, observed) })))
+  }, ({ page, channel, observed }) => run(() => ({ ...checkAccount(currentSettings(), page, channel, observed) })))
 }

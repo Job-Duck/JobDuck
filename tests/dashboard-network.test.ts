@@ -38,9 +38,9 @@ const call = (method: string, path: string, body?: unknown, query = '') =>
   handleApi({ db, home: box.home }, { method, path, query: new URLSearchParams(query), body }) as { status: number; body: Json }
 
 const setNetwork = (on: boolean, network?: Record<string, number>) => {
-  const { permissions, revision } = readStoredSettings(settingsPath(box.home))
+  const { settings, revision } = readStoredSettings(settingsPath(box.home))
   writeSettings({
-    ...permissions, modules: { ...permissions.modules, network: on }, network: { ...permissions.network, ...network },
+    ...settings, modules: { ...settings.modules, network: on }, network: { ...settings.network, ...network },
   }, revision, settingsPath(box.home))
 }
 
@@ -81,7 +81,7 @@ afterEach(() => {
 
 describe('GET /api/contacts', () => {
   test('lists every contact with last activity, its application and the engine lists, with the network module off', () => {
-    expect(readStoredSettings(settingsPath(box.home)).permissions.modules.network).toBe(false)
+    expect(readStoredSettings(settingsPath(box.home)).settings.modules.network).toBe(false)
     const { status, body } = call('GET', '/api/contacts')
     expect(status).toBe(200)
     expect(body.statuses).toEqual([...CONTACT_STATUSES])
@@ -105,8 +105,8 @@ describe('GET /api/contacts', () => {
       linkedin: { setting: '[network] linkedin_account', set: false },
       x: { setting: '[network] x_account', set: false },
     })
-    const { permissions, revision } = readStoredSettings(settingsPath(box.home))
-    writeSettings({ ...permissions, network: { ...permissions.network, mail_account: 'you@example.com' } }, revision,
+    const { settings, revision } = readStoredSettings(settingsPath(box.home))
+    writeSettings({ ...settings, network: { ...settings.network, mail_account: 'you@example.com' } }, revision,
       settingsPath(box.home))
     expect(call('GET', '/api/contacts').body.accounts.mail).toEqual({ setting: '[network] mail_account', set: true })
   })
@@ -511,24 +511,24 @@ describe('Networking settings', () => {
       return readFileSync(settingsPath(box.home), 'utf8')
     }
     expect(save('full_auto')).toMatch(/^send_mode = "full_auto"(\s|$)/m)
-    expect(readStoredSettings(settingsPath(box.home)).permissions.network.send_mode).toBe('full_auto')
+    expect(readStoredSettings(settingsPath(box.home)).settings.network.send_mode).toBe('full_auto')
     expect(save('approve_each')).not.toMatch(/send_mode/)
-    expect(readStoredSettings(settingsPath(box.home)).permissions.network.send_mode).toBe('approve_each')
+    expect(readStoredSettings(settingsPath(box.home)).settings.network.send_mode).toBe('approve_each')
   })
 
   test('a settings save with send_mode "auto" is refused with a 4xx and leaves settings.toml unchanged', () => {
     setNetwork(true)
     const before = readFileSync(settingsPath(box.home), 'utf8')
     const view = call('GET', '/api/settings').body as SettingsFileView
-    const permissions = view.permissions as Record<string, Record<string, unknown>>
+    const settings = view.settings as Record<string, Record<string, unknown>>
     const saved = call('PUT', '/api/settings', {
-      permissions: { ...permissions, network: { ...permissions.network, send_mode: 'auto' } }, revision: view.revision,
+      settings: { ...settings, network: { ...settings.network, send_mode: 'auto' } }, revision: view.revision,
     })
     expect(saved.status).toBeGreaterThanOrEqual(400)
     expect(saved.status).toBeLessThan(500)
     expect(saved.body.error).toMatch(/send_mode/)
     expect(readFileSync(settingsPath(box.home), 'utf8')).toBe(before)
-    expect(readStoredSettings(settingsPath(box.home)).permissions.network.send_mode).toBe('approve_each')
+    expect(readStoredSettings(settingsPath(box.home)).settings.network.send_mode).toBe('approve_each')
   })
 
   test('saving settings from the dashboard keeps network = true and the [network] values', () => {
@@ -538,7 +538,7 @@ describe('Networking settings', () => {
     const draft = withField(SETTINGS_DOC.fromView(view), cvField, 1)
     const saved = call('PUT', '/api/settings', SETTINGS_DOC.body(draft, SETTINGS_DOC.fromView(view), view))
     expect(saved.status).toBe(200)
-    const stored = readStoredSettings(settingsPath(box.home)).permissions
+    const stored = readStoredSettings(settingsPath(box.home)).settings
     expect(stored.modules.network).toBe(true)
     expect(stored.network).toEqual({ daily_send_cap: 7, no_reply_days: 21, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
     expect(stored.cv.page_limit).toBe(1)
@@ -550,7 +550,7 @@ describe('Networking settings', () => {
     const field = (key: string) => networking.fields.find((candidate) => candidate.key === key)!
     const draft = withField(withField(SETTINGS_DOC.fromView(view), field('network.daily_send_cap'), 25), field('network.no_reply_days'), 30)
     expect(call('PUT', '/api/settings', SETTINGS_DOC.body(draft, draft, view)).status).toBe(200)
-    expect(readStoredSettings(settingsPath(box.home)).permissions.network).toEqual({ daily_send_cap: 25, no_reply_days: 30, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
+    expect(readStoredSettings(settingsPath(box.home)).settings.network).toEqual({ daily_send_cap: 25, no_reply_days: 30, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
     const current = call('GET', '/api/settings').body as SettingsFileView
     const tooMany = withField(SETTINGS_DOC.fromView(current), field('network.daily_send_cap'), MAX_DAILY_SEND_CAP + 1)
     expect(call('PUT', '/api/settings', SETTINGS_DOC.body(tooMany, tooMany, current)).status).toBe(400)

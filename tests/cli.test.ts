@@ -166,15 +166,15 @@ test('a re-run of init replaces the old one-line pointers in place and removes t
 
 test('init on an existing home keeps settings.toml and jobduck.db byte for byte', async () => {
   expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
-  const permissions = settingsPath(box.home)
-  writeFileSync(permissions, `${readFileSync(permissions, 'utf8').replace(/^cv = false$/m, 'cv = true')}\n# kept by the user\n`)
+  const settings = settingsPath(box.home)
+  writeFileSync(settings, `${readFileSync(settings, 'utf8').replace(/^cv = false$/m, 'cv = true')}\n# kept by the user\n`)
   const db = openDb(dbPath(box.home))
   writeProfileFields(db, { fields: { name: '<your name>', target_titles: ['Engineer'] } })
   closeWithoutWalFiles(db, box.home)
-  const before = { permissions: readFileSync(permissions), db: readFileSync(dbPath(box.home)) }
+  const before = { settings: readFileSync(settings), db: readFileSync(dbPath(box.home)) }
 
   expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
-  expect(readFileSync(permissions).equals(before.permissions)).toBe(true)
+  expect(readFileSync(settings).equals(before.settings)).toBe(true)
   expect(readFileSync(dbPath(box.home)).equals(before.db)).toBe(true)
 })
 

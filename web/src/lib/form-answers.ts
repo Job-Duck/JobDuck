@@ -12,7 +12,7 @@ export const FORM_ANSWERS_HELP =
 export const FORM_ANSWERS_FORM_NAME = 'form-answers'
 export const REQUIRED_BLANK = 'Required'
 
-export type AnswerStore = 'profile' | 'permissions'
+export type AnswerStore = 'profile' | 'settings'
 
 export interface FormAnswer {
   store: AnswerStore
@@ -52,8 +52,8 @@ const titleCase = (slug: string) => slug.split(/[_\s-]+/).filter(Boolean)
   .map((word) => word[0]!.toUpperCase() + word.slice(1)).join(' ')
 
 /** Every `[apply.answers]` key to show: the ones the schema and the apply skill name, then any other the file holds. */
-export function answerSlugs(permissions: Draft): string[] {
-  const stored = getPath(permissions, ANSWERS_PATH)
+export function answerSlugs(settings: Draft): string[] {
+  const stored = getPath(settings, ANSWERS_PATH)
   const held = stored !== null && typeof stored === 'object' ? Object.keys(stored) : []
   return [...new Set([...SCHEMA_ANSWER_SLUGS, ...Object.keys(KNOWN_ANSWERS), ...held])]
 }
@@ -69,7 +69,7 @@ function savedAnswer(slug: string): FormAnswer {
     help: known?.help ?? target.field.help,
     placeholder: known?.placeholder ?? target.field.placeholder,
   }
-  return { store: 'permissions', field, required: false, read: target.read, write: target.write }
+  return { store: 'settings', field, required: false, read: target.read, write: target.write }
 }
 
 const fieldAnswer = (store: AnswerStore, field: Field, required: boolean): FormAnswer => ({
@@ -80,8 +80,8 @@ const fieldAnswer = (store: AnswerStore, field: Field, required: boolean): FormA
   write: (doc, value) => withField(doc, field, value),
 })
 
-const modulesOf = (permissions: Draft): FieldStores['permissions'] => {
-  const modules = permissions.modules
+const modulesOf = (settings: Draft): FieldStores['settings'] => {
+  const modules = settings.modules
   return { modules: modules !== null && typeof modules === 'object' ? (modules as Record<string, boolean>) : {} }
 }
 
@@ -89,15 +89,15 @@ const modulesOf = (permissions: Draft): FieldStores['permissions'] => {
  * The answers the apply agent puts on forms: the profile's eligibility fields it shows (hidden the way the Profile page
  * hides them), then the standard and saved answers in `settings.toml`.
  */
-export function formAnswers(profile: Draft, permissions: Draft): FormAnswer[] {
-  const stores: FieldStores = { profile, permissions: modulesOf(permissions) }
+export function formAnswers(profile: Draft, settings: Draft): FormAnswer[] {
+  const stores: FieldStores = { profile, settings: modulesOf(settings) }
   const shown = new Set(visibleFields({ title: FIELD_GROUP.eligibility, fields: [...PROFILE_ANSWER_FIELDS] }, profile).map((field) => field.key))
   const profileAnswers = PROFILE_ANSWER_SPECS
     .map((spec, index) => ({ spec, field: PROFILE_ANSWER_FIELDS[index]! }))
     .filter(({ field }) => shown.has(field.key))
     .map(({ spec, field }) => fieldAnswer('profile', field, isRequired(spec, stores)))
-  const standard = STANDARD_ANSWER_FIELDS.map((field) => fieldAnswer('permissions', field, false))
-  return [...profileAnswers, ...standard, ...answerSlugs(permissions).map(savedAnswer)]
+  const standard = STANDARD_ANSWER_FIELDS.map((field) => fieldAnswer('settings', field, false))
+  return [...profileAnswers, ...standard, ...answerSlugs(settings).map(savedAnswer)]
 }
 
 export const isBlankRequired = (answer: FormAnswer, doc: Draft) => answer.required && !isAnswered(answer.read(doc))

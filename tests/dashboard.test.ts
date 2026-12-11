@@ -548,8 +548,8 @@ test('the Settings page\'s Mode tab and the Applications page\'s Settings sheet 
 test('the print warning reads [cv] page_limit from the settings, falling back to the default', () => {
   expect(pageLimitOf({ cv: { page_limit: 1 } })).toBe(1)
   expect(pageLimitOf({ cv: { page_limit: 3 } })).toBe(3)
-  for (const permissions of [{}, null, { cv: {} }, { cv: { page_limit: 'two' } }, { cv: { page_limit: 0 } }, { cv: { page_limit: 1.5 } }]) {
-    expect(pageLimitOf(permissions)).toBe(2)
+  for (const settings of [{}, null, { cv: {} }, { cv: { page_limit: 'two' } }, { cv: { page_limit: 0 } }, { cv: { page_limit: 1.5 } }]) {
+    expect(pageLimitOf(settings)).toBe(2)
   }
   const web = join(import.meta.dir, '..', 'web', 'src', 'components', 'resume')
   const printer = readFileSync(join(web, 'print-cv-button.tsx'), 'utf8')
@@ -987,34 +987,34 @@ test('profile: GET reads the database fields, PUT saves and a stale revision get
   expect((await get('/api/profile')).body.fields.name).toBe('<your name>')
 })
 
-test('permissions: PUT saves, rejects unknown keys and stale revisions, and needs the dashboard header', async () => {
+test('settings: PUT saves, rejects unknown keys and stale revisions, and needs the dashboard header', async () => {
   const first = await get('/api/settings')
-  expect(first.body.permissions.modules.track).toBe(false)
-  const next = structuredClone(first.body.permissions)
+  expect(first.body.settings.modules.track).toBe(false)
+  const next = structuredClone(first.body.settings)
   next.modules.track = true
 
   const bare = await fetch(`${dash.url}/api/settings`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ permissions: next }),
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: next }),
   })
   expect(bare.status).toBe(403)
 
-  const saved = await mutate('PUT', '/api/settings', { permissions: next, revision: first.body.revision })
+  const saved = await mutate('PUT', '/api/settings', { settings: next, revision: first.body.revision })
   expect(saved.res.status).toBe(200)
-  expect(saved.body.permissions.modules.track).toBe(true)
-  expect((await mutate('PUT', '/api/settings', { permissions: next, revision: first.body.revision })).res.status).toBe(409)
-  const unknown = await mutate('PUT', '/api/settings', { permissions: { ...next, modules: { ...next.modules, fly: true } } })
+  expect(saved.body.settings.modules.track).toBe(true)
+  expect((await mutate('PUT', '/api/settings', { settings: next, revision: first.body.revision })).res.status).toBe(409)
+  const unknown = await mutate('PUT', '/api/settings', { settings: { ...next, modules: { ...next.modules, fly: true } } })
   expect(unknown.res.status).toBe(400)
-  expect((await get('/api/settings')).body.permissions.modules.track).toBe(true)
+  expect((await get('/api/settings')).body.settings.modules.track).toBe(true)
 })
 
 test('the Sort Mail Daily switch saves [schedule] sort_mail through PUT /api/settings', async () => {
   const first = await get('/api/settings')
-  expect(first.body.permissions.schedule.sort_mail).toBe(false)
+  expect(first.body.settings.schedule.sort_mail).toBe(false)
   const field = SETTINGS_GROUPS.find((group) => group.title === 'Email Tracking')!.fields.find((each) => each.key === 'schedule.sort_mail')!
-  const next = withField(structuredClone(first.body.permissions), field, true)
-  const saved = await mutate('PUT', '/api/settings', { permissions: next, revision: first.body.revision })
+  const next = withField(structuredClone(first.body.settings), field, true)
+  const saved = await mutate('PUT', '/api/settings', { settings: next, revision: first.body.revision })
   expect(saved.res.status).toBe(200)
-  expect(saved.body.permissions.schedule.sort_mail).toBe(true)
+  expect(saved.body.settings.schedule.sort_mail).toBe(true)
   expect(readFileSync(settingsPath(box.home), 'utf8')).toMatch(/^sort_mail = true/m)
 })
 
@@ -1042,10 +1042,10 @@ test('wizard payloads save targets and modules through PUT /api/profile and /api
   })
 
   const current = call('GET', '/api/settings').body
-  const permissions = structuredClone(current.permissions)
-  permissions.modules = { ...permissions.modules, apply: true, find: true, track: true }
-  expect(call('PUT', '/api/settings', { permissions, revision: current.revision }).status).toBe(200)
-  expect(call('GET', '/api/settings').body.permissions.modules).toMatchObject({ apply: true, find: true, track: true, cv: false })
+  const settings = structuredClone(current.settings)
+  settings.modules = { ...settings.modules, apply: true, find: true, track: true }
+  expect(call('PUT', '/api/settings', { settings, revision: current.revision }).status).toBe(200)
+  expect(call('GET', '/api/settings').body.settings.modules).toMatchObject({ apply: true, find: true, track: true, cv: false })
 })
 
 const upload = (name: string, bytes: Buffer, origin = dash) => fetch(`${origin.url}/api/inbox`, {

@@ -527,8 +527,8 @@ function seedHome({ augmentSkills = true }: { augmentSkills?: boolean } = {}) {
   const db = migratedDb(box.home)
   writeProfileFields(db, { fields: { experience: EXPERIENCE, target_titles: ['Data Engineer'] } })
   db.close()
-  const permissions = TEMPLATES['settings.toml']!.replace(/^cv = false/m, 'cv = true')
-  writeFileSync(join(box.home, 'settings.toml'), augmentSkills ? permissions : permissions.replace(/^augment_skills = true/m, 'augment_skills = false'))
+  const settings = TEMPLATES['settings.toml']!.replace(/^cv = false/m, 'cv = true')
+  writeFileSync(join(box.home, 'settings.toml'), augmentSkills ? settings : settings.replace(/^augment_skills = true/m, 'augment_skills = false'))
 }
 
 const readBack = <T>(read: (db: ReturnType<typeof migratedDb>) => T): T => {
@@ -656,14 +656,14 @@ test('the session routes answer 404 when the host has no resume command or sessi
 
 const flagValue = (args: string[], flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
 
-/** Saves the Settings page's Agent, Model and Effort through the revision-checked permissions route, as the dashboard does. */
+/** Saves the Settings page's Agent, Model and Effort through the revision-checked settings route, as the dashboard does. */
 async function saveAgentSettings(host: string, model: string, effort: string): Promise<Response> {
-  const view = await (await fetch(`${dash!.url}/api/settings`)).json() as { permissions: Settings; revision: string }
-  const permissions = { ...view.permissions, schedule: { ...view.permissions.schedule, host }, agent: { augment: { model, effort } } }
+  const view = await (await fetch(`${dash!.url}/api/settings`)).json() as { settings: Settings; revision: string }
+  const settings = { ...view.settings, schedule: { ...view.settings.schedule, host }, agent: { augment: { model, effort } } }
   return fetch(`${dash!.url}/api/settings`, {
     method: 'PUT',
     headers: { 'X-JobDuck-Dashboard': '1', 'Content-Type': 'application/json', Origin: dash!.url },
-    body: JSON.stringify({ permissions, revision: view.revision }),
+    body: JSON.stringify({ settings, revision: view.revision }),
   })
 }
 

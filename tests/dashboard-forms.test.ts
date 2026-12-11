@@ -416,7 +416,7 @@ describe('settings groups', () => {
     expect(field!.options?.map(([host]) => host)).toEqual(Settings.parse({}).find.job_sites)
   })
 
-  test("Job Boards takes the user's own board through the host rule the permissions schema uses", () => {
+  test("Job Boards takes the user's own board through the host rule the settings schema uses", () => {
     const field = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Job Sites')!.fields[0]!
     expect([field.allowCustom, field.normalize, field.addLabel]).toEqual([true, normalizeJobSiteHost, 'Add A Job Board'])
     const known = field.options!.map(([host]) => host)

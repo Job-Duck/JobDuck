@@ -147,8 +147,8 @@ test('record_application starts as saved, stores pending_reason, and both tools 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'jobduck-test', version: '0.0.0' })
   await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
-  const permissions = join(box.home, 'settings.toml')
-  writeFileSync(permissions, readFileSync(permissions, 'utf8').replace('track = false', 'track = true'))
+  const settings = join(box.home, 'settings.toml')
+  writeFileSync(settings, readFileSync(settings, 'utf8').replace('track = false', 'track = true'))
   const { call, data } = toolCaller(() => client)
   try {
     const posting = { url: 'https://jobs.lever.co/acme/abc-123', title: 'Staff Engineer', company: 'Acme' }

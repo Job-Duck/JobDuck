@@ -116,7 +116,7 @@ const GROUP_HELP: Partial<Record<FieldGroup, string>> = {
   [FIELD_GROUP.background]: 'CVs, cover letters and answers are written only from what you put here. Real numbers beat adjectives.',
 }
 
-const NO_MODULES: FieldStores['permissions'] = { modules: {} }
+const NO_MODULES: FieldStores['settings'] = { modules: {} }
 
 export function schemaOptions(key: string): Choice[] {
   const spec: FieldSpec | undefined = PROFILE_FIELDS.find((field) => field.key === key)
@@ -141,7 +141,7 @@ export function fieldOf(spec: FieldSpec): Field {
     min: spec.min,
     options: spec.options && choicesOf(spec.options),
     columns: spec.columns?.map(({ key, label, placeholder, type }) => ({ name: key, label, placeholder, lines: type === 'strings' })),
-    when: condition && ((draft: Draft) => conditionHolds(condition, { profile: draft, permissions: NO_MODULES })),
+    when: condition && ((draft: Draft) => conditionHolds(condition, { profile: draft, settings: NO_MODULES })),
     ...PRESENTATION[spec.key],
   }
 }

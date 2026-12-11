@@ -59,7 +59,7 @@ let box: Sandbox
 beforeEach(() => { box = sandbox() })
 afterEach(() => box.cleanup())
 
-test('ensureHome creates a private home with the permissions template', () => {
+test('ensureHome creates a private home with the settings template', () => {
   const { created } = ensureHome()
   expect(created).toEqual([box.home, settingsPath()])
   expect(statSync(box.home).mode & 0o777).toBe(0o700)
@@ -73,18 +73,18 @@ test('ensureHome keeps existing files', () => {
   expect(readFileSync(settingsPath(), 'utf8')).toBe('[modules]\ntrack = true\n')
 })
 
-test('permissions template parses with every module off and the Full Auto defaults', () => {
+test('settings template parses with every module off and the Full Auto defaults', () => {
   ensureHome()
-  const permissions = loadSettings()
-  for (const name of MODULES) expect(permissions.modules[name]).toBe(false)
-  expect(permissions.apply).toEqual(DEFAULT_APPLY)
-  expect(permissions.track).toEqual({ auto_apply_interview_signals: true, mail_account: '' })
-  expect(permissions.cv).toEqual(DEFAULT_CV)
-  expect(permissions.schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only', sort_mail: false })
-  expect(permissions.network).toEqual({ daily_send_cap: DEFAULT_DAILY_SEND_CAP, no_reply_days: DEFAULT_NO_REPLY_DAYS, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
+  const settings = loadSettings()
+  for (const name of MODULES) expect(settings.modules[name]).toBe(false)
+  expect(settings.apply).toEqual(DEFAULT_APPLY)
+  expect(settings.track).toEqual({ auto_apply_interview_signals: true, mail_account: '' })
+  expect(settings.cv).toEqual(DEFAULT_CV)
+  expect(settings.schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only', sort_mail: false })
+  expect(settings.network).toEqual({ daily_send_cap: DEFAULT_DAILY_SEND_CAP, no_reply_days: DEFAULT_NO_REPLY_DAYS, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
 })
 
-test('an empty permissions file gets the same Full Auto defaults', () => {
+test('an empty settings file gets the same Full Auto defaults', () => {
   expect(parseSettings('').apply).toEqual(DEFAULT_APPLY)
   expect(parseSettings('[apply]\n').apply).toEqual(DEFAULT_APPLY)
 })
@@ -119,16 +119,16 @@ test('[apply] reapply_after_days defaults to 90 and takes any whole number of da
   for (const days of [0, 1, 365]) {
     const read = readSettings(`[apply]\nreapply_after_days = ${days}\n`)
     expect(read.warnings).toEqual([])
-    expect(read.permissions.apply.reapply_after_days).toBe(days)
+    expect(read.settings.apply.reapply_after_days).toBe(days)
   }
 })
 
 test('[apply] skill_years defaults to since_first_use and takes overall', () => {
-  expect(readSettings('').permissions.apply.skill_years).toBe(DEFAULT_SKILL_YEARS_MODE)
+  expect(readSettings('').settings.apply.skill_years).toBe(DEFAULT_SKILL_YEARS_MODE)
   expect(DEFAULT_SKILL_YEARS_MODE).toBe('since_first_use')
   const overall = readSettings('[apply]\nskill_years = "overall"\n')
   expect(overall.warnings).toEqual([])
-  expect(overall.permissions.apply.skill_years).toBe('overall')
+  expect(overall.settings.apply.skill_years).toBe('overall')
 })
 
 test('apply manifest input rejects unknown keys and bad values, and a file holding one reads it as the default', () => {
@@ -158,7 +158,7 @@ test('apply manifest input rejects unknown keys and bad values, and a file holdi
     expect(() => Settings.parse(parse(bad))).toThrow()
     const read = readSettings(bad)
     expect(read.warnings.map((warning) => warning.key)).toEqual([key])
-    expect(read.permissions.apply).toEqual(DEFAULT_APPLY)
+    expect(read.settings.apply).toEqual(DEFAULT_APPLY)
   }
   for (const unknown of [
     '[apply]\nunknown_key = 1\n', '[apply.self_id]\nethnicity = "decline"\n', '[apply.consents]\nsell_my_data = true\n', '[modules]\nteleport = true\n',
@@ -179,17 +179,17 @@ test('self_id defaults every field to decline', () => {
 })
 
 test('self_id keeps answered and declined fields apart and round-trips with comments', () => {
-  const permissions = parseSettings([
+  const settings = parseSettings([
     '[apply]', 'eeo = "from_profile"',
     '[apply.self_id]', 'gender = "female"', 'race = "two_or_more_races"', 'veteran_status = "not_veteran"',
   ].join('\n'))
-  expect(permissions.apply.self_id).toEqual({ gender: 'female', race: 'two_or_more_races', veteran_status: 'not_veteran', disability_status: 'decline' })
-  const text = serializeSettings(permissions)
+  expect(settings.apply.self_id).toEqual({ gender: 'female', race: 'two_or_more_races', veteran_status: 'not_veteran', disability_status: 'decline' })
+  const text = serializeSettings(settings)
   expect(text).toContain('[apply.self_id]')
   expect(text).toContain('gender = "female"  # decline | male | female')
   expect(text).toContain('race = "two_or_more_races"  # decline | american_indian_or_alaskan_native | asian')
   expect(text).toContain('disability_status = "decline"  # decline | yes | no')
-  expect(parseSettings(text).apply.self_id).toEqual(permissions.apply.self_id)
+  expect(parseSettings(text).apply.self_id).toEqual(settings.apply.self_id)
 })
 
 test('a gender stored by an earlier version still reads, so an existing file stays valid', () => {
@@ -204,9 +204,9 @@ test('agreements is the one setting for the privacy policy and terms boxes, so [
 })
 
 test('a file whose legacy privacy_policy and terms consents are both true and has no agreements reads as agreements = "accept"', () => {
-  const permissions = parseSettings('[apply.consents]\nprivacy_policy = true\nterms = true\narbitration = false\n')
-  expect(permissions.apply.agreements).toBe('accept')
-  expect(permissions.apply.consents).toEqual({ ...DEFAULT_APPLY.consents, arbitration: false })
+  const settings = parseSettings('[apply.consents]\nprivacy_policy = true\nterms = true\narbitration = false\n')
+  expect(settings.apply.agreements).toBe('accept')
+  expect(settings.apply.consents).toEqual({ ...DEFAULT_APPLY.consents, arbitration: false })
 })
 
 test('any other legacy privacy_policy and terms combination is dropped without changing agreements', () => {
@@ -219,24 +219,24 @@ test('any other legacy privacy_policy and terms combination is dropped without c
     ['[apply]\nagreements = "ask"\n[apply.consents]\nprivacy_policy = true\nterms = true\n', 'ask'],
     ['[apply]\nagreements = "accept"\n[apply.consents]\nprivacy_policy = false\nterms = false\n', 'accept'],
   ] as const) {
-    const permissions = parseSettings(text)
-    expect(permissions.apply.agreements).toBe(agreements)
-    expect(permissions.apply.consents).toEqual(DEFAULT_APPLY.consents)
+    const settings = parseSettings(text)
+    expect(settings.apply.agreements).toBe(agreements)
+    expect(settings.apply.consents).toEqual(DEFAULT_APPLY.consents)
   }
 })
 
 test('an unknown consent key beside the legacy ones is ignored while the legacy ones still map to agreements', () => {
   const read = readSettings('[apply.consents]\nprivacy_policy = true\nterms = true\nsell_my_data = true\n')
   expect(read.warnings).toEqual([])
-  expect(read.permissions.apply.agreements).toBe('accept')
-  expect(read.permissions.apply.consents).not.toHaveProperty('sell_my_data')
+  expect(read.settings.apply.agreements).toBe('accept')
+  expect(read.settings.apply.consents).not.toHaveProperty('sell_my_data')
 })
 
 test('the next write of a file with legacy consents omits them and keeps the mapped agreements', () => {
   ensureHome()
   writeFileSync(settingsPath(), '[apply.consents]\nprivacy_policy = true\nterms = true\nbackground_check = true\n')
   const stored = readStoredSettings()
-  writeSettings(stored.permissions, stored.revision)
+  writeSettings(stored.settings, stored.revision)
   const text = readFileSync(settingsPath(), 'utf8')
   expect(text).not.toMatch(/^(privacy_policy|terms) =/m)
   expect(text).toMatch(/^agreements = "accept"/m)
@@ -269,9 +269,9 @@ test('an old salary_floor still loads, is ignored, and the next write drops it a
   ensureHome()
   writeFileSync(settingsPath(), '[apply]\nsalary_mode = "posting_range_upper"\nsalary_floor = 150000\nsalary_fixed_total = 200000\n')
   const stored = readStoredSettings()
-  expect(stored.permissions.apply).not.toHaveProperty('salary_floor')
-  expect(stored.permissions.apply.salary_fixed_total).toBe(200000)
-  writeSettings(stored.permissions, stored.revision)
+  expect(stored.settings.apply).not.toHaveProperty('salary_floor')
+  expect(stored.settings.apply.salary_fixed_total).toBe(200000)
+  writeSettings(stored.settings, stored.revision)
   const text = readFileSync(settingsPath(), 'utf8')
   expect(text).not.toMatch(/salary_floor|posting_range_upper/)
   expect(text).toMatch(/^salary_mode = "match_scaled"/m)
@@ -343,9 +343,9 @@ test('email_codes defaults to auto_from_mail, as in Full Auto', () => {
 })
 
 test('email_codes = "ask" round-trips through serializeSettings with its comment', () => {
-  const permissions = parseSettings('[apply]\nemail_codes = "ask"\n')
-  expect(permissions.apply.email_codes).toBe('ask')
-  const text = serializeSettings(permissions)
+  const settings = parseSettings('[apply]\nemail_codes = "ask"\n')
+  expect(settings.apply.email_codes).toBe('ask')
+  const text = serializeSettings(settings)
   expect(text).toContain('email_codes = "ask"  # ask | auto_from_mail\n')
   expect(parseSettings(text).apply.email_codes).toBe('ask')
 })
@@ -357,9 +357,9 @@ test('email_codes rejects an unknown value', () => {
 
 test('agreements defaults to accept, accepts ask, rejects anything else, and round-trips with its comment', () => {
   expect(parseSettings('[apply]\n').apply.agreements).toBe('accept')
-  const permissions = parseSettings('[apply]\nagreements = "ask"\n')
-  expect(permissions.apply.agreements).toBe('ask')
-  const text = serializeSettings(permissions)
+  const settings = parseSettings('[apply]\nagreements = "ask"\n')
+  expect(settings.apply.agreements).toBe('ask')
+  const text = serializeSettings(settings)
   expect(text).toMatch(/^agreements = "ask" {2}# accept \| ask \(accept: the agent accepts the standard application agreements: privacy policy, data processing and terms boxes\)/m)
   expect(parseSettings(text).apply.agreements).toBe('ask')
   expect(() => ApplyManifest.parse({ agreements: 'always' })).toThrow()
@@ -378,9 +378,9 @@ test('the template documents email_codes = "auto_from_mail" with its options', (
 
 test('auto_apply_interview_signals defaults to true, parses false and keeps its comment through serializeSettings', () => {
   expect(parseSettings('').track.auto_apply_interview_signals).toBe(true)
-  const permissions = parseSettings('[track]\nauto_apply_interview_signals = false\n')
-  expect(permissions.track.auto_apply_interview_signals).toBe(false)
-  const text = serializeSettings(permissions)
+  const settings = parseSettings('[track]\nauto_apply_interview_signals = false\n')
+  expect(settings.track.auto_apply_interview_signals).toBe(false)
+  const text = serializeSettings(settings)
   expect(text).toMatch(/^auto_apply_interview_signals = false {2}# record matched interview/m)
   expect(parseSettings(text).track.auto_apply_interview_signals).toBe(false)
   expect(() => TrackSettings.parse({ auto_apply_interview_signals: 'yes' })).toThrow()
@@ -401,12 +401,12 @@ test('a file still holding old keys under [track] parses, and an unknown [track]
   const oldKeys = REMOVED_TRACK_KEYS.map((key, index) => `${key} = ${index === REMOVED_TRACK_KEYS.length - 1 ? '15' : '"x"'}`)
   writeFileSync(settingsPath(), ['[track]', ...oldKeys, 'auto_apply_interview_signals = false', 'custom_note = "kept"', ''].join('\n'))
   const stored = readStoredSettings()
-  expect(stored.permissions.track).toMatchObject({ auto_apply_interview_signals: false, custom_note: 'kept' })
-  const input = { ...stored.permissions, track: { ...stored.permissions.track, auto_apply_interview_signals: true } }
+  expect(stored.settings.track).toMatchObject({ auto_apply_interview_signals: false, custom_note: 'kept' })
+  const input = { ...stored.settings, track: { ...stored.settings.track, auto_apply_interview_signals: true } }
   const written = writeSettings(input, stored.revision)
-  expect(written.permissions.track).toMatchObject({ auto_apply_interview_signals: true, custom_note: 'kept' })
+  expect(written.settings.track).toMatchObject({ auto_apply_interview_signals: true, custom_note: 'kept' })
   expect(readFileSync(settingsPath(), 'utf8')).toMatch(/^custom_note = "kept"$/m)
-  expect(readStoredSettings().permissions.track).toMatchObject({ custom_note: 'kept' })
+  expect(readStoredSettings().settings.track).toMatchObject({ custom_note: 'kept' })
 })
 
 test('[schedule] defaults to off at 08:00 in find_only with no host, and checks time, mode and host', () => {
@@ -435,11 +435,11 @@ const UNREGISTERED_HOST_MESSAGE = 'Invalid option: expected one of "claude"|"cod
 test('[schedule] sort_mail defaults to false, round-trips through the writer and reaches effectiveSchedule', () => {
   ensureHome()
   const stored = readStoredSettings()
-  expect(stored.permissions.schedule.sort_mail).toBe(false)
-  const input = { ...stored.permissions, schedule: { ...stored.permissions.schedule, sort_mail: true, host: 'claude' as const } }
+  expect(stored.settings.schedule.sort_mail).toBe(false)
+  const input = { ...stored.settings, schedule: { ...stored.settings.schedule, sort_mail: true, host: 'claude' as const } }
   writeSettings(input, stored.revision)
   expect(readFileSync(settingsPath(), 'utf8')).toMatch(/^sort_mail = true +# true: the daily scheduled run also sorts job mail/m)
-  const reread = readStoredSettings().permissions.schedule
+  const reread = readStoredSettings().settings.schedule
   expect(reread.sort_mail).toBe(true)
   expect(effectiveSchedule(reread, box.workspace, box.home, box.userHome)).toMatchObject({ sort_mail: true, host: 'claude', host_set: true })
   expect(effectiveSchedule(parseSettings('').schedule, box.workspace, box.home, box.userHome).sort_mail).toBe(false)
@@ -452,12 +452,12 @@ test('a [schedule] host that is not a registered id reads as unset with a warnin
   expect(readStoredSettings().warnings).toEqual([{ key: 'schedule.host', value: 'cursor', default: undefined }])
 })
 
-test('a [schedule] host that is not a registered id is rejected when permissions are written, leaving the file as it was', () => {
+test('a [schedule] host that is not a registered id is rejected when settings are written, leaving the file as it was', () => {
   ensureHome()
   const before = readFileSync(settingsPath(), 'utf8')
   const stored = readStoredSettings()
-  const input = { ...stored.permissions, schedule: { ...stored.permissions.schedule, host: 'cursor' } }
-  expect(() => writeSettings(input, stored.revision)).toThrow(`permission schedule.host: ${UNREGISTERED_HOST_MESSAGE}`)
+  const input = { ...stored.settings, schedule: { ...stored.settings.schedule, host: 'cursor' } }
+  expect(() => writeSettings(input, stored.revision)).toThrow(`setting schedule.host: ${UNREGISTERED_HOST_MESSAGE}`)
   expect(readFileSync(settingsPath(), 'utf8')).toBe(before)
 })
 
@@ -477,17 +477,17 @@ test('interview_accommodations and knows_employee default to "No", keep free tex
   const defaults = parseSettings('').apply
   expect(defaults.interview_accommodations).toBe('No')
   expect(defaults.knows_employee).toBe('No')
-  const permissions = parseSettings('[apply]\ninterview_accommodations = "Yes, a quiet room"\nknows_employee = "Yes, a friend in sales"\n')
-  expect(permissions.apply.interview_accommodations).toBe('Yes, a quiet room')
-  expect(permissions.apply.knows_employee).toBe('Yes, a friend in sales')
-  const text = serializeSettings(permissions)
+  const settings = parseSettings('[apply]\ninterview_accommodations = "Yes, a quiet room"\nknows_employee = "Yes, a friend in sales"\n')
+  expect(settings.apply.interview_accommodations).toBe('Yes, a quiet room')
+  expect(settings.apply.knows_employee).toBe('Yes, a friend in sales')
+  const text = serializeSettings(settings)
   expect(text).toContain('interview_accommodations = "Yes, a quiet room"  # answer to "Do you need accommodations for interviews?"\n')
   expect(text).toContain('knows_employee = "Yes, a friend in sales"  # answer to "Do you know or are you related to anyone who works here?"\n')
-  expect(parseSettings(text).apply).toEqual(permissions.apply)
+  expect(parseSettings(text).apply).toEqual(settings.apply)
   for (const id of SETTINGS_MODE_IDS) {
     expect(SETTINGS_MODES[id].apply).not.toHaveProperty('interview_accommodations')
     expect(SETTINGS_MODES[id].apply).not.toHaveProperty('knows_employee')
-    expect(currentMode(withMode(permissions, id))).toBe(id)
+    expect(currentMode(withMode(settings, id))).toBe(id)
   }
   const template = readFileSync(join(import.meta.dir, '..', 'templates', 'settings.toml'), 'utf8')
   expect(template).toMatch(/^interview_accommodations = "No" +# answer to "Do you need accommodations for interviews\?"$/m)
@@ -499,9 +499,9 @@ describe('a value this binary does not accept', () => {
 
   test('falls back to that key\'s default, keeps the rest of the file and returns a warning naming key, value and default', () => {
     const read = readSettings(NEWER_FILE)
-    expect(read.permissions.apply.salary_mode).toBe('match_scaled')
-    expect(read.permissions.apply.max_per_run).toBe(7)
-    expect(read.permissions.modules.track).toBe(true)
+    expect(read.settings.apply.salary_mode).toBe('match_scaled')
+    expect(read.settings.apply.max_per_run).toBe(7)
+    expect(read.settings.modules.track).toBe(true)
     expect(read.warnings).toEqual([{ key: 'apply.salary_mode', value: 'future_mode', default: 'match_scaled' }])
     expect(describeFallback(read.warnings[0]!)).toBe(
       'apply.salary_mode = "future_mode" is not a value this version accepts; using the default "match_scaled"',
@@ -515,11 +515,11 @@ describe('a value this binary does not accept', () => {
       '[apply.self_id]', 'race = "martian"', 'gender = "female"',
       '[schedule]', 'host = "cursor"', 'time = "21:05"',
     ].join('\n'))
-    expect(read.permissions.apply.marker).toBe(true)
-    expect(read.permissions.apply.uploads).toEqual(['cv', 'cover_letter'])
-    expect(read.permissions.apply.skip_companies).toEqual(['Acme'])
-    expect(read.permissions.apply.self_id).toMatchObject({ race: 'decline', gender: 'female' })
-    expect(read.permissions.schedule).toEqual({ enabled: false, time: '21:05', mode: 'find_only', sort_mail: false })
+    expect(read.settings.apply.marker).toBe(true)
+    expect(read.settings.apply.uploads).toEqual(['cv', 'cover_letter'])
+    expect(read.settings.apply.skip_companies).toEqual(['Acme'])
+    expect(read.settings.apply.self_id).toMatchObject({ race: 'decline', gender: 'female' })
+    expect(read.settings.schedule).toEqual({ enabled: false, time: '21:05', mode: 'find_only', sort_mail: false })
     expect(read.warnings).toEqual(expect.arrayContaining([
       { key: 'apply.marker', value: 'yes', default: true },
       { key: 'apply.uploads', value: ['cv', 'selfie'], default: ['cv', 'cover_letter'] },
@@ -535,8 +535,8 @@ describe('a value this binary does not accept', () => {
   test('unknown keys stay tolerated without a warning, at the top level and inside a table', () => {
     const read = readSettings('[mail]\nlabel = "x"\n[apply]\nnew_setting = 1\n[apply.consents]\nsell_my_data = true\n')
     expect(read.warnings).toEqual([])
-    expect(read.permissions.apply).not.toHaveProperty('new_setting')
-    expect(read.permissions.apply.consents).toEqual(DEFAULT_APPLY.consents)
+    expect(read.settings.apply).not.toHaveProperty('new_setting')
+    expect(read.settings.apply.consents).toEqual(DEFAULT_APPLY.consents)
   })
 
   test('only a file that is not valid TOML still fails', () => {
@@ -549,12 +549,12 @@ describe('a value this binary does not accept', () => {
     expect(loadSettings().apply.salary_mode).toBe('match_scaled')
     const stored = readStoredSettings()
     expect(stored.warnings).toEqual([{ key: 'apply.salary_mode', value: 'future_mode', default: 'match_scaled' }])
-    const written = writeSettings({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 9 } }, stored.revision)
+    const written = writeSettings({ ...stored.settings, apply: { ...stored.settings.apply, max_per_run: 9 } }, stored.revision)
     const text = readFileSync(settingsPath(), 'utf8')
     expect(text).toMatch(/^salary_mode = "future_mode"/m)
     expect(text).toMatch(/^new_setting = "kept"$/m)
     expect(text).toMatch(/^max_per_run = 9/m)
-    expect(written.permissions.apply.salary_mode).toBe('match_scaled')
+    expect(written.settings.apply.salary_mode).toBe('match_scaled')
     expect(written.warnings).toEqual(stored.warnings)
   })
 
@@ -562,7 +562,7 @@ describe('a value this binary does not accept', () => {
     ensureHome()
     writeFileSync(settingsPath(), NEWER_FILE)
     const stored = readStoredSettings()
-    writeSettings({ ...stored.permissions, apply: { ...stored.permissions.apply, salary_mode: 'fixed' } }, stored.revision)
+    writeSettings({ ...stored.settings, apply: { ...stored.settings.apply, salary_mode: 'fixed' } }, stored.revision)
     expect(readFileSync(settingsPath(), 'utf8')).toMatch(/^salary_mode = "fixed"/m)
     expect(readStoredSettings().warnings).toEqual([])
   })
@@ -586,7 +586,7 @@ describe('[cv] CV Tailoring', () => {
     expect(parseSettings('[cv]\naugment_experience = false\naugment_skills = false\n').cv)
       .toMatchObject({ augment_experience: false, augment_skills: false })
     const read = readSettings('[cv]\naugment_experience = "no"\naugment_skills = 0\npage_limit = 1\n')
-    expect(read.permissions.cv).toMatchObject({ augment_experience: true, augment_skills: true, page_limit: 1 })
+    expect(read.settings.cv).toMatchObject({ augment_experience: true, augment_skills: true, page_limit: 1 })
     expect(read.warnings).toEqual([
       { key: 'cv.augment_experience', value: 'no', default: true },
       { key: 'cv.augment_skills', value: 0, default: true },
@@ -603,11 +603,11 @@ describe('[cv] CV Tailoring', () => {
   test('rules mode reads rules and page_limit', () => {
     const read = readSettings(rulesFile)
     expect(read.warnings).toEqual([])
-    expect(read.permissions.cv.order_rules).toEqual([
+    expect(read.settings.cv.order_rules).toEqual([
       { title_keywords: ['Scientist', 'research'], order: EDUCATION_FIRST },
       { title_keywords: ['scientist', 'engineer'], order: SKILLS_FIRST },
     ])
-    expect(read.permissions.cv.page_limit).toBe(1)
+    expect(read.settings.cv.page_limit).toBe(1)
   })
 
   test('sectionOrderFor returns the first matching rule, case-insensitive, else the default, and null in agent mode', () => {
@@ -646,7 +646,7 @@ describe('[cv] CV Tailoring', () => {
     const malformed = '[cv]\nsection_order_mode = "magic"\nnext_version_key = "kept"\n\n[[cv.order_rules]]\ntitle_keywords = []\norder = ["skills"]\n'
     writeFileSync(settingsPath(), malformed)
     const stored = readStoredSettings()
-    writeSettings({ ...stored.permissions, cv: { ...stored.permissions.cv, page_limit: 3 } }, stored.revision)
+    writeSettings({ ...stored.settings, cv: { ...stored.settings.cv, page_limit: 3 } }, stored.revision)
     const raw = parse(readFileSync(settingsPath(), 'utf8')) as { cv: Record<string, unknown> }
     expect(raw.cv).toMatchObject({
       page_limit: 3, section_order_mode: 'magic', next_version_key: 'kept', order_rules: [{ title_keywords: [], order: ['skills'] }],
@@ -656,10 +656,10 @@ describe('[cv] CV Tailoring', () => {
   test('rules written from the dashboard round-trip as [[cv.order_rules]] tables', () => {
     ensureHome()
     const stored = readStoredSettings()
-    const cv = { ...stored.permissions.cv, section_order_mode: 'rules', order_rules: [{ title_keywords: ['scientist'], order: EDUCATION_FIRST }] }
-    const written = writeSettings({ ...stored.permissions, cv }, stored.revision)
+    const cv = { ...stored.settings.cv, section_order_mode: 'rules', order_rules: [{ title_keywords: ['scientist'], order: EDUCATION_FIRST }] }
+    const written = writeSettings({ ...stored.settings, cv }, stored.revision)
     expect(written.warnings).toEqual([])
-    expect(written.permissions.cv).toMatchObject(cv)
+    expect(written.settings.cv).toMatchObject(cv)
     const text = readFileSync(settingsPath(), 'utf8')
     expect(text).toMatch(/\n\n\[\[cv\.order_rules\]\]\n/)
     expect(text).toMatch(/^section_order_mode = "rules" +# agent \| rules/m)
@@ -668,8 +668,8 @@ describe('[cv] CV Tailoring', () => {
   test('the writer refuses a malformed rule sent by the dashboard', () => {
     ensureHome()
     const stored = readStoredSettings()
-    const cv = { ...stored.permissions.cv, order_rules: [{ title_keywords: [], order: EDUCATION_FIRST }] }
-    expect(() => writeSettings({ ...stored.permissions, cv }, stored.revision)).toThrow()
+    const cv = { ...stored.settings.cv, order_rules: [{ title_keywords: [], order: EDUCATION_FIRST }] }
+    expect(() => writeSettings({ ...stored.settings, cv }, stored.revision)).toThrow()
   })
 })
 
@@ -678,14 +678,14 @@ describe('[find] job sites', () => {
 
   test('a file that never set the list reads the three default job boards', () => {
     expect(DEFAULT_JOB_SITE_HOSTS).toEqual(DEFAULTS)
-    expect(readSettings('').permissions.find.job_sites).toEqual(DEFAULTS)
-    expect(readSettings('[find]\n').permissions.find.job_sites).toEqual(DEFAULTS)
+    expect(readSettings('').settings.find.job_sites).toEqual(DEFAULTS)
+    expect(readSettings('[find]\n').settings.find.job_sites).toEqual(DEFAULTS)
   })
 
   test('a saved list is kept as it is, an empty one and an unknown host included', () => {
-    expect(readSettings('[find]\njob_sites = ["jobs.lever.co"]\n').permissions.find.job_sites).toEqual(['jobs.lever.co'])
-    expect(readSettings('[find]\njob_sites = []\n').permissions.find.job_sites).toEqual([])
-    expect(readSettings('[find]\njob_sites = ["jobs.example.com", "jobs.lever.co"]\n').permissions.find.job_sites)
+    expect(readSettings('[find]\njob_sites = ["jobs.lever.co"]\n').settings.find.job_sites).toEqual(['jobs.lever.co'])
+    expect(readSettings('[find]\njob_sites = []\n').settings.find.job_sites).toEqual([])
+    expect(readSettings('[find]\njob_sites = ["jobs.example.com", "jobs.lever.co"]\n').settings.find.job_sites)
       .toEqual(['jobs.example.com', 'jobs.lever.co'])
   })
 
@@ -693,9 +693,9 @@ describe('[find] job sites', () => {
     ensureHome()
     writeFileSync(settingsPath(), '[find]\njob_sites = "greenhouse"\n')
     const stored = readStoredSettings()
-    expect(stored.permissions.find.job_sites).toEqual(DEFAULTS)
+    expect(stored.settings.find.job_sites).toEqual(DEFAULTS)
     expect(stored.warnings.map((warning) => warning.key)).toEqual(['find.job_sites'])
-    writeSettings({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 9 } }, stored.revision)
+    writeSettings({ ...stored.settings, apply: { ...stored.settings.apply, max_per_run: 9 } }, stored.revision)
     expect(readFileSync(settingsPath(), 'utf8')).toMatch(/^job_sites = "greenhouse"/m)
   })
 
@@ -703,7 +703,7 @@ describe('[find] job sites', () => {
     ensureHome()
     const stored = readStoredSettings()
     const kept = DEFAULTS.filter((host) => host !== 'jobs.lever.co')
-    writeSettings({ ...stored.permissions, find: { job_sites: kept } }, stored.revision)
+    writeSettings({ ...stored.settings, find: { job_sites: kept } }, stored.revision)
     expect(parse(readFileSync(settingsPath(), 'utf8')).find).toEqual({ job_sites: kept })
     expect(loadSettings().find.job_sites).toEqual(kept)
   })
@@ -724,12 +724,12 @@ describe('[find] job sites', () => {
 
   test('a hand-edited list is normalized like the dashboard and loses duplicates', () => {
     const text = '[find]\njob_sites = ["https://www.Wellfound.com/jobs", "wellfound.com", "JOBS.LEVER.CO"]\n'
-    expect(readSettings(text).permissions.find.job_sites).toEqual(['wellfound.com', 'jobs.lever.co'])
+    expect(readSettings(text).settings.find.job_sites).toEqual(['wellfound.com', 'jobs.lever.co'])
   })
 
   test('a list holding an invalid host reads as the defaults with a warning, and a save refuses it', () => {
     const read = readSettings('[find]\njob_sites = ["jobs.lever.co", "not a host"]\n')
-    expect(read.permissions.find.job_sites).toEqual(DEFAULTS)
+    expect(read.settings.find.job_sites).toEqual(DEFAULTS)
     expect(read.warnings.map((warning) => warning.key)).toEqual(['find.job_sites'])
     expect(() => Settings.parse({ find: { job_sites: ['not a host'] } })).toThrow(/not a job board host/)
   })
@@ -751,20 +751,20 @@ describe('[agent] Agent', () => {
   test('a model and effort the agent offers round-trip through the writer and the lenient read', () => {
     ensureHome()
     const stored = readStoredSettings()
-    const input = { ...stored.permissions, schedule: { ...stored.permissions.schedule, host: 'claude' }, agent: { augment: { model: 'fable', effort: 'high' } } }
+    const input = { ...stored.settings, schedule: { ...stored.settings.schedule, host: 'claude' }, agent: { augment: { model: 'fable', effort: 'high' } } }
     writeSettings(input, stored.revision)
     const text = readFileSync(settingsPath(), 'utf8')
     expect(text).toMatch(/^\[agent\.augment\]$/m)
     expect(text).toMatch(/^model = "fable" +# the model for augment runs/m)
     const read = readSettings(text)
     expect(read.warnings).toEqual([])
-    expect(read.permissions.agent).toEqual({ augment: { model: 'fable', effort: 'high' } })
+    expect(read.settings.agent).toEqual({ augment: { model: 'fable', effort: 'high' } })
   })
 
   test('an unknown model or effort reads as blank with a warning, never failing the file', () => {
     const read = readSettings('[agent.augment]\nmodel = "gpt-5"\neffort = "turbo"\n[cv]\npage_limit = 1\n')
-    expect(read.permissions.agent).toEqual(blank)
-    expect(read.permissions.cv.page_limit).toBe(1)
+    expect(read.settings.agent).toEqual(blank)
+    expect(read.settings.cv.page_limit).toBe(1)
     expect(read.warnings).toEqual([
       { key: 'agent.augment.model', value: 'gpt-5', default: '' },
       { key: 'agent.augment.effort', value: 'turbo', default: '' },
@@ -774,10 +774,10 @@ describe('[agent] Agent', () => {
   test("a model or effort the [schedule] host agent does not offer is refused on save", () => {
     ensureHome()
     const stored = readStoredSettings()
-    const codex = { ...stored.permissions.schedule, host: 'codex' }
-    expect(() => writeSettings({ ...stored.permissions, schedule: codex, agent: { augment: { model: 'fable', effort: '' } } }, stored.revision))
+    const codex = { ...stored.settings.schedule, host: 'codex' }
+    expect(() => writeSettings({ ...stored.settings, schedule: codex, agent: { augment: { model: 'fable', effort: '' } } }, stored.revision))
       .toThrow('codex does not offer model "fable"')
-    expect(() => writeSettings({ ...stored.permissions, agent: { augment: { model: 'opus', effort: 'turbo' } } }, stored.revision))
+    expect(() => writeSettings({ ...stored.settings, agent: { augment: { model: 'opus', effort: 'turbo' } } }, stored.revision))
       .toThrow('does not offer effort "turbo"')
   })
 })
@@ -813,13 +813,13 @@ test('a build released before networking reads the shipped template', () => {
 test('with network off, a write leaves it out of [modules] and a released build still reads the file', () => {
   ensureHome()
   const stored = readStoredSettings()
-  const written = writeSettings({ ...stored.permissions, modules: { ...stored.permissions.modules, cv: true, network: false } }, stored.revision)
+  const written = writeSettings({ ...stored.settings, modules: { ...stored.settings.modules, cv: true, network: false } }, stored.revision)
   const text = readFileSync(settingsPath(), 'utf8')
   expect(modulesTable(text)).not.toMatch(/^network\b/m)
   expect(modulesTable(text)).toMatch(/^cv = true$/m)
   expect(modulesTable(text)).toMatch(/^interview = false$/m)
   expect(readByReleasedBuild(text).modules.cv).toBe(true)
-  expect(written.permissions.modules.network).toBe(false)
+  expect(written.settings.modules.network).toBe(false)
 })
 
 test('serializeSettings drops only unreleased module switches that are off', () => {
@@ -833,7 +833,7 @@ test('with network on, a write keeps network = true and the [network] table, and
   ensureHome()
   const stored = readStoredSettings()
   writeSettings({
-    ...stored.permissions, modules: { ...stored.permissions.modules, network: true }, network: { daily_send_cap: 5, no_reply_days: 30 },
+    ...stored.settings, modules: { ...stored.settings.modules, network: true }, network: { daily_send_cap: 5, no_reply_days: 30 },
   }, stored.revision)
   const text = readFileSync(settingsPath(), 'utf8')
   expect(modulesTable(text)).toMatch(/^network = true$/m)
@@ -872,14 +872,14 @@ test('a write refuses a [network] value outside the bounds', () => {
   ensureHome()
   const stored = readStoredSettings()
   for (const network of [{ daily_send_cap: 0 }, { daily_send_cap: 51 }, { no_reply_days: 91 }, { no_reply_days: 1.5 }]) {
-    expect(() => writeSettings({ ...stored.permissions, network: { ...stored.permissions.network, ...network } }, stored.revision))
-      .toThrow(/^permission network\./)
+    expect(() => writeSettings({ ...stored.settings, network: { ...stored.settings.network, ...network } }, stored.revision))
+      .toThrow(/^setting network\./)
   }
 })
 
 test('[network] round-trips through serializeSettings with its comments', () => {
-  const permissions = parseSettings('[network]\ndaily_send_cap = 5\nno_reply_days = 21\n')
-  const text = serializeSettings(permissions)
+  const settings = parseSettings('[network]\ndaily_send_cap = 5\nno_reply_days = 21\n')
+  const text = serializeSettings(settings)
   expect(text).toMatch(/^daily_send_cap = 5 {2}# most connection requests .+, 1 to 50$/m)
   expect(text).toMatch(/^no_reply_days = 21 {2}# days after a request .+, 1 to 90$/m)
   expect(parseSettings(text).network).toEqual({ daily_send_cap: 5, no_reply_days: 21, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
@@ -896,12 +896,12 @@ test('[network] send_mode reads approve_each by default and full_auto only when 
 
 test('[network] send_mode missing or unrecognised reads approve_each and the rest of the file still loads', () => {
   for (const sendMode of ['', 'send_mode = "auto"', 'send_mode = "FULL_AUTO"', 'send_mode = true', 'send_mode = "some_future_mode"']) {
-    const permissions = parseSettings(
+    const settings = parseSettings(
       `[modules]\nnetwork = true\n[apply]\nautonomy = "confirm_batch"\n[network]\ndaily_send_cap = 7\nno_reply_days = 30\n${sendMode}\n`,
     )
-    expect(permissions.network).toEqual({ daily_send_cap: 7, no_reply_days: 30, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
-    expect(permissions.modules.network).toBe(true)
-    expect(permissions.apply.autonomy).toBe('confirm_batch')
+    expect(settings.network).toEqual({ daily_send_cap: 7, no_reply_days: 30, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
+    expect(settings.modules.network).toBe(true)
+    expect(settings.apply.autonomy).toBe('confirm_batch')
   }
 })
 
@@ -910,8 +910,8 @@ test('a write refuses a send_mode this build does not know instead of saving it 
   const stored = readStoredSettings()
   const before = readFileSync(settingsPath(), 'utf8')
   for (const bad of ['auto', 'FULL_AUTO', true, 'some_future_mode']) {
-    expect(() => writeSettings({ ...stored.permissions, network: { ...stored.permissions.network, send_mode: bad } }, stored.revision))
-      .toThrow(/^permission network\.send_mode: /)
+    expect(() => writeSettings({ ...stored.settings, network: { ...stored.settings.network, send_mode: bad } }, stored.revision))
+      .toThrow(/^setting network\.send_mode: /)
   }
   expect(readFileSync(settingsPath(), 'utf8')).toBe(before)
 })
@@ -920,9 +920,9 @@ test('no [apply] autonomy value changes network send_mode', () => {
   ensureHome()
   for (const autonomy of AUTONOMY_MODES) {
     const stored = readStoredSettings()
-    const written = writeSettings({ ...stored.permissions, apply: { ...stored.permissions.apply, autonomy } }, stored.revision)
-    expect(written.permissions.apply.autonomy).toBe(autonomy)
-    expect(written.permissions.network.send_mode).toBe('approve_each')
+    const written = writeSettings({ ...stored.settings, apply: { ...stored.settings.apply, autonomy } }, stored.revision)
+    expect(written.settings.apply.autonomy).toBe(autonomy)
+    expect(written.settings.network.send_mode).toBe('approve_each')
     expect(parseSettings(readFileSync(settingsPath(), 'utf8')).network.send_mode).toBe('approve_each')
   }
   expect(parseSettings('[apply]\nautonomy = "auto_after_approvals"\n').network.send_mode).toBe('approve_each')
@@ -934,26 +934,26 @@ test('a write with send_mode approve_each leaves it out of the file, so a build 
   ensureHome()
   const stored = readStoredSettings()
   const written = writeSettings({
-    ...stored.permissions, network: { ...stored.permissions.network, send_mode: 'approve_each' },
+    ...stored.settings, network: { ...stored.settings.network, send_mode: 'approve_each' },
   }, stored.revision)
   const text = readFileSync(settingsPath(), 'utf8')
   expect(text).toMatch(/^\[network\]$/m)
   expect(text).not.toContain('send_mode')
   expect(() => readByReleasedBuild(text)).not.toThrow()
   expect(() => NETWORK_BEFORE_SEND_MODE.parse((parse(text) as { network: unknown }).network)).not.toThrow()
-  expect(written.permissions.network.send_mode).toBe('approve_each')
+  expect(written.settings.network.send_mode).toBe('approve_each')
 })
 
 test('a write with send_mode full_auto keeps it with its comment, and switching back removes it', () => {
   ensureHome()
   const stored = readStoredSettings()
-  const auto = writeSettings({ ...stored.permissions, network: { ...stored.permissions.network, send_mode: 'full_auto' } }, stored.revision)
+  const auto = writeSettings({ ...stored.settings, network: { ...stored.settings.network, send_mode: 'full_auto' } }, stored.revision)
   const text = readFileSync(settingsPath(), 'utf8')
   expect(text).toMatch(/^send_mode = "full_auto" {2}# approve_each \| full_auto .+$/m)
-  expect(auto.permissions.network.send_mode).toBe('full_auto')
-  const back = writeSettings({ ...auto.permissions, network: { ...auto.permissions.network, send_mode: 'approve_each' } }, auto.revision)
+  expect(auto.settings.network.send_mode).toBe('full_auto')
+  const back = writeSettings({ ...auto.settings, network: { ...auto.settings.network, send_mode: 'approve_each' } }, auto.revision)
   expect(readFileSync(settingsPath(), 'utf8')).not.toContain('send_mode')
-  expect(back.permissions.network.send_mode).toBe('approve_each')
+  expect(back.settings.network.send_mode).toBe('approve_each')
 })
 
 describe('page accounts', () => {
@@ -995,30 +995,30 @@ describe('page accounts', () => {
   test('the accounts are written through the revision-checked writer and read back; blank network accounts stay out of the file', () => {
     ensureHome()
     const stored = readStoredSettings()
-    expect(() => writeSettings({ ...stored.permissions, track: { ...stored.permissions.track, mail_account: 'you@example.com' } }, 'stale'))
+    expect(() => writeSettings({ ...stored.settings, track: { ...stored.settings.track, mail_account: 'you@example.com' } }, 'stale'))
       .toThrow()
     const written = writeSettings({
-      ...stored.permissions,
-      track: { ...stored.permissions.track, mail_account: 'you@example.com' },
-      network: { ...stored.permissions.network, linkedin_account: 'https://www.linkedin.com/in/your-name' },
+      ...stored.settings,
+      track: { ...stored.settings.track, mail_account: 'you@example.com' },
+      network: { ...stored.settings.network, linkedin_account: 'https://www.linkedin.com/in/your-name' },
     }, stored.revision)
-    expect(written.permissions.track.mail_account).toBe('you@example.com')
-    expect(written.permissions.network).toMatchObject({ mail_account: '', linkedin_account: 'https://www.linkedin.com/in/your-name', x_account: '' })
+    expect(written.settings.track.mail_account).toBe('you@example.com')
+    expect(written.settings.network).toMatchObject({ mail_account: '', linkedin_account: 'https://www.linkedin.com/in/your-name', x_account: '' })
     const text = readFileSync(settingsPath(), 'utf8')
     expect(text).toMatch(/^linkedin_account = "https:\/\/www\.linkedin\.com\/in\/your-name" {2}# your LinkedIn profile URL/m)
     expect(text).not.toMatch(/^(x_account|mail_account = "")/m)
-    expect(accountsStatus(written.permissions).network.linkedin.set).toBe(true)
+    expect(accountsStatus(written.settings).network.linkedin.set).toBe(true)
   })
 
   test('a write refuses an account that is not one of its channel, and a file holding one reads it as not set', () => {
     ensureHome()
     const stored = readStoredSettings()
-    expect(() => writeSettings({ ...stored.permissions, network: { ...stored.permissions.network, x_account: 'not a handle!' } }, stored.revision))
+    expect(() => writeSettings({ ...stored.settings, network: { ...stored.settings.network, x_account: 'not a handle!' } }, stored.revision))
       .toThrow(/network\.x_account/)
-    expect(() => writeSettings({ ...stored.permissions, track: { ...stored.permissions.track, mail_account: 'you-at-example' } }, stored.revision))
+    expect(() => writeSettings({ ...stored.settings, track: { ...stored.settings.track, mail_account: 'you-at-example' } }, stored.revision))
       .toThrow(/track\.mail_account/)
     const read = readSettings('[network]\nlinkedin_account = "https://example.com/your-name"\n')
-    expect(read.permissions.network.linkedin_account).toBe('')
+    expect(read.settings.network.linkedin_account).toBe('')
     expect(read.warnings.map((warning) => warning.key)).toEqual(['network.linkedin_account'])
   })
 

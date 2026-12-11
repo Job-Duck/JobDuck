@@ -83,7 +83,7 @@ function deps(platform: NodeJS.Platform, exec: Exec, fs: ScheduleFs) {
 
 const setSchedule = (patch: Record<string, unknown>) => {
   const stored = readStoredSettings(settingsPath(box.home))
-  writeSettings({ ...stored.permissions, schedule: { ...stored.permissions.schedule, ...patch } }, stored.revision,
+  writeSettings({ ...stored.settings, schedule: { ...stored.settings.schedule, ...patch } }, stored.revision,
     settingsPath(box.home))
 }
 
@@ -635,7 +635,7 @@ describe('run', () => {
     test('the apply session names at most [apply] max_per_run applications', async () => {
       setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
       const stored = readStoredSettings(settingsPath(box.home))
-      writeSettings({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+      writeSettings({ ...stored.settings, apply: { ...stored.settings.apply, max_per_run: 1 } }, stored.revision,
         settingsPath(box.home))
       seed()
       const { prompts, runHost } = recording()
@@ -668,7 +668,7 @@ describe('run', () => {
     test('held rows do not count against [apply] max_per_run', async () => {
       setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
       const stored = readStoredSettings(settingsPath(box.home))
-      writeSettings({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+      writeSettings({ ...stored.settings, apply: { ...stored.settings.apply, max_per_run: 1 } }, stored.revision,
         settingsPath(box.home))
       const { saved } = seed()
       const db = openDb(dbPath(box.home))
@@ -761,7 +761,7 @@ describe('run', () => {
     test('--dry-run honours [apply] max_per_run', async () => {
       setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
       const stored = readStoredSettings(settingsPath(box.home))
-      writeSettings({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+      writeSettings({ ...stored.settings, apply: { ...stored.settings.apply, max_per_run: 1 } }, stored.revision,
         settingsPath(box.home))
       seed()
       const lines = await dryRun()
@@ -914,9 +914,9 @@ describe('run', () => {
     beforeEach(() => {
       const stored = readStoredSettings(settingsPath(box.home))
       writeSettings({
-        ...stored.permissions,
-        modules: { ...stored.permissions.modules, track: true },
-        track: { ...stored.permissions.track, mail_account: TEST_MAIL_ACCOUNT },
+        ...stored.settings,
+        modules: { ...stored.settings.modules, track: true },
+        track: { ...stored.settings.track, mail_account: TEST_MAIL_ACCOUNT },
       }, stored.revision, settingsPath(box.home))
     })
 
@@ -998,7 +998,7 @@ describe('run', () => {
     test('with no Applications mail account the sort is refused before any host starts and the run stays successful', async () => {
       setSchedule({ enabled: true, host: 'claude', mode: 'find_only', sort_mail: true })
       const stored = readStoredSettings(settingsPath(box.home))
-      writeSettings({ ...stored.permissions, track: { ...stored.permissions.track, mail_account: '' } }, stored.revision,
+      writeSettings({ ...stored.settings, track: { ...stored.settings.track, mail_account: '' } }, stored.revision,
         settingsPath(box.home))
       const { kinds, runHost } = mailHost()
       const { options, out } = runOptions(runHost)

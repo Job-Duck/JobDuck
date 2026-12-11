@@ -217,7 +217,7 @@ export type Settings = Record<string, Record<string, unknown>> & {
 }
 
 export interface SettingsFileView {
-  permissions: Settings
+  settings: Settings
   revision: string
   path: string
 }

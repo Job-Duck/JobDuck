@@ -14,12 +14,12 @@ interface StoreDraft {
 
 interface FormAnswersCardProps {
   profile: StoreDraft
-  permissions: StoreDraft
+  settings: StoreDraft
 }
 
 const SUBSECTIONS: readonly { store: AnswerStore; title: string }[] = [
   { store: 'profile', title: 'From Your Profile' },
-  { store: 'permissions', title: 'From Your Settings' },
+  { store: 'settings', title: 'From Your Settings' },
 ]
 
 function AnswerControl({ answer, store }: { answer: FormAnswer; store: StoreDraft }) {
@@ -38,9 +38,9 @@ function AnswerControl({ answer, store }: { answer: FormAnswer; store: StoreDraf
 }
 
 /** Every answer the apply agent fills into forms, from the profile and from `settings.toml`, each editable in place. */
-export function FormAnswersCard({ profile, permissions }: FormAnswersCardProps) {
-  const answers = formAnswers(profile.draft, permissions.draft)
-  const stores: Record<AnswerStore, StoreDraft> = { profile, permissions }
+export function FormAnswersCard({ profile, settings }: FormAnswersCardProps) {
+  const answers = formAnswers(profile.draft, settings.draft)
+  const stores: Record<AnswerStore, StoreDraft> = { profile, settings }
   return (
     <GanCard variant="static">
       <GanCardHeader>

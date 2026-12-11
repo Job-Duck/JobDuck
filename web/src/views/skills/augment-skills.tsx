@@ -14,14 +14,14 @@ import { AgentRunNote } from '@/views/facts/agent-run-note'
 export function AugmentSkills({ active, onDone }: { active: boolean; onDone: () => void }) {
   const agent = useAgentStatus()
   const { store, state } = useAgentChat(SKILLS_CHAT_SCOPE)
-  const [settings, setSettings] = useState<SettingsFileView['permissions'] | null>(null)
+  const [settings, setSettings] = useState<SettingsFileView['settings'] | null>(null)
   const [chatOpen, setChatOpen] = useState(false)
 
   useEffect(() => {
     if (!active) return
     let live = true
     fetchJSON<SettingsFileView>(SETTINGS_DOC.url)
-      .then((view) => live && setSettings(view.permissions))
+      .then((view) => live && setSettings(view.settings))
       .catch(() => live && setSettings(null))
     return () => {
       live = false

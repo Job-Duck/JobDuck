@@ -61,8 +61,8 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 const bool = (value: unknown): boolean | undefined => (typeof value === 'boolean' ? value : undefined)
 const choice = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value : undefined)
 
-const agreementsOf = (permissions: Settings): AgreementMode => {
-  const stored = fieldValue(permissions, AGREEMENTS_KEY)
+const agreementsOf = (settings: Settings): AgreementMode => {
+  const stored = fieldValue(settings, AGREEMENTS_KEY)
   return (AGREEMENT_MODES as readonly unknown[]).includes(stored) ? stored as AgreementMode : AGREEMENTS_DEFAULT
 }
 
@@ -88,9 +88,9 @@ const profileAnswersOf = (fields: ProfileFields): ProfileAnswers => ({
   relocation_locations: list(fields.relocation_locations),
 })
 
-export const commonAnswersOf = (fields: ProfileFields, permissions: Settings): CommonAnswers => ({
+export const commonAnswersOf = (fields: ProfileFields, settings: Settings): CommonAnswers => ({
   ...profileAnswersOf(fields),
-  agreements: agreementsOf(permissions),
+  agreements: agreementsOf(settings),
 })
 
 export const asksSponsorship = (hasApplicationForm: boolean) => !hasApplicationForm
@@ -107,7 +107,7 @@ const NO_MODULES = { modules: {} }
 export const commonDraft = (answers: CommonAnswers, countries: readonly string[]) => ({ ...answers, countries })
 
 const holds = (condition: FieldCondition, answers: CommonAnswers, countries: readonly string[]) =>
-  conditionHolds(condition, { profile: commonDraft(answers, countries), permissions: NO_MODULES })
+  conditionHolds(condition, { profile: commonDraft(answers, countries), settings: NO_MODULES })
 
 const ON_TARGET_COUNTRIES = PROFILE_FIELDS.flatMap((spec) => {
   const condition: FieldCondition | undefined = 'requiredWhen' in spec ? spec.requiredWhen : undefined
@@ -145,8 +145,8 @@ export function commonChanges(
   return changes
 }
 
-export const agreementsChanged = (answers: CommonAnswers, permissions: Settings) =>
-  answers.agreements !== agreementsOf(permissions)
+export const agreementsChanged = (answers: CommonAnswers, settings: Settings) =>
+  answers.agreements !== agreementsOf(settings)
 
-export const withAgreements = (permissions: Settings, agreements: AgreementMode): Settings =>
-  setPath(permissions, AGREEMENTS_KEY, agreements)
+export const withAgreements = (settings: Settings, agreements: AgreementMode): Settings =>
+  setPath(settings, AGREEMENTS_KEY, agreements)

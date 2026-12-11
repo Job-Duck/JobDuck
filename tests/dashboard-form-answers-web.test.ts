@@ -10,15 +10,15 @@ import type { SettingsFileView, ProfileView } from '../web/src/lib/types'
 const MINOR_WORDS = new Set(['a', 'an', 'and', 'or', 'of', 'to', 'in'])
 const isTitleCase = (text: string) => text.split(/\s+/).every((word, index) => !/^[a-z]/.test(word) || (index > 0 && MINOR_WORDS.has(word)))
 
-const permissions = (patch: Draft = {}): Draft => ({
+const settingsDraft = (patch: Draft = {}): Draft => ({
   modules: { apply: true, find: true, track: true },
   apply: { interview_accommodations: 'No', knows_employee: 'No', answers: {}, ...patch },
 })
 
-const keysOf = (profile: Draft, settings: Draft, store?: 'profile' | 'permissions') =>
+const keysOf = (profile: Draft, settings: Draft, store?: 'profile' | 'settings') =>
   formAnswers(profile, settings).filter((answer) => !store || answer.store === store).map((answer) => answer.field.key)
 
-const answer = (key: string, profile: Draft = {}, settings: Draft = permissions()) => {
+const answer = (key: string, profile: Draft = {}, settings: Draft = settingsDraft()) => {
   const found = formAnswers(profile, settings).find((entry) => entry.field.key === key)
   if (!found) throw new Error(`no form answer ${key}`)
   return found
@@ -48,14 +48,14 @@ describe('form answer selection', () => {
   })
 
   test('US Person shows only for a US search and Where You Would Relocate only when open to relocating, as on the Profile page', () => {
-    expect(keysOf({ countries: ['CA'] }, permissions())).not.toContain('us_person')
-    expect(keysOf({ countries: ['US'] }, permissions())).toContain('us_person')
-    expect(keysOf({ relocation: 'no' }, permissions())).not.toContain('relocation_locations')
-    expect(keysOf({ relocation: 'yes' }, permissions())).toContain('relocation_locations')
+    expect(keysOf({ countries: ['CA'] }, settingsDraft())).not.toContain('us_person')
+    expect(keysOf({ countries: ['US'] }, settingsDraft())).toContain('us_person')
+    expect(keysOf({ relocation: 'no' }, settingsDraft())).not.toContain('relocation_locations')
+    expect(keysOf({ relocation: 'yes' }, settingsDraft())).toContain('relocation_locations')
   })
 
   test('the saved answers are the standard answers, the known [apply.answers] keys and every other key the file holds', () => {
-    const keys = keysOf({}, permissions({ answers: { years_kubernetes: '4' } }), 'permissions')
+    const keys = keysOf({}, settingsDraft({ answers: { years_kubernetes: '4' } }), 'settings')
     expect(keys).toEqual([
       'apply.interview_accommodations',
       'apply.knows_employee',
@@ -66,14 +66,14 @@ describe('form answer selection', () => {
   })
 
   test('answerSlugs lists a key once even when the file holds a known one', () => {
-    expect(answerSlugs(permissions({ answers: { heard_about_us: 'Website', sponsorship_detail: '' } }))).toEqual(['heard_about_us', 'sponsorship_detail'])
+    expect(answerSlugs(settingsDraft({ answers: { heard_about_us: 'Website', sponsorship_detail: '' } }))).toEqual(['heard_about_us', 'sponsorship_detail'])
     expect(answerSlugs({})).toEqual(['heard_about_us', 'sponsorship_detail'])
   })
 
   test('every answer has a Title Case label, and the section says what it is', () => {
-    const answers = formAnswers({ countries: ['US'], relocation: 'yes' }, permissions({ answers: { years_kubernetes: '4' } }))
+    const answers = formAnswers({ countries: ['US'], relocation: 'yes' }, settingsDraft({ answers: { years_kubernetes: '4' } }))
     for (const entry of answers) expect(isTitleCase(entry.field.label)).toBe(true)
-    expect(answer('apply.answers.years_kubernetes', {}, permissions({ answers: { years_kubernetes: '4' } })).field.label).toBe('Years Kubernetes')
+    expect(answer('apply.answers.years_kubernetes', {}, settingsDraft({ answers: { years_kubernetes: '4' } })).field.label).toBe('Years Kubernetes')
     expect(answer('apply.answers.heard_about_us').field.help).toBeTruthy()
     expect(answer('apply.interview_accommodations').field.help).toBeTruthy()
     expect(isTitleCase(FORM_ANSWERS_TITLE)).toBe(true)
@@ -96,7 +96,7 @@ describe('form answer save payloads', () => {
     missing_fields: [],
     revision: 'profile-rev',
   }
-  const settingsView: SettingsFileView = { permissions: permissions() as SettingsFileView['permissions'], revision: 'settings-rev', path: '<home>/settings.toml' }
+  const settingsView: SettingsFileView = { settings: settingsDraft() as SettingsFileView['settings'], revision: 'settings-rev', path: '<home>/settings.toml' }
 
   test('a profile answer saves only that field to /api/profile at the loaded revision', () => {
     const original = PROFILE_DOC.fromView(profileView)
@@ -106,19 +106,19 @@ describe('form answer save payloads', () => {
     expect(PROFILE_DOC.body(next, original, profileView)).toEqual({ fields: { government_official: true }, revision: 'profile-rev' })
   })
 
-  test('a saved answer writes into [apply.answers] and saves the permissions at the loaded revision', () => {
+  test('a saved answer writes into [apply.answers] and saves the settings at the loaded revision', () => {
     const original = SETTINGS_DOC.fromView(settingsView)
     const heard = answer('apply.answers.heard_about_us', {}, original)
     const next = heard.write(original, 'Company website')
-    const body = SETTINGS_DOC.body(next, original, settingsView) as { permissions: Draft; revision: string }
+    const body = SETTINGS_DOC.body(next, original, settingsView) as { settings: Draft; revision: string }
     expect(SETTINGS_DOC.url).toBe('/api/settings')
     expect(body.revision).toBe('settings-rev')
-    expect((body.permissions.apply as Draft).answers).toEqual({ heard_about_us: 'Company website' })
+    expect((body.settings.apply as Draft).answers).toEqual({ heard_about_us: 'Company website' })
     expect(heard.read(next)).toBe('Company website')
   })
 
   test('an unknown key with a dot-free slug and a standard answer write where the apply agent reads them', () => {
-    const original = permissions({ answers: { years_kubernetes: '4' } })
+    const original = settingsDraft({ answers: { years_kubernetes: '4' } })
     const years = answer('apply.answers.years_kubernetes', {}, original)
     expect((years.write(original, '5').apply as Draft).answers).toEqual({ years_kubernetes: '5' })
     const accommodations = answer('apply.interview_accommodations', {}, original)

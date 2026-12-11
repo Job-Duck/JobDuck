@@ -61,7 +61,7 @@ export function onboardingStatus(db: Db, home: string, workspace: string): Onboa
   return {
     profile_empty: profileEmpty(profile),
     pending_imports: scanImports(home, workspace).pending,
-    missing_fields: missingFields(profile, readStoredSettings(settingsPath(home)).permissions),
+    missing_fields: missingFields(profile, readStoredSettings(settingsPath(home)).settings),
     profile_migration: profileMigrationReport(db) ?? null,
     postings_to_read: postingsToRead(db, workspace),
     roles_without_facts: rolesWithoutFacts(db, profile),

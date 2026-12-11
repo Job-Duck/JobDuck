@@ -102,7 +102,7 @@ export function provideHostDirectory(directory: HostDirectory): void {
 
 export function hostDirectory(): HostDirectory {
   if (!provided) {
-    throw new Error('the host directory was not provided: call provideHostDirectory(HOST_DIRECTORY) from src/adapters/registry at the process entry before loading permissions or schedules')
+    throw new Error('the host directory was not provided: call provideHostDirectory(HOST_DIRECTORY) from src/adapters/registry at the process entry before loading settings or schedules')
   }
   return provided
 }

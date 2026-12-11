@@ -159,16 +159,16 @@ function parseJson(raw: string): unknown {
 const TERMINAL_EVENTS = new Set<AgentEvent['type']>(['done', 'error'])
 
 function augmentContext(db: Db, home: string): AugmentContext {
-  const { permissions } = readStoredSettings(settingsPath(home))
+  const { settings } = readStoredSettings(settingsPath(home))
   return {
     experience: readProfile(db).profile.experience,
-    cvEnabled: permissions.modules.cv,
-    augmentSkillsEnabled: permissions.cv.augment_skills,
+    cvEnabled: settings.modules.cv,
+    augmentSkillsEnabled: settings.cv.augment_skills,
   }
 }
 
 function savedRunChoice(home: string): RunChoice {
-  const { model, effort } = readStoredSettings(settingsPath(home)).permissions.agent.augment
+  const { model, effort } = readStoredSettings(settingsPath(home)).settings.agent.augment
   return { model, effort }
 }
 
@@ -221,8 +221,8 @@ const newestCvId = (db: Db) => listCvs(db).reduce((newest, cv) => Math.max(newes
 
 /** The saved CV a run starts from: the one named for a polish, else the Base CV, else the Current Profile sealed now. */
 function cvRunContext(db: Db, home: string, request: CvAgentRequest): CvAgentContext {
-  const { permissions } = readStoredSettings(settingsPath(home))
-  if (!permissions.modules.cv) throw new ApiError(HTTP_BAD_REQUEST, CV_MODULE_OFF_MESSAGE)
+  const { settings } = readStoredSettings(settingsPath(home))
+  if (!settings.modules.cv) throw new ApiError(HTTP_BAD_REQUEST, CV_MODULE_OFF_MESSAGE)
   const posting = request.mode === 'tailor' ? getPosting(db, request.postingId) : undefined
   if (request.mode === 'tailor' && !posting) throw new ApiError(HTTP_NOT_FOUND, `posting ${request.postingId} not found`)
   const requested = request.mode === 'polish' ? request.cvId : getBaseCvId(db) ?? CURRENT_CV_ID
@@ -230,7 +230,7 @@ function cvRunContext(db: Db, home: string, request: CvAgentRequest): CvAgentCon
   const cv = getCv(db, requested === CURRENT_CV_ID ? defaultCvId(db) : requested)!
   return {
     source: { id: cv.id, label: cv.label, base: cv.is_base },
-    pageLimit: permissions.cv.page_limit,
+    pageLimit: settings.cv.page_limit,
     ...(posting
       ? { posting: { id: posting.id, title: posting.title, company: posting.company, location: posting.location, description: posting.description } }
       : {}),

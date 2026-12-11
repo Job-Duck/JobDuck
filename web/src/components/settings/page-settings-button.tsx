@@ -83,7 +83,7 @@ export function PageSettingsButton({ tab }: { tab: SettingsTabId }) {
                   {profileDraft && (
                     <FormAnswersCard
                       profile={{ draft: profileDraft, onChange: profile.setDraft }}
-                      permissions={{ draft, onChange: setAnswer }}
+                      settings={{ draft, onChange: setAnswer }}
                     />
                   )}
                 </>

@@ -25,7 +25,7 @@ import { TRACK_DISABLED } from '../src/mcp/tools'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
 
 const NOW = '2026-01-02T03:04:05.000Z'
-const NO_STORES = { profile: {}, permissions: {} }
+const NO_STORES = { profile: {}, settings: {} }
 
 let box: Sandbox
 beforeEach(() => { box = sandbox() })
@@ -120,7 +120,7 @@ describe('the engine', () => {
     const closed = seedPending(db, 'Zeta', 'The posting is gone.', 'posting_closed')
     db.prepare("UPDATE applications SET deleted_at = ? WHERE id = ?").run(NOW, closed)
 
-    const groups = pendingGroups(db, { profile: { phone: '555-0100' }, permissions: { apply: { answers: { heard_about_us: 'A friend' } } } })
+    const groups = pendingGroups(db, { profile: { phone: '555-0100' }, settings: { apply: { answers: { heard_about_us: 'A friend' } } } })
     expect(groups.map((group) => [group.blocker, group.key, group.count])).toEqual([
       ['answer', 'gpa', 12], ['verification', null, 2], ['answer', 'apply.answers.heard_about_us', 1], ['answer', 'phone', 1],
     ])
@@ -181,7 +181,7 @@ describe('the MCP tools', () => {
   let client: Client
   let tools: ToolCaller
   let db: Db
-  const permissions = () => join(box.home, 'settings.toml')
+  const settings = () => join(box.home, 'settings.toml')
 
   beforeEach(async () => {
     jobduck = createServer({
@@ -192,7 +192,7 @@ describe('the MCP tools', () => {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     client = new Client({ name: 'jobduck-test', version: '0.0.0' })
     await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
-    writeFileSync(permissions(), readFileSync(permissions(), 'utf8')
+    writeFileSync(settings(), readFileSync(settings(), 'utf8')
       .replace('track = false', 'track = true')
       .replace('[apply.answers]\n', '[apply.answers]\nheard_about_us = "A friend"\n'))
     tools = toolCaller(() => client)
@@ -253,7 +253,7 @@ describe('the MCP tools', () => {
     expect(result).toEqual({ changed: 2, ids, skipped: [] })
     for (const id of ids) expect(listEvents(db, id).at(-1)).toMatchObject({ to_status: 'applied', source: 'user' })
 
-    writeFileSync(permissions(), readFileSync(permissions(), 'utf8').replace('track = true', 'track = false'))
+    writeFileSync(settings(), readFileSync(settings(), 'utf8').replace('track = true', 'track = false'))
     const disabled = await tools.call('resolve_pending', { ids, action: 'close' })
     expect(disabled.isError).toBe(true)
     expect(disabled.content[0]?.text).toContain(TRACK_DISABLED)

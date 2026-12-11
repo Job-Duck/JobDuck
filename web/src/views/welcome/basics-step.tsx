@@ -14,7 +14,7 @@ import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
 
 export interface WizardStores {
   profile: ProfileFields
-  permissions: Settings
+  settings: Settings
 }
 
 interface BasicsStepProps {

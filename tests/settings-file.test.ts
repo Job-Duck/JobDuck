@@ -9,9 +9,10 @@ import { TEMPLATES } from '../src/engine/common/assets'
 import {
   HOME_DIR, LEGACY_SETTINGS_FILE, PACKAGE_VERSION, SETTINGS_FILE, ensureHome, findHome, legacySettingsPath, settingsPath,
 } from '../src/engine/common/paths'
-import { readStoredSettings } from '../src/engine/settings/settings'
+import { parseSettings, readStoredSettings } from '../src/engine/settings/settings'
 import { TOOL_NAMES } from '../src/mcp/tools'
-import { type Sandbox, sandbox } from './helpers'
+import { handleApi } from '../src/dashboard/api'
+import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
 
 let box: Sandbox
 let lines: string[]
@@ -35,7 +36,7 @@ function homeWith(files: { legacy?: string; current?: string }): string {
 describe('a home holding only the legacy settings file', () => {
   test('is read correctly and afterwards holds settings.toml with the same content', () => {
     const home = homeWith({ legacy: CUSTOM })
-    expect(readStoredSettings(settingsPath(home)).permissions.modules.cv).toBe(true)
+    expect(readStoredSettings(settingsPath(home)).settings.modules.cv).toBe(true)
     expect(readFileSync(join(home, SETTINGS_FILE), 'utf8')).toBe(CUSTOM)
     expect(existsSync(join(home, LEGACY_SETTINGS_FILE))).toBe(false)
   })
@@ -73,7 +74,7 @@ function doctorChecks(pathEnv = '', binaryVersion?: (path: string) => string | u
 describe('with both files present', () => {
   test('settings.toml wins, the legacy file stays, and doctor warns to check and delete it', () => {
     const home = homeWith({ legacy: CUSTOM, current: TEMPLATES[SETTINGS_FILE]! })
-    expect(readStoredSettings(settingsPath(home)).permissions.modules.cv).toBe(false)
+    expect(readStoredSettings(settingsPath(home)).settings.modules.cv).toBe(false)
     expect(readFileSync(join(home, LEGACY_SETTINGS_FILE), 'utf8')).toBe(CUSTOM)
 
     const legacy = doctorChecks().find((check) => check.name === LEGACY_SETTINGS_FILE)!
@@ -152,5 +153,55 @@ test('no tracked file names the retired settings names outside migrations and th
     return text.split('\n').flatMap((line, index) =>
       RETIRED_NAMES.some((name) => line.includes(name)) && !allowed(file, line) ? [`${file}:${index + 1}`] : [])
   })
+  expect(hits).toEqual([])
+})
+
+describe('the settings file is named settings in the data', () => {
+  const RETIRED = `${'permissions'}`
+
+  test('readStoredSettings returns it as settings', () => {
+    const stored = readStoredSettings(settingsPath(homeWith({ current: CUSTOM })))
+    expect(stored.settings.modules.cv).toBe(true)
+    expect(stored).not.toHaveProperty(RETIRED)
+  })
+
+  test('GET and PUT /api/settings carry { settings, revision }, refuse the old body, and save an existing file with the same values', () => {
+    const home = homeWith({ current: CUSTOM })
+    const db = migratedDb(home)
+    const call = (method: string, path: string, body?: unknown) =>
+      handleApi({ db, home }, { method, path, query: new URLSearchParams(), body }) as { status: number; body: Json }
+    try {
+      const view = call('GET', '/api/settings').body
+      expect(view.settings.modules.cv).toBe(true)
+      expect(view).not.toHaveProperty(RETIRED)
+      expect(call('PUT', '/api/settings', { [RETIRED]: view.settings, revision: view.revision }).status).toBe(400)
+      expect(readFileSync(settingsPath(home), 'utf8')).toBe(CUSTOM)
+
+      const saved = call('PUT', '/api/settings', { settings: view.settings, revision: view.revision })
+      expect(saved.status).toBe(200)
+      expect(saved.body.settings).toEqual(view.settings)
+      expect(parseSettings(readFileSync(settingsPath(home), 'utf8'))).toEqual(parseSettings(CUSTOM))
+    } finally {
+      db.close()
+    }
+  })
+})
+
+/** Identifiers that once named the whole settings file; a real permission inside the file may still say permission. */
+const RETIRED_IDENTIFIERS: { name: string; pattern: RegExp }[] = [
+  { name: 'a .permissions property', pattern: new RegExp(`\\.${'permissions'}\\b(?!\\.toml)`) },
+  { name: 'a permissions key or shorthand', pattern: new RegExp(`[{,]\\s*${'permissions'}\\s*[,}:]|^\\s*${'permissions'}\\s*[:,]`) },
+  { name: "the 'permissions' store", pattern: new RegExp(`['"]${'permissions'}['"]`) },
+  { name: 'a permissions variable', pattern: new RegExp(`\\b(?:const|let|var)\\s+(?:\\[[^\\]]*)?\\b${'permissions'}\\b`) },
+  { name: 'a permissions hook, query or store constant', pattern: new RegExp(`\\b(?:use${'Permissions'}|${'permissions'}Query|${'PERMISSIONS'}_STORE)\\b`) },
+]
+const RENAMED_SOURCES = ['src/', 'web/src/', 'scripts/']
+
+test('the code no longer names the settings file permissions', () => {
+  const root = join(import.meta.dir, '..')
+  const files = execFileSync('git', ['ls-files', ...RENAMED_SOURCES], { cwd: root, encoding: 'utf8' }).split('\n')
+    .filter((file) => /\.(?:ts|tsx|js)$/.test(file) && !file.startsWith('src/dashboard/public/') && existsSync(join(root, file)))
+  const hits = files.flatMap((file) => readFileSync(join(root, file), 'utf8').split('\n').flatMap((line, index) =>
+    RETIRED_IDENTIFIERS.filter(({ pattern }) => pattern.test(line)).map(({ name }) => `${file}:${index + 1} ${name}`)))
   expect(hits).toEqual([])
 })

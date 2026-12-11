@@ -15,10 +15,10 @@ export interface WizardStart {
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])
 
-export const wizardStart = (profile: ProfileView, permissions: SettingsFileView, status: OnboardingStatus): WizardStart => ({
+export const wizardStart = (profile: ProfileView, settingsFile: SettingsFileView, status: OnboardingStatus): WizardStart => ({
   quiz: quizOf(profile.fields),
   targets: targetsOf(profile.fields),
-  modules: { ...permissions.permissions.modules },
+  modules: { ...settingsFile.settings.modules },
   hasBasics: basicsQuestionnaires(list(profile.fields.locations)).length > 0,
   profileFilled: !status.profile_empty,
 })

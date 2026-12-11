@@ -300,7 +300,7 @@ export async function runDashboard(options: DashboardCommandOptions = {}): Promi
   }
 
   const agent = {
-    host: () => chatSessionHost({ home, workspace, hostId: readStoredSettings(settingsPath(home)).permissions.schedule.host }),
+    host: () => chatSessionHost({ home, workspace, hostId: readStoredSettings(settingsPath(home)).settings.schedule.host }),
   }
   const start = (listen: number) => startDashboard({ home, workspace, port: listen, open: options.open ?? true, view, out: err, agent })
   let dashboard: Dashboard

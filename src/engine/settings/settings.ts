@@ -251,13 +251,13 @@ const SettingsObject = z.object({
 
 type SettingsShape = z.infer<typeof SettingsObject>
 
-function checkAgentChoices(permissions: SettingsShape, context: z.RefinementCtx) {
-  const hostId = permissions.schedule.host ?? ''
+function checkAgentChoices(settings: SettingsShape, context: z.RefinementCtx) {
+  const hostId = settings.schedule.host ?? ''
   const offered = hostDirectory().runChoices(hostId)
   const agent = hostId === '' ? 'the default agent' : hostId
   for (const workflow of AGENT_WORKFLOWS) {
     for (const [key, choices] of [['model', offered.models], ['effort', offered.efforts]] as const) {
-      const value = permissions.agent[workflow][key]
+      const value = settings.agent[workflow][key]
       if (value !== '' && !choices.includes(value)) {
         context.addIssue({ code: 'custom', path: ['agent', workflow, key], message: `${agent} does not offer ${key} "${value}"` })
       }
@@ -274,7 +274,7 @@ const SettingsInput = SettingsObject.extend({
 }).superRefine(checkAgentChoices)
 
 export interface SettingsRead {
-  permissions: Settings
+  settings: Settings
   warnings: SettingFallback[]
 }
 
@@ -287,11 +287,11 @@ const publicFallback = ({ key, value, default: used }: SettingFallback): Setting
 /** Only text that is not TOML fails; a value this version does not accept reads as its default, with a warning. */
 export function readSettings(text: string): SettingsRead {
   const read = readLeniently(text)
-  return { permissions: read.data, warnings: read.fallbacks.map(publicFallback) }
+  return { settings: read.data, warnings: read.fallbacks.map(publicFallback) }
 }
 
 export function parseSettings(text: string): Settings {
-  return readSettings(text).permissions
+  return readSettings(text).settings
 }
 
 export function readSettingsFile(path = settingsPath()): SettingsRead {
@@ -299,7 +299,7 @@ export function readSettingsFile(path = settingsPath()): SettingsRead {
 }
 
 export function loadSettings(path = settingsPath()): Settings {
-  return readSettingsFile(path).permissions
+  return readSettingsFile(path).settings
 }
 
 export function isModuleEnabled(name: ModuleName, path = settingsPath()): boolean {
@@ -357,11 +357,11 @@ function commentFor(path: string): string | undefined {
 
 const isReleasedModule = (name: string) => (RELEASED_MODULES as readonly string[]).includes(name)
 
-function withoutUnreleasedModulesOff(permissions: Record<string, unknown>): Record<string, unknown> {
-  const modules = permissions.modules
-  if (!isTable(modules)) return permissions
+function withoutUnreleasedModulesOff(settings: Record<string, unknown>): Record<string, unknown> {
+  const modules = settings.modules
+  if (!isTable(modules)) return settings
   const kept = Object.fromEntries(Object.entries(modules).filter(([name, on]) => isReleasedModule(name) || on !== false))
-  return { ...permissions, modules: kept }
+  return { ...settings, modules: kept }
 }
 
 /** Released builds parse these tables strictly, so a setting added since is written only when it differs from its default. */
@@ -372,8 +372,8 @@ const OMITTED_AT_DEFAULT: readonly { table: string; key: string; value: unknown 
   { table: 'network', key: 'x_account', value: '' },
 ]
 
-function withoutSettingsAtDefault(permissions: Record<string, unknown>): Record<string, unknown> {
-  const result = { ...permissions }
+function withoutSettingsAtDefault(settings: Record<string, unknown>): Record<string, unknown> {
+  const result = { ...settings }
   for (const { table, key, value } of OMITTED_AT_DEFAULT) {
     const current = result[table]
     if (!isTable(current) || current[key] !== value) continue
@@ -382,10 +382,10 @@ function withoutSettingsAtDefault(permissions: Record<string, unknown>): Record<
   return result
 }
 
-export function serializeSettings(permissions: Record<string, unknown>): string {
+export function serializeSettings(settings: Record<string, unknown>): string {
   let table = ''
   const lines: string[] = [...HEADER]
-  for (const line of stringify(withoutSettingsAtDefault(withoutUnreleasedModulesOff(permissions))).trimEnd().split('\n')) {
+  for (const line of stringify(withoutSettingsAtDefault(withoutUnreleasedModulesOff(settings))).trimEnd().split('\n')) {
     const header = /^\[\[?([^\]]+)\]\]?$/.exec(line)
     if (header) {
       table = header[1]!
@@ -412,13 +412,13 @@ export function readStoredSettings(path = settingsPath()): StoredSettings {
  * Keeps what the reader did not understand: an ignored unknown key, and the stored value of a key that fell back,
  * unless the caller set that key to something other than the default it was shown.
  */
-function keepUnderstoodOnly(text: string, permissions: Settings): Record<string, unknown> {
+function keepUnderstoodOnly(text: string, settings: Settings): Record<string, unknown> {
   const stored = parse(text) as Record<string, unknown>
   const read = readLeniently(text)
-  const next = structuredClone({ ...stored, ...permissions }) as Record<string, unknown>
+  const next = structuredClone({ ...stored, ...settings }) as Record<string, unknown>
   for (const path of read.ignored) setAt(next, path, valueAt(stored, path))
   for (const fallback of read.fallbacks) {
-    if (Bun.deepEquals(valueAt(permissions, fallback.path), fallback.default)) setAt(next, fallback.path, fallback.value)
+    if (Bun.deepEquals(valueAt(settings, fallback.path), fallback.default)) setAt(next, fallback.path, fallback.value)
   }
   return next
 }
@@ -426,8 +426,8 @@ function keepUnderstoodOnly(text: string, permissions: Settings): Record<string,
 export function writeSettings(input: unknown, revision?: string, path = settingsPath()): StoredSettings {
   const text = readOr(path, TEMPLATES['settings.toml']!)
   checkRevision('settings.toml', text, revision)
-  const permissions = parseOrExplain(SettingsInput, input, 'permission')
-  const next = serializeSettings(keepUnderstoodOnly(text, permissions))
+  const settings = parseOrExplain(SettingsInput, input, 'setting')
+  const next = serializeSettings(keepUnderstoodOnly(text, settings))
   writePrivateFile(path, next)
   return storedFrom(next)
 }

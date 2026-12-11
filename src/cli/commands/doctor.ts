@@ -205,9 +205,9 @@ function homeChecks(home: string): Check[] {
 
   let settingFallbacks = false
   checks.push(attempt(SETTINGS_FILE, () => {
-    const { permissions, warnings } = readSettingsFile(settingsPath(home))
+    const { settings, warnings } = readSettingsFile(settingsPath(home))
     settingFallbacks = warnings.length > 0
-    const enabled = Object.entries(permissions.modules).filter(([, on]) => on).map(([name]) => name)
+    const enabled = Object.entries(settings.modules).filter(([, on]) => on).map(([name]) => name)
     return [`parses; modules enabled: ${enabled.length > 0 ? enabled.join(', ') : 'none'}`, ...warnings.map(describeFallback)].join('; ')
   }))
   if (settingFallbacks) checks.at(-1)!.warn = true

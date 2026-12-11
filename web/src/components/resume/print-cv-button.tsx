@@ -24,7 +24,7 @@ type Phase = { step: 'idle' } | { step: 'checking' } | { step: 'over'; pages: nu
 const pageWord = (count: number) => (count === 1 ? '1 Page' : `${count} Pages`)
 
 /** `[cv] page_limit`, or null when the settings cannot be read: printing then goes ahead without the check. */
-const readPageLimit = () => fetchJSON<SettingsFileView>('/api/settings').then((view) => pageLimitOf(view.permissions), () => null)
+const readPageLimit = () => fetchJSON<SettingsFileView>('/api/settings').then((view) => pageLimitOf(view.settings), () => null)
 
 /**
  * Prints only the CV sheet with the browser's own print dialog: the sheet is mounted as a direct child of body, and the

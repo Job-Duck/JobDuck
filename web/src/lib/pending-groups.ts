@@ -113,7 +113,7 @@ export const rowBlockerLabel = (row: Pick<ApplicationRow, 'status' | 'pending_bl
 
 /** Where an answer key is written: a schema field in its own store, else an `[apply.answers]` entry. */
 export interface AnswerTarget {
-  store: 'profile' | 'permissions'
+  store: 'profile' | 'settings'
   field: Field
   read: (doc: Draft) => unknown
   write: (doc: Draft, value: unknown) => Draft
@@ -126,7 +126,7 @@ export function answerTarget(key: string): AnswerTarget {
   if (spec) {
     const field = fieldOf(spec)
     return {
-      store: spec.store === 'permissions' ? 'permissions' : 'profile',
+      store: spec.store === 'settings' ? 'settings' : 'profile',
       field,
       read: (doc) => getPath(doc, key),
       write: (doc, value) => withField(doc, field, value),
@@ -138,7 +138,7 @@ export function answerTarget(key: string): AnswerTarget {
     return answers !== null && typeof answers === 'object' ? (answers as Record<string, unknown>) : {}
   }
   return {
-    store: 'permissions',
+    store: 'settings',
     field: { key: `${APPLY_ANSWERS_PREFIX}${slug}`, label: slug, type: 'textarea', wide: true },
     read: (doc) => answersOf(doc)[slug],
     write: (doc, value) => {

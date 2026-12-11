@@ -61,11 +61,11 @@ export interface BasicsRevisions {
 export const BASICS_CONFLICT_MESSAGE =
   'This changed elsewhere since you opened it, perhaps by your agent. Press Continue again to save your answers over the latest.'
 
-export const latestRevisions = (profile: ProfileView, permissions: SettingsFileView): BasicsRevisions => ({
-  savedSettings: permissions.permissions,
-  settingsRevision: permissions.revision,
+export const latestRevisions = (profile: ProfileView, settingsFile: SettingsFileView): BasicsRevisions => ({
+  savedSettings: settingsFile.settings,
+  settingsRevision: settingsFile.revision,
   profileRevision: profile.revision,
 })
 
 export const settingsChanged = (initial: FieldStores, current: FieldStores) =>
-  JSON.stringify(initial.permissions) !== JSON.stringify(current.permissions)
+  JSON.stringify(initial.settings) !== JSON.stringify(current.settings)

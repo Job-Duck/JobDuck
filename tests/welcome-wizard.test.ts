@@ -205,7 +205,7 @@ describe('applicant questionnaire registry', () => {
     }
   })
 
-  test('every key a questionnaire writes is a profile field or a permissions key with that value allowed', () => {
+  test('every key a questionnaire writes is a profile field or a settings key with that value allowed', () => {
     const profileKeys: string[] = PROFILE_FIELDS.filter((field) => field.store === 'profile').map((field) => field.key)
     const writes = Object.values(APPLICANT_QUESTIONNAIRES).flatMap((questionnaire) => questionnaire!.questions)
       .flatMap((question) => question.choices).flatMap((choice) => [...choice.answer, ...(choice.alsoWrites ?? [])])
@@ -221,7 +221,7 @@ describe('Application Basics', () => {
   const question = (id: string) => US.questions.find((item) => item.id === id)!
   const storesWith = (profile: Record<string, unknown> = {}, apply: Record<string, unknown> = {}): BasicsStores => ({
     profile,
-    permissions: { modules: {}, apply } as BasicsStores['permissions'],
+    settings: { modules: {}, apply } as BasicsStores['settings'],
   })
   const changes = (stores: BasicsStores, initial = storesWith()) => profileChanges(basicsQuestionnaires(['United States']), initial, stores)
 
@@ -261,7 +261,7 @@ describe('Application Basics', () => {
   test('a veteran or not-veteran answer also turns on answering EEO questions from the profile', () => {
     for (const status of ['veteran', 'not_veteran']) {
       const current = withAnswer(storesWith({}, { eeo: 'decline' }), question('protected_veteran'), status)
-      expect(current.permissions).toMatchObject({ apply: { eeo: 'from_profile', self_id: { veteran_status: status } } })
+      expect(current.settings).toMatchObject({ apply: { eeo: 'from_profile', self_id: { veteran_status: status } } })
       expect(answerOf(current, question('protected_veteran'))).toBe(status)
     }
   })
@@ -269,7 +269,7 @@ describe('Application Basics', () => {
   test('declining leaves the EEO policy as it is and changes no profile field', () => {
     const initial = storesWith({}, { eeo: 'decline' })
     const current = withAnswer(initial, question('protected_veteran'), 'decline')
-    expect(current.permissions).toMatchObject({ apply: { eeo: 'decline', self_id: { veteran_status: 'decline' } } })
+    expect(current.settings).toMatchObject({ apply: { eeo: 'decline', self_id: { veteran_status: 'decline' } } })
     expect(settingsChanged(initial, current)).toBe(true)
     expect(changes(current)).toEqual({})
   })
@@ -336,10 +336,10 @@ describe('Application Basics', () => {
     for (const [id, key] of Object.entries(SELF_ID)) {
       for (const choice of question(id).choices) {
         const current = withAnswer(storesWith({}, { eeo: 'decline' }), question(id), choice.value)
-        expect(fieldValue(current.permissions, `apply.self_id.${key}`)).toBe(choice.value)
-        expect(fieldValue(current.permissions, 'apply.eeo')).toBe(choice.value === 'decline' ? 'decline' : 'from_profile')
+        expect(fieldValue(current.settings, `apply.self_id.${key}`)).toBe(choice.value)
+        expect(fieldValue(current.settings, 'apply.eeo')).toBe(choice.value === 'decline' ? 'decline' : 'from_profile')
         expect(answerOf(current, question(id))).toBe(choice.value)
-        expect(SettingsSchema.parse(current.permissions).apply.self_id[key]).toBe(choice.value as never)
+        expect(SettingsSchema.parse(current.settings).apply.self_id[key]).toBe(choice.value as never)
         expect(changes(current)).toEqual({})
       }
     }
@@ -465,7 +465,7 @@ describe('Targets asks everything find and apply need from it', () => {
   })
 
   test('After the wizard with a resume imported, nothing is Still Needed', () => {
-    const permissions = SettingsSchema.parse({ modules: { cv: true, find: true, track: true, apply: true, interview: true } })
+    const settings = SettingsSchema.parse({ modules: { cv: true, find: true, track: true, apply: true, interview: true } })
     const quiz = { work_modes: workModesOf('hybrid'), career_dna: 'answers' }
     const imported = { name: 'Robin Example', experience: [{ title: 'Engineer' }] }
     const targets = completeTargets({ locations: ['San Francisco Bay Area, US'] })
@@ -473,7 +473,7 @@ describe('Targets asks everything find and apply need from it', () => {
     const common = commonChanges(commonAnswers({ start_date: '1_month', non_compete: false, government_official: false, ...ELIGIBLE }), imported, asksSponsorship(true), US)
     const profile = { ...imported, ...quiz, ...targetChanges(targets), ...common, ...basics }
     expect(targetsMissing({ ...imported, ...quiz }, targets)).toEqual([])
-    const missing = missingFields(profile, permissions).map((field) => field.label)
+    const missing = missingFields(profile, settings).map((field) => field.label)
     expect(doneSummary({ uploaded: 'resume.pdf', saved: EVERY_STEP_SAVED, modulesOn: 5, missing }).missing).toEqual([])
   })
 
@@ -495,12 +495,12 @@ describe('a select keeps a value that matches no option', () => {
 
 describe('Application Basics save conflict', () => {
   test('a retry uses the revisions read after the conflict', () => {
-    const permissions = { modules: { apply: true } } as unknown as Settings
+    const saved = { modules: { apply: true } } as unknown as Settings
     const profile: ProfileView = { fields: {}, missing_fields: [], revision: 'profile-rev-2' }
-    const settings: SettingsFileView = { permissions, revision: 'permissions-rev-2', path: 'permissions.json' }
-    expect(latestRevisions(profile, settings)).toEqual({
-      savedSettings: permissions,
-      settingsRevision: 'permissions-rev-2',
+    const view: SettingsFileView = { settings: saved, revision: 'settings-rev-2', path: 'settings.toml' }
+    expect(latestRevisions(profile, view)).toEqual({
+      savedSettings: saved,
+      settingsRevision: 'settings-rev-2',
       profileRevision: 'profile-rev-2',
     })
   })
@@ -667,14 +667,14 @@ describe('Common Questions', () => {
     expect(() => ProfileUpdate.parse(commonChanges(answers, {}, true, US))).not.toThrow()
   })
 
-  test('standard agreements offer accept or ask each time, and only a change is written to the permissions', () => {
+  test('standard agreements offer accept or ask each time, and only a change is written to the settings', () => {
     expect(AGREEMENT_CHOICES).toEqual([['accept', 'Your Agent Accepts Them'], ['ask', 'Ask Me Each Time']])
-    const permissions = SettingsSchema.parse({})
-    expect(agreementsChanged(commonAnswers({ agreements: 'accept' }), permissions)).toBe(false)
-    expect(agreementsChanged(commonAnswers({ agreements: 'ask' }), permissions)).toBe(true)
-    const next = withAgreements(permissions, 'ask')
+    const settings = SettingsSchema.parse({})
+    expect(agreementsChanged(commonAnswers({ agreements: 'accept' }), settings)).toBe(false)
+    expect(agreementsChanged(commonAnswers({ agreements: 'ask' }), settings)).toBe(true)
+    const next = withAgreements(settings, 'ask')
     expect(SettingsSchema.parse(next).apply.agreements).toBe('ask')
-    expect(permissions.apply.agreements).toBe('accept')
+    expect(settings.apply.agreements).toBe('accept')
   })
 
   test('the step copy is Title Case', () => {
@@ -689,7 +689,7 @@ describe('Common Questions', () => {
   })
 
   test('a non-US user who answers Common Questions has nothing left in Still Needed', () => {
-    const permissions = SettingsSchema.parse({ modules: { cv: true, find: true, track: true, apply: true, interview: true } })
+    const settings = SettingsSchema.parse({ modules: { cv: true, find: true, track: true, apply: true, interview: true } })
     const quiz = { work_modes: workModesOf('hybrid'), career_dna: 'answers' }
     const imported = { name: 'Robin Example', experience: [{ title: 'Engineer' }] }
     const targets = completeTargets({ locations: ['Berlin, DE'] })
@@ -704,7 +704,7 @@ describe('Common Questions', () => {
     const profile = {
       ...imported, ...quiz, ...targetChanges(targets), ...commonChanges(answers, imported, asksSponsorship(hasApplicationForm), countries),
     }
-    const missing = missingFields(profile, permissions).map((field) => field.label)
+    const missing = missingFields(profile, settings).map((field) => field.label)
     expect(doneSummary({ uploaded: 'resume.pdf', saved: EVERY_STEP_SAVED, modulesOn: 5, missing }).missing).toEqual([])
   })
 
@@ -790,11 +790,11 @@ describe('re-running the setup wizard', () => {
         sponsorship_required: false, sponsorship_required_future: false,
       }
       call('PUT', '/api/profile', { fields, revision: call('GET', '/api/profile').revision })
-      const settings = call('GET', '/api/settings')
-      const permissions = structuredClone(settings.permissions)
-      permissions.modules = { ...permissions.modules, cv: true, find: true, apply: false }
-      permissions.apply = { ...permissions.apply, agreements: 'ask' }
-      call('PUT', '/api/settings', { permissions, revision: settings.revision })
+      const view = call('GET', '/api/settings')
+      const settings = structuredClone(view.settings)
+      settings.modules = { ...settings.modules, cv: true, find: true, apply: false }
+      settings.apply = { ...settings.apply, agreements: 'ask' }
+      call('PUT', '/api/settings', { settings, revision: view.revision })
 
       const profile = call('GET', '/api/profile') as ProfileView
       const stored = call('GET', '/api/settings') as SettingsFileView
@@ -804,10 +804,10 @@ describe('re-running the setup wizard', () => {
       expect(start.quiz).toEqual(quiz)
       expect(start.targets).toMatchObject({ target_titles: ['Engineer'], locations: ['United States'], seniority: ['senior'], pay_floor: 120000 })
       expect(start.modules).toMatchObject({ cv: true, find: true, apply: false })
-      const common = commonAnswersOf(profile.fields, stored.permissions)
+      const common = commonAnswersOf(profile.fields, stored.settings)
       expect(common).toMatchObject({ start_date: '2_weeks', non_compete: false, citizenship: ['US'], us_person: true, agreements: 'ask' })
       const questionnaires = basicsQuestionnaires(targetsOf(profile.fields).locations)
-      const basics: BasicsStores = { profile: profile.fields, permissions: stored.permissions }
+      const basics: BasicsStores = { profile: profile.fields, settings: stored.settings }
       const legalRight = questionnaires[0]!.questions.find((item) => item.id === 'legal_right_to_work')!
       expect(answerOf(basics, legalRight)).toBe('yes')
 
@@ -816,7 +816,7 @@ describe('re-running the setup wizard', () => {
         targets: targetWrites(start.targets, { ...start.targets }),
         modules: moduleChanges(start.modules, { ...start.modules }),
         common: commonChanges(common, profile.fields, asksSponsorship(start.hasBasics), chosenCountries(profile.fields, null)),
-        agreements: agreementsChanged(common, stored.permissions),
+        agreements: agreementsChanged(common, stored.settings),
         basicsProfile: profileChanges(questionnaires, basics, structuredClone(basics)),
         basicsSettings: settingsChanged(basics, structuredClone(basics)),
       }

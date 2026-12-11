@@ -24,5 +24,5 @@ export function effectiveSchedule(settings: ScheduleSettings, workspace: string,
 }
 
 export function readSchedule(home: string, workspace: string, userHome?: string): EffectiveSchedule {
-  return effectiveSchedule(readStoredSettings(settingsPath(home)).permissions.schedule, workspace, home, userHome)
+  return effectiveSchedule(readStoredSettings(settingsPath(home)).settings.schedule, workspace, home, userHome)
 }

@@ -250,9 +250,9 @@ describe('sandbox seeding', () => {
     expect(sandbox.profileAtSetup).toBe(profileSnapshot(sandbox.home))
     expect(existsSync(join(sandbox.workspace, INBOX_DIR, INBOX_CV_FILE_NAME))).toBe(false)
 
-    const permissions = loadSettings(settingsPath(sandbox.home))
-    expect(permissions.modules.apply).toBe(true)
-    expect(permissions.apply).toMatchObject({ autonomy: 'confirm_each', ats_accounts: 'create', email_codes: 'ask', eeo: 'decline' })
+    const settings = loadSettings(settingsPath(sandbox.home))
+    expect(settings.modules.apply).toBe(true)
+    expect(settings.apply).toMatchObject({ autonomy: 'confirm_each', ats_accounts: 'create', email_codes: 'ask', eeo: 'decline' })
 
     const mcp = JSON.parse(readFileSync(sandbox.mcpConfigPath, 'utf8'))
     expect(Object.keys(mcp.mcpServers)).toEqual(['jobduck'])
@@ -261,9 +261,9 @@ describe('sandbox seeding', () => {
 
   test('the eval profile answers every required field with every module on', async () => {
     const [evalCase] = parseCases(EVAL_CASES)
-    const permissions = evalSettings(evalCase!) as { modules: Record<string, boolean> }
-    expect(Object.values(permissions.modules).every(Boolean)).toBe(true)
-    expect(missingFields(evalProfile(evalCase!, SERVER, '/cv/resume.pdf'), permissions)).toEqual([])
+    const settings = evalSettings(evalCase!) as { modules: Record<string, boolean> }
+    expect(Object.values(settings.modules).every(Boolean)).toBe(true)
+    expect(missingFields(evalProfile(evalCase!, SERVER, '/cv/resume.pdf'), settings)).toEqual([])
 
     const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, hostId: claudeCode.id, runtime: 'bun' })
     const db = openDb(dbPath(sandbox.home))

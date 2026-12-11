@@ -21,19 +21,19 @@ interface StoredDoc {
 const ANSWER_FORM_NAME = 'answer-once'
 const STALE_ANSWER = 'This changed elsewhere since you opened it, perhaps by your agent. Close this and answer again.'
 
-async function loadDoc(store: 'profile' | 'permissions'): Promise<StoredDoc> {
+async function loadDoc(store: 'profile' | 'settings'): Promise<StoredDoc> {
   if (store === 'profile') {
     const view = await fetchJSON<{ fields: Draft; revision: string }>(PROFILE_DOC.url)
     return { doc: view.fields, revision: view.revision }
   }
-  const view = await fetchJSON<{ permissions: Draft; revision: string }>(SETTINGS_DOC.url)
-  return { doc: view.permissions, revision: view.revision }
+  const view = await fetchJSON<{ settings: Draft; revision: string }>(SETTINGS_DOC.url)
+  return { doc: view.settings, revision: view.revision }
 }
 
-function saveDoc(store: 'profile' | 'permissions', original: StoredDoc, next: Draft) {
+function saveDoc(store: 'profile' | 'settings', original: StoredDoc, next: Draft) {
   return store === 'profile'
     ? putJSON(PROFILE_DOC.url, { fields: changedFields(next, original.doc), revision: original.revision })
-    : putJSON(SETTINGS_DOC.url, { permissions: next, revision: original.revision })
+    : putJSON(SETTINGS_DOC.url, { settings: next, revision: original.revision })
 }
 
 interface AnswerOnceDialogProps {

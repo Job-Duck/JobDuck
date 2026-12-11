@@ -119,9 +119,9 @@ describe('answerTarget', () => {
     expect(target.write({ name: 'A' }, '555-0100')).toEqual({ name: 'A', phone: '555-0100' })
   })
 
-  test('a schema field kept in permissions is written there', () => {
+  test('a schema field kept in settings is written there', () => {
     const target = answerTarget('apply.answers.heard_about_us')
-    expect(target.store).toBe('permissions')
+    expect(target.store).toBe('settings')
     expect(target.write({ apply: { answers: { other: 'x' } } }, 'A friend')).toEqual({ apply: { answers: { other: 'x', heard_about_us: 'A friend' } } })
   })
 

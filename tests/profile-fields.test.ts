@@ -50,19 +50,19 @@ describe('the field schema', () => {
     expect(Object.keys(ProfileUpdate.shape).sort()).toEqual([...new Set(profileKeys.map((key) => key.split('.')[0]!))].sort())
   })
 
-  test('holds apply.eeo and apply.answers.heard_about_us as permissions fields matching the permissions schema', () => {
+  test('holds apply.eeo and apply.answers.heard_about_us as settings fields matching the settings schema', () => {
     const eeo = FIELDS.find((field) => field.key === 'apply.eeo')!
-    expect(eeo.store).toBe('permissions')
+    expect(eeo.store).toBe('settings')
     expect(eeo.options?.map((option) => option.value)).toEqual(ApplyManifest.shape.eeo.unwrap().options)
     expect(ApplyManifest.parse({}).eeo).toBe(eeo.default as 'from_profile')
     const heard = FIELDS.find((field) => field.key === 'apply.answers.heard_about_us')!
-    expect(heard).toMatchObject({ store: 'permissions', type: 'text', required: false, skills: ['apply'] })
+    expect(heard).toMatchObject({ store: 'settings', type: 'text', required: false, skills: ['apply'] })
     expect(heard.default).toBeUndefined()
   })
 
-  test('holds apply.agreements as a permissions field matching the permissions schema, defaulting to accept', () => {
+  test('holds apply.agreements as a settings field matching the settings schema, defaulting to accept', () => {
     const agreements = FIELDS.find((field) => field.key === 'apply.agreements')!
-    expect(agreements).toMatchObject({ store: 'permissions', type: 'select', required: false, default: 'accept', skills: ['apply'] })
+    expect(agreements).toMatchObject({ store: 'settings', type: 'select', required: false, default: 'accept', skills: ['apply'] })
     expect(agreements.options?.map((option) => option.value)).toEqual(ApplyManifest.shape.agreements.unwrap().options)
     expect(agreements.options?.map((option) => option.label)).toEqual(['Your Agent Accepts Them', 'Ask Me Each Time'])
     expect(ApplyManifest.parse({}).agreements).toBe('accept')
