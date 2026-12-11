@@ -1,19 +1,13 @@
 import { join } from 'node:path'
 import { TEMPLATES } from '../../engine/common/assets'
-import { sha256Hex } from '../../engine/common/files'
 import { AGENTS_BLOCK_END, AGENTS_BLOCK_START, type ManagedRegion, type ManagedText, managedPart } from '../../engine/common/managed'
-import { HOME_DIR } from '../../engine/common/paths'
 import { SHIPPED_AGENTS_BLOCK, SHIPPED_AGENTS_FILE, wasShipped } from '../../engine/common/shipped'
 import type { HostContext } from '../host-adapter'
-import { homeLabel } from './workspace'
+import { HOME_PLACEHOLDER, homeLabel, normalizeHomeLabel, shippedLabelHashes } from './workspace'
 
 const REGION: ManagedRegion = 'agents-block'
-const HOME_PLACEHOLDER = '{{home}}'
-/** The labels a shipped text is normalized under: a workspace's own home, and any other label (absent from the template). */
-const SHIPPED_LABELS = [HOME_DIR, HOME_PLACEHOLDER]
 
 const renderAgents = (template: string, label: string) => template.split(HOME_PLACEHOLDER).join(label)
-const normalizeAgents = (text: string, label: string) => text.split(label).join(HOME_PLACEHOLDER)
 
 const agentsBlock = (label: string) => renderAgents(TEMPLATES['AGENTS.md']!, label)
 
@@ -21,14 +15,14 @@ const agentsBlock = (label: string) => renderAgents(TEMPLATES['AGENTS.md']!, lab
 export function shippedAgentsHashes(template: string): { key: string; hashes: string[] } {
   const hasBlock = managedPart(REGION, template) !== null
   const key = hasBlock ? SHIPPED_AGENTS_BLOCK : SHIPPED_AGENTS_FILE
-  const hashes = SHIPPED_LABELS.map((label) => {
+  const hashes = shippedLabelHashes((label) => {
     const rendered = renderAgents(template, label)
-    return sha256Hex(normalizeAgents(hasBlock ? managedPart(REGION, rendered)! : rendered, label))
+    return hasBlock ? managedPart(REGION, rendered)! : rendered
   })
-  return { key, hashes: [...new Set(hashes)] }
+  return { key, hashes }
 }
 
-const wasShippedAgents = (key: string, text: string, label: string) => wasShipped(key, normalizeAgents(text, label))
+const wasShippedAgents = (key: string, text: string, label: string) => wasShipped(key, normalizeHomeLabel(text, label))
 
 export function mergeAgentsMd(before: string | null, label: string): string {
   const block = agentsBlock(label)

@@ -8,6 +8,10 @@ export const SHIPPED_AGENTS_BLOCK = 'agents-block'
 export const SHIPPED_AGENTS_FILE = 'agents-file'
 
 export const shippedSkillKey = (skill: string, file: string) => `skills/${skill}/${file}`
+/** A host's SKILL.md as builds before the skill folders wrote it: a pointer to the home's flat skill file. */
+export const shippedSkillPointerKey = (skill: string) => `skill-pointers/${skill}`
+/** A home skill as builds before the skill folders wrote it: one flat markdown file per skill. */
+export const shippedFlatSkillKey = (skill: string) => `flat-skills/${skill}`
 
 const ShippedTexts = z.record(z.string(), z.array(z.string().regex(/^[0-9a-f]{64}$/)))
 

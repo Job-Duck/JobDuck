@@ -7,7 +7,7 @@ import { onPath } from '../common/path-lookup'
 import { applyInstall } from '../common/managed'
 import { skillFolders } from '../common/skills'
 import { contextBinary, mcpServer, toolServerName } from '../common/tool-server'
-import { userHomeOf } from '../common/workspace'
+import { homeLabel, userHomeOf } from '../common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../host-adapter'
 import { CLAUDE_BINARY, CLAUDE_BROWSE, claudeHeadless } from './headless'
 import { claudeMailSort } from './mail-sort'
@@ -31,7 +31,7 @@ export const BROWSER_SITE_PERMISSION_STEP =
   'In Claude in Chrome, allow each job site when it asks for permission to act on that site.'
 
 const mcpJson = (ctx: HostContext) => join(ctx.workspace, '.mcp.json')
-const claudeSkills = (ctx: HostContext) => skillFolders(join(ctx.workspace, '.claude', 'skills'), CLAUDE_MODELS)
+const claudeSkills = (ctx: HostContext) => skillFolders(join(ctx.workspace, '.claude', 'skills'), CLAUDE_MODELS, homeLabel(ctx))
 
 export const claudeCode: HostAdapter<'claude'> = {
   id: 'claude',

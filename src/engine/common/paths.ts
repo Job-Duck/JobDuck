@@ -3,10 +3,10 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import pkg from '../../../package.json'
 import { SKILL_EVALS_DIR, SKILLS, TEMPLATES } from './assets'
-import { isInside, writePrivateFile } from './files'
+import { isInside, readIfExists, writePrivateFile } from './files'
 import { type ManagedText, syncManaged } from './managed'
 import { PRIVATE_DIR_MODE } from './modes'
-import { shippedSkillKey, wasShipped } from './shipped'
+import { shippedFlatSkillKey, shippedSkillKey, wasShipped } from './shipped'
 
 export { EXECUTABLE_FILE_MODE, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from './modes'
 
@@ -135,13 +135,39 @@ export function installableSkillFiles(name: string): Array<[path: string, text: 
     .sort(([a], [b]) => a.localeCompare(b))
 }
 
-const legacySkillFile = (target: string, name: string) => join(target, `${name.replace(/^jobduck-/, '')}.md`)
+const SKILL_PREFIX = 'jobduck-'
+const LEGACY_SKILL_EXTENSION = '.md'
+
+/** The skill folder name of a flat skill file name from builds before the skill folders, such as `cv.md`; null for any other file. */
+export function skillOfLegacyFile(file: string): string | null {
+  if (!file.endsWith(LEGACY_SKILL_EXTENSION) || file.includes('/')) return null
+  return `${SKILL_PREFIX}${file.slice(0, -LEGACY_SKILL_EXTENSION.length)}`
+}
+
+const legacySkillFile = (target: string, name: string) =>
+  join(target, `${name.startsWith(SKILL_PREFIX) ? name.slice(SKILL_PREFIX.length) : name}${LEGACY_SKILL_EXTENSION}`)
+
+/** The flat skill files older builds left in the home, each with whether it still holds a text Job Duck shipped. */
+function legacySkillFiles(home: string): Array<{ path: string; shipped: boolean }> {
+  const target = installedSkillsPath(home)
+  return skillNames().flatMap((name) => {
+    const path = legacySkillFile(target, name)
+    const text = readIfExists(path)
+    return text === undefined ? [] : [{ path, shipped: wasShipped(shippedFlatSkillKey(name), text) }]
+  })
+}
+
+/** Flat skill files from older builds that the user edited: the refresh leaves them in place for the user to move or delete. */
+export function editedLegacySkillFiles(home = jobduckHome()): string[] {
+  return legacySkillFiles(home).filter((file) => !file.shipped).map((file) => file.path)
+}
 
 export function skillsUpToDate(home = jobduckHome()): boolean {
   const target = installedSkillsPath(home)
   const versionFile = join(target, SKILLS_VERSION_FILE)
   if (!existsSync(versionFile) || readFileSync(versionFile, 'utf8').trim() !== PACKAGE_VERSION) return false
-  return skillNames().every((name) => !existsSync(legacySkillFile(target, name)) && installableSkillFiles(name).every(([path, text]) => {
+  if (legacySkillFiles(home).some((file) => file.shipped)) return false
+  return skillNames().every((name) => installableSkillFiles(name).every(([path, text]) => {
     const installed = join(target, name, path)
     return existsSync(installed) && readFileSync(installed, 'utf8') === text
   }))
@@ -159,14 +185,32 @@ export function homeSkillTexts(home = jobduckHome()): ManagedText[] {
     })))
 }
 
-/** Installs the home's skill copies through the managed-file sync; returns the paths that hold this build's text. */
-export function installSkills(home = jobduckHome()): string[] {
+export interface SkillInstall {
+  /** The files that hold this build's text, whether written now or already. */
+  current: string[]
+  /** The files written now. */
+  written: string[]
+  /** The files the user edited, kept and queued for the agent to merge. */
+  kept: string[]
+}
+
+/**
+ * Installs the home's skill copies through the managed-file sync and removes the flat skill files older builds left,
+ * unless the user edited one.
+ */
+export function installHomeSkills(home = jobduckHome()): SkillInstall {
   const target = installedSkillsPath(home)
   mkdirSync(target, { recursive: true, mode: PRIVATE_DIR_MODE })
   const outcomes = syncManaged(home, homeSkillTexts(home), { dryRun: false })
-  for (const name of skillNames()) rmSync(legacySkillFile(target, name), { force: true })
+  for (const legacy of legacySkillFiles(home)) if (legacy.shipped) rmSync(legacy.path, { force: true })
   writePrivateFile(join(target, SKILLS_VERSION_FILE), `${PACKAGE_VERSION}\n`)
-  return outcomes.filter((outcome) => outcome.action !== 'merge').map((outcome) => outcome.file.path)
+  const paths = (keep: (action: string) => boolean) => outcomes.filter((outcome) => keep(outcome.action)).map((outcome) => outcome.file.path)
+  return { current: paths((action) => action !== 'merge'), written: paths((action) => action === 'write'), kept: paths((action) => action === 'merge') }
+}
+
+/** Installs the home's skill copies; returns the paths that hold this build's text. */
+export function installSkills(home = jobduckHome()): string[] {
+  return installHomeSkills(home).current
 }
 
 export interface EnsureHomeResult {

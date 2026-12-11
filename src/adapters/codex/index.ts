@@ -9,7 +9,7 @@ import { applyInstall } from '../common/managed'
 import { onPath } from '../common/path-lookup'
 import { skillFolders } from '../common/skills'
 import { type McpServerEntry, contextBinary, mcpServer, toolServerCommand, toolServerName } from '../common/tool-server'
-import { isWorkspaceLocal, userHomeOf } from '../common/workspace'
+import { homeLabel, isWorkspaceLocal, userHomeOf } from '../common/workspace'
 import type { HostAdapter, HostContext } from '../host-adapter'
 
 export const CODEX_TRUST_NOTE = 'Codex reads .codex/config.toml only in trusted projects: trust this folder when Codex asks.'
@@ -27,7 +27,7 @@ const globalConfigToml = (ctx: HostContext) => join(userHomeOf(ctx), '.codex', '
 const codexConfigPath = (ctx: HostContext) =>
   isWorkspaceLocal(ctx) ? join(ctx.workspace, '.codex', 'config.toml') : globalConfigToml(ctx)
 
-const codexSkills = (ctx: HostContext) => skillFolders(join(ctx.workspace, '.agents', 'skills'), null)
+const codexSkills = (ctx: HostContext) => skillFolders(join(ctx.workspace, '.agents', 'skills'), null, homeLabel(ctx))
 
 const tableKey = (name: string) => (/^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name))
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
