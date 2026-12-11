@@ -2,7 +2,7 @@
 
 Read this in step 2 to find the signed-in account, in step 3 to write the search, in step 5 to read a thread, and in step 8 when choosing the model.
 
-- **The signed-in account** for step 2: search `in:sent` with a page size of 1 and read that message's `From` address. With no sent mail, the account cannot be told: stop and say so.
+- **The signed-in account** for step 2: search `in:sent` with a page size of 1, open that thread and read the `From` address of the newest message in it that carries the `SENT` label: a message the user sent. The thread's newest message is often the other party's reply, so never read that one. With no sent mail, the account cannot be told: stop and say so. A user who sends from a "send as" alias gets a `mismatch` until the alias is the address set as the account.
 - **Gmail query** for step 3: `in:inbox -label:"Job Duck/Applications" -label:"Job Duck/Rejections"`, with no `newer_than`: the whole Inbox is searched, and `check_mail_threads` skips the threads already judged.
 - **Paging.** Call the connector's search-threads tool with `view: "THREAD_VIEW_SUMMARY"` and a page size of 100, then follow each page's next-page token until none is left. The summary view gives each thread's `messageCount` and its newest message as `messages[0]`, whose `id` is the newest message's id for `check_mail_threads` and `record_mail_threads`. Its subject and snippet are never read as the email.
 - **Reading a thread** for step 5: the connector's get-thread tool with `messageFormat: PLAIN_TEXT`. Those bodies build the classifier's input and are what `check_mail_evidence` checks a quote against.
