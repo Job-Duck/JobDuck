@@ -209,7 +209,7 @@ test('init in a fresh workspace writes settings.toml with its compatibility copy
 
 const ENFORCING_TEST = 'tests/settings-file.test.ts'
 const RETIRED_NAMES = [LEGACY_SETTINGS_FILE, `get_${'permissions'}`, `/api/${'permissions'}`, `src/engine/${'permissions'}`]
-const OLDER_BUILD_OUTPUT = ['tests/fixtures/agents-0.1.md', 'tests/fixtures/build-36d05ed/', 'tests/fixtures/build-5bbdae1/']
+const OLDER_BUILD_OUTPUT = ['tests/fixtures/agents-0.1.md', 'tests/fixtures/build-36d05ed/', 'tests/fixtures/build-5bbdae1/', 'tests/fixtures/build-0.1.1/']
 
 /** Where a retired name may still appear: applied migrations, the legacy constants, and a byte-exact copy of an older binary's output. */
 function allowed(file: string, line: string): boolean {
