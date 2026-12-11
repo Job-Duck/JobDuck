@@ -510,7 +510,7 @@ test('list_applications joins postings and filters', async () => {
   const { application: a } = await data('record_application', application)
   const { application: b } = await data('record_application', {
     url: 'https://jobs.ashbyhq.com/initech/3003', title: 'ML Engineer', company: 'Initech', location: 'Toronto', status: 'pending',
-    pending_reason: 'Sign in to the Initech careers site, then tell me to continue.',
+    pending_reason: 'Sign in to the Initech careers site, then tell me to continue.', pending_blocker: 'verification',
   })
   inspect((db) => db.prepare("UPDATE applications SET company_override = 'Acme Corp' WHERE id = ?").run(a.id))
 
@@ -519,7 +519,7 @@ test('list_applications joins postings and filters', async () => {
   expect(applications.map((row: Json) => row.id).sort()).toEqual([a.id, b.id].sort())
   const acme = applications.find((row: Json) => row.id === a.id)
   expect(acme).toEqual({
-    id: a.id, status: 'applied', pending_reason: null, title: 'Staff Engineer', company: 'Acme Corp', location: null,
+    id: a.id, status: 'applied', pending_reason: null, pending_blocker: null, pending_key: null, title: 'Staff Engineer', company: 'Acme Corp', location: null,
     url: application.url, applied_at: a.applied_at, closed_at: null, updated_at: a.updated_at, note: null,
     match_score: null, salary_asked: null, salary_asked_currency: null, poor_fit_reason: null, cv_id: a.cv_id,
   })
@@ -545,7 +545,7 @@ test('list_applications counts applied today by applied_at, never by the edit ti
     .run(yesterday.toISOString(), new Date().toISOString(), a.id))
   const { application: b } = await data('record_application', {
     url: 'https://jobs.ashbyhq.com/initech/3003', title: 'ML Engineer', company: 'Initech', status: 'pending',
-    pending_reason: CHECK_SUBMISSION,
+    pending_reason: CHECK_SUBMISSION, pending_blocker: CHECK_SUBMISSION,
   })
   expect(b.pending_reason).toBe(CHECK_SUBMISSION)
   const listed = await data('list_applications', { since: new Date().toISOString().slice(0, 10) })
@@ -658,6 +658,7 @@ test('record_interview leaves applied_at null on saved and pending applications 
   })
   const { application: pending } = await data('record_application', {
     ...posting, url: 'https://example.com/jobs/pending', status: 'pending', pending_reason: 'Answer the form question.',
+    pending_blocker: 'answer', pending_key: 'form_question',
   })
   for (const app of [saved, pending]) {
     const recorded = await data('record_interview', { application_id: app.id, stage_type: 'phone_screen' })

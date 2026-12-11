@@ -11,8 +11,8 @@ import {
   APPLICATION_STATUSES, countAppliedToday, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
   APPLICATIONS_LIST_DEFAULT_LIMIT, APPLICATIONS_LIST_MAX_LIMIT, type Application, checkPostingApplication,
   getLiveApplicationForPosting, getPostingDescription, listApplicationsWithPostings, reapplyFrozenMessage, reapplyState,
-  reopenApplication, MATCH_SCORE_MAX, PAY_FIELDS, PENDING_REASON_MAX,
-  PENDING_REASON_REQUIRED, PendingReasonSchema, setStatus, type SubmissionFields, summarizeApplication,
+  reopenApplication, MATCH_SCORE_MAX, PAY_FIELDS, PENDING_BLOCKER_REQUIRED, PENDING_KEY_REQUIRED, PENDING_REASON_MAX,
+  PENDING_REASON_REQUIRED, PendingBlockerSchema, PendingKeySchema, PendingReasonSchema, setStatus, type SubmissionFields, summarizeApplication,
   updateApplicationFields,
 } from '../engine/db/applications'
 import { type Db, transaction } from '../engine/db/client'
@@ -49,7 +49,10 @@ import { toPostingInput } from '../engine/sources/freehire/map'
 import { markImported } from '../engine/onboarding/ledger'
 import { onboardingStatus } from '../engine/onboarding/status'
 import { applicationDocuments } from '../engine/applications/documents'
-import { CHECK_SUBMISSION } from '../engine/applications/pending-reasons'
+import {
+  ANSWER_BLOCKER, APPLY_ANSWERS_PREFIX, CHECK_SUBMISSION, PENDING_ACTIONS, PENDING_BLOCKERS,
+} from '../engine/applications/pending-reasons'
+import { pendingGroups, RESOLVE_PENDING_TARGET, resolvePending } from '../engine/applications/pending'
 import { permissionsPath } from '../engine/common/paths'
 import { type LookupLike, MAX_BODY_BYTES } from '../engine/posting/fetch'
 import { htmlToText } from '../engine/posting/html'
@@ -80,7 +83,7 @@ export interface ToolDeps {
 
 export const TOOL_NAMES = [
   'get_profile', 'update_profile', 'get_permissions', 'search_jobs', 'find_application',
-  'record_application', 'resolve_posting', 'update_status', 'list_applications', 'get_application', 'update_application',
+  'record_application', 'resolve_posting', 'update_status', 'list_applications', 'resolve_pending', 'get_application', 'update_application',
   'record_interview', 'update_interview', 'delete_interview',
   'list_follow_ups_due', 'record_follow_up', 'set_follow_up_wait',
   'list_profile_facts', 'save_profile_facts', 'update_profile_fact', 'delete_profile_fact',
@@ -99,6 +102,7 @@ export const MAX_CV_LABEL_LENGTH = 200
 const CREATABLE_CV_KINDS = CV_KINDS.filter((kind) => kind !== 'backfilled') as ['original', 'tailored']
 
 export const MAX_MARK_FILES = 50
+export const PENDING_RESOLVE_MAX_IDS = 1000
 
 /** One page of the mail connector's thread search. */
 export const MAX_MAIL_THREADS = 100
@@ -196,9 +200,26 @@ const PendingReason = PendingReasonSchema
   .describe(`required with status pending, 1 to ${PENDING_REASON_MAX} characters: one sentence naming what the user `
     + 'must do, e.g. "Solve the CAPTCHA on the Acme form, then tell me to continue.", or the code '
     + `${CHECK_SUBMISSION} when a submit may have gone through without a confirmation, so it is never submitted again blind`)
-const needsPendingReason = (args: { status?: string; pending_reason?: string }) =>
-  args.status !== 'pending' || args.pending_reason !== undefined
-const pendingRefinement = { message: PENDING_REASON_REQUIRED, path: ['pending_reason'] }
+const blockerList = Object.entries(PENDING_BLOCKERS).map(([code, { label }]) => `${code} (${label})`).join(', ')
+const PendingBlocker = PendingBlockerSchema
+  .describe(`required with status pending: why it waits, one of ${blockerList}. answer: a question only the user can `
+    + 'answer, named in pending_key; verification: CAPTCHA, code, login or account wall; user_action: an upload, exercise '
+    + 'or AI-free form only the user can do; essay_approval, cv_approval, gap_proposal: waiting on the user\'s approval; '
+    + 'posting_closed: the posting is gone; not_eligible: it requires what the profile rules out; poor_fit: the cv skill '
+    + `judged it a poor fit; ${CHECK_SUBMISSION}: a submit with no confirmation; review: approval before submitting; `
+    + 'ready: the user cleared it and you resume it next; other: none of these')
+const PendingKey = PendingKeySchema
+  .describe(`with pending_blocker ${ANSWER_BLOCKER} (required there): the question, as a profile field key `
+    + `(e.g. government_official), an [apply.answers] key as ${APPLY_ANSWERS_PREFIX}<key>, or a short slug for a `
+    + 'question with no field (e.g. gpa, street_address)')
+type PendingArgs = { status?: string; pending_reason?: string; pending_blocker?: string; pending_key?: string }
+const pendingRefinements = <T extends z.ZodType<PendingArgs>>(schema: T) => schema
+  .refine((args) => args.status !== 'pending' || args.pending_reason !== undefined,
+    { message: PENDING_REASON_REQUIRED, path: ['pending_reason'] })
+  .refine((args) => args.status !== 'pending' || args.pending_blocker !== undefined,
+    { message: PENDING_BLOCKER_REQUIRED, path: ['pending_blocker'] })
+  .refine((args) => args.pending_blocker !== ANSWER_BLOCKER || args.pending_key !== undefined,
+    { message: PENDING_KEY_REQUIRED, path: ['pending_key'] })
 const Source = z.enum(EVENT_SOURCES)
 const Id = z.number().int().positive()
 const StageType = z.enum(STAGE_TYPES)
@@ -355,6 +376,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   const now = deps.now ?? (() => new Date())
   const reapplyAfterDays = () => permissions().apply.reapply_after_days
   const withReapply = (application: Application) => ({ ...application, ...reapplyState(db, application, reapplyAfterDays(), now()) })
+  const answerStores = () => ({ profile: readProfile(db).profile, permissions: permissions() })
   const requireTrack = () => {
     if (!permissions().modules.track) throw new Error(TRACK_DISABLED)
   }
@@ -552,7 +574,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'description and fields are the ones published now (a blocked or gone page keeps the stored ones), and the answer '
       + 'says reopened: true and created: false. '
       + 'Every application starts as saved (chosen, not submitted yet); status defaults to saved. Use status pending with '
-      + 'a pending_reason when you stopped and the user must act before it can be submitted. '
+      + 'a pending_reason and a pending_blocker (plus pending_key for answer) when you stopped and the user must act '
+      + 'before it can be submitted. '
       + 'Saving resolves the posting\'s empty fields (freehire detail, then its text, then a guarded fetch of the posting) '
       + 'and returns resolution { missing, next, quality, pay_stated, sources, fetched, rejected }: next agent_browser '
       + 'means open the posting in your browser and pass its text to resolve_posting; agent_fill means propose the '
@@ -562,13 +585,15 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'and how it was submitted: applied_via, approval, approved_at, confirmation_url and confirmation_ref; set them '
       + 'later with update_application. Every application binds to a CV: pass cv_id for the CV submitted; without one it '
       + 'gets the newest original CV, or a new original CV from the current profile blocks.',
-    inputSchema: z.object({
+    inputSchema: pendingRefinements(z.object({
       url: z.string(),
       title: z.string(),
       company: z.string(),
       location: z.string().optional(),
       status: Status.default('saved'),
       pending_reason: PendingReason.optional(),
+      pending_blocker: PendingBlocker.optional(),
+      pending_key: PendingKey.optional(),
       applied_at: z.string().optional(),
       note: z.string().optional(),
       extracted: z.unknown().optional(),
@@ -576,7 +601,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       ...askedFields,
       ...submissionFields,
       ...agentEvidence,
-    }).refine(needsPendingReason, pendingRefinement),
+    })),
   }, (args) => run(async () => {
     requireTrack()
     const extracted = args.extracted === undefined ? undefined : filterExtracted(args.extracted)
@@ -609,7 +634,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         ? replacePostingFields(db, check.closed.posting_id, postingInput)
         : upsertPosting(db, postingInput)
       const attempt = {
-        status: args.status, pendingReason: args.pending_reason, source: args.source,
+        status: args.status, pendingReason: args.pending_reason, pendingBlocker: args.pending_blocker, pendingKey: args.pending_key,
+        source: args.source,
         appliedAt: args.applied_at, note: args.note, extracted,
         asked: {
           match_score: args.match_score, salary_asked: args.salary_asked, salary_asked_currency: args.salary_asked_currency,
@@ -666,30 +692,41 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     description: 'Change an application status and log the event (requires the track module). '
       + 'A note is stored on the event and appended to the application note (newline-separated). '
       + 'Status saved means chosen but not submitted yet; pending means you stopped and the user must act and needs a '
-      + 'pending_reason, which any later status clears. Statuses only move forward (saved/pending, applied, '
+      + 'pending_reason (the sentence the user reads) and a pending_blocker (plus pending_key for answer), which any later '
+      + 'status clears. Statuses only move forward (saved/pending, applied, '
       + 'interviewing, offered, then a closed status): a backwards move, a repeat of the current status, a second '
       + 'applied or any change to a closed application is refused; the user undoes a wrong entry in the dashboard. '
       + 'The one repeat allowed is of saved or pending with a note, which keeps the status and records the note, '
-      + 'such as the reason a saved posting is held; a pending repeat may also replace the pending_reason. '
+      + 'such as the reason a saved posting is held; a pending repeat may also replace the pending_reason and blocker. '
       + 'Pass date when the change happened on another day than today.',
-    inputSchema: z.object({
+    inputSchema: pendingRefinements(z.object({
       id: z.number().int().positive(),
       status: Status,
       pending_reason: PendingReason.optional(),
+      pending_blocker: PendingBlocker.optional(),
+      pending_key: PendingKey.optional(),
       note: z.string().optional(),
       date: EventDate.optional(),
       source: Source.default('agent'),
-    }).refine(needsPendingReason, pendingRefinement),
-  }, ({ id, status, pending_reason: pendingReason, note, date, source }) => run(() => {
-    requireTrack()
-    return { application: setStatus(db, id, status, { pendingReason, note, source, occurredAt: date }) }
-  }))
+    })),
+  }, ({ id, status, pending_reason: pendingReason, pending_blocker: pendingBlocker, pending_key: pendingKey, note, date, source }) =>
+    run(() => {
+      requireTrack()
+      return {
+        application: setStatus(db, id, status, { pendingReason, pendingBlocker, pendingKey, note, source, occurredAt: date }),
+      }
+    }))
 
   server.registerTool('list_applications', {
-    description: 'List live applications with their posting title, company, location, URL, pending_reason, match_score '
+    description: 'List live applications with their posting title, company, location, URL, pending_reason, '
+      + 'pending_blocker, pending_key, match_score '
       + '(0-100), poor_fit_reason, salary_asked with salary_asked_currency (null when not recorded) and cv_id (the CV submitted), most '
       + 'recently updated first. '
-      + 'status pending lists the ones waiting on the user. applied_today counts the live applications whose applied_at falls '
+      + 'status pending lists the ones waiting on the user; when the status filter includes pending the answer adds '
+      + 'pending_groups, every live pending application grouped by (blocker, key), largest first: { blocker, label, key, '
+      + 'count, ids, companies (up to 10 "Company — Title"), sample_pending_reason, actions (what resolve_pending may do '
+      + 'to the group), answered (answer groups only: true when the key now has a value in the profile or [apply.answers], '
+      + 'so they resume with no user step) }. Show the user the groups, never the applications one by one. applied_today counts the live applications whose applied_at falls '
       + 'on today\'s local date, whatever the filters; use it, never since, for how many were submitted today.',
     inputSchema: {
       status: z.union([Status, z.array(Status)]).optional(),
@@ -700,8 +737,30 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     annotations: { readOnlyHint: true },
   }, ({ status, since, limit }) => run(() => ({
     applications: listApplicationsWithPostings(db, { status, since, limit }).map(summarizeApplication),
+    ...([status ?? []].flat().includes('pending') ? { pending_groups: pendingGroups(db, answerStores()) } : {}),
     applied_today: countAppliedToday(db),
   })))
+
+  server.registerTool('resolve_pending', {
+    description: 'Clear pending applications by group in one call (requires the track module): pass ids, or a blocker '
+      + `naming a whole group from list_applications pending_groups (with its key; required for ${ANSWER_BLOCKER}, and `
+      + 'without one every key of that blocker). Only live pending applications change; others are returned as skipped. '
+      + 'action close closes each as deny_by_candidate with the note "Closed from pending: <label>" (or your note); ready '
+      + 'means the user cleared it: it stays pending with blocker ready for you to resume; applied_myself means the user '
+      + 'applied by hand: status applied, source user. An action the group\'s blocker does not allow (its actions) is '
+      + 'refused and nothing changes. Logs a status event per application. Returns { changed, ids, skipped }.',
+    inputSchema: z.object({
+      ids: z.array(Id).min(1).max(PENDING_RESOLVE_MAX_IDS).optional(),
+      blocker: PendingBlockerSchema.optional(),
+      key: PendingKeySchema.optional(),
+      action: z.enum(PENDING_ACTIONS),
+      note: z.string().trim().min(1).optional(),
+    }).refine((args) => (args.ids === undefined) !== (args.blocker === undefined),
+      { message: RESOLVE_PENDING_TARGET, path: ['ids'] }),
+  }, (args) => run(() => {
+    requireTrack()
+    return { ...resolvePending(db, { ...args, source: 'agent' }) }
+  }))
 
   server.registerTool('get_application', {
     description: 'Read one live application with its posting title, company, location and URL, the posting\'s own '

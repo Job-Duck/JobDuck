@@ -6,6 +6,8 @@ import {
   attachJobDescription, resolveDocumentPath,
 } from '../engine/applications/documents'
 import { DuplicateApplicationError, MANUAL_STATUSES, createManualApplication } from '../engine/applications/manual'
+import { pendingGroups, RESOLVE_PENDING_TARGET, resolvePending } from '../engine/applications/pending'
+import { PENDING_ACTIONS } from '../engine/applications/pending-reasons'
 import { listApplicationDocuments } from '../engine/db/application-documents'
 import { getPosting } from '../engine/db/postings'
 import { BYTES_PER_MIB } from '../engine/common/bytes'
@@ -17,8 +19,8 @@ import { accountsStatus } from '../engine/permissions/accounts'
 import { readStoredPermissions, writePermissions } from '../engine/permissions/permissions'
 import { missingFields } from '../engine/profile/profile-fields'
 import {
-  APPLICATION_STATUSES, type ApplicationFields, PAY_FIELDS, PENDING_REASON_ONLY_PENDING, PENDING_REASON_REQUIRED,
-  PendingReasonSchema, type PayField, TERMINAL_STATUSES, countAppliedToday, deleteEvent, getApplication,
+  APPLICATION_STATUSES, type ApplicationFields, PAY_FIELDS, PENDING_BLOCKER_ONLY_PENDING, PENDING_REASON_ONLY_PENDING,
+  PENDING_REASON_REQUIRED, PendingBlockerSchema, PendingKeySchema, PendingReasonSchema, type PayField, TERMINAL_STATUSES, countAppliedToday, deleteEvent, getApplication,
   POSTING_STATUS_FILTERS, getApplicationWithPosting, getEvent, listApplicationsWithPostings, listEvents,
   POSTINGS_PAGE_MAX_LIMIT, listPostingsPage, setStatus, softDeleteApplication,
   type ApplicationWithPosting, updateApplicationFields, updateEvent,
@@ -120,6 +122,8 @@ const patchSchema = z.object({
   ...versioned,
   status: z.enum(APPLICATION_STATUSES).optional(),
   pending_reason: PendingReasonSchema.optional(),
+  pending_blocker: PendingBlockerSchema.optional(),
+  pending_key: PendingKeySchema.optional(),
   occurred_at: z.string().max(TIMESTAMP_MAX_LENGTH).optional(),
   note: text(NOTE_MAX_LENGTH),
   title_override: text(OVERRIDE_MAX_LENGTH),
@@ -136,6 +140,18 @@ const patchSchema = z.object({
     { message: PENDING_REASON_REQUIRED, path: ['pending_reason'] })
   .refine((input) => input.pending_reason === undefined || input.status === 'pending',
     { message: PENDING_REASON_ONLY_PENDING, path: ['pending_reason'] })
+  .refine((input) => (input.pending_blocker === undefined && input.pending_key === undefined) || input.status === 'pending',
+    { message: PENDING_BLOCKER_ONLY_PENDING, path: ['pending_blocker'] })
+
+const PENDING_RESOLVE_MAX_IDS = 5000
+const resolvePendingSchema = z.object({
+  ids: z.array(z.number().int().positive()).min(1).max(PENDING_RESOLVE_MAX_IDS).optional(),
+  blocker: PendingBlockerSchema.optional(),
+  key: PendingKeySchema.optional(),
+  action: z.enum(PENDING_ACTIONS),
+  note: z.string().trim().min(1).max(NOTE_MAX_LENGTH).optional(),
+}).strict()
+  .refine((input) => (input.ids === undefined) !== (input.blocker === undefined), { message: RESOLVE_PENDING_TARGET, path: ['ids'] })
 
 const stageFields = {
   scheduled_at: z.string().max(TIMESTAMP_MAX_LENGTH).nullable().optional()
@@ -391,21 +407,35 @@ function currentApplication(db: Db, id: number, expected: string | undefined) {
   return current
 }
 
+const PATCH_STATUS_KEYS: readonly string[] = ['status', 'pending_reason', 'pending_blocker', 'pending_key', 'occurred_at']
+
+function pendingGroupsView(db: Db, home: string) {
+  const stores = { profile: readProfile(db).profile, permissions: readStoredPermissions(permissionsPath(home)).permissions }
+  return { groups: pendingGroups(db, stores) }
+}
+
+function resolvePendingFromDashboard(db: Db, body: unknown) {
+  const input = parse(resolvePendingSchema, body ?? {})
+  return saving(() => resolvePending(db, { ...input, source: 'dashboard' }))
+}
+
 function patchApplication(db: Db, id: number, body: unknown) {
   const { expected_updated_at: expected, ...input } = parse(patchSchema, body ?? {})
   return transaction(db, () => {
     const current = currentApplication(db, id, expected)
     const changing = input.status !== undefined
-      && (input.status !== current.status || (input.status === 'pending' && input.pending_reason !== current.pending_reason))
+      && (input.status !== current.status || (input.status === 'pending' && (input.pending_reason !== current.pending_reason
+        || (input.pending_blocker !== undefined && input.pending_blocker !== current.pending_blocker)
+        || (input.pending_key !== undefined && input.pending_key !== current.pending_key))))
     if (changing && !UNDATED_STATUSES.includes(input.status!) && input.occurred_at === undefined) throw new ApiError(HTTP_BAD_REQUEST, OCCURRED_AT_REQUIRED)
     const fields = Object.fromEntries(Object.entries(input)
-      .filter(([key, value]) => key !== 'status' && key !== 'pending_reason' && key !== 'occurred_at'
+      .filter(([key, value]) => !PATCH_STATUS_KEYS.includes(key)
         && !(key === 'note' && changing) && value !== undefined)) as ApplicationFields
     if (Object.keys(fields).length > 0) saving(() => updateApplicationFields(db, id, fields))
     if (changing && input.status !== undefined) {
-      const { status, pending_reason: pendingReason, occurred_at: occurredAt } = input
+      const { status, pending_reason: pendingReason, pending_blocker: pendingBlocker, pending_key: pendingKey, occurred_at: occurredAt } = input
       saving(() => setStatus(db, id, status, {
-        source: 'dashboard', pendingReason, occurredAt, note: input.note ?? undefined,
+        source: 'dashboard', pendingReason, pendingBlocker, pendingKey, occurredAt, note: input.note ?? undefined,
       }))
     }
     return requireApplication(db, id)
@@ -827,6 +857,11 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
       .map((row) => withDocuments(ctx, row)),
   },
   { method: 'POST', pattern: /^\/api\/applications$/, handler: (ctx, req) => createApplicationFromDashboard(ctx, req.body) },
+  { method: 'GET', pattern: /^\/api\/applications\/pending$/, handler: ({ db, home }) => pendingGroupsView(db, home) },
+  {
+    method: 'POST', pattern: /^\/api\/applications\/pending\/resolve$/,
+    handler: ({ db }, req) => resolvePendingFromDashboard(db, req.body),
+  },
   {
     method: 'GET', pattern: /^\/api\/postings$/,
     handler: ({ db }, req) => listPostingsPage(db, parse(postingsQuerySchema, queryObject(req.query))),

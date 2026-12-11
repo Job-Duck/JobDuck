@@ -18,3 +18,61 @@ export const isPendingReasonCode = (reason: string | null | undefined): reason i
   (PENDING_REASON_CODES as readonly (string | null | undefined)[]).includes(reason)
 
 export const pendingReasonText = (reason: string): string => (isPendingReasonCode(reason) ? PENDING_REASON_LABELS[reason] : reason)
+
+/**
+ * What a whole group of pending applications can be cleared with: `close` closes each as deny_by_candidate, `ready`
+ * keeps it pending for the agent to resume, `applied_myself` records that the user applied by hand.
+ */
+export const PENDING_ACTIONS = ['close', 'ready', 'applied_myself'] as const
+export type PendingAction = (typeof PENDING_ACTIONS)[number]
+
+interface PendingBlockerSpec {
+  label: string
+  actions: readonly PendingAction[]
+}
+
+const ALL_ACTIONS = PENDING_ACTIONS
+
+/**
+ * Why a pending application waits, one code each; `answer` names the question in `pending_key`. Migration
+ * 030_pending_blocker.sql keeps the same list in its CHECK constraint.
+ */
+export const PENDING_BLOCKERS = {
+  answer: { label: 'Answer Needed', actions: ALL_ACTIONS },
+  verification: { label: 'Verification Needed', actions: ALL_ACTIONS },
+  user_action: { label: 'User Action Needed', actions: ALL_ACTIONS },
+  essay_approval: { label: 'Essay Approval', actions: ALL_ACTIONS },
+  cv_approval: { label: 'CV Approval', actions: ALL_ACTIONS },
+  gap_proposal: { label: 'Gap Proposal', actions: ALL_ACTIONS },
+  posting_closed: { label: 'Posting Closed', actions: ['close'] },
+  not_eligible: { label: 'Not Eligible', actions: ['close', 'applied_myself'] },
+  poor_fit: { label: 'Poor Fit', actions: ALL_ACTIONS },
+  check_submission: { label: PENDING_REASON_LABELS.check_submission, actions: ALL_ACTIONS },
+  review: { label: 'Review Before Submit', actions: ALL_ACTIONS },
+  ready: { label: 'Ready To Resume', actions: ['close', 'applied_myself'] },
+  other: { label: 'Other', actions: ALL_ACTIONS },
+} as const satisfies Record<string, PendingBlockerSpec>
+
+export type PendingBlocker = keyof typeof PENDING_BLOCKERS
+export const PENDING_BLOCKER_CODES = Object.keys(PENDING_BLOCKERS) as [PendingBlocker, ...PendingBlocker[]]
+
+/** The blocker that needs a `pending_key` naming the question. */
+export const ANSWER_BLOCKER = 'answer' satisfies PendingBlocker
+export const READY_BLOCKER = 'ready' satisfies PendingBlocker
+/** A `pending_key` of this form names an `[apply.answers]` entry; any other names a profile field or a short slug. */
+export const APPLY_ANSWERS_PREFIX = 'apply.answers.'
+
+export const isPendingBlocker = (value: unknown): value is PendingBlocker =>
+  typeof value === 'string' && Object.hasOwn(PENDING_BLOCKERS, value)
+
+export const pendingBlockerLabel = (blocker: PendingBlocker): string => PENDING_BLOCKERS[blocker].label
+
+export const blockerAllows = (blocker: PendingBlocker, action: PendingAction): boolean =>
+  (PENDING_BLOCKERS[blocker].actions as readonly PendingAction[]).includes(action)
+
+/** The blocker a caller that names none gets: the reason's own code, Not Submitted's resume, else other. */
+export function defaultPendingBlocker(reason: string): PendingBlocker {
+  if (reason === CHECK_SUBMISSION) return 'check_submission'
+  if (reason === NOT_SUBMITTED_REASON) return READY_BLOCKER
+  return 'other'
+}

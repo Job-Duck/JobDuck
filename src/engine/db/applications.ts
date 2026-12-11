@@ -5,6 +5,9 @@ import { defaultCvId, getCv } from './cvs'
 import { checkEventDate, eventDateMessage, ISO_DATE_LENGTH, isEventDate } from './dates'
 import { localDate, MS_PER_DAY } from '../common/time'
 import type { FollowUpKind } from './follow-ups'
+import {
+  ANSWER_BLOCKER, defaultPendingBlocker, PENDING_BLOCKER_CODES, type PendingBlocker,
+} from '../applications/pending-reasons'
 
 export const APPLICATION_STATUSES = [
   'saved', 'pending', 'applied', 'interviewing', 'offered',
@@ -34,15 +37,53 @@ export const PendingReasonSchema = z.string().trim()
   .min(1, PENDING_REASON_REQUIRED)
   .max(PENDING_REASON_MAX, `pending_reason must be at most ${PENDING_REASON_MAX} characters`)
 
-export function checkPendingReason(status: ApplicationStatus, reason: string | null | undefined): string | null {
-  if (status !== 'pending') {
-    if (reason !== undefined && reason !== null) throw new Error(PENDING_REASON_ONLY_PENDING)
-    return null
-  }
-  if (reason === undefined || reason === null) throw new Error(PENDING_REASON_REQUIRED)
-  const parsed = PendingReasonSchema.safeParse(reason)
+export const PENDING_KEY_MAX = 100
+export const PENDING_BLOCKER_REQUIRED = 'pending_blocker is required when status is pending'
+export const PENDING_BLOCKER_ONLY_PENDING = 'pending_blocker and pending_key are only kept while status is pending'
+export const PENDING_KEY_REQUIRED = `pending_key is required when pending_blocker is ${ANSWER_BLOCKER}`
+export const PendingBlockerSchema = z.enum(PENDING_BLOCKER_CODES)
+export const PendingKeySchema = z.string().trim()
+  .min(1, 'pending_key must not be empty')
+  .max(PENDING_KEY_MAX, `pending_key must be at most ${PENDING_KEY_MAX} characters`)
+
+export interface PendingInput {
+  pendingReason?: string | null
+  pendingBlocker?: string | null
+  pendingKey?: string | null
+}
+
+export interface PendingState {
+  pending_reason: string | null
+  pending_blocker: PendingBlocker | null
+  pending_key: string | null
+}
+
+const NOT_PENDING: PendingState = { pending_reason: null, pending_blocker: null, pending_key: null }
+
+const given = (value: string | null | undefined): value is string => value !== undefined && value !== null
+
+function parseOrThrow<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value)
   if (!parsed.success) throw new Error(formatIssues(parsed.error))
   return parsed.data
+}
+
+/**
+ * The pending columns a status change stores: the reason, blocker and key of a pending one (the blocker defaults from
+ * the reason when the caller names none, and `answer` needs its key), all null for any other status.
+ */
+export function checkPending(status: ApplicationStatus, input: PendingInput): PendingState {
+  if (status !== 'pending') {
+    if (given(input.pendingReason)) throw new Error(PENDING_REASON_ONLY_PENDING)
+    if (given(input.pendingBlocker) || given(input.pendingKey)) throw new Error(PENDING_BLOCKER_ONLY_PENDING)
+    return NOT_PENDING
+  }
+  if (!given(input.pendingReason)) throw new Error(PENDING_REASON_REQUIRED)
+  const reason = parseOrThrow(PendingReasonSchema, input.pendingReason)
+  const blocker = given(input.pendingBlocker) ? parseOrThrow(PendingBlockerSchema, input.pendingBlocker) : defaultPendingBlocker(reason)
+  const key = given(input.pendingKey) ? parseOrThrow(PendingKeySchema, input.pendingKey) : null
+  if (blocker === ANSWER_BLOCKER && key === null) throw new Error(PENDING_KEY_REQUIRED)
+  return { pending_reason: reason, pending_blocker: blocker, pending_key: key }
 }
 
 export interface Application {
@@ -50,6 +91,8 @@ export interface Application {
   posting_id: number
   status: ApplicationStatus
   pending_reason: string | null
+  pending_blocker: PendingBlocker | null
+  pending_key: string | null
   applied_at: string | null
   closed_at: string | null
   closed_by: string | null
@@ -103,10 +146,9 @@ export interface ApplicationEvent {
   created_at: string
 }
 
-export interface CreateApplicationInput {
+export interface CreateApplicationInput extends PendingInput {
   postingId: number
   status?: ApplicationStatus
-  pendingReason?: string
   source?: EventSource
   appliedAt?: string
   note?: string
@@ -120,8 +162,7 @@ export interface CreateApplicationInput {
   singleEvent?: boolean
 }
 
-export interface SetStatusOptions {
-  pendingReason?: string
+export interface SetStatusOptions extends PendingInput {
   source?: EventSource
   note?: string
   closedBy?: string
@@ -191,7 +232,7 @@ export function listEvents(db: Db, applicationId: number): ApplicationEvent[] {
 
 export function createApplication(db: Db, input: CreateApplicationInput): Application {
   const status = input.status ?? 'saved'
-  const pendingReason = checkPendingReason(status, input.pendingReason)
+  const pending = checkPending(status, input)
   const asked = parseAskedFields(input.asked ?? {})
   const submission = parseSubmissionFields(input.submission ?? {})
   const source = input.source ?? 'agent'
@@ -216,10 +257,10 @@ export function createApplication(db: Db, input: CreateApplicationInput): Applic
     const single = input.singleEvent === true
     if (!single) insertEvent(db, saved.id, null, 'saved', source, null, undefined, now)
     const row = one<Application>(db.prepare(`UPDATE applications
-        SET status = ?, pending_reason = ?, applied_at = ?, closed_at = ?, closed_by = ?
+        SET status = ?, pending_reason = ?, pending_blocker = ?, pending_key = ?, applied_at = ?, closed_at = ?, closed_by = ?
         WHERE id = ?
         RETURNING *`),
-      status, pendingReason, isUnsubmitted(status) ? null : (input.appliedAt ?? now),
+      status, pending.pending_reason, pending.pending_blocker, pending.pending_key, isUnsubmitted(status) ? null : (input.appliedAt ?? now),
       terminal ? now : null, terminal ? (input.closedBy ?? source) : null, saved.id)
     if (!row) throw new Error(`application ${saved.id} not found`)
     const occurredAt = single && !isUnsubmitted(status) ? input.appliedAt : undefined
@@ -228,24 +269,34 @@ export function createApplication(db: Db, input: CreateApplicationInput): Applic
   })
 }
 
+/** A pending repeat that names no blocker rewords the reason and keeps the blocker and key it had. */
+function keepBlockerOnReword(current: Application, checked: PendingState, options: PendingInput): PendingState {
+  if (current.status !== 'pending' || checked.pending_blocker === null || given(options.pendingBlocker)) return checked
+  if (current.pending_blocker === null || checked.pending_reason === null) return checked
+  if (defaultPendingBlocker(checked.pending_reason) !== 'other') return checked
+  return { ...checked, pending_blocker: current.pending_blocker, pending_key: current.pending_key }
+}
+
 export function setStatus(db: Db, id: number, status: ApplicationStatus, options: SetStatusOptions = {}): Application {
   const source = options.source ?? 'agent'
-  const pendingReason = checkPendingReason(status, options.pendingReason)
+  const checked = checkPending(status, options)
   const occurredAt = options.occurredAt === undefined ? null : checkEventDate(options.occurredAt, 'occurred_at')
   return transaction(db, () => {
     const current = getApplication(db, id)
     if (!current) throw new Error(`application ${id} not found`)
     checkForward(db, current, status, options.note)
+    const pending = keepBlockerOnReword(current, checked, options)
     const now = nowIso()
     const terminal = isTerminal(status)
     const appliedAt = current.applied_at ?? (isUnsubmitted(status) ? null : (occurredAt ?? now))
     const note = options.note ?? null
     const row = one<Application>(db.prepare(`UPDATE applications
-        SET status = ?, pending_reason = ?, applied_at = ?, closed_at = ?, closed_by = ?, updated_at = ?,
+        SET status = ?, pending_reason = ?, pending_blocker = ?, pending_key = ?, applied_at = ?, closed_at = ?, closed_by = ?,
+          updated_at = ?,
           note = CASE WHEN ? IS NULL THEN note WHEN note IS NULL THEN ? ELSE note || char(10) || ? END
         WHERE id = ?
         RETURNING *`),
-      status, pendingReason, appliedAt, terminal ? (occurredAt ?? now) : null,
+      status, pending.pending_reason, pending.pending_blocker, pending.pending_key, appliedAt, terminal ? (occurredAt ?? now) : null,
       terminal ? (options.closedBy ?? source) : null, now, note, note, note, id)
     if (!row) throw new Error(`application ${id} not found`)
     insertEvent(db, id, current.status, status, source, note, options.metadata, now, occurredAt)
@@ -305,7 +356,8 @@ function revertReapply(db: Db, application: Application, removed: ApplicationEve
   const previous = (JSON.parse(removed.metadata ?? '{}') as { previous?: PreviousAttempt }).previous ?? {}
   const cvId = previous.cv_id !== undefined && getCv(db, previous.cv_id) ? previous.cv_id : application.cv_id
   db.prepare(`UPDATE applications
-      SET status = ?, pending_reason = NULL, closed_at = ?, closed_by = ?, applied_at = ?, cv_id = ?,
+      SET status = ?, pending_reason = NULL, pending_blocker = NULL, pending_key = NULL, closed_at = ?, closed_by = ?, applied_at = ?,
+        cv_id = ?,
         ${REAPPLY_RESET_FIELDS.map((field) => `${field} = ?`).join(', ')}, updated_at = ?
       WHERE id = ?`)
     .run(removed.from_status, previous.closed_at ?? now, previous.closed_by ?? removed.source, previous.applied_at ?? null,
@@ -333,7 +385,7 @@ export function revertRemovedEvent(db: Db, removed: ApplicationEvent): void {
   const status = from === 'pending' ? 'saved' : from
   const leavingTerminal = isTerminal(application.status) && !isTerminal(status)
   db.prepare(`UPDATE applications
-      SET status = ?, pending_reason = NULL,
+      SET status = ?, pending_reason = NULL, pending_blocker = NULL, pending_key = NULL,
         closed_at = CASE WHEN ? THEN NULL ELSE closed_at END,
         closed_by = CASE WHEN ? THEN NULL ELSE closed_by END,
         applied_at = CASE WHEN ? THEN NULL ELSE applied_at END,
@@ -578,7 +630,7 @@ export function reopenApplication(db: Db, id: number, input: ReopenApplicationIn
   if (!(REOPEN_STATUSES as readonly string[]).includes(status)) {
     throw new Error(`a reapply reopens as ${REOPEN_STATUSES.join(', ')}, got ${JSON.stringify(status)}`)
   }
-  const pendingReason = checkPendingReason(status, input.pendingReason)
+  const pending = checkPending(status, input)
   const stored = { ...parseAskedFields(input.asked ?? {}), ...parseSubmissionFields(input.submission ?? {}) }
   const source = input.source ?? 'agent'
   const note = input.note ?? null
@@ -597,13 +649,15 @@ export function reopenApplication(db: Db, id: number, input: ReopenApplicationIn
       applied_at: closed.applied_at, cv_id: closed.cv_id, closed_at: closed.closed_at, closed_by: closed.closed_by,
     }
     const row = one<Application>(db.prepare(`UPDATE applications
-        SET status = ?, pending_reason = ?, applied_at = ?, closed_at = NULL, closed_by = NULL, cv_id = ?,
+        SET status = ?, pending_reason = ?, pending_blocker = ?, pending_key = ?, applied_at = ?, closed_at = NULL,
+          closed_by = NULL, cv_id = ?,
           ${REAPPLY_RESET_FIELDS.map((field) => `${field} = ?`).join(', ')},
           extracted = COALESCE(?, extracted), updated_at = ?,
           note = CASE WHEN ? IS NULL THEN note WHEN note IS NULL THEN ? ELSE note || char(10) || ? END
         WHERE id = ?
         RETURNING *`),
-      status, pendingReason, isUnsubmitted(status) ? null : (input.appliedAt ?? input.now?.toISOString() ?? now), cvId,
+      status, pending.pending_reason, pending.pending_blocker, pending.pending_key,
+      isUnsubmitted(status) ? null : (input.appliedAt ?? input.now?.toISOString() ?? now), cvId,
       ...REAPPLY_RESET_FIELDS.map((field) => stored[field] ?? null), toJson(input.extracted), now, note, note, note, id)
     if (!row) throw new Error(`application ${id} not found`)
     const occurredAt = isUnsubmitted(status) ? null : (input.appliedAt ?? null)
@@ -654,11 +708,12 @@ export interface ApplicationWithPosting extends Application {
 }
 
 export type ApplicationSummary = Pick<ApplicationWithPosting,
-  'id' | 'status' | 'pending_reason' | 'title' | 'company' | 'location' | 'url' | 'applied_at' | 'closed_at' | 'updated_at' | 'note'
+  'id' | 'status' | 'pending_reason' | 'pending_blocker' | 'pending_key' | 'title' | 'company' | 'location' | 'url' | 'applied_at' | 'closed_at' | 'updated_at' | 'note'
   | 'match_score' | 'salary_asked' | 'salary_asked_currency' | 'poor_fit_reason' | 'cv_id'>
 
 export const summarizeApplication = (row: ApplicationWithPosting): ApplicationSummary => ({
-  id: row.id, status: row.status, pending_reason: row.pending_reason, title: row.title, company: row.company, location: row.location, url: row.url,
+  id: row.id, status: row.status, pending_reason: row.pending_reason, pending_blocker: row.pending_blocker,
+  pending_key: row.pending_key, title: row.title, company: row.company, location: row.location, url: row.url,
   applied_at: row.applied_at, closed_at: row.closed_at, updated_at: row.updated_at, note: row.note,
   match_score: row.match_score, salary_asked: row.salary_asked, salary_asked_currency: row.salary_asked_currency,
   poor_fit_reason: row.poor_fit_reason, cv_id: row.cv_id,
