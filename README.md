@@ -6,14 +6,16 @@ Job Duck for your coding agent. Job Duck keeps your job search (postings, applic
 
 ## Install
 
-`jobduck` is a single self-contained binary; nothing else needs to be installed.
+`jobduck` is a single self-contained binary; nothing else needs to be installed. The installer is a TypeScript script run by [Bun](https://bun.sh), so install Bun first, and one agent host: Claude Code, Codex CLI or Gemini CLI.
 
-The installer is a TypeScript script run by [Bun](https://bun.sh), so install Bun first.
+> **This README describes the `dev` branch.** Most of what it documents is only in the **dev build** so far; the stable release is older. Install the dev build to get what you read here.
+
+### Dev build (recommended while Job Duck is pre-release)
 
 macOS and Linux (arm64 or x64):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -
+curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | JOBDUCK_CHANNEL=dev bun run -
 mkdir ~/JobDuck && cd ~/JobDuck
 jobduck init
 ```
@@ -21,12 +23,28 @@ jobduck init
 Windows (x64), in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -
+$env:JOBDUCK_CHANNEL='dev'; irm https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -
+mkdir ~/JobDuck; cd ~/JobDuck
+jobduck init
 ```
 
-The installer downloads the binary for your platform from [GitHub Releases](https://github.com/Job-Duck/JobDuck/releases), checks it against the release's `SHA256SUMS`, and puts it in `~/.local/bin` (`jobduck.exe` on Windows) without root or admin rights. `JOBDUCK_VERSION=0.1.0` pins a version; `JOBDUCK_CHANNEL=rc` or `JOBDUCK_CHANNEL=dev` installs from a [prerelease channel](#release-channels); `JOBDUCK_INSTALL_DIR=<dir>` picks another directory.
+Without `JOBDUCK_CHANNEL=dev` the installer installs **stable**, not the dev build. Once installed, `jobduck upgrade` stays on the dev channel, and `jobduck --version` prints a version like `0.2.0-dev.79.gh125`. Open your agent in `~/JobDuck` and say "set up Job Duck". Gmail sorting (the `sort-mail` skill) is optional.
 
-Without Bun: download the binary for your platform (for example `jobduck-windows-x64.exe`) from [Releases](https://github.com/Job-Duck/JobDuck/releases), rename it to `jobduck` (`jobduck.exe` on Windows), make it executable on macOS and Linux, and put it in a directory on your `PATH`.
+Found a bug or have feedback? [Open an issue](https://github.com/Job-Duck/JobDuck/issues/new/choose) with the Bug report or Feedback form, and include `jobduck --version`. Issues are public: never paste real emails, CVs or personal details.
+
+### Stable release
+
+The same commands without `JOBDUCK_CHANNEL` install the latest stable release, which lags the dev build:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -
+```
+
+### Installer details
+
+The installer downloads the binary for your platform from [GitHub Releases](https://github.com/Job-Duck/JobDuck/releases), checks it against the release's `SHA256SUMS`, and puts it in `~/.local/bin` (`jobduck.exe` on Windows) without root or admin rights. `JOBDUCK_CHANNEL` picks the [release channel](#release-channels) (`dev`, `rc` or `stable`, the default); `JOBDUCK_VERSION=0.1.0` pins a version; `JOBDUCK_INSTALL_DIR=<dir>` picks another directory. `jobduck upgrade --channel dev` moves an installed stable binary to the dev channel.
+
+Without Bun: download the binary for your platform from the [`dev-latest` prerelease](https://github.com/Job-Duck/JobDuck/releases/tag/dev-latest) (or the latest stable release), for example `jobduck-windows-x64.exe`, rename it to `jobduck` (`jobduck.exe` on Windows), make it executable on macOS and Linux, and put it in a directory on your `PATH`.
 
 Then:
 
@@ -49,21 +67,6 @@ jobduck doctor           # check the runtime, PATH, the Job Duck home, the datab
 In a terminal, `init` ends by opening the dashboard's setup wizard in your browser (`jobduck dashboard --background --view welcome`) and prints `Finish setup in your browser: <url>`. Outside a terminal it prints that command for you to run instead.
 
 `doctor` reports the jobduck and runtime versions, whether `jobduck` is on your `PATH` (hosts start it by name), the Job Duck home and its mode, the database, `permissions.toml`, the profile (how many fields are answered, and the one-time import of an old `profile.md` when one is left over), the installed skills (a `warn` line when they come from another jobduck version) and each host's registration. `doctor --json` prints a machine-readable report, including the resolved `home`, and exits 1 when a check fails. `doctor --workspace <dir>` checks another workspace. `jobduck mcp` runs the MCP server over stdio; your agent host starts it, you don't.
-
-## Try A Dev Build
-
-You need [Bun](https://bun.sh) and one agent host: Claude Code, Codex CLI or Gemini CLI.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | JOBDUCK_CHANNEL=dev bun run -
-mkdir ~/JobDuck && cd ~/JobDuck && jobduck init
-```
-
-In PowerShell, run `$env:JOBDUCK_CHANNEL='dev'; irm https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/install.ts | bun run -`, then the same `mkdir` and `jobduck init`.
-
-Open your agent in `~/JobDuck` and say "set up Job Duck". Run `jobduck upgrade` to stay current; it stays on the dev channel. `jobduck --version` prints the version to put in a report. Gmail sorting (the `sort-mail` skill) is optional; skip it if you like.
-
-Found a bug or have feedback? [Open an issue](https://github.com/Job-Duck/JobDuck/issues/new/choose) with the Bug report or Feedback form. Issues are public: never paste real emails, CVs or personal details.
 
 ## Use a dedicated folder
 
