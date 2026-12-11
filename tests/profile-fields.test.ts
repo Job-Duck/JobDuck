@@ -159,7 +159,7 @@ describe('missingFields', () => {
   test('reports the find fields when find is on, with label, type, options, help and skills', () => {
     const missing = missingFields(empty(), modulesOn('find'))
     expect(keysOf(missing)).toEqual([
-      'citizenship', 'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation',
+      'citizenship', 'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'relocation',
       'work_modes', 'countries', 'pay_floor',
     ])
     expect(missing.find((field) => field.key === 'sponsorship_required')).toMatchObject({
@@ -170,21 +170,33 @@ describe('missingFields', () => {
 
   test('reports the apply fields when apply is on', () => {
     expect(keysOf(missingFields(empty(), modulesOn('apply')))).toEqual([
-      'citizenship', 'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation',
+      'citizenship', 'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'relocation',
       'start_date', 'non_compete', 'government_official',
     ])
   })
 
   test('work_authorization, us_person and relocation are required for find and apply, and false is an answer', () => {
     for (const module of ['find', 'apply']) {
-      const missing = keysOf(missingFields(empty(), modulesOn(module)))
+      const missing = keysOf(missingFields({ ...empty(), countries: ['US'] }, modulesOn(module)))
       expect(missing).toEqual(expect.arrayContaining(['work_authorization', 'us_person', 'relocation']))
-      const answered = { ...empty(), work_authorization: 'US: citizen', us_person: false, relocation: 'no' as const }
+      const answered = { ...empty(), countries: ['US'], work_authorization: 'US: citizen', us_person: false, relocation: 'no' as const }
       expect(keysOf(missingFields(answered, modulesOn(module))))
         .toEqual(expect.not.arrayContaining(['work_authorization', 'us_person', 'relocation']))
     }
     const blank = { ...empty(), work_authorization: '  ', us_person: true, relocation: 'ask' as const }
     expect(keysOf(missingFields(blank, modulesOn('apply')))).toContain('work_authorization')
+  })
+
+  test('us_person is required only while the target countries include the US', () => {
+    expect(FIELDS.find((field) => field.key === 'us_person')?.requiredWhen).toEqual({ key: 'countries', includes: 'US' })
+    for (const module of ['find', 'apply']) {
+      const on = modulesOn(module)
+      expect(keysOf(missingFields(empty(), on))).not.toContain('us_person')
+      expect(keysOf(missingFields({ ...empty(), countries: ['CA'] }, on))).not.toContain('us_person')
+      expect(keysOf(missingFields({ ...empty(), countries: ['CA', 'US'] }, on))).toContain('us_person')
+      expect(keysOf(missingFields({ ...empty(), countries: ['US'], us_person: false }, on))).not.toContain('us_person')
+    }
+    expect(keysOf(missingFields({ ...empty(), countries: ['US'] }, modulesOn('cv')))).not.toContain('us_person')
   })
 
   test('citizenship is a required find and apply list of ISO codes, entered and validated like countries', () => {

@@ -43,6 +43,9 @@ export function targetChanges(targets: Targets): ProfileFields {
   }
 }
 
+export const chosenCountries = (stored: ProfileFields, targets: Targets | null): string[] =>
+  list({ ...stored, ...(targets && targetChanges(targets)) }.countries)
+
 export function targetWrites(initial: Targets, current: Targets): ProfileFields {
   const before = targetChanges(initial)
   return Object.fromEntries(Object.entries(targetChanges(current)).filter(([key, value]) => !sameValue(value, before[key])))

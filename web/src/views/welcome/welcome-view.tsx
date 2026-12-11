@@ -13,12 +13,11 @@ import {
   type CountryQuestionnaire,
 } from '@/lib/wizard-basics'
 import {
-  agreementsChanged, asksSponsorship, commonAnswersOf, commonChanges, residenceAsked, withAgreements, type CommonAnswers,
-  type ResidenceKey,
+  agreementsChanged, asksSponsorship, commonAnswersOf, commonChanges, withAgreements, type CommonAnswers,
 } from '@/lib/wizard-common'
 import { doneSummary, NOTHING_SAVED, type SavedSteps } from '@/lib/wizard-done'
 import { ONBOARDING_URL, wizardStart, type WizardStart } from '@/lib/wizard-start'
-import { targetsMissing, targetsOf, targetWrites, type Targets } from '@/lib/wizard-targets'
+import { chosenCountries, targetsMissing, targetsOf, targetWrites, type Targets } from '@/lib/wizard-targets'
 import { cn } from '@/lib/utils'
 import { BasicsStep, type WizardStores } from '@/views/welcome/basics-step'
 import { CommonStep } from '@/views/welcome/common-step'
@@ -48,7 +47,6 @@ const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(Str
 interface Common {
   answers: CommonAnswers
   stored: ProfileFields
-  residence: ResidenceKey[]
   sponsorship: boolean
 }
 
@@ -174,7 +172,6 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
     setCommon({
       answers: commonAnswersOf(profile.fields, permissions.permissions),
       stored: profile.fields,
-      residence: residenceAsked(profile.fields),
       sponsorship: asksSponsorship(hasApplicationForm),
     })
     goTo(COMMON_STEP)
@@ -260,7 +257,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
       onSettingsSaved()
       setSaved((prev) => ({ ...prev, common: true }))
     }
-    const changes = commonChanges(common.answers, common.stored, common.sponsorship)
+    const changes = commonChanges(common.answers, common.stored, common.sponsorship, chosenCountries(storedFields, targets))
     if (Object.keys(changes).length > 0) {
       setStoredFields((await saveProfile(changes)).fields)
       setSaved((prev) => ({ ...prev, common: true }))
@@ -339,7 +336,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
             {step === COMMON_STEP && common && (
               <CommonStep
                 answers={common.answers}
-                residence={common.residence}
+                countries={chosenCountries(storedFields, targets)}
                 sponsorship={common.sponsorship}
                 onChange={(answers) => setCommon((prev) => prev && { ...prev, answers })}
                 onSkip={skipCommon}

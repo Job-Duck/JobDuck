@@ -19,12 +19,12 @@ import {
   SELF_ID_BANNER, withAnswer, type BasicsStores, type Question,
 } from '../web/src/lib/wizard-basics'
 import { choicesWith, profileField, schemaOptions, SETTINGS_GROUPS } from '../web/src/lib/forms'
-import { currencyOf, targetChanges, targetsMissing, targetsOf, targetWrites, type Targets } from '../web/src/lib/wizard-targets'
+import { chosenCountries, currencyOf, targetChanges, targetsMissing, targetsOf, targetWrites, type Targets } from '../web/src/lib/wizard-targets'
 import type { Permissions, PermissionsView, ProfileView } from '../web/src/lib/types'
 import { doneSummary, nextStep, NOTHING_SAVED, STILL_NEEDED } from '../web/src/lib/wizard-done'
 import {
   AGREEMENT_CHOICES, agreementsChanged, asksSponsorship, COMMON_COPY, commonAnswersOf, commonChanges, commonMissing,
-  ELIGIBILITY_KEYS, residenceAsked, withAgreements, type CommonAnswers,
+  commonDraft, ELIGIBILITY_KEYS, RESIDENCE_KEYS, withAgreements, type CommonAnswers,
 } from '../web/src/lib/wizard-common'
 
 const titleCased = (text: string) =>
@@ -393,6 +393,7 @@ describe('Targets salary', () => {
 
 const EVERY_STEP_SAVED = { quiz: true, targets: true, modules: true, common: true, basics: true }
 const NO_PERMISSIONS: Permissions = { modules: {}, apply: {} }
+const US = ['US']
 const ELIGIBLE: Partial<CommonAnswers> = {
   citizenship: ['DE'], work_authorization: 'Germany: citizen', us_person: false, relocation: 'no',
 }
@@ -469,7 +470,7 @@ describe('Targets asks everything find and apply need from it', () => {
     const imported = { name: 'Robin Example', experience: [{ title: 'Engineer' }] }
     const targets = completeTargets({ locations: ['San Francisco Bay Area, US'] })
     const basics = { us_work_authorized: true, sponsorship_required: false, sponsorship_required_future: false }
-    const common = commonChanges(commonAnswers({ start_date: '1_month', non_compete: false, government_official: false, ...ELIGIBLE }), imported, asksSponsorship(true))
+    const common = commonChanges(commonAnswers({ start_date: '1_month', non_compete: false, government_official: false, ...ELIGIBLE }), imported, asksSponsorship(true), US)
     const profile = { ...imported, ...quiz, ...targetChanges(targets), ...common, ...basics }
     expect(targetsMissing({ ...imported, ...quiz }, targets)).toEqual([])
     const missing = missingFields(profile, permissions).map((field) => field.label)
@@ -521,35 +522,65 @@ describe('Common Questions', () => {
     })
   })
 
-  test('residence asks only the parts the profile leaves empty', () => {
-    expect(residenceAsked({})).toEqual(['location', 'postal_code'])
-    expect(residenceAsked({ location: 'Springfield, US' })).toEqual(['postal_code'])
-    expect(residenceAsked({ location: 'Springfield, US', postal_code: '00000' })).toEqual([])
-    expect(residenceAsked({ location: '  ', postal_code: '00000' })).toEqual(['location'])
+  test('Where You Live always asks both parts, prefilled from the profile, and saves only an edit', () => {
+    expect(RESIDENCE_KEYS).toEqual(['location', 'postal_code'])
+    const stored = { location: 'Springfield, US', postal_code: '00000' }
+    const answers = commonAnswersOf(stored, NO_PERMISSIONS)
+    expect(answers).toMatchObject(stored)
+    expect(commonChanges(answers, stored, false, US)).toEqual({})
+    expect(commonChanges({ ...answers, location: ' Shelbyville, US ' }, stored, false, US)).toEqual({ location: 'Shelbyville, US' })
+    expect(commonChanges({ ...answers, postal_code: '11111' }, stored, false, US)).toEqual({ postal_code: '11111' })
+  })
+
+  test('US Person is shown and required only when the chosen countries include the US', () => {
+    const usPerson = profileField('us_person')
+    const answered = commonAnswers({ start_date: 'immediately', non_compete: false, government_official: false, ...ELIGIBLE, us_person: undefined })
+    expect(usPerson.when?.(commonDraft(answered, ['CA', 'US']))).toBe(true)
+    expect(commonMissing(answered, false, ['CA', 'US'])).toEqual(['us_person'])
+    expect(usPerson.when?.(commonDraft(answered, ['CA']))).toBe(false)
+    expect(usPerson.when?.(commonDraft(answered, []))).toBe(false)
+    expect(commonMissing(answered, false, ['CA'])).toEqual([])
+    expect(commonMissing(answered, false, [])).toEqual([])
+  })
+
+  test('a hidden US Person answer is neither sent nor cleared', () => {
+    const stored = { us_person: true }
+    const answers = commonAnswers({ ...commonAnswersOf(stored, NO_PERMISSIONS), us_person: false })
+    expect(commonChanges(answers, stored, false, ['CA'])).not.toHaveProperty('us_person')
+    expect(commonChanges(commonAnswers({ us_person: undefined }), stored, false, ['CA'])).not.toHaveProperty('us_person')
+    expect(commonChanges(answers, stored, false, US)).toMatchObject({ us_person: false })
+  })
+
+  test('the countries come from the Targets step in progress, else the saved profile', () => {
+    const stored = { countries: ['CA'], locations: ['Toronto, CA'] }
+    expect(chosenCountries(stored, null)).toEqual(['CA'])
+    expect(chosenCountries(stored, completeTargets({ locations: ['Toronto, CA', 'New York City, US'] }))).toEqual(['CA', 'US'])
+    expect(chosenCountries(stored, completeTargets({ locations: ['Toronto, CA'] }))).toEqual(['CA'])
+    expect(chosenCountries({}, completeTargets({ locations: [] }))).toEqual([])
   })
 
   test('Continue is blocked until the start date, the non-compete, the government official and the eligibility answers are answered', () => {
-    expect(commonMissing(commonAnswers(), false)).toEqual([
+    expect(commonMissing(commonAnswers(), false, US)).toEqual([
       'start_date', 'non_compete', 'government_official', 'citizenship', 'work_authorization', 'us_person', 'relocation',
     ])
-    expect(commonMissing(commonAnswers({ start_date: 'immediately', ...ELIGIBLE }), false)).toEqual(['non_compete', 'government_official'])
-    expect(commonMissing(commonAnswers({ start_date: 'immediately', non_compete: false, ...ELIGIBLE }), false)).toEqual(['government_official'])
-    expect(commonMissing(commonAnswers({ start_date: 'immediately', non_compete: false, government_official: false, ...ELIGIBLE }), false))
+    expect(commonMissing(commonAnswers({ start_date: 'immediately', ...ELIGIBLE }), false, US)).toEqual(['non_compete', 'government_official'])
+    expect(commonMissing(commonAnswers({ start_date: 'immediately', non_compete: false, ...ELIGIBLE }), false, US)).toEqual(['government_official'])
+    expect(commonMissing(commonAnswers({ start_date: 'immediately', non_compete: false, government_official: false, ...ELIGIBLE }), false, US))
       .toEqual([])
-    expect(commonMissing(commonAnswers({ start_date: 'immediately', non_compete: false, government_official: true, ...ELIGIBLE }), false))
+    expect(commonMissing(commonAnswers({ start_date: 'immediately', non_compete: false, government_official: true, ...ELIGIBLE }), false, US))
       .toEqual([])
     expect(commonMissing(
-      commonAnswers({ start_date: 'immediately', non_compete: false, government_official: false, ...ELIGIBLE, work_authorization: '  ' }), false,
+      commonAnswers({ start_date: 'immediately', non_compete: false, government_official: false, ...ELIGIBLE, work_authorization: '  ' }), false, US,
     )).toEqual(['work_authorization'])
   })
 
   test('the government official answer is prefilled from the profile and saved with the step', () => {
     expect(commonAnswersOf({ government_official: true }, NO_PERMISSIONS).government_official).toBe(true)
     expect(commonAnswersOf({ government_official: 'no' }, NO_PERMISSIONS).government_official).toBeUndefined()
-    const changes = commonChanges(commonAnswers({ government_official: false }), {}, false)
+    const changes = commonChanges(commonAnswers({ government_official: false }), {}, false, US)
     expect(changes).toEqual({ government_official: false })
     expect(() => ProfileUpdate.parse(changes)).not.toThrow()
-    expect(commonChanges(commonAnswers({ government_official: true }), { government_official: true }, false)).toEqual({})
+    expect(commonChanges(commonAnswers({ government_official: true }), { government_official: true }, false, US)).toEqual({})
   })
 
   test('the step asks Citizenship, Work Authorization, Visa Type, Visa Note, US Person and Open To Relocating, then Where You Would Relocate on yes', () => {
@@ -567,29 +598,29 @@ describe('Common Questions', () => {
       start_date: 'immediately', non_compete: false, citizenship: ['US', 'CA'], work_authorization: 'US: citizen; Canada: citizen',
       us_person: true, relocation: 'yes', relocation_locations: ['Toronto, CA'],
     })
-    const changes = commonChanges(answers, {}, false)
+    const changes = commonChanges(answers, {}, false, US)
     expect(changes).toMatchObject({
       citizenship: ['US', 'CA'], work_authorization: 'US: citizen; Canada: citizen', us_person: true, relocation: 'yes',
       relocation_locations: ['Toronto, CA'],
     })
     expect(() => ProfileUpdate.parse(changes)).not.toThrow()
     const stored = { citizenship: ['US'], work_authorization: 'US: citizen', us_person: true, relocation: 'no' }
-    expect(commonChanges(commonAnswersOf(stored, NO_PERMISSIONS), stored, false)).toEqual({})
+    expect(commonChanges(commonAnswersOf(stored, NO_PERMISSIONS), stored, false, US)).toEqual({})
   })
 
   test('optional answers never block the step', () => {
     const answered = commonAnswers({
       start_date: 'immediately', non_compete: true, government_official: false, location: '', languages: [], pronouns: '', ...ELIGIBLE, relocation: 'yes',
     })
-    expect(commonMissing(answered, false)).toEqual([])
+    expect(commonMissing(answered, false, US)).toEqual([])
   })
 
   test('sponsorship now and later are asked, and required, only when the Application Form is skipped', () => {
     expect(asksSponsorship(false)).toBe(true)
     expect(asksSponsorship(true)).toBe(false)
     const base = commonAnswers({ start_date: 'immediately', non_compete: false, government_official: false, ...ELIGIBLE })
-    expect(commonMissing(base, true)).toEqual(['sponsorship_required', 'sponsorship_required_future'])
-    expect(commonMissing({ ...base, sponsorship_required: false, sponsorship_required_future: true }, true)).toEqual([])
+    expect(commonMissing(base, true, US)).toEqual(['sponsorship_required', 'sponsorship_required_future'])
+    expect(commonMissing({ ...base, sponsorship_required: false, sponsorship_required_future: true }, true, US)).toEqual([])
   })
 
   test('Visa Type is shown always but required only while sponsorship is needed now', () => {
@@ -599,15 +630,15 @@ describe('Common Questions', () => {
       'None Needed', 'H-1B', 'H-1B Transfer', 'F-1 OPT', 'F-1 STEM OPT', 'O-1', 'TN', 'L-1', 'Green Card Pending', 'Other',
     ])
     const base = commonAnswers({ start_date: 'immediately', non_compete: false, government_official: false, ...ELIGIBLE })
-    expect(commonMissing({ ...base, sponsorship_required: true }, false)).toEqual(['visa_type'])
-    expect(commonMissing({ ...base, sponsorship_required: true, visa_type: 'f1_opt' }, false)).toEqual([])
-    expect(commonMissing({ ...base, sponsorship_required: false }, false)).toEqual([])
-    expect(commonMissing({ ...base, sponsorship_required: true, sponsorship_required_future: true }, true)).toEqual(['visa_type'])
+    expect(commonMissing({ ...base, sponsorship_required: true }, false, US)).toEqual(['visa_type'])
+    expect(commonMissing({ ...base, sponsorship_required: true, visa_type: 'f1_opt' }, false, US)).toEqual([])
+    expect(commonMissing({ ...base, sponsorship_required: false }, false, US)).toEqual([])
+    expect(commonMissing({ ...base, sponsorship_required: true, sponsorship_required_future: true }, true, US)).toEqual(['visa_type'])
   })
 
   test('the visa answers are saved with the step', () => {
     const answers = commonAnswers({ start_date: 'immediately', non_compete: false, ...ELIGIBLE, visa_type: 'h1b', visa_note: ' Cap-exempt only ' })
-    const changes = commonChanges(answers, {}, false)
+    const changes = commonChanges(answers, {}, false, US)
     expect(changes).toMatchObject({ visa_type: 'h1b', visa_note: 'Cap-exempt only' })
     expect(() => ProfileUpdate.parse(changes)).not.toThrow()
   })
@@ -618,14 +649,14 @@ describe('Common Questions', () => {
       ...commonAnswersOf(stored, NO_PERMISSIONS), start_date: '1_month', non_compete: false, postal_code: ' 00000 ',
       sponsorship_required: true, sponsorship_required_future: true,
     })
-    expect(commonChanges(answers, stored, false)).toEqual({ start_date: '1_month', non_compete: false, postal_code: '00000' })
-    expect(commonChanges(answers, stored, true)).toMatchObject({ sponsorship_required: true, sponsorship_required_future: true })
+    expect(commonChanges(answers, stored, false, US)).toEqual({ start_date: '1_month', non_compete: false, postal_code: '00000' })
+    expect(commonChanges(answers, stored, true, US)).toMatchObject({ sponsorship_required: true, sponsorship_required_future: true })
   })
 
   test('confirmed languages that the user edits are saved, including clearing them', () => {
-    expect(commonChanges(commonAnswers({ languages: ['English', 'Spanish'] }), { languages: ['English'] }, false))
+    expect(commonChanges(commonAnswers({ languages: ['English', 'Spanish'] }), { languages: ['English'] }, false, US))
       .toEqual({ languages: ['English', 'Spanish'] })
-    expect(commonChanges(commonAnswers({ languages: [] }), { languages: ['English'] }, false)).toEqual({ languages: [] })
+    expect(commonChanges(commonAnswers({ languages: [] }), { languages: ['English'] }, false, US)).toEqual({ languages: [] })
   })
 
   test('every saved key is a valid profile field', () => {
@@ -633,7 +664,7 @@ describe('Common Questions', () => {
       start_date: '1_month', non_compete: true, location: 'Springfield, US', postal_code: '00000', languages: ['English'],
       preferred_name: 'Robin', pronouns: 'they/them', sponsorship_required: false, sponsorship_required_future: false,
     })
-    expect(() => ProfileUpdate.parse(commonChanges(answers, {}, true))).not.toThrow()
+    expect(() => ProfileUpdate.parse(commonChanges(answers, {}, true, US))).not.toThrow()
   })
 
   test('standard agreements offer accept or ask each time, and only a change is written to the permissions', () => {
@@ -668,8 +699,11 @@ describe('Common Questions', () => {
       start_date: '1_month', non_compete: false, government_official: false, sponsorship_required: false, sponsorship_required_future: false,
       ...ELIGIBLE,
     })
-    expect(commonMissing(answers, asksSponsorship(hasApplicationForm))).toEqual([])
-    const profile = { ...imported, ...quiz, ...targetChanges(targets), ...commonChanges(answers, imported, asksSponsorship(hasApplicationForm)) }
+    const countries = chosenCountries(imported, targets)
+    expect(commonMissing(answers, asksSponsorship(hasApplicationForm), countries)).toEqual([])
+    const profile = {
+      ...imported, ...quiz, ...targetChanges(targets), ...commonChanges(answers, imported, asksSponsorship(hasApplicationForm), countries),
+    }
     const missing = missingFields(profile, permissions).map((field) => field.label)
     expect(doneSummary({ uploaded: 'resume.pdf', saved: EVERY_STEP_SAVED, modulesOn: 5, missing }).missing).toEqual([])
   })
@@ -781,7 +815,7 @@ describe('re-running the setup wizard', () => {
         quiz: quizChanges(start.quiz, { ...start.quiz }),
         targets: targetWrites(start.targets, { ...start.targets }),
         modules: moduleChanges(start.modules, { ...start.modules }),
-        common: commonChanges(common, profile.fields, asksSponsorship(start.hasBasics)),
+        common: commonChanges(common, profile.fields, asksSponsorship(start.hasBasics), chosenCountries(profile.fields, null)),
         agreements: agreementsChanged(common, stored.permissions),
         basicsProfile: profileChanges(questionnaires, basics, structuredClone(basics)),
         basicsPermissions: permissionsChanged(basics, structuredClone(basics)),

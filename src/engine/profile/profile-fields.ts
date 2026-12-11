@@ -42,6 +42,7 @@ export interface FieldColumn {
 export type FieldCondition =
   | { readonly key: string; readonly equals: string | boolean }
   | { readonly key: string; readonly includesAny: readonly string[] }
+  | { readonly key: string; readonly includes: string }
   | { readonly key: string; readonly above: number }
 
 export type FieldValue = string | number | boolean | readonly string[] | readonly Readonly<Record<string, string | readonly string[]>>[]
@@ -203,7 +204,7 @@ export const PROFILE_FIELDS = [
   },
   {
     key: 'us_person', store: 'profile', label: 'US Person', type: 'boolean', required: true,
-    skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
+    requiredWhen: { key: 'countries', includes: 'US' }, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     help: 'A US citizen, permanent resident, refugee or asylee, as export-control (ITAR) roles require.',
   },
   {
@@ -426,6 +427,7 @@ export function conditionHolds(condition: FieldCondition, stores: FieldStores): 
   const value = storedValue(stores, condition.key)
   if ('equals' in condition) return value === condition.equals
   if ('includesAny' in condition) return Array.isArray(value) && condition.includesAny.some((item) => value.includes(item))
+  if ('includes' in condition) return Array.isArray(value) && value.includes(condition.includes)
   return typeof value === 'number' && value > condition.above
 }
 
