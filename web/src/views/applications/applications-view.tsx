@@ -22,9 +22,10 @@ import { applicationName } from '@/lib/display-name'
 import { FOLLOW_UPS_PATH } from '@/lib/follow-ups'
 import { statusLabel } from '@/lib/format'
 import { ADDED_MESSAGE } from '@/lib/manual-application'
+import { ALL_BLOCKERS, blockerCounts, matchesBlocker, PENDING_GROUPS_PATH } from '@/lib/pending-groups'
 import { BULK_TARGETS, type DialogScope, type StatusEntry, statusRequest } from '@/lib/status-entries'
 import { SCHEDULE_PATH } from '@/lib/schedule'
-import type { ApplicationRow, FollowUps, Outcome, ScheduleStatus, StageTypes, Summary } from '@/lib/types'
+import type { ApplicationRow, FollowUps, Outcome, PendingGroup, PendingGroups, ScheduleStatus, StageTypes, Summary } from '@/lib/types'
 import { AddApplicationDialog } from '@/views/applications/add-application-dialog'
 import { ApplicationBoard } from '@/views/applications/application-board'
 import { ApplicationList } from '@/views/applications/application-list'
@@ -36,12 +37,14 @@ import { ScheduleCard } from '@/views/applications/schedule-card'
 import { SelectionToolbar } from '@/views/applications/selection-toolbar'
 import { SortMailButton, SortMailStatus, useMailSort } from '@/views/applications/sort-mail-button'
 import { StatusDialog, type StatusDialogRequest, sendStatus } from '@/views/applications/status-dialog'
+import { WaitingOnYouCard } from '@/views/applications/waiting-on-you-card'
 import { NOT_SUBMITTED_REASON } from '../../../../src/engine/applications/pending-reasons'
 
 interface ApplicationsViewProps {
   active: boolean
   statuses: string[]
   terminal: string[]
+  onAnswered?: () => void
 }
 
 type ViewMode = 'board' | 'list'
@@ -106,11 +109,13 @@ function ListSkeleton() {
   )
 }
 
-export function ApplicationsView({ active, statuses, terminal }: ApplicationsViewProps) {
+export function ApplicationsView({ active, statuses, terminal, onAnswered }: ApplicationsViewProps) {
   const flash = useFlash()
   const [view, setView] = useState<ViewMode>(readViewMode)
   const [density, setDensity] = useState<Density>(readDensity)
   const [filter, setFilter] = useState('')
+  const [blocker, setBlocker] = useState(ALL_BLOCKERS)
+  const [pendingGroups, setPendingGroups] = useState<PendingGroup[]>([])
   const [search, setSearch] = useState('')
   const [pageIndex, setPageIndex] = useState(0)
   const [q, setQ] = useState('')
@@ -139,6 +144,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
     try {
       void fetchJSON<FollowUps>(FOLLOW_UPS_PATH).then(setFollowUps, () => setFollowUps(null))
       void fetchJSON<ScheduleStatus>(SCHEDULE_PATH).then(setSchedule, () => setSchedule(null))
+      void fetchJSON<PendingGroups>(PENDING_GROUPS_PATH).then((view) => setPendingGroups(view.groups), () => setPendingGroups([]))
       const [nextSummary, nextRows, nextOutcomes, nextSignals] = await Promise.all([
         fetchJSON<Summary>('/api/summary'),
         fetchJSON<ApplicationRow[]>(applicationsPath({ status: filter, q, limit: APPLICATIONS_FETCH_LIMIT })),
@@ -246,8 +252,14 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
     setSelected(id)
   }
 
+  const changeBlocker = (value: string) => {
+    setBlocker(value)
+    setPageIndex(0)
+  }
+
   const resetFilters = () => {
     setFilter('')
+    setBlocker(ALL_BLOCKERS)
     setSearch('')
     setQ('')
     setPageIndex(0)
@@ -259,12 +271,19 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
     ...statuses.map((status) => ({ value: status, label: `${sentence(statusLabel(status))} (${summary?.counts[status] ?? 0})` })),
   ]
 
+  const blockers = blockerCounts(rows)
+  const blockerItems = [
+    { value: ALL_BLOCKERS, label: 'All Blockers' },
+    ...blockers.map((entry) => ({ value: entry.blocker, label: `${entry.label} (${entry.count})` })),
+  ]
+  const activeBlocker = blockers.some((entry) => entry.blocker === blocker) ? blocker : ALL_BLOCKERS
+  const shownRows = rows.filter((row) => matchesBlocker(row, activeBlocker))
   const closedFilter = terminal.includes(filter)
-  const activeRows = rows.filter((row) => !terminal.includes(row.status))
-  const hiddenCount = rows.length - activeRows.length
-  const listRows = showHidden || closedFilter ? rows : activeRows
+  const activeRows = shownRows.filter((row) => !terminal.includes(row.status))
+  const hiddenCount = shownRows.length - activeRows.length
+  const listRows = showHidden || closedFilter ? shownRows : activeRows
   const selectedRows = view === 'list' ? listRows.filter((row) => selectedIds.has(row.id)) : []
-  const filtersActive = filter !== '' || search.trim() !== ''
+  const filtersActive = filter !== '' || search.trim() !== '' || activeBlocker !== ALL_BLOCKERS
   const runBulk = async (verb: string, targets: ApplicationRow[], request: (row: ApplicationRow) => Promise<unknown>) => {
     setBulkBusy(true)
     const results = await Promise.allSettled(targets.map(request))
@@ -304,17 +323,17 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
       if (failed) return null
       return view === 'board' ? <BoardSkeleton /> : <ListSkeleton />
     }
-    if (rows.length === 0) {
+    if (shownRows.length === 0) {
       return (
         <EmptyState>
-          {filter || q ? 'No applications match the current filters.' : 'No applications yet. Click Add Application, or ask your agent to save or apply to a posting.'}
+          {filter || q || activeBlocker ? 'No applications match the current filters.' : 'No applications yet. Click Add Application, or ask your agent to save or apply to a posting.'}
         </EmptyState>
       )
     }
     if (view === 'board') {
       return (
         <ApplicationBoard
-          rows={rows}
+          rows={shownRows}
           terminal={terminal}
           density={density}
           busyId={busyId}
@@ -355,6 +374,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
       </div>
       <SortMailStatus view={mailSort.view} />
       <OnboardingBanner page="applications" active={active} />
+      <WaitingOnYouCard groups={pendingGroups} onOpen={setSelected} onChanged={refresh} onAnswered={() => onAnswered?.()} />
       <FollowUpsCard data={followUps} onOpen={setSelected} />
       <ScheduleCard status={schedule} />
 
@@ -369,6 +389,18 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
             ))}
           </SelectContent>
         </Select>
+        {blockers.length > 0 && (
+          <Select items={blockerItems} value={activeBlocker} onValueChange={(value: string | null) => changeBlocker(value ?? ALL_BLOCKERS)}>
+            <SelectTrigger aria-label="Blocker">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {blockerItems.map((item) => (
+                <SelectItem key={item.value || 'all'} value={item.value}>{item.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         <div className="relative w-full sm:w-72">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input

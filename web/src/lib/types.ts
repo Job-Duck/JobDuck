@@ -1,3 +1,4 @@
+import type { PendingAction, PendingBlocker } from '../../../src/engine/applications/pending-reasons'
 import type { MissingField } from '../../../src/engine/profile/profile-fields'
 
 export interface ApplicationDocument {
@@ -12,6 +13,8 @@ export interface ApplicationRow {
   id: number
   status: string
   pending_reason: string | null
+  pending_blocker: PendingBlocker | null
+  pending_key: string | null
   title: string
   company: string
   location: string | null
@@ -90,6 +93,29 @@ export interface FollowUpItem {
   due_at: string
   follow_ups_sent: number
   suggest_ghosted: boolean
+}
+
+/** One group of `GET /api/applications/pending`: the live pending applications sharing a blocker and key. */
+export interface PendingGroup {
+  blocker: PendingBlocker
+  label: string
+  key: string | null
+  count: number
+  ids: number[]
+  companies: string[]
+  sample_pending_reason: string
+  actions: readonly PendingAction[]
+  answered?: boolean
+}
+
+export interface PendingGroups {
+  groups: PendingGroup[]
+}
+
+export interface ResolvePendingResult {
+  changed: number
+  ids: number[]
+  skipped: number[]
 }
 
 export interface FollowUps {

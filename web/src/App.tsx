@@ -38,6 +38,11 @@ export function App() {
   const factsSavedProfile = useCallback(() => {
     if (!profileDirty) void loadProfile()
   }, [profileDirty, loadProfile])
+  const { invalidate: invalidateSettings } = settings
+  const answeredFromApplications = useCallback(() => {
+    factsSavedProfile()
+    invalidateSettings()
+  }, [factsSavedProfile, invalidateSettings])
 
   const form = view === 'profile' ? profile : view === 'settings' ? settings : null
   const anyDirty = profile.dirty || settings.dirty
@@ -107,7 +112,12 @@ export function App() {
         <AppShell view={view} profile={profile.view} onOpenGuide={openGuide}>
           <Main>
             <div hidden={view !== 'applications'}>
-              <ApplicationsView active={view === 'applications'} statuses={statuses.statuses} terminal={statuses.terminal} />
+              <ApplicationsView
+                active={view === 'applications'}
+                statuses={statuses.statuses}
+                terminal={statuses.terminal}
+                onAnswered={answeredFromApplications}
+              />
             </div>
             <div hidden={view !== 'network'}>
               <NetworkView active={view === 'network'} section={view === 'network' ? route.section : null} />
