@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GettingStartedDialog } from '@/components/getting-started-dialog'
 import { AppShell } from '@/components/layout/app-shell'
+import { ProfileFormContext } from '@/components/settings/profile-form-context'
 import { SettingsFormContext } from '@/components/settings/settings-form-context'
 import { Main } from '@/components/layout/main'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -107,6 +108,7 @@ export function App() {
   }
 
   return (
+    <ProfileFormContext value={profile}>
     <SettingsFormContext value={settings}>
       <div hidden={view === 'welcome'}>
         <AppShell view={view} profile={profile.view} onOpenGuide={openGuide}>
@@ -148,5 +150,6 @@ export function App() {
       </div>
       <GettingStartedDialog open={guideOpen && view !== 'welcome'} onOpenChange={onGuideOpenChange} />
     </SettingsFormContext>
+    </ProfileFormContext>
   )
 }

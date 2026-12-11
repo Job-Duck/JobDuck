@@ -201,6 +201,7 @@ const selfIdOptions = (questionId: string): Choice[] => (questionFor('US', quest
 const SKILL_YEARS_LABELS: Readonly<Record<SkillYearsMode, string>> = { since_first_use: 'Since First Use', overall: 'Overall' }
 
 export const AGENT_GROUP_TITLE = 'Agent And Scheduled Runs'
+export const STANDARD_ANSWERS_TITLE = 'Standard Answers'
 export const AGENT_HOST_KEY = 'schedule.host'
 export const AUGMENT_MODEL_KEY = 'agent.augment.model'
 export const AUGMENT_EFFORT_KEY = 'agent.augment.effort'
@@ -272,7 +273,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ],
   },
   {
-    title: 'Standard Answers',
+    title: STANDARD_ANSWERS_TITLE,
     tab: 'applications',
     help: 'Typed into forms that ask these questions. Both start as "No".',
     when: applyOn,
@@ -390,6 +391,9 @@ export const DEFAULT_SETTINGS_TAB: SettingsTabId = 'general'
 
 /** The tab that shows the Mode card, since a mode sets only `apply.*` and `track.*` keys. */
 export const MODE_TAB: SettingsTabId = 'applications'
+
+/** The tab whose Settings sheet ends with Form Answers, the answers the apply agent puts on forms. */
+export const FORM_ANSWERS_TAB: SettingsTabId = 'applications'
 
 export const visibleSettingsGroups = (tab: SettingsTabId, draft: Draft): SettingsGroup[] =>
   SETTINGS_GROUPS.filter((group) => group.tab === tab && (!group.when || group.when(draft)))
