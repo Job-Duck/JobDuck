@@ -11,7 +11,7 @@ export interface Targets {
   currency: string
 }
 
-const TARGET_KEYS = [
+export const TARGET_KEYS = [
   'target_titles', 'locations', 'seniority', 'pay_floor', 'currency', 'countries',
 ] as const
 

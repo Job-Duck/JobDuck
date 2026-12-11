@@ -522,7 +522,7 @@ test('the Applications, Jobs and CVs pages each open their own settings tab in a
   expect(button).toContain('<SettingsSaveBar form={form} />')
   const settings = read('views', 'settings', 'settings-view.tsx')
   expect(settings).toContain('<SettingsGroups formName="settings"')
-  expect(settings).toContain('<SettingsSaveBar form={form} />')
+  expect(settings).toContain('<SettingsAndProfileSaveBar forms={[form, profile]} />')
   expect(read('App.tsx')).toContain('<SettingsFormContext value={settings}>')
 })
 

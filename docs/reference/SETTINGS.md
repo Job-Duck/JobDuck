@@ -43,8 +43,8 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 | `eeo` | `from_profile` | `decline` every voluntary self-identification question, or `from_profile`: answer them from `[apply.self_id]` |
 | `salary_mode` | `match_scaled` | How a pay question is answered. `match_scaled`: inside the posted range by the application's `match_score`, `low + (high − low) × match_score / 100` rounded to the nearest 1,000 (90% on 200k–250k gives 245k); a single posted number as is; the profile's `pay_floor` when nothing is posted; never below `pay_floor`; in the posting's currency and period, converted at 2,080 hours a year. `fixed`: `salary_fixed_total` or `salary_fixed_base`. `leave_blank`: blank when optional, ask when required. A home with no `salary_mode` reads `match_scaled`; a file that sets one keeps it. An older file's `posting_range_upper` reads as `match_scaled`, and its `salary_floor` is ignored and dropped on the next write: the profile's `pay_floor` is the floor. Whatever number is entered is stored as the application's `salary_asked` |
 | `marker` | `false` | Whether the application's id may be pasted into a free-text field |
-| `interview_accommodations` | `"No"` | Free text typed into "Do you need accommodations for interviews?", e.g. `"Yes, a quiet room"`. Set on Settings → Applications, Standard Answers; no mode changes it |
-| `knows_employee` | `"No"` | Free text typed into "Do you know or are you related to anyone who works here?". Set on Settings → Applications, Standard Answers; no mode changes it |
+| `interview_accommodations` | `"No"` | Free text typed into "Do you need accommodations for interviews?", e.g. `"Yes, a quiet room"`. Set on Settings → Applications, Form Answers; no mode changes it |
+| `knows_employee` | `"No"` | Free text typed into "Do you know or are you related to anyone who works here?". Set on Settings → Applications, Form Answers; no mode changes it |
 
 - **Example.** `ats_accounts = "never"` (Hands-On): a posting that needs a new account is held as saved, with that reason.
 - **Edge case.** `autonomy = "auto_after_approvals"` and nine approved so far. The tenth still asks.
@@ -67,7 +67,7 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 
 ## 4. `[apply.self_id]`
 
-**The user's answers to the voluntary self-identification questions US application forms ask, stored as stable ids.** The dashboard's US Application Form card (Settings, **Applications**) sets them; every one defaults to `decline`. They stay on this computer, and the agent uses them only to fill in the same questions on application forms.
+**The user's answers to the voluntary self-identification questions US application forms ask, stored as stable ids.** The dashboard's Form Answers card (Settings, **Applications**) and the welcome wizard's US Application Form step set them; every one defaults to `decline`. They stay on this computer, and the agent uses them only to fill in the same questions on application forms.
 
 | Key | Default | Values |
 | --- | --- | --- |

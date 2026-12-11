@@ -224,21 +224,22 @@ describe('profile middle name and GPA', () => {
 })
 
 describe('settings standard answers', () => {
-  const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Standard Answers')!
+  const group = SETTINGS_GROUPS.find((candidate) => candidate.title === 'Form Answers')!
+  const standard = ['apply.interview_accommodations', 'apply.knows_employee']
 
-  test('interview accommodations and knowing an employee are text fields on the Applications tab, in Title Case', () => {
+  test('interview accommodations and knowing an employee are text fields in Form Answers on the Applications tab, in Title Case', () => {
     expect(group.tab).toBe('applications')
-    expect(group.fields.map(({ key, label, type }) => ({ key, label, type }))).toEqual([
+    expect(group.fields.filter(({ key }) => standard.includes(key)).map(({ key, label, type }) => ({ key, label, type }))).toEqual([
       { key: 'apply.interview_accommodations', label: 'Do You Need Accommodations For Interviews?', type: 'text' },
       { key: 'apply.knows_employee', label: 'Do You Know Or Are You Related To Anyone Who Works Here?', type: 'text' },
     ])
     for (const field of group.fields) expect(titleCased(field.label)).toBe(true)
   })
 
-  test('show once apply is on, prefilled with the "No" default', () => {
-    expect(visibleSettingsGroups('applications', { modules: { apply: false } }).map(({ title }) => title)).not.toContain('Standard Answers')
+  test('show whatever the modules, prefilled with the "No" default', () => {
+    expect(visibleSettingsGroups('applications', { modules: { apply: false } }).map(({ title }) => title)).toContain('Form Answers')
     const draft = Settings.parse({ modules: { apply: true } }) as unknown as Record<string, unknown>
-    expect(visibleFields(group, draft)).toHaveLength(2)
+    expect(visibleFields(group, draft).filter(({ key }) => standard.includes(key))).toHaveLength(2)
     expect(draft.apply).toMatchObject({ interview_accommodations: 'No', knows_employee: 'No' })
   })
 })
@@ -329,7 +330,7 @@ describe('settings mode picker', () => {
 })
 
 describe('settings self-identification fields', () => {
-  const applying = SETTINGS_GROUPS.find((group) => group.title === 'US Application Form')!
+  const applying = SETTINGS_GROUPS.find((group) => group.title === 'Form Answers')!
   const selfIdField = (key: SelfIdKey) => applying.fields.find((f) => f.key === `apply.self_id.${key}`)
   const draft = (eeo: string) => ({ modules: { apply: true }, apply: { eeo } })
 
@@ -371,10 +372,8 @@ describe('settings groups', () => {
     const titlesIn = (tab: string) => SETTINGS_GROUPS.filter((group) => group.tab === tab).map((group) => group.title)
     expect(SETTINGS_TABS).toEqual([['general', 'General'], ['applications', 'Applications'], ['jobs', 'Jobs'], ['cvs', 'CVs'], ['network', 'Networking']])
     expect(titlesIn('general')).toEqual(['Modules', 'Agent And Scheduled Runs'])
-    expect(titlesIn('applications')).toEqual([
-      'Applying', 'Salary Questions', 'Consents It May Give', 'US Application Form', 'Standard Answers', 'Saved Answers', 'Email Tracking',
-    ])
-    expect(titlesIn('jobs')).toEqual(['Job Sites'])
+    expect(titlesIn('applications')).toEqual(['Applying', 'Salary Questions', 'Consents It May Give', 'Form Answers', 'Email Tracking'])
+    expect(titlesIn('jobs')).toEqual(['Career DNA', 'Search Targets', 'Job Sites'])
     expect(titlesIn('cvs')).toEqual(['CV Tailoring', 'Profile Augmentation'])
     expect(titlesIn('network')).toEqual(['Networking'])
   })
@@ -426,16 +425,17 @@ describe('settings groups', () => {
 
   test('each page tab lists only the groups visible for the draft, and is labelled like its page', () => {
     const on = { modules: { find: true, apply: true, track: true, cv: true } }
-    expect(visibleSettingsGroups('jobs', on).map(({ title }) => title)).toEqual(['Job Sites'])
-    expect(visibleSettingsGroups('jobs', { modules: { find: false } })).toEqual([])
-    expect(visibleSettingsGroups('applications', { modules: { track: true } }).map(({ title }) => title)).toEqual(['Email Tracking'])
+    expect(visibleSettingsGroups('jobs', on).map(({ title }) => title)).toEqual(['Career DNA', 'Search Targets', 'Job Sites'])
+    expect(visibleSettingsGroups('jobs', { modules: { find: false } }).map(({ title }) => title)).toEqual(['Career DNA', 'Search Targets'])
+    expect(visibleSettingsGroups('applications', { modules: { track: true } }).map(({ title }) => title)).toEqual(['Form Answers', 'Email Tracking'])
     expect(['applications', 'jobs', 'cvs'].map((tab) => settingsTabLabel(tab as 'applications'))).toEqual(['Applications', 'Jobs', 'CVs'])
   })
 
   test('a tab with no visible group is hidden and its selection falls back to General', () => {
     const off = { modules: { find: false, apply: false, track: false, cv: false } }
-    expect(visibleSettingsTabs(off).map(([id]) => id)).toEqual(['general'])
-    expect(settingsTab('applications', off)).toBe('general')
+    expect(visibleSettingsTabs(off).map(([id]) => id)).toEqual(['general', 'applications', 'jobs'])
+    expect(settingsTab('cvs', off)).toBe('general')
+    expect(settingsTab('applications', off)).toBe('applications')
     const on = { modules: { find: true, apply: true, track: true, cv: true } }
     expect(visibleSettingsTabs(on)).toHaveLength(4)
     expect(visibleSettingsTabs({ modules: { ...on.modules, network: true } }).map(([id]) => id))
@@ -445,10 +445,10 @@ describe('settings groups', () => {
     expect(settingsTab(null, on)).toBe('general')
   })
 
-  test('the US questionnaire sits in its own group, apart from Applying', () => {
+  test('the US questionnaire and the agreements sit in Form Answers, apart from Applying', () => {
     const keys = (title: string) => SETTINGS_GROUPS.find((group) => group.title === title)!.fields.map((f) => f.key)
-    expect(keys('US Application Form')).toEqual(['apply.eeo', ...SELF_ID_KEYS.map((key) => `apply.self_id.${key}`)])
-    expect(keys('Applying').some((key) => key === 'apply.eeo' || key.startsWith('apply.self_id.'))).toBe(false)
+    expect(keys('Form Answers')).toEqual(expect.arrayContaining(['apply.agreements', 'apply.eeo', ...SELF_ID_KEYS.map((key) => `apply.self_id.${key}`)]))
+    expect(keys('Applying').some((key) => key === 'apply.agreements' || key === 'apply.eeo' || key.startsWith('apply.self_id.'))).toBe(false)
   })
 
   test('Before Submitting offers auto first as Submit on its own', () => {

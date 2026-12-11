@@ -34,12 +34,12 @@ export const ELIGIBILITY_KEYS = [
 ] as const
 const ELIGIBILITY_REQUIRED = ['citizenship', 'work_authorization', 'relocation'] as const
 const ALWAYS_REQUIRED = ['start_date', 'non_compete', 'government_official', ...ELIGIBILITY_REQUIRED] as const
-const PROFILE_KEYS = [
+export const COMMON_PROFILE_KEYS = [
   'start_date', 'non_compete', 'government_official', ...RESIDENCE_KEYS, 'languages', 'preferred_name', 'pronouns', ...SPONSORSHIP_KEYS,
   ...ELIGIBILITY_KEYS,
 ] as const satisfies readonly (keyof CommonAnswers)[]
 const ASKED_ORDER = ['start_date', 'non_compete', 'government_official', ...SPONSORSHIP_KEYS, ...ELIGIBILITY_KEYS] as const
-const AGREEMENTS_KEY = 'apply.agreements'
+export const AGREEMENTS_KEY = 'apply.agreements'
 
 export type { AgreementMode }
 export const AGREEMENT_CHOICES = AGREEMENT_OPTIONS.map(({ value, label }) => [value, label] as const)
@@ -132,7 +132,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 export function commonChanges(
   answers: CommonAnswers, stored: ProfileFields, sponsorship: boolean, countries: readonly string[],
 ): ProfileFields {
-  const keys = PROFILE_KEYS
+  const keys = COMMON_PROFILE_KEYS
     .filter((key) => sponsorship || !(SPONSORSHIP_KEYS as readonly string[]).includes(key))
     .filter((key) => !hiddenByCountries(key, answers, countries))
   const before = profileAnswersOf(stored)

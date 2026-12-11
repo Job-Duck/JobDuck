@@ -2,14 +2,17 @@ import { APPLY_ANSWERS_PREFIX } from '../../../src/engine/applications/pending-r
 import {
   FIELD_GROUP, PROFILE_FIELDS, isAnswered, isRequired, type FieldSpec, type FieldStores,
 } from '../../../src/engine/profile/profile-fields'
-import { type Draft, type Field, SETTINGS_GROUPS, STANDARD_ANSWERS_TITLE, fieldOf, visibleFields, withField } from './forms'
-import { getPath } from './paths'
+import {
+  type Draft, type Field, FORM_ANSWERS_TITLE, SAVED_ANSWERS_KEY, SETTINGS_GROUPS, fieldOf, visibleFields, withField,
+} from './forms'
+import { getPath, setPath } from './paths'
 import { answerTarget } from './pending-groups'
+import { COMMON_PROFILE_KEYS } from './wizard-common'
 
-export const FORM_ANSWERS_TITLE = 'Form Answers'
-export const FORM_ANSWERS_HELP =
-  'These are the answers your agent puts on application forms. The profile ones are the same as Profile → Work Eligibility, so a change here shows there too.'
-export const FORM_ANSWERS_FORM_NAME = 'form-answers'
+const FORM_ANSWERS_GROUP = SETTINGS_GROUPS.find((group) => group.view === 'form-answers')!
+
+export { FORM_ANSWERS_TITLE }
+export const FORM_ANSWERS_HELP = FORM_ANSWERS_GROUP.help ?? ''
 export const REQUIRED_BLANK = 'Required'
 
 export type AnswerStore = 'profile' | 'settings'
@@ -22,18 +25,16 @@ export interface FormAnswer {
   write: (doc: Draft, value: unknown) => Draft
 }
 
-const ANSWERS_PATH = APPLY_ANSWERS_PREFIX.slice(0, -1)
+const COMMON_KEYS: readonly string[] = COMMON_PROFILE_KEYS
 
-const PROFILE_ANSWER_SPECS: readonly FieldSpec[] = PROFILE_FIELDS.filter((spec) =>
-  spec.store === 'profile' && spec.group === FIELD_GROUP.eligibility && spec.skills.includes('apply'))
+const PROFILE_ANSWER_SPECS: readonly FieldSpec[] = PROFILE_FIELDS.filter((spec) => spec.store === 'profile'
+  && ((spec.group === FIELD_GROUP.eligibility && spec.skills.includes('apply')) || COMMON_KEYS.includes(spec.key)))
 
-/** The profile's Work Eligibility fields the apply agent answers forms from, drawn like the Profile page draws them. */
+/**
+ * The profile fields the apply agent answers forms from: Work Eligibility, and the welcome wizard's Common Questions,
+ * drawn like the Profile page draws them.
+ */
 export const PROFILE_ANSWER_FIELDS: readonly Field[] = PROFILE_ANSWER_SPECS.map(fieldOf)
-
-const STANDARD_ANSWER_HELP = 'Typed into forms that ask this question.'
-
-const STANDARD_ANSWER_FIELDS: readonly Field[] = (SETTINGS_GROUPS.find((group) => group.title === STANDARD_ANSWERS_TITLE)?.fields ?? [])
-  .map((field) => ({ ...field, help: field.help ?? STANDARD_ANSWER_HELP }))
 
 /** `[apply.answers]` entries the apply skill always looks for, beside those the field schema names. */
 const KNOWN_ANSWERS: Readonly<Record<string, Pick<Field, 'label' | 'help' | 'placeholder'>>> = {
@@ -51,11 +52,24 @@ const SCHEMA_ANSWER_SLUGS = PROFILE_FIELDS
 const titleCase = (slug: string) => slug.split(/[_\s-]+/).filter(Boolean)
   .map((word) => word[0]!.toUpperCase() + word.slice(1)).join(' ')
 
-/** Every `[apply.answers]` key to show: the ones the schema and the apply skill name, then any other the file holds. */
-export function answerSlugs(settings: Draft): string[] {
-  const stored = getPath(settings, ANSWERS_PATH)
-  const held = stored !== null && typeof stored === 'object' ? Object.keys(stored) : []
-  return [...new Set([...SCHEMA_ANSWER_SLUGS, ...Object.keys(KNOWN_ANSWERS), ...held])]
+/** The `[apply.answers]` keys shown each with its own field: the ones the schema and the apply skill name. */
+export const answerSlugs = (): string[] => [...new Set([...SCHEMA_ANSWER_SLUGS, ...Object.keys(KNOWN_ANSWERS)])]
+
+const savedAnswersOf = (settings: Draft): Record<string, unknown> => {
+  const stored = getPath(settings, SAVED_ANSWERS_KEY)
+  return stored !== null && typeof stored === 'object' ? (stored as Record<string, unknown>) : {}
+}
+
+const isNamedSlug = (slug: string) => answerSlugs().includes(slug)
+
+/** Every other `[apply.answers]` entry the file holds, edited together as question and answer rows. */
+export const otherAnswers = (settings: Draft): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(savedAnswersOf(settings)).filter(([slug]) => !isNamedSlug(slug)))
+
+function withOtherAnswers(settings: Draft, value: unknown): Draft {
+  const rows = value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+  const named = Object.fromEntries(Object.entries(savedAnswersOf(settings)).filter(([slug]) => isNamedSlug(slug)))
+  return setPath(settings, SAVED_ANSWERS_KEY, { ...named, ...Object.fromEntries(Object.entries(rows).filter(([slug]) => !isNamedSlug(slug))) })
 }
 
 function savedAnswer(slug: string): FormAnswer {
@@ -85,19 +99,25 @@ const modulesOf = (settings: Draft): FieldStores['settings'] => {
   return { modules: modules !== null && typeof modules === 'object' ? (modules as Record<string, boolean>) : {} }
 }
 
+const settingsAnswers = (field: Field): FormAnswer[] => field.key === SAVED_ANSWERS_KEY
+  ? [
+    ...answerSlugs().map(savedAnswer),
+    { store: 'settings', field, required: false, read: otherAnswers, write: withOtherAnswers },
+  ]
+  : [fieldAnswer('settings', field, false)]
+
 /**
- * The answers the apply agent puts on forms: the profile's eligibility fields it shows (hidden the way the Profile page
- * hides them), then the standard and saved answers in `settings.toml`.
+ * The answers the apply agent puts on forms: the profile fields it shows (hidden the way the Profile page hides them),
+ * then the agreements, self-identification, standard and saved answers in `settings.toml`.
  */
 export function formAnswers(profile: Draft, settings: Draft): FormAnswer[] {
   const stores: FieldStores = { profile, settings: modulesOf(settings) }
-  const shown = new Set(visibleFields({ title: FIELD_GROUP.eligibility, fields: [...PROFILE_ANSWER_FIELDS] }, profile).map((field) => field.key))
+  const shown = new Set(visibleFields({ title: FORM_ANSWERS_TITLE, fields: [...PROFILE_ANSWER_FIELDS] }, profile).map((field) => field.key))
   const profileAnswers = PROFILE_ANSWER_SPECS
     .map((spec, index) => ({ spec, field: PROFILE_ANSWER_FIELDS[index]! }))
     .filter(({ field }) => shown.has(field.key))
     .map(({ spec, field }) => fieldAnswer('profile', field, isRequired(spec, stores)))
-  const standard = STANDARD_ANSWER_FIELDS.map((field) => fieldAnswer('settings', field, false))
-  return [...profileAnswers, ...standard, ...answerSlugs(settings).map(savedAnswer)]
+  return [...profileAnswers, ...visibleFields(FORM_ANSWERS_GROUP, settings).flatMap(settingsAnswers)]
 }
 
 export const isBlankRequired = (answer: FormAnswer, doc: Draft) => answer.required && !isAnswered(answer.read(doc))

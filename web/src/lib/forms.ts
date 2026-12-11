@@ -7,6 +7,7 @@ import { SKILL_YEARS_MODES, type SkillYearsMode } from '../../../src/engine/prof
 import { DEFAULT_JOB_SITES, normalizeJobSiteHost } from '../../../src/engine/settings/modes'
 import { DAILY_SEND_CAP_BOUNDS, NO_REPLY_DAYS_BOUNDS } from './network'
 import { setPath } from './paths'
+import { TARGET_KEYS } from './wizard-targets'
 
 export type Draft = Record<string, unknown>
 export type Choice = readonly [value: string, label: string]
@@ -201,7 +202,10 @@ const selfIdOptions = (questionId: string): Choice[] => (questionFor('US', quest
 const SKILL_YEARS_LABELS: Readonly<Record<SkillYearsMode, string>> = { since_first_use: 'Since First Use', overall: 'Overall' }
 
 export const AGENT_GROUP_TITLE = 'Agent And Scheduled Runs'
-export const STANDARD_ANSWERS_TITLE = 'Standard Answers'
+export const FORM_ANSWERS_TITLE = 'Form Answers'
+export const CAREER_DNA_TITLE = 'Career DNA'
+export const SEARCH_TARGETS_TITLE = 'Search Targets'
+export const SAVED_ANSWERS_KEY = 'apply.answers'
 export const AGENT_HOST_KEY = 'schedule.host'
 export const AUGMENT_MODEL_KEY = 'agent.augment.model'
 export const AUGMENT_EFFORT_KEY = 'agent.augment.effort'
@@ -233,7 +237,6 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { key: 'apply.tailor_cv', label: 'Tailor The CV', type: 'select', options: [['never', 'Never, use my stock CV'], ['when_bottleneck', 'Only when the stock CV hides a must-have'], ['always', 'Always']] },
       { key: 'apply.approve_tailored_cv', label: 'Approve A Tailored CV Before It Is Submitted', type: 'switch', help: 'The agent submits a CV it tailored only after you approve it on the CVs page.' },
       { key: 'apply.free_text', label: 'Free-Text Questions', type: 'select', options: [['draft_for_approval', 'Draft an answer for me to approve'], ['auto_from_profile', 'Answer from my profile'], ['never', 'Stop and ask me']] },
-      { key: 'apply.agreements', label: 'Standard Application Agreements', type: 'select', options: choicesOf(AGREEMENT_OPTIONS), help: 'The privacy policy, data processing consent and terms boxes of the application.' },
       { key: 'apply.ats_accounts', label: 'Job-Site Accounts', type: 'select', options: [['never', 'Stop when a site needs an account'], ['reuse', 'I sign in to accounts I already have'], ['create', 'Create one with my email; I set the password']] },
       { key: 'apply.email_codes', label: 'Emailed Verification Codes', type: 'select', options: [['ask', 'Stop and ask me'], ['auto_from_mail', 'Read the code from my mail']], help: "Uses your agent's own mail tool, only for a code the open form just sent. SMS codes and CAPTCHAs always stop for you." },
       { key: 'apply.marker', label: 'Add A Tracking Line To An Optional Free-Text Field', type: 'checkbox', help: 'Lets a later email be matched to the application.' },
@@ -261,36 +264,19 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ].map(([key, label]) => ({ key: `apply.consents.${key}`, label: label!, type: 'checkbox' as const })),
   },
   {
-    title: 'US Application Form',
-    tab: 'applications',
-    when: applyOn,
-    fields: [
-      { key: 'apply.eeo', label: 'Demographic Questions', type: 'select', options: choicesOf(EEO_OPTIONS), help: 'Voluntary. Answers stay on this computer.' },
-      { key: 'apply.self_id.gender', label: 'Gender', type: 'select', when: selfIdOn, options: selfIdOptions('gender') },
-      { key: 'apply.self_id.race', label: 'Race', type: 'select', when: selfIdOn, options: selfIdOptions('race') },
-      { key: 'apply.self_id.veteran_status', label: 'Veteran Status', type: 'select', when: selfIdOn, options: selfIdOptions('protected_veteran') },
-      { key: 'apply.self_id.disability_status', label: 'Disability Status', type: 'select', when: selfIdOn, options: selfIdOptions('disability') },
-    ],
+    title: CAREER_DNA_TITLE,
+    tab: 'jobs',
+    view: 'career-dna',
+    store: 'profile',
+    help: 'The five Career DNA questions from the welcome wizard. Job Duck ranks postings by them.',
+    fields: [],
   },
   {
-    title: STANDARD_ANSWERS_TITLE,
-    tab: 'applications',
-    help: 'Typed into forms that ask these questions. Both start as "No".',
-    when: applyOn,
-    fields: [
-      { key: 'apply.interview_accommodations', label: 'Do You Need Accommodations For Interviews?', type: 'text', wide: true },
-      { key: 'apply.knows_employee', label: 'Do You Know Or Are You Related To Anyone Who Works Here?', type: 'text', wide: true },
-    ],
-  },
-  {
-    title: 'Saved Answers',
-    tab: 'applications',
-    help: 'Answers to questions forms ask often, such as "How did you hear about us?".',
-    when: applyOn,
-    fields: [{
-      key: 'apply.answers', label: 'Answers', type: 'record', wide: true, addLabel: 'Add an answer',
-      columns: [{ name: 'key', label: 'Question', placeholder: 'Question' }, { name: 'value', label: 'Answer', placeholder: 'Answer' }],
-    }],
+    title: SEARCH_TARGETS_TITLE,
+    tab: 'jobs',
+    store: 'profile',
+    help: 'Job Duck only suggests postings that match these. The same as Profile → What You\'re Looking For.',
+    fields: TARGET_KEYS.map((key) => ({ ...profileField(key), ...ALWAYS_SHOWN })),
   },
   {
     title: 'Job Sites',
@@ -301,6 +287,27 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       {
         key: 'find.job_sites', label: 'Job Boards', type: 'checks', wide: true, options: JOB_SITE_CHOICES,
         allowCustom: true, normalize: normalizeJobSiteHost, addLabel: 'Add A Job Board', placeholder: 'wellfound.com or https://wellfound.com/jobs',
+      },
+    ],
+  },
+  {
+    title: FORM_ANSWERS_TITLE,
+    tab: 'applications',
+    view: 'form-answers',
+    help: 'These are the answers your agent puts on application forms. The profile ones are the same as Profile → Contact and Work Eligibility, so a change here shows there too.',
+    fields: [
+      { key: 'apply.agreements', label: 'Standard Application Agreements', type: 'select', options: choicesOf(AGREEMENT_OPTIONS), help: 'The privacy policy, data processing consent and terms boxes of the application.' },
+      { key: 'apply.eeo', label: 'Demographic Questions', type: 'select', options: choicesOf(EEO_OPTIONS), help: 'Voluntary questions on US application forms. Answers stay on this computer.' },
+      { key: 'apply.self_id.gender', label: 'Gender', type: 'select', when: selfIdOn, options: selfIdOptions('gender') },
+      { key: 'apply.self_id.race', label: 'Race', type: 'select', when: selfIdOn, options: selfIdOptions('race') },
+      { key: 'apply.self_id.veteran_status', label: 'Veteran Status', type: 'select', when: selfIdOn, options: selfIdOptions('protected_veteran') },
+      { key: 'apply.self_id.disability_status', label: 'Disability Status', type: 'select', when: selfIdOn, options: selfIdOptions('disability') },
+      { key: 'apply.interview_accommodations', label: 'Do You Need Accommodations For Interviews?', type: 'text', wide: true, help: 'Typed into forms that ask this question. Starts as "No".' },
+      { key: 'apply.knows_employee', label: 'Do You Know Or Are You Related To Anyone Who Works Here?', type: 'text', wide: true, help: 'Typed into forms that ask this question. Starts as "No".' },
+      {
+        key: SAVED_ANSWERS_KEY, label: 'Other Saved Answers', type: 'record', wide: true, addLabel: 'Add An Answer',
+        help: 'Answers to other questions forms ask often, such as "Why do you want to work here?".',
+        columns: [{ name: 'key', label: 'Question', placeholder: 'Question' }, { name: 'value', label: 'Answer', placeholder: 'Answer' }],
       },
     ],
   },
@@ -384,7 +391,9 @@ export type SettingsTabId = (typeof SETTINGS_TABS)[number][0]
 export interface SettingsGroup extends Group {
   tab: SettingsTabId
   /** A group the settings view draws with its own card instead of one control per field. */
-  view?: 'cv-tailoring'
+  view?: 'cv-tailoring' | 'career-dna' | 'form-answers'
+  /** `profile`: its fields are profile fields, read from and saved with the shared profile form instead of `settings.toml`. */
+  store?: 'profile'
 }
 
 export const DEFAULT_SETTINGS_TAB: SettingsTabId = 'general'
@@ -392,8 +401,11 @@ export const DEFAULT_SETTINGS_TAB: SettingsTabId = 'general'
 /** The tab that shows the Mode card, since a mode sets only `apply.*` and `track.*` keys. */
 export const MODE_TAB: SettingsTabId = 'applications'
 
-/** The tab whose Settings sheet ends with Form Answers, the answers the apply agent puts on forms. */
-export const FORM_ANSWERS_TAB: SettingsTabId = 'applications'
+/** A group that edits the profile: its own fields are profile fields, or its card edits profile and settings answers together. */
+export const editsProfile = (group: SettingsGroup) => group.store === 'profile' || group.view === 'form-answers'
+
+/** Whether a tab shows profile answers, so its Save saves the profile too. */
+export const tabEditsProfile = (tab: SettingsTabId) => SETTINGS_GROUPS.some((group) => group.tab === tab && editsProfile(group))
 
 export const visibleSettingsGroups = (tab: SettingsTabId, draft: Draft): SettingsGroup[] =>
   SETTINGS_GROUPS.filter((group) => group.tab === tab && (!group.when || group.when(draft)))
