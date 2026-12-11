@@ -6,11 +6,20 @@ import { FIELD_GROUP, fieldValue, isAnswered, missingFields, type MissingField }
 import type { Db } from '../db/client'
 import { type ProfileMigrationReport, profileMigrationReport } from '../db/profile-migration'
 import { readProfile } from '../db/profile-store'
+import { listFacts } from '../db/profile-facts'
+import { roleIndexOfFact } from '../cv/resume'
 import { HOME_DIR, permissionsPath } from '../common/paths'
 import { type PostingToRead, postingsToRead } from '../applications/manual'
 import { type ImportCandidate, scanImports } from './ledger'
 
 export const DASHBOARD_HINT = 'jobduck dashboard --background --view welcome'
+
+export interface RoleWithoutFacts {
+  company: string
+  title: string
+  start: string
+  end: string
+}
 
 export interface OnboardingStatus {
   profile_empty: boolean
@@ -18,6 +27,7 @@ export interface OnboardingStatus {
   missing_fields: MissingField[]
   profile_migration: ProfileMigrationReport | null
   postings_to_read: PostingToRead[]
+  roles_without_facts: RoleWithoutFacts[]
   dashboard_hint: string
   workspace: string
 }
@@ -38,6 +48,14 @@ export function profileEmpty(profile: Profile): boolean {
   return PROFILE_CONTENT_KEYS.every((key) => !isAnswered(fieldValue(profile, key)))
 }
 
+/** The experience entries no accepted fact is placed under, by the same matching a CV uses to place its bullets. */
+export function rolesWithoutFacts(db: Db, profile: Profile = readProfile(db).profile): RoleWithoutFacts[] {
+  const roles = profile.experience
+  const covered = new Set(listFacts(db, { status: 'accepted' }).map((fact) => roleIndexOfFact(fact, roles)))
+  return roles.filter((_, index) => !covered.has(index))
+    .map(({ company, title, start, end }) => ({ company, title, start, end }))
+}
+
 export function onboardingStatus(db: Db, home: string, workspace: string): OnboardingStatus {
   const { profile } = readProfile(db)
   return {
@@ -46,6 +64,7 @@ export function onboardingStatus(db: Db, home: string, workspace: string): Onboa
     missing_fields: missingFields(profile, readStoredPermissions(permissionsPath(home)).permissions),
     profile_migration: profileMigrationReport(db) ?? null,
     postings_to_read: postingsToRead(db, workspace),
+    roles_without_facts: rolesWithoutFacts(db, profile),
     dashboard_hint: DASHBOARD_HINT,
     workspace,
   }

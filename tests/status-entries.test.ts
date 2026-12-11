@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import type { Db } from '../src/engine/db/client'
 import {
-  type ApplicationStatus, createApplication, deleteEvent, getApplication, listEvents, setStatus, TERMINAL_STATUSES,
-  UNDO_LATEST_ONLY, updateEvent,
+  type ApplicationStatus, createApplication, deleteEvent, getApplication, listEvents, reopenApplication, setStatus,
+  TERMINAL_STATUSES, UNDO_LATEST_ONLY, updateApplicationFields, updateEvent,
 } from '../src/engine/db/applications'
 import { addStage } from '../src/engine/db/interviews'
 import { applyOutcomeMatch, insertOutcome } from '../src/engine/db/outcomes'
@@ -195,6 +195,37 @@ test('deleteEvent maps an undo back to pending onto saved', () => {
   setStatus(db, app.id, 'applied')
   deleteEvent(db, listEvents(db, app.id).at(-1)!.id)
   expect(getApplication(db, app.id)).toMatchObject({ status: 'saved', pending_reason: null, applied_at: null })
+})
+
+const reopened = (closing: ApplicationStatus, status: 'saved' | 'applied' = 'applied') => {
+  const app = application('applied')
+  updateApplicationFields(db, app.id, { match_score: 70, confirmation_url: 'https://acme.com/confirm/1' })
+  const closed = setStatus(db, app.id, closing, { occurredAt: '2026-01-01', source: 'user' })
+  const events = listEvents(db, app.id)
+  reopenApplication(db, app.id, { status, reapplyAfterDays: 0, now: new Date(2026, 5, 1, 12) })
+  return { closed, events }
+}
+
+test('undoing a reapply entry closes the application again with its earlier closing status and attempt', () => {
+  for (const closing of ['deny_by_employer', 'deny_by_candidate', 'no_response'] as const) {
+    for (const status of ['saved', 'applied'] as const) {
+      const { closed, events } = reopened(closing, status)
+      expect(getApplication(db, closed.id)?.status).toBe(status)
+      deleteEvent(db, listEvents(db, closed.id).at(-1)!.id)
+      expect(getApplication(db, closed.id)).toEqual({ ...closed, updated_at: expect.any(String) })
+      expect(listEvents(db, closed.id)).toEqual(events)
+    }
+  }
+})
+
+test('after a reapply, undoing a later entry steps back within the new attempt only', () => {
+  const { closed } = reopened('deny_by_employer', 'saved')
+  setStatus(db, closed.id, 'applied')
+  setStatus(db, closed.id, 'interviewing')
+  deleteEvent(db, listEvents(db, closed.id).at(-1)!.id)
+  expect(getApplication(db, closed.id)?.status).toBe('applied')
+  deleteEvent(db, listEvents(db, closed.id).at(-1)!.id)
+  expect(getApplication(db, closed.id)).toMatchObject({ status: 'saved', applied_at: null })
 })
 
 test('deleteEvent refuses older entries, the creation entry, stage entries and unknown events', () => {

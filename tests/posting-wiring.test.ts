@@ -7,19 +7,19 @@ import { type Json, type Sandbox, omit, sandbox } from './helpers'
 import { type Db, openDb } from '../src/engine/db/client'
 import { getApplicationWithPosting } from '../src/engine/db/applications'
 import { findPostingByUrl, type Posting, upsertPosting } from '../src/engine/db/postings'
-import { type FetchLike, FREEHIRE_JOB_URL, FREEHIRE_SEARCH_URL } from '../src/engine/sources/freehire/client'
+import { FREEHIRE_JOB_URL, FREEHIRE_SEARCH_URL } from '../src/engine/sources/freehire/client'
 import { createServer, type JobduckServer } from '../src/mcp/server'
 import { dbPath, resolveWorkspace } from '../src/engine/common/paths'
 import { acceptAgentFields } from '../src/engine/posting/evidence'
 import { type LookupLike, type PinnedFetch, pinnedFetch, safeFetch } from '../src/engine/posting/fetch'
+import { type FakeFetch, PUBLIC_ADDRESS as PUBLIC, type RouteMap, html, json, lookupTable, postingFixture, routes } from './fixtures/fetch'
+import { toolCaller } from './fixtures/mcp'
 
-const PUBLIC = '93.184.215.14'
 const GREENHOUSE_API = 'https://boards-api.greenhouse.io/v1/boards/acme/jobs/7002?pay_transparency=true'
 const CAPTCHA_URL = 'https://careers.example.com/jobs/2'
 const GONE_URL = 'https://careers.example.com/jobs/gone'
 
-const fixture = (name: string) => readFileSync(join(import.meta.dir, 'fixtures', 'postings', name), 'utf8')
-const record = (name: string) => JSON.parse(fixture(name)) as Record<string, Json>
+const record = (name: string) => JSON.parse(postingFixture(name)) as Record<string, Json>
 
 const FULL = record('freehire-full.json')
 const GAPS = record('freehire-gaps.json')
@@ -33,41 +33,21 @@ const asSearchResult = (job: Record<string, Json>) => {
 let box: Sandbox
 let jobduck: JobduckServer
 let client: Client
-let calls: string[]
-let unexpected: string[]
 let searchResults: Record<string, Json>[]
-let routes: Record<string, () => Response>
+let pages: RouteMap
+let net: FakeFetch
 
-const json = (body: unknown) => () => Response.json(body)
-const html = (body: string, status = 200) => () =>
-  new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } })
-
-const fetch: FetchLike = async (url) => {
-  calls.push(url)
-  if (url.startsWith(`${FREEHIRE_SEARCH_URL}?`)) {
-    return Response.json({ data: searchResults, meta: { limit: 50, offset: 0, total: searchResults.length } })
-  }
-  const route = routes[url]
-  if (!route) {
-    unexpected.push(url)
-    throw new Error(`unexpected URL ${url}`)
-  }
-  return route()
-}
-
-const lookup: LookupLike = async (hostname) => {
-  if (hostname === 'boards-api.greenhouse.io' || hostname === 'careers.example.com') return [{ address: PUBLIC, family: 4 }]
-  unexpected.push(`lookup ${hostname}`)
-  throw new Error(`unexpected lookup ${hostname}`)
-}
+const { call, data } = toolCaller(() => client)
 
 beforeEach(async () => {
   box = sandbox()
-  calls = []
-  unexpected = []
   searchResults = []
-  routes = {}
-  jobduck = createServer({ home: box.home, fetch, lookup, sleep: async () => {} })
+  pages = {}
+  net = routes((url) => url.startsWith(`${FREEHIRE_SEARCH_URL}?`)
+    ? json({ data: searchResults, meta: { limit: 50, offset: 0, total: searchResults.length } })
+    : pages[url])
+  const lookup = lookupTable({ 'boards-api.greenhouse.io': [PUBLIC], 'careers.example.com': [PUBLIC] }, net.unexpected)
+  jobduck = createServer({ home: box.home, fetch: net.fetch, lookup, sleep: async () => {} })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   client = new Client({ name: 'jobduck-test', version: '0.0.0' })
   await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
@@ -76,23 +56,11 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  expect(unexpected).toEqual([])
+  expect(net.unexpected).toEqual([])
   await client.close()
   await jobduck.close()
   box.cleanup()
 })
-
-interface ToolResult { isError?: boolean; content: { type: string; text: string }[] }
-
-async function call(name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
-  return (await client.callTool({ name, arguments: args })) as ToolResult
-}
-
-async function data(name: string, args: Record<string, unknown> = {}): Promise<Record<string, Json>> {
-  const result = await call(name, args)
-  if (result.isError) throw new Error(`${name} failed: ${result.content[0]?.text}`)
-  return JSON.parse(result.content[0]!.text) as Record<string, Json>
-}
 
 const inspect = <T>(fn: (db: Db) => T): T => {
   const db = openDb(dbPath(box.home))
@@ -102,19 +70,19 @@ const inspect = <T>(fn: (db: Db) => T): T => {
 const stored = (url: string) => inspect((db) => findPostingByUrl(db, url)) as Posting
 const sourcesOf = (posting: Posting) => JSON.parse(posting.field_sources ?? '{}') as Record<string, string>
 const detailUrl = (job: Record<string, Json>) => `${FREEHIRE_JOB_URL}/${job.public_slug}`
-const searchUrls = () => calls.filter((url) => url.startsWith(FREEHIRE_SEARCH_URL))
+const searchUrls = () => net.urls.filter((url) => url.startsWith(FREEHIRE_SEARCH_URL))
 
 describe('record_application resolves the posting it saves', () => {
   test('a complete freehire record makes only the detail call and stores every detail field', async () => {
     searchResults = [asSearchResult(FULL)]
-    routes = { [detailUrl(FULL)]: json({ data: FULL }) }
+    pages = { [detailUrl(FULL)]: json({ data: FULL }) }
     await data('search_jobs', { q: 'platform' })
-    expect(calls).toEqual(searchUrls())
+    expect(net.urls).toEqual(searchUrls())
     expect(stored(FULL.url)).toMatchObject({ summary: null, requirements: null, education_level: null, resolved_at: null })
 
-    calls = []
+    net.reset()
     const saved = await data('record_application', { url: FULL.url, title: FULL.title, company: 'Acme' })
-    expect(calls).toEqual([detailUrl(FULL)])
+    expect(net.urls).toEqual([detailUrl(FULL)])
     expect(saved.resolution).toMatchObject({ missing: [], next: 'done', quality: 'ok', pay_stated: true, fetched: [], rejected: [] })
     expect(saved.resolution.sources).toMatchObject({ work_mode: 'freehire', summary: 'freehire', pay_min: 'freehire' })
     expect(saved.marker).toBe(`JobDuck-Application-Id: ${saved.application.id}`)
@@ -139,20 +107,20 @@ describe('record_application resolves the posting it saves', () => {
     })
     expect((await data('get_application', { id: saved.application.id })).application.posting_country).toBe('US')
 
-    calls = []
+    net.reset()
     const full = posting.description
     await data('search_jobs', { q: 'platform' })
-    expect(calls).toEqual(searchUrls())
+    expect(net.urls).toEqual(searchUrls())
     expect(stored(FULL.url).description).toBe(full)
   })
 
   test('an ATS fetch fills work mode and pay, and unstated fields stay null', async () => {
     searchResults = [GAPS]
-    routes = { [detailUrl(GAPS)]: json({ data: GAPS }), [GREENHOUSE_API]: json(JSON.parse(fixture('greenhouse-7002.json'))) }
+    pages = { [detailUrl(GAPS)]: json({ data: GAPS }), [GREENHOUSE_API]: json(JSON.parse(postingFixture('greenhouse-7002.json'))) }
     await data('search_jobs', { q: 'backend' })
-    calls = []
+    net.reset()
     const saved = await data('record_application', { url: GAPS.url, title: GAPS.title, company: 'Acme' })
-    expect(calls).toEqual([detailUrl(GAPS), GREENHOUSE_API])
+    expect(net.urls).toEqual([detailUrl(GAPS), GREENHOUSE_API])
     expect(saved.resolution).toMatchObject({ next: 'done', pay_stated: true, fetched: [GREENHOUSE_API] })
 
     const posting = stored(GAPS.url)
@@ -164,17 +132,17 @@ describe('record_application resolves the posting it saves', () => {
   })
 
   test('a captcha page hands off to the agent browser, and resolve_posting fills from its text with no fetch', async () => {
-    routes = { [CAPTCHA_URL]: html(fixture('captcha.html')) }
+    pages = { [CAPTCHA_URL]: html(postingFixture('captcha.html')) }
     const saved = await data('record_application', { url: CAPTCHA_URL, title: 'Data Engineer', company: 'Acme' })
-    expect(calls).toEqual([CAPTCHA_URL])
+    expect(net.urls).toEqual([CAPTCHA_URL])
     expect(saved.resolution).toMatchObject({ quality: 'blocked', next: 'agent_browser', pay_stated: null })
     expect(saved.resolution.missing).toEqual(['country', 'city', 'work_mode', 'pay'])
 
-    calls = []
+    net.reset()
     const text = 'Data Engineer at Acme. Location: Toronto, ON, Canada. This is a fully remote role. The salary range for '
       + 'this position is CA$110,000 - CA$135,000 per year. Acme builds data tools for example.com customers.'
     const fromText = await data('resolve_posting', { application_id: saved.application.id, text })
-    expect(calls).toEqual([])
+    expect(net.urls).toEqual([])
     expect(fromText.resolution).toMatchObject({ next: 'agent_fill', missing: ['country'], fetched: [] })
     expect(fromText.posting).toMatchObject({ work_mode: 'remote', pay_min: 110000, pay_max: 135000, currency: 'CAD' })
 
@@ -188,7 +156,7 @@ describe('record_application resolves the posting it saves', () => {
         { field: 'work_mode', value: 'hybrid', quote: 'fully remote role' },
       ],
     })
-    expect(calls).toEqual([])
+    expect(net.urls).toEqual([])
     expect(filled.resolution).toMatchObject({ next: 'done', missing: [] })
     expect(filled.resolution.rejected).toEqual([{
       proposal: { field: 'work_mode', value: 'hybrid', quote: 'fully remote role' },
@@ -205,24 +173,24 @@ describe('record_application resolves the posting it saves', () => {
   })
 
   test('a page that answers 404 is gone and is not handed to the agent', async () => {
-    routes = { [GONE_URL]: html('<p>This job is no longer available.</p>', 404) }
+    pages = { [GONE_URL]: html('<p>This job is no longer available.</p>', 404) }
     const saved = await data('record_application', { url: GONE_URL, title: 'Data Engineer', company: 'Acme' })
-    expect(calls).toEqual([GONE_URL])
+    expect(net.urls).toEqual([GONE_URL])
     expect(saved.resolution).toMatchObject({ quality: 'gone', next: 'done' })
   })
 
   test('find_application with_text fetches the freehire detail once and never the page', async () => {
     searchResults = [asSearchResult(FULL)]
-    routes = { [detailUrl(FULL)]: json({ data: FULL }) }
+    pages = { [detailUrl(FULL)]: json({ data: FULL }) }
     await data('search_jobs', { q: 'platform' })
-    calls = []
+    net.reset()
     const first = await data('find_application', { url: FULL.url, with_text: true })
-    expect(calls).toEqual([detailUrl(FULL)])
+    expect(net.urls).toEqual([detailUrl(FULL)])
     expect(first.posting.text).toContain('About the role\n\n')
     expect(first.posting.text.length).toBeGreaterThan(EXCERPT_CHARS)
     expect(sourcesOf(stored(FULL.url)).description).toBe('freehire')
     await data('find_application', { url: FULL.url, with_text: true })
-    expect(calls).toEqual([detailUrl(FULL)])
+    expect(net.urls).toEqual([detailUrl(FULL)])
   })
 })
 

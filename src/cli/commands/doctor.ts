@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
-import { loadPermissions } from '../../engine/permissions/permissions'
+import { describeFallback, readPermissionsFile } from '../../engine/permissions/permissions'
 import { openDb } from '../../engine/db/client'
-import { currentVersion, loadMigrations, migrate } from '../../engine/db/migrate'
+import { currentVersion, loadMigrations, migrate, pendingMigrations } from '../../engine/db/migrate'
 import { type ProfileMigrationReport, importLegacyProfile, profileMigrationReport } from '../../engine/db/profile-migration'
 import { answeredProfile, changedFieldKeys } from '../../engine/db/profile-store'
 import { userHomeOf } from '../../adapters/common/workspace'
@@ -14,6 +14,8 @@ import {
 } from '../../engine/common/paths'
 import { SKILL_FILE } from '../../engine/common/assets'
 import { type BinaryIdentity, binaryIdentity } from '../../engine/common/binary'
+import type { Env } from '../../engine/common/deps'
+import { errorMessage } from '../../engine/common/errors'
 import { workspaceLine } from './init'
 
 export interface Check {
@@ -23,11 +25,9 @@ export interface Check {
   detail: string
 }
 
-export interface DoctorOptions {
+export interface DoctorOptions extends Pick<Env, 'userHome' | 'pathEnv'> {
   json?: boolean
   workspace?: string
-  userHome?: string
-  pathEnv?: string
   binary?: BinaryIdentity
   out?: (line: string) => void
 }
@@ -54,7 +54,7 @@ function attempt(name: string, fn: () => string): Check {
   try {
     return { name, ok: true, detail: fn() }
   } catch (error) {
-    return { name, ok: false, detail: error instanceof Error ? error.message : String(error) }
+    return { name, ok: false, detail: errorMessage(error) }
   }
 }
 
@@ -128,6 +128,12 @@ export function describeMigration(report: ProfileMigrationReport): string {
     + extras
 }
 
+export function newerStoreMessage(version: number, latest: number): string {
+  return `migration version ${version} is newer than this build's ${latest}; `
+    + 'a newer jobduck channel wrote it, and this build reads it without migrating; '
+    + 'run jobduck upgrade to use its newer features'
+}
+
 function homeChecks(home: string): Check[] {
   const checks: Check[] = []
   checks.push(attempt('home', () => {
@@ -147,11 +153,11 @@ function homeChecks(home: string): Check[] {
       migrate(db)
       const version = currentVersion(db)
       const latest = loadMigrations().at(-1)?.version ?? 0
-      if (version < latest) throw new Error(`migration version ${version}, expected ${latest}`)
+      const missing = pendingMigrations(db).map((m) => m.version)
+      if (missing.length > 0) throw new Error(`migration(s) ${missing.join(', ')} not applied, expected every one up to ${latest}`)
       if (version > latest) {
         storeAhead = true
-        return `migration version ${version} is newer than this build's ${latest}; `
-          + 'a newer jobduck channel wrote it, and this build reads it without migrating'
+        return newerStoreMessage(version, latest)
       }
       return `migration version ${version}`
     } finally {
@@ -160,10 +166,14 @@ function homeChecks(home: string): Check[] {
   }))
   if (storeAhead) checks.at(-1)!.warn = true
 
+  let settingFallbacks = false
   checks.push(attempt('permissions.toml', () => {
-    const enabled = Object.entries(loadPermissions(permissionsPath(home)).modules).filter(([, on]) => on).map(([name]) => name)
-    return `parses; modules enabled: ${enabled.length > 0 ? enabled.join(', ') : 'none'}`
+    const { permissions, warnings } = readPermissionsFile(permissionsPath(home))
+    settingFallbacks = warnings.length > 0
+    const enabled = Object.entries(permissions.modules).filter(([, on]) => on).map(([name]) => name)
+    return [`parses; modules enabled: ${enabled.length > 0 ? enabled.join(', ') : 'none'}`, ...warnings.map(describeFallback)].join('; ')
   }))
+  if (settingFallbacks) checks.at(-1)!.warn = true
 
   checks.push(attempt('profile', () => {
     const db = openDb(dbPath(home))

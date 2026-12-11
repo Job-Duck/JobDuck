@@ -7,7 +7,7 @@ export const TOOL_SERVER_NAME = STABLE_BINARY
 export interface McpServerEntry {
   command: string
   args: string[]
-  env?: { JOBDUCK_HOME: string }
+  env?: { JOBDUCK_HOME: string } & Record<string, string>
 }
 
 export const toolServerName = (identity: BinaryIdentity = binaryIdentity()): string => identity.name

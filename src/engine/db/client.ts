@@ -70,4 +70,4 @@ export function one<T>(stmt: Statement, ...params: unknown[]): T | undefined {
   return (stmt.get(...params) ?? undefined) as T | undefined
 }
 
-export const nowIso = () => new Date().toISOString()
+export { nowIso } from '../common/time'

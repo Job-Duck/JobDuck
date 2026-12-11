@@ -6,8 +6,7 @@ import {
 } from '../db/application-documents'
 import type { Db } from '../db/client'
 import { BYTES_PER_MIB } from '../common/bytes'
-import { writePrivateFile } from '../common/files'
-import { sha256Of } from '../onboarding/ledger'
+import { sha256Hex, writePrivateFile } from '../common/files'
 
 export const APPLICATIONS_DIR = 'applications'
 export const JOB_DESCRIPTION_FILE = 'job-description.pdf'
@@ -111,7 +110,7 @@ export function attachJobDescription(
   writePrivateFile(absolute, bytes)
   const name = originalName === undefined ? '' : basename(originalName.replace(/\\/g, '/')).trim()
   const saved = saveApplicationDocument(db, {
-    applicationId, kind: 'job_description', path, sha256: sha256Of(bytes), ...(name === '' ? {} : { originalName: name }),
+    applicationId, kind: 'job_description', path, sha256: sha256Hex(bytes), ...(name === '' ? {} : { originalName: name }),
   })
   return documentView(workspace, saved)
 }

@@ -13,6 +13,8 @@ flowchart LR
     C -. "runs unattended" .-> F
     C -. "runs unattended" .-> A
     A -. "a violation or a defect" .-> B["7 Feedback"]
+    A --> N["8 Network"]
+    N --> T
 ```
 
 | Order | Page | The user says | It ends when |
@@ -24,6 +26,7 @@ flowchart LR
 | 5 | [5_TRACK.md](5_TRACK.md) | "What's my pipeline?", "I heard back from Acme" | The store matches what the employers have said |
 | 6 | [6_SCHEDULE.md](6_SCHEDULE.md) | Runs `jobduck schedule install` | Find, and apply if allowed, run daily with no one at the keyboard |
 | 7 | [7_FEEDBACK.md](7_FEEDBACK.md) | Says yes to sending reports, or runs `jobduck feedback` | Each violation and defect is saved, and sent when the user opted in |
+| 8 | [8_NETWORK.md](8_NETWORK.md) | "Who should I reach out to at Acme?", "Any replies?" | Each approved intro is sent and logged, and each reply is logged on its contact |
 
 ## What every flow shares
 

@@ -1,4 +1,5 @@
 import { SENIORITIES, WORK_MODES, type Seniority, type WorkMode } from '../posting/fields'
+import { SETTINGS_MODES } from '../permissions/modes'
 
 const MULTI_SELECT = 'multi-select'
 export const FIELD_TYPES = ['text', 'email', 'tel', 'url', 'number', 'boolean', 'select', MULTI_SELECT, 'strings', 'records'] as const
@@ -71,10 +72,10 @@ export const MATCH_STRICTNESS = ['strict', 'balanced', 'stretch'] as const
 export const RELOCATION_CHOICES = ['yes', 'no', 'ask'] as const
 export const START_DATES = ['immediately', '2_weeks', '1_month', '2_plus_months'] as const
 export const EEO_MODES = ['decline', 'from_profile'] as const
-export const EEO_DEFAULT = 'decline' satisfies (typeof EEO_MODES)[number]
+export const EEO_DEFAULT = SETTINGS_MODES.full_auto.apply.eeo satisfies (typeof EEO_MODES)[number]
 export const AGREEMENT_MODES = ['accept', 'ask'] as const
 export type AgreementMode = (typeof AGREEMENT_MODES)[number]
-export const AGREEMENTS_DEFAULT = 'ask' satisfies AgreementMode
+export const AGREEMENTS_DEFAULT = SETTINGS_MODES.full_auto.apply.agreements satisfies AgreementMode
 
 const MATCH_STRICTNESS_OPTIONS = optionsOf(MATCH_STRICTNESS, {
   strict: 'Strict: only roles I fully meet',
@@ -83,6 +84,23 @@ const MATCH_STRICTNESS_OPTIONS = optionsOf(MATCH_STRICTNESS, {
 })
 
 const RELOCATION_OPTIONS = optionsOf(RELOCATION_CHOICES, { yes: 'Yes', no: 'No', ask: 'Ask me each time' })
+
+export const VISA_TYPES = [
+  'none_needed', 'h1b', 'h1b_transfer', 'f1_opt', 'f1_stem_opt', 'o1', 'tn', 'l1', 'green_card_pending', 'other',
+] as const
+
+const VISA_TYPE_OPTIONS = optionsOf(VISA_TYPES, {
+  none_needed: 'None Needed',
+  h1b: 'H-1B',
+  h1b_transfer: 'H-1B Transfer',
+  f1_opt: 'F-1 OPT',
+  f1_stem_opt: 'F-1 STEM OPT',
+  o1: 'O-1',
+  tn: 'TN',
+  l1: 'L-1',
+  green_card_pending: 'Green Card Pending',
+  other: 'Other',
+})
 
 const START_DATE_OPTIONS = optionsOf(START_DATES, {
   immediately: 'Immediately', '2_weeks': '2 Weeks', '1_month': '1 Month', '2_plus_months': '2+ Months',
@@ -112,6 +130,10 @@ export const PROFILE_FIELDS = [
   {
     key: 'name', store: 'profile', label: 'Full Name', type: 'text', required: false, default: '',
     skills: ['cv', 'apply'], group: FIELD_GROUP.contact, placeholder: 'As it should appear on applications',
+  },
+  {
+    key: 'middle_name', store: 'profile', label: 'Middle Name', type: 'text', required: false, default: '',
+    skills: ['apply'], group: FIELD_GROUP.contact, placeholder: 'Leave blank if you have none',
   },
   {
     key: 'preferred_name', store: 'profile', label: 'Preferred Name', type: 'text', required: false, default: '',
@@ -144,9 +166,15 @@ export const PROFILE_FIELDS = [
     skills: ['cv', 'apply'], group: FIELD_GROUP.contact, placeholder: 'https://…',
   },
   {
-    key: 'work_authorization', store: 'profile', label: 'Work Authorization', type: 'text', required: false,
+    key: 'citizenship', store: 'profile', label: 'Citizenship', type: 'strings', required: true, default: [],
+    skills: ['find', 'apply'], group: FIELD_GROUP.eligibility, placeholder: 'ISO codes, e.g. CA',
+    help: 'Every country whose citizenship you hold; a dual citizen lists both.',
+  },
+  {
+    key: 'work_authorization', store: 'profile', label: 'Work Authorization', type: 'text', required: true,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
-    placeholder: 'In plain words, e.g. citizen, permanent resident, work visa',
+    placeholder: 'e.g. US: H-1B, needs sponsorship; Canada: citizen',
+    help: 'Your right to work in each country you search, named country by country.',
   },
   {
     key: 'us_work_authorized', store: 'profile', label: 'Legal Right To Work In The United States', type: 'boolean',
@@ -164,13 +192,23 @@ export const PROFILE_FIELDS = [
     help: 'Whether you will need sponsorship in the future, e.g. when a student or temporary visa ends.',
   },
   {
-    key: 'us_person', store: 'profile', label: 'US Person', type: 'boolean', required: false,
+    key: 'visa_type', store: 'profile', label: 'Visa Type', type: 'select', options: VISA_TYPE_OPTIONS, required: true,
+    requiredWhen: { key: 'sponsorship_required', equals: true }, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
+    help: 'The visa you hold or will work on. Required when you need sponsorship now.',
+  },
+  {
+    key: 'visa_note', store: 'profile', label: 'Visa Note', type: 'text', required: false, default: '',
+    skills: ['apply'], group: FIELD_GROUP.eligibility, placeholder: 'e.g. OPT ends 2027-06; cap-exempt employers only',
+    help: 'Anything a form may ask about your visa that the type does not say, such as an end date.',
+  },
+  {
+    key: 'us_person', store: 'profile', label: 'US Person', type: 'boolean', required: true,
     skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
     help: 'A US citizen, permanent resident, refugee or asylee, as export-control (ITAR) roles require.',
   },
   {
     key: 'relocation', store: 'profile', label: 'Open To Relocating', type: 'select', options: RELOCATION_OPTIONS,
-    required: false, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
+    required: true, skills: ['find', 'apply'], group: FIELD_GROUP.eligibility,
   },
   {
     key: 'relocation_locations', store: 'profile', label: 'Where You Would Relocate', type: 'strings', required: false,
@@ -320,6 +358,7 @@ export const PROFILE_FIELDS = [
       textColumn('institution', 'Institution', 'School or university'),
       textColumn('start', 'Start', 'e.g. 2015'),
       textColumn('end', 'End', 'e.g. 2019'),
+      textColumn('gpa', 'GPA', 'e.g. 3.8/4.0'),
     ],
     skills: ['cv', 'apply'], group: FIELD_GROUP.background,
   },

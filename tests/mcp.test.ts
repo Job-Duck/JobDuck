@@ -9,8 +9,11 @@ import { listEvents } from '../src/engine/db/applications'
 import { upsertPosting } from '../src/engine/db/postings'
 import { type FetchLike, FREEHIRE_JOB_URL, FREEHIRE_SEARCH_URL } from '../src/engine/sources/freehire/client'
 import { createServer, type JobduckServer } from '../src/mcp/server'
-import { CV_DISABLED, ISO_DATE_MESSAGE, MAX_FACTS_PER_SAVE, TEXT_CAP, TOOL_NAMES, TRACK_DISABLED } from '../src/mcp/tools'
+import {
+  CV_DISABLED, ISO_DATE_MESSAGE, MAX_FACTS_PER_SAVE, MAX_MAIL_THREADS, TEXT_CAP, TOOL_NAMES, TRACK_DISABLED,
+} from '../src/mcp/tools'
 import { dbPath } from '../src/engine/common/paths'
+import { CHECK_SUBMISSION } from '../src/engine/applications/pending-reasons'
 
 const fixture = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'freehire-search.json'), 'utf8')) as {
   pages: { headers: Record<string, string>; body: unknown }[]
@@ -52,11 +55,15 @@ beforeEach(async () => {
   requests = []
   unexpected = []
   searchHandler = undefined
-  jobduck = createServer({ home: box.home, fetch: fixtureFetch, lookup: refusingLookup, sleep: async () => {} })
+  await connect({})
+})
+
+async function connect(env: NodeJS.ProcessEnv, now?: () => Date) {
+  jobduck = createServer({ home: box.home, fetch: fixtureFetch, lookup: refusingLookup, sleep: async () => {}, env, now })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   client = new Client({ name: 'jobduck-test', version: '0.0.0' })
   await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
-})
+}
 
 afterEach(async () => {
   expect(unexpected).toEqual([])
@@ -86,6 +93,13 @@ const enableTrack = () => {
   writeFileSync(path, readFileSync(path, 'utf8').replace('track = false', 'track = true'))
 }
 
+const MAIL_ACCOUNT = 'you@example.com'
+
+const setTrackMailAccount = (account = MAIL_ACCOUNT) => {
+  const path = join(box.home, 'permissions.toml')
+  writeFileSync(path, readFileSync(path, 'utf8').replace(/^mail_account = "[^"]*"/m, `mail_account = "${account}"`))
+}
+
 const enableCv = () => {
   const path = join(box.home, 'permissions.toml')
   writeFileSync(path, readFileSync(path, 'utf8').replace('cv = false', 'cv = true'))
@@ -97,6 +111,97 @@ const inspect = (fn: (db: Db) => void) => {
 }
 
 const application = { url: 'https://jobs.lever.co/acme/abc-123/apply', title: 'Staff Engineer', company: 'Acme', status: 'applied' }
+
+const reconnectOn = async (date: Date) => {
+  await client.close()
+  await jobduck.close()
+  await connect({}, () => date)
+}
+const daysAfterNewYear = (days: number) => new Date(2026, 0, 1 + days, 12)
+const resolvedPosting = { ...application, url: 'https://acme.example.com/jobs/9', location: 'Remote', status: 'applied',
+  text: 'Staff Engineer at Acme. Remote. Pay $150,000 - $200,000 a year. Full-time.' }
+
+test('record_application refuses a role closed 89 days ago, naming the old id and reopen date, and reopens it at 91 days', async () => {
+  enableTrack()
+  const first = await data('record_application', resolvedPosting)
+  await data('update_status', { id: first.application.id, status: 'deny_by_employer', date: '2026-01-01' })
+  let events: unknown[] = []
+  inspect((db) => { events = listEvents(db, first.application.id) })
+
+  await reconnectOn(daysAfterNewYear(89))
+  const refused = await call('record_application', resolvedPosting)
+  expect(refused.isError).toBe(true)
+  expect(refused.content[0]?.text).toContain(`application ${first.application.id}`)
+  expect(refused.content[0]?.text).toContain('2026-04-01')
+  const frozen = await data('find_application', { url: resolvedPosting.url })
+  expect(frozen.application).toMatchObject({ id: first.application.id, status: 'deny_by_employer', can_reapply: false, reapply_after: '2026-04-01' })
+
+  await reconnectOn(daysAfterNewYear(91))
+  const free = await data('find_application', { company: 'Acme', title: 'Staff Engineer' })
+  expect(free.application).toMatchObject({ id: first.application.id, can_reapply: true, reapply_after: null })
+  const closed = (frozen as { application: Record<string, Json> }).application
+  const again = await data('record_application', resolvedPosting)
+  expect(again).toMatchObject({ created: false, reopened: true, marker: `JobDuck-Application-Id: ${first.application.id}` })
+  expect(again.application).toMatchObject({
+    id: first.application.id, status: 'applied', closed_at: null, closed_by: null, pending_reason: null, reapplied_from: null,
+  })
+  inspect((db) => {
+    expect(db.prepare('SELECT COUNT(*) AS n FROM applications').get()).toEqual({ n: 1 })
+    const after = listEvents(db, first.application.id)
+    expect(after.slice(0, -1)).toEqual(events as never)
+    expect(after.at(-1)).toMatchObject({ from_status: 'deny_by_employer', to_status: 'applied' })
+    expect(JSON.parse(after.at(-1)!.metadata!)).toMatchObject({
+      reapply: true, previous: { applied_at: closed.applied_at, cv_id: closed.cv_id, confirmation_url: closed.confirmation_url },
+    })
+  })
+
+  const newest = await data('find_application', { url: resolvedPosting.url })
+  expect(newest.application).toMatchObject({ id: first.application.id, status: 'applied', can_reapply: false })
+  expect(newest.application).not.toHaveProperty('reapply_after')
+  const duplicate = await data('record_application', resolvedPosting)
+  expect(duplicate).toMatchObject({ duplicate: true, application: { id: first.application.id, can_reapply: false } })
+})
+
+test('a new record_application says it created the application', async () => {
+  enableTrack()
+  expect(await data('record_application', resolvedPosting)).toMatchObject({ created: true, reopened: false })
+})
+
+const postingPage = (body: string) => `<html><head><title>Staff Engineer - Acme</title></head><body><main><h1>Staff Engineer</h1>
+<p>${body}</p><p>You will own the billing platform end to end, design its ledger and reconciliation services, review the
+architecture of every payments change and mentor four engineers on the payments team while working closely with finance.</p>
+</main></body></html>`
+
+test('a reopen through record_application reads the posting afresh, so a description changed at the same URL replaces the stored one', async () => {
+  enableTrack()
+  const first = await data('record_application', {
+    ...resolvedPosting, text: undefined, html: postingPage('On-site in Berlin, Germany. Pay EUR 90,000 - 110,000 a year.'),
+  })
+  await data('update_status', { id: first.application.id, status: 'no_response', date: '2026-01-01' })
+  const stale = await data('find_application', { url: resolvedPosting.url, with_text: true })
+  expect(stale.posting.text).toContain('Berlin')
+  expect(stale.posting).toMatchObject({ pay_min: 90000, pay_max: 110000, currency: 'EUR' })
+
+  await reconnectOn(daysAfterNewYear(91))
+  const again = await data('record_application', {
+    ...resolvedPosting, text: undefined, html: postingPage('Remote in the United States. Pay $150,000 - $200,000 a year.'),
+  })
+  expect(again).toMatchObject({ reopened: true, application: { id: first.application.id } })
+  const fresh = await data('find_application', { url: resolvedPosting.url, with_text: true })
+  expect(fresh.posting.id).toBe(stale.posting.id)
+  expect(fresh.posting.text).toContain('Remote in the United States')
+  expect(fresh.posting.text).not.toContain('Berlin')
+  expect(fresh.posting).toMatchObject({ pay_min: 150000, pay_max: 200000, currency: 'USD' })
+})
+
+test('record_application never reapplies after an accepted application', async () => {
+  enableTrack()
+  const first = await data('record_application', resolvedPosting)
+  await data('update_status', { id: first.application.id, status: 'accepted', date: '2026-01-01' })
+  await reconnectOn(daysAfterNewYear(1000))
+  const duplicate = await data('record_application', resolvedPosting)
+  expect(duplicate).toMatchObject({ duplicate: true, application: { id: first.application.id, can_reapply: false, reapply_after: null } })
+})
 
 test('tools/list returns every tool', async () => {
   const { tools } = await client.listTools()
@@ -110,10 +215,42 @@ test('get_profile reads the database profile and get_permissions the home file',
   const all = await data('get_permissions')
   expect(all.modules.track).toBe(false)
   expect(await data('get_permissions', { module: 'track' })).toEqual({
-    module: 'track', enabled: false, settings: { auto_apply_interview_signals: false },
+    module: 'track', enabled: false, settings: { auto_apply_interview_signals: true, mail_account: '' },
   })
   enableTrack()
   expect((await data('get_permissions', { module: 'track' })).enabled).toBe(true)
+})
+
+test('get_permissions returns every [cv] key, rules included', async () => {
+  expect((await data('get_permissions', { module: 'cv' })).settings).toEqual({
+    page_limit: 2, section_order_mode: 'agent', section_order: ['summary', 'experience', 'education', 'skills', 'projects'], order_rules: [],
+    augment_experience: true, augment_skills: true,
+  })
+  const path = join(box.home, 'permissions.toml')
+  const order = ['summary', 'education', 'experience', 'projects', 'skills']
+  writeFileSync(path, readFileSync(path, 'utf8').replace('section_order_mode = "agent"', 'section_order_mode = "rules"')
+    + `\n[[cv.order_rules]]\ntitle_keywords = ["scientist"]\norder = ${JSON.stringify(order)}\n`)
+  const settings = (await data('get_permissions', { module: 'cv' })).settings
+  expect(settings.section_order_mode).toBe('rules')
+  expect(settings.order_rules).toEqual([{ title_keywords: ['scientist'], order }])
+})
+
+test('a settings value this binary does not accept falls back to its default, the tools keep working and the warning goes to stderr once', async () => {
+  const path = join(box.home, 'permissions.toml')
+  writeFileSync(path, readFileSync(path, 'utf8').replace('track = false', 'track = true').replace('salary_mode = "match_scaled"', 'salary_mode = "future_mode"'))
+  const logged: string[] = []
+  const write = process.stderr.write.bind(process.stderr)
+  process.stderr.write = ((chunk: string | Uint8Array) => { logged.push(String(chunk)); return true }) as typeof process.stderr.write
+  try {
+    expect((await data('get_permissions', { module: 'apply' })).settings.salary_mode).toBe('match_scaled')
+    expect((await data('record_application', application)).application.status).toBe('applied')
+    await data('get_profile')
+  } finally {
+    process.stderr.write = write
+  }
+  expect(logged).toEqual([
+    '[jobduck] permissions.toml: apply.salary_mode = "future_mode" is not a value this version accepts; using the default "match_scaled"\n',
+  ])
 })
 
 test('update_profile writes validated fields, and refuses a stale revision, an unknown key or an invalid value', async () => {
@@ -166,7 +303,7 @@ test('record_application is refused while track is off and writes once enabled',
   })
 
   const duplicate = await data('record_application', { ...application, url: 'https://jobs.lever.co/acme/abc-123' })
-  expect(duplicate).toEqual({ duplicate: true, application: recorded.application })
+  expect(duplicate).toEqual({ duplicate: true, application: { ...recorded.application, can_reapply: false } })
 
   const badExtracted = await call('record_application', { ...application, url: 'https://x.io/j/2', extracted: ['nope'] })
   expect(badExtracted.isError).toBe(true)
@@ -254,6 +391,23 @@ test('search_jobs upserts postings and reports known and application_status', as
 
   const tooMany = await call('search_jobs', { max_results: 501 })
   expect(tooMany.isError).toBe(true)
+})
+
+test('search_jobs saves apply_url-only rows, skips rows with no URL and does not fail', async () => {
+  const template = fixtureJobs[0]!
+  const rows = [
+    { ...template, external_id: 'acme:good', url: 'https://example.com/jobs/good', apply_url: null },
+    { ...template, external_id: 'acme:apply', url: '', apply_url: 'https://freehire.me/api/v1/go/acme-apply?src=web' },
+    { ...template, external_id: 'acme:none', url: '', apply_url: '' },
+  ]
+  searchHandler = () => Response.json({ data: rows, meta: { total: 3, offset: 0, limit: 50, returned: 3 } })
+  const result = await data('search_jobs', { q: 'engineer' })
+  expect(result).toMatchObject({ returned: 2, skipped: 1 })
+  expect(result.jobs.map((job: Json) => job.url))
+    .toEqual(['https://example.com/jobs/good', 'https://freehire.me/api/v1/go/acme-apply'])
+  inspect((db) => {
+    expect(db.prepare('SELECT COUNT(*) AS n FROM postings').get()).toEqual({ n: 2 })
+  })
 })
 
 test('search_jobs sends sort only when not relevance and rejects a bad offset', async () => {
@@ -360,12 +514,14 @@ test('list_applications joins postings and filters', async () => {
   })
   inspect((db) => db.prepare("UPDATE applications SET company_override = 'Acme Corp' WHERE id = ?").run(a.id))
 
-  const { applications } = await data('list_applications')
+  const { applications, applied_today: appliedToday } = await data('list_applications')
+  expect(appliedToday).toBe(1)
   expect(applications.map((row: Json) => row.id).sort()).toEqual([a.id, b.id].sort())
   const acme = applications.find((row: Json) => row.id === a.id)
   expect(acme).toEqual({
     id: a.id, status: 'applied', pending_reason: null, title: 'Staff Engineer', company: 'Acme Corp', location: null,
     url: application.url, applied_at: a.applied_at, closed_at: null, updated_at: a.updated_at, note: null,
+    match_score: null, salary_asked: null, salary_asked_currency: null, poor_fit_reason: null, cv_id: a.cv_id,
   })
   const pending = await data('list_applications', { status: 'pending' })
   expect(pending.applications.map((row: Json) => row.id)).toEqual([b.id])
@@ -378,6 +534,23 @@ test('list_applications joins postings and filters', async () => {
     expect(bad.isError).toBe(true)
     expect(bad.content[0]?.text).toContain(ISO_DATE_MESSAGE)
   }
+})
+
+test('list_applications counts applied today by applied_at, never by the edit time, and takes check_submission', async () => {
+  enableTrack()
+  const { application: a } = await data('record_application', application)
+  const yesterday = new Date()
+  yesterday.setDate(yesterday.getDate() - 1)
+  inspect((db) => db.prepare('UPDATE applications SET applied_at = ?, updated_at = ? WHERE id = ?')
+    .run(yesterday.toISOString(), new Date().toISOString(), a.id))
+  const { application: b } = await data('record_application', {
+    url: 'https://jobs.ashbyhq.com/initech/3003', title: 'ML Engineer', company: 'Initech', status: 'pending',
+    pending_reason: CHECK_SUBMISSION,
+  })
+  expect(b.pending_reason).toBe(CHECK_SUBMISSION)
+  const listed = await data('list_applications', { since: new Date().toISOString().slice(0, 10) })
+  expect(listed.applications.map((row: Json) => row.id)).toContain(a.id)
+  expect(listed.applied_today).toBe(0)
 })
 
 test('interview and application writers are gated on track', async () => {
@@ -535,6 +708,71 @@ test('interview tools reject mismatched stages, bad values and non-stage events'
   expect(missing.content[0]?.text).toBe('application 9999 not found')
 })
 
+test('match_score and the salary asked are stored by record_application, set by update_application and returned by every read', async () => {
+  enableTrack()
+  const asked = { match_score: 82, salary_asked: 150000, salary_asked_currency: 'USD' }
+  const { application: created } = await data('record_application', { ...application, ...asked })
+  expect(created).toMatchObject(asked)
+  inspect((db) => {
+    expect(db.prepare('SELECT match_score, salary_asked, salary_asked_currency FROM applications WHERE id = ?').get(created.id))
+      .toEqual(asked)
+  })
+  const listed = (await data('list_applications')).applications.find((row: Json) => row.id === created.id)
+  expect(listed).toMatchObject(asked)
+  expect((await data('find_application', { url: application.url })).application).toMatchObject(asked)
+  expect((await data('find_application', { company: 'Acme' })).application).toMatchObject(asked)
+  expect((await data('get_application', { id: created.id })).application).toMatchObject(asked)
+
+  const { application: updated } = await data('update_application', { id: created.id, match_score: 0, salary_asked: null })
+  expect(updated).toMatchObject({ match_score: 0, salary_asked: null, salary_asked_currency: 'USD' })
+  const { application: full } = await data('update_application', { id: created.id, match_score: 100 })
+  expect(full.match_score).toBe(100)
+  expect((await data('list_applications')).applications[0]).toMatchObject({ match_score: 100, salary_asked: null })
+})
+
+test('an application without a match_score or salary asked returns them as null', async () => {
+  enableTrack()
+  const { application: created } = await data('record_application', application)
+  expect(created).toMatchObject({ match_score: null, salary_asked: null, salary_asked_currency: null })
+  expect((await data('list_applications')).applications[0]).toMatchObject({ match_score: null, salary_asked: null, salary_asked_currency: null })
+})
+
+test('a match_score outside 0 to 100, a negative salary asked or a bad currency is refused and nothing changes', async () => {
+  enableTrack()
+  for (const bad of [{ match_score: 101 }, { match_score: -1 }, { match_score: 50.5 }, { salary_asked: -1 }]) {
+    const refused = await call('record_application', { ...application, ...bad })
+    expect(refused.isError).toBe(true)
+  }
+  expect((await data('list_applications')).applications).toEqual([])
+  const { application: created } = await data('record_application', { ...application, match_score: 40 })
+  for (const bad of [{ match_score: 101 }, { match_score: -1 }, { salary_asked: -1 }]) {
+    expect((await call('update_application', { id: created.id, ...bad })).isError).toBe(true)
+  }
+  const badCurrency = await call('update_application', { id: created.id, salary_asked_currency: 'usd' })
+  expect(badCurrency.isError).toBe(true)
+  expect(badCurrency.content[0]?.text).toContain('salary_asked_currency: must be a 3-letter uppercase currency code')
+  expect((await data('get_application', { id: created.id })).application).toMatchObject({ match_score: 40, salary_asked_currency: null })
+})
+
+test('poor_fit_reason is stored by record_application, set and cleared by update_application and returned by every read', async () => {
+  enableTrack()
+  const poorFit = { match_score: 20, poor_fit_reason: 'Asks for clinical trial design; no accepted fact covers it.' }
+  const { application: created } = await data('record_application', { ...application, ...poorFit })
+  expect(created).toMatchObject(poorFit)
+  inspect((db) => {
+    expect(db.prepare('SELECT match_score, poor_fit_reason FROM applications WHERE id = ?').get(created.id)).toEqual(poorFit)
+  })
+  expect((await data('list_applications')).applications[0]).toMatchObject(poorFit)
+  expect((await data('find_application', { url: application.url })).application).toMatchObject(poorFit)
+  expect((await data('get_application', { id: created.id })).application).toMatchObject(poorFit)
+
+  const blank = await call('update_application', { id: created.id, poor_fit_reason: '  ' })
+  expect(blank.isError).toBe(true)
+  expect(blank.content[0]?.text).toContain('poor_fit_reason: must not be empty')
+  const { application: cleared } = await data('update_application', { id: created.id, poor_fit_reason: null })
+  expect(cleared).toMatchObject({ match_score: 20, poor_fit_reason: null })
+})
+
 test('get_application returns the posting description, list_applications does not', async () => {
   enableTrack()
   const description = '<p>Build data pipelines at Acme.</p>'
@@ -579,6 +817,69 @@ test('profile fact writers are refused while cv is off', async () => {
     expect(refused.content[0]?.text).toBe(CV_DISABLED)
   }
   inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM profile_facts').get()).toEqual({ n: 0 }))
+})
+
+const draft = { project: 'Pipeline Migration', category: 'action', action: 'Migrated 14 nightly jobs.', basis: 'stated' }
+const draftRole = { company: 'Acme', title: 'Data Engineer' }
+
+test('save_fact_drafts and list_fact_drafts are refused while cv is off and write nothing', async () => {
+  for (const [name, args] of [['save_fact_drafts', { role: draftRole, drafts: [draft] }], ['list_fact_drafts', {}]] as const) {
+    const refused = await call(name, args)
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0]?.text).toBe(CV_DISABLED)
+  }
+  inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM fact_draft_sets').get()).toEqual({ n: 0 }))
+})
+
+test('save_fact_drafts opens a set as dashboard when the server runs with JOBDUCK_RUN_SOURCE=dashboard', async () => {
+  enableCv()
+  await client.close()
+  await jobduck.close()
+  await connect({ JOBDUCK_RUN_SOURCE: 'dashboard' })
+  const opened = await data('save_fact_drafts', { role: draftRole, drafts: [draft] })
+  expect(opened.set).toMatchObject({ source: 'dashboard' })
+})
+
+test('save_fact_drafts opens a set as agent, appends or replaces into it by set_id, and list_fact_drafts shows it', async () => {
+  enableCv()
+  const opened = await data('save_fact_drafts', { role: draftRole, target: 'expand:3', note: 'reliability', drafts: [draft] })
+  expect(opened.set_id).toBe(opened.set.id)
+  expect(opened.set).toMatchObject({ company: 'Acme', title: 'Data Engineer', target: 'expand:3', note: 'reliability', status: 'open', source: 'agent' })
+  const appended = await data('save_fact_drafts', {
+    set_id: opened.set_id, role: { company: 'acme', title: 'data engineer' },
+    drafts: [{ ...draft, action: 'Second.', category: 'methodology', basis: 'inferred', confidence: 'high', rationale: 'Needed a baseline.' }],
+  })
+  expect(appended.set.drafts.map((item: Json) => [item.action, item.sort_order])).toEqual([['Migrated 14 nightly jobs.', 0], ['Second.', 1]])
+  const replaced = await data('save_fact_drafts', { set_id: opened.set_id, role: draftRole, mode: 'replace', drafts: [{ ...draft, action: 'Only.' }] })
+  expect(replaced.set.drafts.map((item: Json) => item.action)).toEqual(['Only.'])
+  const listed = await data('list_fact_drafts', { status: 'open' })
+  expect(listed.sets.map((set: Json) => set.id)).toEqual([opened.set_id])
+  expect((await data('list_fact_drafts', { status: 'saved' })).sets).toEqual([])
+})
+
+test('save_fact_drafts refuses another role, an unknown set, a bad target or an invalid draft, and opens no set', async () => {
+  enableCv()
+  const { set_id: setId } = await data('save_fact_drafts', { role: draftRole, drafts: [draft] })
+  const wrongRole = await call('save_fact_drafts', { set_id: setId, role: { company: 'Beta', title: 'Data Engineer' }, drafts: [draft] })
+  expect(wrongRole.isError).toBe(true)
+  expect(wrongRole.content[0]?.text).toContain('is for Data Engineer at Acme')
+  expect((await call('save_fact_drafts', { set_id: 999, role: draftRole, drafts: [draft] })).content[0]?.text).toContain('draft set 999 not found')
+  expect((await call('save_fact_drafts', { role: draftRole, target: 'expand:0', drafts: [draft] })).isError).toBe(true)
+  const invalid = await call('save_fact_drafts', { role: draftRole, drafts: [draft, { ...draft, basis: 'inferred' }] })
+  expect(invalid.isError).toBe(true)
+  expect(invalid.content[0]?.text).toContain('drafts[1]')
+  inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM fact_draft_sets').get()).toEqual({ n: 1 }))
+})
+
+test('request_profile_field returns a profile field\'s label and the reason, and refuses an unknown key', async () => {
+  expect(await data('request_profile_field', { key: 'work_authorization', reason: 'The role asks for it.' }))
+    .toEqual({ key: 'work_authorization', label: 'Work Authorization', reason: 'The role asks for it.' })
+  const unknown = await call('request_profile_field', { key: 'favorite_color', reason: 'x' })
+  expect(unknown.isError).toBe(true)
+  expect(unknown.content[0]?.text).toContain('favorite_color is not a profile field')
+  expect((await call('request_profile_field', { key: 'work_authorization', reason: ' ' })).isError).toBe(true)
+  const { tools } = await client.listTools()
+  expect(tools.find((tool) => tool.name === 'request_profile_field')?.annotations?.readOnlyHint).toBe(true)
 })
 
 test('save_profile_facts, list_profile_facts, update_profile_fact and delete_profile_fact round-trip', async () => {
@@ -644,4 +945,98 @@ test('update_profile_fact names the slug when it is taken by another fact', asyn
   expect(taken.isError).toBe(true)
   expect(taken.content[0]?.text).toBe(`slug ${fact.slug} is already used by fact ${facts[0].id}`)
   expect((await data('list_profile_facts')).facts.map((f: Json) => f.slug)).toEqual(['pm-001', 'pm-002'])
+})
+
+test('check_mail_threads and record_mail_threads are gated on track', async () => {
+  const thread = { thread_id: 't-1', latest_message_id: 'm-1' }
+  const calls: [string, Record<string, unknown>][] = [
+    ['check_mail_threads', { threads: [thread] }],
+    ['record_mail_threads', { threads: [{ ...thread, result: 'untouched', reason: 'not_job_mail', body_read: true }] }],
+  ]
+  for (const [name, args] of calls) {
+    const refused = await call(name, args)
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0]?.text).toBe(TRACK_DISABLED)
+  }
+})
+
+test('record_mail_threads records verdicts that check_mail_threads then skips until a new message arrives', async () => {
+  enableTrack()
+  setTrackMailAccount()
+  const page = [
+    { thread_id: 't-1', latest_message_id: 'm-1' },
+    { thread_id: 't-2', latest_message_id: 'm-1' },
+  ]
+  expect(await data('check_mail_threads', { threads: page })).toEqual({ to_read: page })
+  expect(await data('record_mail_threads', {
+    account: MAIL_ACCOUNT,
+    threads: [
+      { ...page[0], result: 'rejections', body_read: true },
+      { ...page[1], result: 'untouched', reason: 'body_not_read', body_read: false },
+    ],
+  })).toEqual({ recorded: 2 })
+  const next = [page[0], { thread_id: 't-2', latest_message_id: 'm-2' }]
+  expect(await data('check_mail_threads', { threads: next })).toEqual({ to_read: [next[1]] })
+  inspect((db) => expect(db.prepare('SELECT sort_id FROM mail_threads').all()).toEqual([{ sort_id: null }, { sort_id: null }]))
+})
+
+test('record_mail_threads returns isError and records nothing for an invalid verdict', async () => {
+  enableTrack()
+  setTrackMailAccount()
+  const thread = { thread_id: 't-1', latest_message_id: 'm-1' }
+  const unread = await call('record_mail_threads', {
+    account: MAIL_ACCOUNT, threads: [{ ...thread, result: 'applications', body_read: false }],
+  })
+  expect(unread.isError).toBe(true)
+  expect(unread.content[0]?.text).toContain('needs body_read true')
+  const unknownReason = await call('record_mail_threads', {
+    threads: [{ ...thread, result: 'untouched', reason: 'looks_spammy', body_read: true }],
+  })
+  expect(unknownReason.isError).toBe(true)
+  const missingSort = await call('record_mail_threads', {
+    sort_id: 42, threads: [{ ...thread, result: 'untouched', reason: 'not_certain', body_read: true }],
+  })
+  expect(missingSort.isError).toBe(true)
+  expect(missingSort.content[0]?.text).toBe('mail sort 42 not found')
+  const tooMany = Array.from({ length: MAX_MAIL_THREADS + 1 }, (_, i) => ({ thread_id: `t-${i}`, latest_message_id: 'm' }))
+  expect((await call('check_mail_threads', { threads: tooMany })).isError).toBe(true)
+  inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM mail_threads').get()).toEqual({ n: 0 }))
+})
+
+test('record_mail_threads with a moved thread refuses and records nothing unless account matches [track] mail_account', async () => {
+  enableTrack()
+  const moved = [{ thread_id: 't-1', latest_message_id: 'm-1', result: 'applications', body_read: true }]
+  const notSet = await call('record_mail_threads', { account: MAIL_ACCOUNT, threads: moved })
+  expect(notSet.isError).toBe(true)
+  expect(notSet.content[0]?.text).toBe('no mail account is set for the applications page ([track] mail_account): the user sets it '
+    + 'in the dashboard Settings, Applications tab; nothing was recorded')
+  setTrackMailAccount()
+  const missing = await call('record_mail_threads', { threads: moved })
+  expect(missing.isError).toBe(true)
+  expect(missing.content[0]?.text).toContain('expected you@example.com, observed no account')
+  const other = await call('record_mail_threads', { account: 'other@example.com', threads: moved })
+  expect(other.isError).toBe(true)
+  expect(other.content[0]?.text).toContain('expected you@example.com, observed "other@example.com"')
+  inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM mail_threads').get()).toEqual({ n: 0 }))
+
+  expect(await data('record_mail_threads', { account: ' You@Example.com ', threads: moved })).toEqual({ recorded: 1 })
+  inspect((db) => expect(db.prepare('SELECT thread_id, account FROM mail_threads').all()).toEqual([{ thread_id: 't-1', account: 'you@example.com' }]))
+})
+
+test('record_mail_threads with only untouched threads needs no account', async () => {
+  enableTrack()
+  const untouched = [{ thread_id: 't-1', latest_message_id: 'm-1', result: 'untouched', reason: 'not_job_mail', body_read: true }]
+  expect(await data('record_mail_threads', { threads: untouched })).toEqual({ recorded: 1 })
+  inspect((db) => expect(db.prepare('SELECT account FROM mail_threads').all()).toEqual([{ account: null }]))
+})
+
+test('check_mail_evidence is gated on track and checks the quote against the body only', async () => {
+  const body = `Thank you for applying to Acme.\nWe${String.fromCharCode(0x2019)}ve decided not to progress your application.`
+  const refused = await call('check_mail_evidence', { body, evidence: "We've decided not to progress your application." })
+  expect(refused.isError).toBe(true)
+  expect(refused.content[0]?.text).toBe(TRACK_DISABLED)
+  enableTrack()
+  expect(await data('check_mail_evidence', { body, evidence: "We've decided not to progress your application." })).toEqual({ found: true })
+  expect(await data('check_mail_evidence', { body, evidence: 'Update from Acme about your role' })).toEqual({ found: false })
+  expect(await data('check_mail_evidence', { body, evidence: 'Thank you' })).toEqual({ found: false })
 })

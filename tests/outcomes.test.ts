@@ -211,10 +211,13 @@ test('matchOutcome with autoConfirm records the stage at once', () => {
   expect(result.stage).toMatchObject({ to_status: 'offered', stage_type: 'verbal', source: 'sync' })
 })
 
+const holdInterviewSignals = () => writeFileSync(permissionsPath(box.home), '[track]\nauto_apply_interview_signals = false\n')
+
 const api = (method: string, path: string, body?: unknown) =>
   handleApi({ db, home: box.home }, { method, path, query: new URLSearchParams(), body }) as { status: number; body: Json }
 
 test('POST /api/outcomes/:id/match holds an interview signal and /confirm records it', () => {
+  holdInterviewSignals()
   const app = application()
   const outcome = signal('interview_invite', { scheduledAt: '2026-10-08' })
   const matched = api('POST', `/api/outcomes/${outcome.id}/match`, { application_id: app.id })
@@ -239,6 +242,7 @@ test('POST /api/outcomes/:id/match holds an interview signal and /confirm record
 })
 
 test('POST /api/outcomes/:id/dismiss drops an awaiting_confirm signal without touching the application', () => {
+  holdInterviewSignals()
   const app = application()
   const outcome = signal('offer')
   api('POST', `/api/outcomes/${outcome.id}/match`, { application_id: app.id })

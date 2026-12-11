@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { formatIssues } from './applications'
+import { parseJsonOr } from '../common/json'
+import { formatIssues } from '../common/zod'
 import { type Db, nowIso, one, transaction } from './client'
 
 export const FACT_CATEGORIES = [
@@ -68,7 +69,7 @@ export class SlugConflict extends Error {
 }
 
 export type FactInput = z.input<typeof FactSchema>
-type ValidFact = z.output<typeof FactSchema>
+export type ValidFact = z.output<typeof FactSchema>
 export type FactPatch = Partial<FactInput> & { status?: FactStatus }
 
 export interface ProfileFact {
@@ -88,6 +89,8 @@ export interface ProfileFact {
   rationale: string | null
   status: FactStatus
   sort_order: number
+  /** The id of the fact's current revision in profile_fact_revisions, which a CV part references. */
+  revision_id: number
   created_at: string
   updated_at: string
 }
@@ -112,14 +115,9 @@ export interface SaveResult {
 const COLUMNS = ['slug', 'company', 'role', 'project', 'category', 'action', 'outcome', 'metrics', 'skills', 'tools',
   'basis', 'confidence', 'rationale', 'sort_order'] as const
 
-function parseTags(value: string | null): string[] {
-  if (value === null) return []
-  try {
-    const parsed: unknown = JSON.parse(value)
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
-  } catch {
-    return []
-  }
+export function parseTags(value: string | null): string[] {
+  const parsed = parseJsonOr(value, [])
+  return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
 }
 
 const toFact = (row: FactRow): ProfileFact => ({ ...row, skills: parseTags(row.skills), tools: parseTags(row.tools) })
@@ -127,7 +125,7 @@ const toFact = (row: FactRow): ProfileFact => ({ ...row, skills: parseTags(row.s
 const values = (fact: ValidFact) =>
   COLUMNS.map((column) => (column === 'skills' || column === 'tools' ? JSON.stringify(fact[column]) : fact[column]))
 
-function validate(input: FactInput, label: string): ValidFact {
+export function validateFact(input: FactInput, label: string): ValidFact {
   const parsed = FactSchema.safeParse(input)
   if (!parsed.success) throw new Error(`${label}: ${formatIssues(parsed.error)}`)
   return parsed.data
@@ -140,14 +138,38 @@ function checkStatus(status: string): FactStatus {
   return status as FactStatus
 }
 
-const findRow = (db: Db, id: number) => one<FactRow>(db.prepare('SELECT * FROM profile_facts WHERE id = ?'), id)
-const findBySlug = (db: Db, slug: string) => one<FactRow>(db.prepare('SELECT * FROM profile_facts WHERE slug = ?'), slug)
+export const REVISED_COLUMNS = ['company', 'role', 'project', 'category', 'action', 'outcome', 'metrics', 'skills', 'tools',
+  'basis', 'confidence', 'rationale'] as const
 
-const rewrite = (db: Db, id: number, fact: ValidFact, status: FactStatus, now: string) =>
-  one<FactRow>(db.prepare(`UPDATE profile_facts SET ${COLUMNS.map((column) => `${column} = ?`).join(', ')},
+const SELECT_FACT = `SELECT f.*, (SELECT r.id FROM profile_fact_revisions r WHERE r.fact_id = f.id
+    ORDER BY r.revision DESC LIMIT 1) AS revision_id FROM profile_facts f`
+
+const findRow = (db: Db, id: number) => one<FactRow>(db.prepare(`${SELECT_FACT} WHERE f.id = ?`), id)
+const findBySlug = (db: Db, slug: string) => one<FactRow>(db.prepare(`${SELECT_FACT} WHERE f.slug = ?`), slug)
+
+/** Appends a revision when the fact's content differs from its latest revision, so earlier CVs keep their text. */
+function reviseFact(db: Db, id: number): FactRow {
+  const changed = one<{ id: number }>(db.prepare(`SELECT f.id FROM profile_facts f
+      LEFT JOIN profile_fact_revisions r ON r.fact_id = f.id
+        AND r.revision = (SELECT MAX(revision) FROM profile_fact_revisions WHERE fact_id = f.id)
+      WHERE f.id = ? AND (r.id IS NULL OR ${REVISED_COLUMNS.map((column) => `r.${column} IS NOT f.${column}`).join(' OR ')})`), id)
+  if (changed) {
+    db.prepare(`INSERT INTO profile_fact_revisions (fact_id, revision, ${REVISED_COLUMNS.join(', ')}, created_at)
+        SELECT f.id, COALESCE((SELECT MAX(revision) FROM profile_fact_revisions WHERE fact_id = f.id), 0) + 1,
+          ${REVISED_COLUMNS.map((column) => `f.${column}`).join(', ')}, ?
+        FROM profile_facts f WHERE f.id = ?`).run(nowIso(), id)
+  }
+  const row = findRow(db, id)
+  if (!row) throw new Error(`fact ${id} not found`)
+  return row
+}
+
+const rewrite = (db: Db, id: number, fact: ValidFact, status: FactStatus, now: string) => {
+  db.prepare(`UPDATE profile_facts SET ${COLUMNS.map((column) => `${column} = ?`).join(', ')},
       status = ?, updated_at = ?
-      WHERE id = ?
-      RETURNING *`), ...values(fact), status, now, id)
+      WHERE id = ?`).run(...values(fact), status, now, id)
+  return reviseFact(db, id)
+}
 
 export function getFact(db: Db, id: number): ProfileFact | undefined {
   const row = findRow(db, id)
@@ -170,14 +192,14 @@ export function listFacts(db: Db, filter: FactFilter = {}): ProfileFact[] {
     where.push('project = ? COLLATE NOCASE')
     params.push(filter.project)
   }
-  const sql = `SELECT * FROM profile_facts ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
-      ORDER BY company, project, sort_order, id`
+  const sql = `${SELECT_FACT} ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY f.company, f.project, f.sort_order, f.id`
   return (db.prepare(sql).all(...params) as FactRow[]).map(toFact)
 }
 
 export function saveFacts(db: Db, facts: FactInput[], options: { status?: FactStatus } = {}): SaveResult {
   const status = checkStatus(options.status ?? 'proposed')
-  const valid = facts.map((fact, index) => validate(fact, `facts[${index}]`))
+  const valid = facts.map((fact, index) => validateFact(fact, `facts[${index}]`))
   return transaction(db, () => {
     const saved: ProfileFact[] = []
     let inserted = 0
@@ -185,11 +207,11 @@ export function saveFacts(db: Db, facts: FactInput[], options: { status?: FactSt
     for (const fact of valid) {
       const now = nowIso()
       const existing = fact.slug === null ? undefined : findBySlug(db, fact.slug)
-      const row = existing
-        ? rewrite(db, existing.id, fact, status, now)
-        : one<FactRow>(db.prepare(`INSERT INTO profile_facts (${COLUMNS.join(', ')}, status, created_at, updated_at)
+      const insertedId = existing ? undefined : one<{ id: number }>(db.prepare(`INSERT INTO profile_facts
+            (${COLUMNS.join(', ')}, status, created_at, updated_at)
             VALUES (${COLUMNS.map(() => '?').join(', ')}, ?, ?, ?)
-            RETURNING *`), ...values(fact), status, now, now)
+            RETURNING id`), ...values(fact), status, now, now)?.id
+      const row = existing ? rewrite(db, existing.id, fact, status, now) : insertedId === undefined ? undefined : reviseFact(db, insertedId)
       if (!row) throw new Error('saveFacts returned no row')
       if (existing) updated += 1
       else inserted += 1
@@ -208,13 +230,13 @@ export function updateFact(db: Db, id: number, patch: FactPatch): ProfileFact {
     const changes = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
     if (Object.keys(changes).length === 0) {
       if (status === undefined) return toFact(current)
-      const row = one<FactRow>(db.prepare('UPDATE profile_facts SET status = ?, updated_at = ? WHERE id = ? RETURNING *'),
-        nextStatus, nowIso(), id)
+      db.prepare('UPDATE profile_facts SET status = ?, updated_at = ? WHERE id = ?').run(nextStatus, nowIso(), id)
+      const row = findRow(db, id)
       if (!row) throw new Error(`fact ${id} not found`)
       return toFact(row)
     }
     const existing = toFact(current)
-    const fact = validate({ ...Object.fromEntries(COLUMNS.map((column) => [column, existing[column]])), ...changes } as FactInput,
+    const fact = validateFact({ ...Object.fromEntries(COLUMNS.map((column) => [column, existing[column]])), ...changes } as FactInput,
       `fact ${id}`)
     if (fact.slug !== null) {
       const owner = findBySlug(db, fact.slug)
@@ -233,4 +255,16 @@ export function deleteFact(db: Db, id: number): ProfileFact {
     db.prepare('DELETE FROM profile_facts WHERE id = ?').run(id)
     return toFact(current)
   })
+}
+
+/** The text of a fact without its role: what a draft holds, the set holding the role. */
+export const FACT_CONTENT_COLUMNS = REVISED_COLUMNS.filter(
+  (column): column is Exclude<(typeof REVISED_COLUMNS)[number], 'company' | 'role'> => column !== 'company' && column !== 'role',
+)
+
+/** The sort_order after every fact of one role (company and role, case-insensitive), so new facts land after them. */
+export function nextFactSortOrder(db: Db, company: string, role: string): number {
+  const row = one<{ next: number }>(db.prepare(`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM profile_facts
+      WHERE company = ? COLLATE NOCASE AND role = ? COLLATE NOCASE`), company, role)
+  return row?.next ?? 0
 }

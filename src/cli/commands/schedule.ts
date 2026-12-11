@@ -4,8 +4,12 @@ import { resolve } from 'node:path'
 import { ScheduleSettings, readStoredPermissions, writePermissions } from '../../engine/permissions/permissions'
 import { type Db, openDb } from '../../engine/db/client'
 import { type ScheduledRun, lastRun, lastSuccessfulRun } from '../../engine/db/scheduled-runs'
+import { type MailSort, lastMailSort } from '../../engine/db/mail-sorts'
+import { describeMailSort } from '../../engine/mail/run-sort-mail'
 import { adapterById } from '../../adapters/registry'
-import { NoHomeError, discoverHome, permissionsPath, resolveWorkspace, storePath } from '../../engine/common/paths'
+import type { Env } from '../../engine/common/deps'
+import { errorMessage } from '../../engine/common/errors'
+import { LOGS_DIR, NoHomeError, discoverHome, permissionsPath, resolveWorkspace, storePath } from '../../engine/common/paths'
 import {
   CRONTAB_LIST, type JobCommand, type JobKind, type JobPlan, type JobSpec, type PlatformState, SYSTEMD_PROBE, readCrontab,
   type SchedulePlatform, crontabLine, currentCrontabLine, installPlan, jobName, launchAgentPath, launchdPlist, nextRunAt,
@@ -19,19 +23,15 @@ const DRY_RUN_NOTE = 'Dry run: nothing written or run.'
 const APPLY_LIST_NOTE = 'Then, after a successful find, a fresh apply session on the open applications; '
   + 'this list is taken now, while the real run takes it after find:'
 
-export interface ScheduleOptions {
+export interface ScheduleOptions extends Pick<Env, 'platform' | 'userHome' | 'pathEnv' | 'now'> {
   workspace?: string
   home?: string
   dryRun?: boolean
   json?: boolean
-  platform?: NodeJS.Platform
-  userHome?: string
   uid?: number
-  pathEnv?: string
   program?: string[]
   exec?: Exec
   fs?: ScheduleFs
-  now?: () => Date
   out?: (line: string) => void
   err?: (line: string) => void
 }
@@ -42,10 +42,9 @@ export interface InstallOptions extends ScheduleOptions {
   host?: string
 }
 
-export interface RunOptions extends ScheduleOptions {
+export interface RunOptions extends ScheduleOptions, Pick<Env, 'env'> {
   runHost?: HostRunner
   timeoutMs?: number
-  env?: Record<string, string | undefined>
 }
 
 /** The jobduck binary, or bun plus the entry script when running from source. */
@@ -158,7 +157,6 @@ function execute(ctx: Context, plan: JobPlan): string | null {
   return null
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const localStamp = (date: Date) => date.toLocaleString()
 
 function summaryLine(schedule: EffectiveSchedule): string {
@@ -193,7 +191,7 @@ export async function runScheduleInstall(options: InstallOptions = {}): Promise<
   try {
     plan = installPlan(ctx.spec(schedule.time), state)
   } catch (error) {
-    ctx.err(message(error))
+    ctx.err(errorMessage(error))
     return 1
   }
   ctx.out(summaryLine(schedule))
@@ -213,10 +211,10 @@ export async function runScheduleInstall(options: InstallOptions = {}): Promise<
     }
     writePermissions({ ...stored.permissions, schedule: { ...parsed.data, enabled: true, host: schedule.host } }, stored.revision, path)
   } catch (error) {
-    ctx.err(message(error))
+    ctx.err(errorMessage(error))
     return 1
   }
-  ctx.out(`Installed. Next run: ${localStamp(nextRunAt(schedule.time, ctx.now()))}. Logs go to ${resolve(ctx.home, 'logs')}.`)
+  ctx.out(`Installed. Next run: ${localStamp(nextRunAt(schedule.time, ctx.now()))}. Logs go to ${resolve(ctx.home, LOGS_DIR)}.`)
   return 0
 }
 
@@ -264,7 +262,7 @@ export async function runScheduleRemove(options: ScheduleOptions = {}): Promise<
       writePermissions({ ...stored.permissions, schedule: { ...stored.permissions.schedule, enabled: false } }, stored.revision, path)
     }
   } catch (error) {
-    ctx.err(message(error))
+    ctx.err(errorMessage(error))
     return 1
   }
   ctx.out(plans.length > 0 ? 'Removed. Scheduled runs are off.' : 'Scheduled runs are off.')
@@ -276,6 +274,7 @@ export interface ScheduleStatus {
   job: { kind: JobKind | null; name: string | null; installed: boolean; current: boolean | null; error?: string }
   next_run_at: string | null
   last_run: ScheduledRun | null
+  last_mail_sort: MailSort | null
 }
 
 function jobState(ctx: Context, schedule: EffectiveSchedule): ScheduleStatus['job'] {
@@ -322,6 +321,7 @@ function readRuns<T>(home: string, read: (db: Db) => T | undefined): T | null {
 }
 
 const readLastRun = (home: string) => readRuns(home, lastRun)
+const readLastMailSort = (home: string) => readRuns(home, lastMailSort)
 const readLastSuccess = (home: string, before: string) => readRuns(home, (db) => lastSuccessfulRun(db, before)?.started_at)
 
 function runLine(run: ScheduledRun): string {
@@ -332,6 +332,10 @@ function runLine(run: ScheduledRun): string {
   return `Last run: #${run.id} started ${started} (${run.mode}, ${run.host}${exit})${counts}${run.error ? `; ${run.error}` : ''}`
 }
 
+const mailSortLine = (sort: MailSort | null) => (sort
+  ? `Last mail sort: ${describeMailSort(sort)} (${sort.source}, ${localStamp(new Date(sort.started_at))})`
+  : 'Last mail sort: none yet')
+
 export async function runScheduleStatus(options: ScheduleOptions = {}): Promise<number> {
   const ctx = contextOrReport(options)
   if (ctx === null) return 1
@@ -339,7 +343,9 @@ export async function runScheduleStatus(options: ScheduleOptions = {}): Promise<
   const settings = effectiveSchedule(stored.permissions.schedule, ctx.workspace, ctx.home, ctx.userHome)
   const job = jobState(ctx, settings)
   const next = job.installed && settings.enabled ? nextRunAt(settings.time, ctx.now()) : null
-  const status: ScheduleStatus = { settings, job, next_run_at: next?.toISOString() ?? null, last_run: readLastRun(ctx.home) }
+  const status: ScheduleStatus = {
+    settings, job, next_run_at: next?.toISOString() ?? null, last_run: readLastRun(ctx.home), last_mail_sort: readLastMailSort(ctx.home),
+  }
   if (options.json) {
     ctx.out(JSON.stringify(status, null, 2))
     return 0
@@ -351,6 +357,7 @@ export async function runScheduleStatus(options: ScheduleOptions = {}): Promise<
   if (job.current === false) ctx.out('The installed job differs from [schedule]: run jobduck schedule install again to update it.')
   ctx.out(`Next run: ${next ? localStamp(next) : 'none'}`)
   ctx.out(status.last_run ? runLine(status.last_run) : 'Last run: none yet')
+  ctx.out(mailSortLine(status.last_mail_sort))
   return 0
 }
 
@@ -372,7 +379,7 @@ export async function runScheduleRun(options: RunOptions = {}): Promise<number> 
           const open = readDb(ctx.home, (db) => openApplications(db, ctx.home)) ?? []
           ctx.out(open.length === 0 ? NO_OPEN_APPLICATIONS : command(applyPrompt(open)))
         } catch (readError) {
-          ctx.out(`${OPEN_APPLICATIONS_UNREADABLE}: ${message(readError)}`)
+          ctx.out(`${OPEN_APPLICATIONS_UNREADABLE}: ${errorMessage(readError)}`)
         }
       }
       ctx.out(DRY_RUN_NOTE)
@@ -384,7 +391,7 @@ export async function runScheduleRun(options: RunOptions = {}): Promise<number> 
     })
     return outcome.exitCode
   } catch (error) {
-    ctx.err(message(error))
+    ctx.err(errorMessage(error))
     return 1
   }
 }

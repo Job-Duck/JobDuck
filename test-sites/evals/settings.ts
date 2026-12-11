@@ -15,6 +15,8 @@ export const CASE_START_RESERVE_USD = ESTIMATED_COST_PER_CASE_USD
 export const MAX_TOTAL_USD_OPTION = 'max-total-usd'
 
 export const MCP_SERVER_NAME = 'jobduck'
+export const MAIL_SERVER_NAME = 'mail'
+export const MAIL_SERVER_ENTRY = join(PACKAGE_DIR, 'test-sites', 'mail', 'main.ts')
 export const SANDBOX_TEMP_PREFIX = 'jobduck-eval-'
 
 export const EVAL_TARGET_TITLES = ['Software Engineer', 'Full-Stack Engineer', 'Frontend Engineer', 'Data Engineer']
@@ -35,6 +37,7 @@ export const EVAL_APPLY: Partial<z.input<typeof ApplyManifest>> = {
 }
 
 export const EVAL_PROFILE_ELIGIBILITY = {
+  citizenship: ['US'],
   sponsorship_required: false,
   sponsorship_required_future: false,
   us_person: true,

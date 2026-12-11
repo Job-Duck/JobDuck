@@ -35,6 +35,16 @@ export interface ApplicationRow {
   country_override: string | null
   state_override: string | null
   city_override: string | null
+  match_score: number | null
+  salary_asked: number | null
+  salary_asked_currency: string | null
+  cv_id: number
+  posting_id: number
+  applied_via: string | null
+  approval: string | null
+  approved_at: string | null
+  confirmation_url: string | null
+  confirmation_ref: string | null
   posting_title: string
   posting_company: string
   posting_location: string | null
@@ -144,6 +154,7 @@ export interface ScheduleStatus {
 export interface Summary {
   counts: Record<string, number>
   needs_match: number
+  applied_today: number
 }
 
 export interface PostingRow {
@@ -225,3 +236,71 @@ export interface ProfileFact {
   created_at: string
   updated_at: string
 }
+
+export interface ContactRow {
+  id: number
+  name: string
+  role: string
+  title: string | null
+  company: string
+  application_id: number | null
+  application_company: string | null
+  application_title: string | null
+  profile_url: string | null
+  email: string | null
+  channel: string | null
+  status: string
+  relevance: string | null
+  degree: number | null
+  department: string | null
+  team: string | null
+  ties: ContactTie[]
+  warmth: string
+  created_at: string
+  updated_at: string
+  last_event_at: string | null
+}
+
+export interface ContactTie {
+  id: number
+  contact_id: number
+  kind: string
+  evidence: string
+  via: string | null
+  created_at: string
+}
+
+export interface ContactEvent {
+  id: number
+  contact_id: number
+  kind: string
+  channel: string | null
+  body: string | null
+  from_status: string | null
+  to_status: string | null
+  source: string
+  occurred_at: string
+  created_at: string
+}
+
+export interface ContactDetail extends Omit<ContactRow, 'last_event_at'> {
+  events: ContactEvent[]
+}
+
+export interface ContactsResponse {
+  accounts: Record<string, { setting: string; set: boolean }>
+  contacts: ContactRow[]
+  statuses: string[]
+  roles: string[]
+  channels: string[]
+  orders: string[]
+  warmths: string[]
+  tie_kinds: string[]
+}
+
+export interface CreatedContact {
+  id: number
+  contact: ContactDetail
+}
+
+export type ApplicationContact = Omit<ContactRow, 'last_event_at' | 'application_company' | 'application_title' | 'ties' | 'warmth'>

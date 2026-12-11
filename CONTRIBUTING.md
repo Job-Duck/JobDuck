@@ -2,6 +2,20 @@
 
 The `jobduck` CLI lives at the repository root. See [README.md](README.md#development) for building and testing.
 
+## Local checks
+
+Run these before you open a pull request; CI runs the same ones.
+
+```bash
+bun run typecheck
+bun run lint
+bun run lint:md
+bun test
+bun run test:ci
+```
+
+`bun run test:ci` runs the tests on CI's Bun: the version in `.bun-version`, which every `setup-bun` step in `.github/workflows/` reads too.
+
 ## Branches
 
 - Branch from `dev`, open a pull request into `dev`, and merge once the required `ci` check passes.

@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
 import { OnboardingBanner } from '@/components/onboarding-banner'
+import { PageSettingsButton } from '@/components/settings/page-settings-button'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -12,7 +13,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useFlash } from '@/hooks/use-flash'
 import { useRefreshOnActive } from '@/hooks/use-refresh-on-active'
 import { useVisiblePoll } from '@/hooks/use-visible-poll'
-import { APPLICATIONS_FETCH_LIMIT, applicationsPath, deleteJSON, errorMessage, fetchJSON, isConflict } from '@/lib/api'
+import { APPLICATIONS_FETCH_LIMIT, applicationsPath, deleteJSON, errorMessage, fetchJSON, isConflict, patchJSON } from '@/lib/api'
 import { MOVE_REFUSED, type StageMove, type StatusAction, stageColumns } from '@/lib/board'
 import { type Density, readDensity, saveDensity } from '@/lib/board-density'
 import { bulkSummary } from '@/lib/bulk'
@@ -33,7 +34,9 @@ import { OutcomeItem } from '@/views/applications/outcome-item'
 import { SignalItem } from '@/views/applications/signal-item'
 import { ScheduleCard } from '@/views/applications/schedule-card'
 import { SelectionToolbar } from '@/views/applications/selection-toolbar'
+import { SortMailButton, SortMailStatus, useMailSort } from '@/views/applications/sort-mail-button'
 import { StatusDialog, type StatusDialogRequest, sendStatus } from '@/views/applications/status-dialog'
+import { NOT_SUBMITTED_REASON } from '../../../../src/engine/applications/pending-reasons'
 
 interface ApplicationsViewProps {
   active: boolean
@@ -157,6 +160,8 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
 
   useVisiblePoll(refresh, active)
 
+  const mailSort = useMailSort(active, refresh)
+
   useEffect(() => {
     const timer = setTimeout(() => setQ(search.trim()), SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(timer)
@@ -192,6 +197,19 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
 
   const runAction = (row: ApplicationRow, action: StatusAction) =>
     setDialog({ request: { target: action.target, title: action.label, subject: applicationName(row).company }, rows: [row] })
+
+  const markNotSubmitted = async (row: ApplicationRow) => {
+    setBusyId(row.id)
+    try {
+      await patchJSON(`/api/applications/${row.id}`, { status: 'pending', pending_reason: NOT_SUBMITTED_REASON, expected_updated_at: row.updated_at })
+      flash(`Not Submitted: ${applicationName(row).company}`)
+    } catch (error) {
+      flash(errorMessage(error), true)
+    } finally {
+      setBusyId(null)
+    }
+    await refresh()
+  }
 
   const moveCard = (row: ApplicationRow, move: StageMove) => {
     if (!move.allowed) {
@@ -302,6 +320,7 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
           busyId={busyId}
           onOpen={setSelected}
           onAction={runAction}
+          onNotSubmitted={(row) => void markNotSubmitted(row)}
           onMove={moveCard}
         />
       )
@@ -322,7 +341,19 @@ export function ApplicationsView({ active, statuses, terminal }: ApplicationsVie
 
   return (
     <div className="flex flex-col gap-6 animate-in fade-in duration-500">
-      <p className="text-sm text-muted-foreground">Everything your agent saved, applied to or is waiting on you for, newest first.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">Everything your agent saved, applied to or is waiting on you for, newest first.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          {summary && (
+            <p className="text-sm text-muted-foreground" title="Applications whose applied date is today, in this computer's time zone">
+              Applied Today: <span className="font-medium text-foreground tabular-nums">{summary.applied_today}</span>
+            </p>
+          )}
+          <SortMailButton state={mailSort} />
+          <PageSettingsButton tab="applications" />
+        </div>
+      </div>
+      <SortMailStatus view={mailSort.view} />
       <OnboardingBanner page="applications" active={active} />
       <FollowUpsCard data={followUps} onOpen={setSelected} />
       <ScheduleCard status={schedule} />

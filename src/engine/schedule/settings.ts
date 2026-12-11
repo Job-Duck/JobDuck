@@ -6,6 +6,7 @@ export interface EffectiveSchedule {
   enabled: boolean
   time: string
   mode: ScheduleSettings['mode']
+  sort_mail: boolean
   host: string
   /** True when `host` came from `[schedule] host`, false when it was picked as the first registered host. */
   host_set: boolean
@@ -16,6 +17,7 @@ export function effectiveSchedule(settings: ScheduleSettings, workspace: string,
     enabled: settings.enabled,
     time: settings.time,
     mode: settings.mode,
+    sort_mail: settings.sort_mail,
     host: settings.host ?? hostDirectory().defaultHostId({ workspace, home, userHome }),
     host_set: settings.host !== undefined,
   }

@@ -6,6 +6,7 @@ import {
   CARD_CAP, COLLAPSED_KEY, DENSITY_KEY, type StorageLike, preInterviewGroups, readCollapsed, readDensity, saveCollapsed,
   saveDensity, visibleCards,
 } from '../web/src/lib/board-density'
+import { memoryStorage } from './fixtures/storage'
 
 const terminal = [...TERMINAL_STATUSES]
 
@@ -144,11 +145,6 @@ describe('visibleCards', () => {
   })
 })
 
-function memoryStorage(initial: Record<string, string> = {}): StorageLike & { data: Record<string, string> } {
-  const data = { ...initial }
-  return { data, getItem: (key) => data[key] ?? null, setItem: (key, value) => { data[key] = value } }
-}
-
 const throwingStorage: StorageLike = {
   getItem: () => { throw new Error('denied') },
   setItem: () => { throw new Error('denied') },
@@ -159,7 +155,7 @@ describe('board density storage', () => {
     const storage = memoryStorage()
     expect(readDensity(storage)).toBe('comfortable')
     saveDensity('compact', storage)
-    expect(storage.data[DENSITY_KEY]).toBe('compact')
+    expect(storage.items.get(DENSITY_KEY)).toBe('compact')
     expect(readDensity(storage)).toBe('compact')
     saveDensity('comfortable', storage)
     expect(readDensity(storage)).toBe('comfortable')

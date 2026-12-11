@@ -7,31 +7,48 @@ import {
 } from '../engine/applications/documents'
 import { DuplicateApplicationError, MANUAL_STATUSES, createManualApplication } from '../engine/applications/manual'
 import { listApplicationDocuments } from '../engine/db/application-documents'
+import { getPosting } from '../engine/db/postings'
 import { BYTES_PER_MIB } from '../engine/common/bytes'
+import { CURRENT_CV_ID, UPLOADED_CV_PREFIX, approvalRequired, currentCvView, cvList, cvSummary, cvView, listUploadedResumes } from '../engine/cv/view'
+import { CvDocumentError } from '../engine/cv/document'
+import { approveCv, clearBaseCv, CvNotBaseable, CvNotFound, saveCvEdit, setBaseCv } from '../engine/db/cvs'
 import { RevisionConflict } from '../engine/common/files'
+import { accountsStatus } from '../engine/permissions/accounts'
 import { readStoredPermissions, writePermissions } from '../engine/permissions/permissions'
 import { missingFields } from '../engine/profile/profile-fields'
 import {
   APPLICATION_STATUSES, type ApplicationFields, PAY_FIELDS, PENDING_REASON_ONLY_PENDING, PENDING_REASON_REQUIRED,
-  PendingReasonSchema, type PayField, TERMINAL_STATUSES, deleteEvent, getApplication,
+  PendingReasonSchema, type PayField, TERMINAL_STATUSES, countAppliedToday, deleteEvent, getApplication,
   POSTING_STATUS_FILTERS, getApplicationWithPosting, getEvent, listApplicationsWithPostings, listEvents,
   POSTINGS_PAGE_MAX_LIMIT, listPostingsPage, setStatus, softDeleteApplication,
   type ApplicationWithPosting, updateApplicationFields, updateEvent,
 } from '../engine/db/applications'
 import { type Db, transaction } from '../engine/db/client'
 import {
+  CONTACT_CHANNELS, CONTACT_ORDERS, CONTACT_ROLES, CONTACT_STATUSES, type Contact, MAX_CONTACT_LIST_LIMIT, contactsForApplication, getContact,
+  TIE_KINDS, WARMTH_ORDER, listContacts, logContactEvent, recordContact, setContactStatus, updateContact,
+} from '../engine/db/contacts'
+import {
   ContactsSchema, INTERVIEW_STAGES, OFFER_STAGES, STAGE_KINDS, STAGE_OUTCOMES, STAGE_TYPES, addStage, deleteStage,
   getStage, listStages, updateStage,
 } from '../engine/db/interviews'
 import { followUpsDue } from '../engine/db/follow-ups'
 import {
-  FACT_BASES, FACT_CATEGORIES, FACT_CONFIDENCES, FACT_STATUSES, MAX_TAG_LENGTH, MAX_TAGS, SlugConflict, deleteFact,
+  DRAFT_SET_STATUSES, DraftNotFound, DraftSetClosed, commitDraftSet, deleteDraft, discardDraftSet, getDraftSet, listDraftSets,
+  reorderDrafts, updateDraft,
+} from '../engine/db/fact-drafts'
+import {
+  FACT_BASES, FACT_CATEGORIES, FACT_CONTENT_COLUMNS, FACT_CONFIDENCES, FACT_STATUSES, MAX_TAG_LENGTH, MAX_TAGS, SlugConflict, deleteFact,
   getFact, listFacts, updateFact,
 } from '../engine/db/profile-facts'
 import {
   OUTCOME_STATUSES, type Outcome, alreadyRecorded, confirmOutcome, dismissOutcome, getOutcome, isSignalKind, listOutcomes,
   matchOutcome, notAwaitingConfirm,
 } from '../engine/db/outcomes'
+import {
+  addUserSkill, getSkill, listSkills, NewUserSkillSchema, SkillKeyConflict, SkillPatchSchema, updateSkill,
+} from '../engine/db/profile-skills'
+import { SKILL_STATUSES } from '../engine/profile/profile-skill-schema'
 import { readProfile, writeProfileFields } from '../engine/db/profile-store'
 import { lastRun } from '../engine/db/scheduled-runs'
 import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK } from '../engine/common/http-status'
@@ -76,6 +93,7 @@ export interface ApiResponse {
 
 const CODE_MAX_LENGTH = 3
 const TIMESTAMP_MAX_LENGTH = 40
+const URL_MAX_LENGTH = 2048
 const NOTE_MAX_LENGTH = 20_000
 const OVERRIDE_MAX_LENGTH = 500
 const PLACE_MAX_LENGTH = 200
@@ -179,6 +197,62 @@ const factPatchSchema = z.object({
   sort_order: z.number().int().optional(),
 }).strict()
 
+const draftSetsQuerySchema = z.object({ status: z.enum(DRAFT_SET_STATUSES).optional() })
+const draftPatchSchema = factPatchSchema
+  .pick(Object.fromEntries(FACT_CONTENT_COLUMNS.map((column) => [column, true])) as Record<(typeof FACT_CONTENT_COLUMNS)[number], true>)
+  .extend({ selected: z.boolean().optional() })
+  .strict()
+const draftOrderSchema = z.object({ ids: z.array(z.number().int().positive()) }).strict()
+
+const skillsQuerySchema = z.object({ status: z.enum(SKILL_STATUSES).optional() })
+const skillPatchSchema = SkillPatchSchema.extend(versioned).strict()
+const contactsQuerySchema = z.object({
+  status: z.enum(CONTACT_STATUSES).optional(),
+  channel: z.enum(CONTACT_CHANNELS).optional(),
+  role: z.enum(CONTACT_ROLES).optional(),
+  company: z.string().max(LABEL_MAX_LENGTH).optional(),
+  application_id: z.coerce.number().int().positive().optional(),
+  order: z.enum(CONTACT_ORDERS).optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_CONTACT_LIST_LIMIT).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+}).strict()
+
+const contactStatusSchema = z.object({ status: z.enum(CONTACT_STATUSES), note: text(NOTE_MAX_LENGTH) }).strict()
+
+export const DASHBOARD_CONTACT_EVENT_KINDS = ['sent', 'reply', 'connected', 'note'] as const
+
+const contactDetails = {
+  role: z.enum(CONTACT_ROLES).optional(),
+  application_id: z.number().int().positive().nullable().optional(),
+  profile_url: text(URL_MAX_LENGTH),
+  email: text(LABEL_MAX_LENGTH),
+  channel: z.enum(CONTACT_CHANNELS).nullable().optional(),
+}
+
+const createContactSchema = z.object({
+  name: z.string().max(LABEL_MAX_LENGTH),
+  company: z.string().max(LABEL_MAX_LENGTH),
+  ...contactDetails,
+  note: text(NOTE_MAX_LENGTH),
+}).strict()
+
+const contactPatchSchema = z.object({
+  name: z.string().max(LABEL_MAX_LENGTH).optional(),
+  company: z.string().max(LABEL_MAX_LENGTH).optional(),
+  title: text(LABEL_MAX_LENGTH),
+  degree: z.number().int().nullable().optional(),
+  department: text(LABEL_MAX_LENGTH),
+  team: text(LABEL_MAX_LENGTH),
+  ...contactDetails,
+}).strict()
+
+const contactEventSchema = z.object({
+  kind: z.enum(DASHBOARD_CONTACT_EVENT_KINDS),
+  body: text(NOTE_MAX_LENGTH),
+  channel: z.enum(CONTACT_CHANNELS).nullable().optional(),
+  occurred_at: z.string().max(TIMESTAMP_MAX_LENGTH).optional(),
+}).strict()
+
 const outcomesQuerySchema = z.object({ status: z.enum(OUTCOME_STATUSES).optional() })
 
 const profileSchema = z.object({
@@ -208,7 +282,6 @@ const FORM_FIELDS_MAX_BYTES = BYTES_PER_MIB
 export const APPLICATION_MAX_BODY_BYTES = base64Length(JOB_DESCRIPTION_MAX_BYTES) + FORM_FIELDS_MAX_BYTES
 export const URL_OR_PDF_REQUIRED = 'add the job URL or a job description PDF; one of them is needed'
 export const PDF_REQUIRED = 'the job description must be a .pdf file'
-const URL_MAX_LENGTH = 2048
 
 /** Request bodies larger than the default limit, by path. */
 export const BODY_LIMITS: Record<string, number> = {
@@ -284,7 +357,7 @@ function summary(db: Db) {
   const counts = Object.fromEntries(APPLICATION_STATUSES.map((status) => [status, 0])) as Record<string, number>
   for (const row of rows) counts[row.status] = Number(row.n)
   const needs = db.prepare("SELECT COUNT(*) AS n FROM outcomes WHERE status = 'needs_match'").get() as { n: number }
-  return { counts, needs_match: Number(needs.n) }
+  return { counts, needs_match: Number(needs.n), applied_today: countAppliedToday(db) }
 }
 
 function parseCandidates(value: string | null): unknown[] {
@@ -431,6 +504,16 @@ function removeFact(db: Db, id: number, body: unknown) {
   })
 }
 
+function patchSkill(db: Db, id: number, body: unknown) {
+  const { expected_updated_at: expected, ...input } = parse(skillPatchSchema, body ?? {})
+  return transaction(db, () => {
+    const skill = getSkill(db, id)
+    if (!skill) throw new ApiError(HTTP_NOT_FOUND, `skill ${id} not found`)
+    checkVersion(skill, expected)
+    return { skill: saving(() => updateSkill(db, id, input)) }
+  })
+}
+
 function profileView(db: Db, home: string) {
   const { profile, revision } = readProfile(db)
   return {
@@ -453,10 +536,106 @@ function saving<T>(fn: () => T): T {
   try {
     return fn()
   } catch (error) {
-    if (error instanceof RevisionConflict || error instanceof SlugConflict) throw new ApiError(HTTP_CONFLICT, error.message)
+    if (error instanceof RevisionConflict || error instanceof SlugConflict || error instanceof SkillKeyConflict) throw new ApiError(HTTP_CONFLICT, error.message)
     if (error instanceof Error && !(error instanceof ApiError) && !('code' in error)) throw new ApiError(HTTP_BAD_REQUEST, error.message)
     throw error
   }
+}
+
+function drafting<T>(fn: () => T): T {
+  return saving(() => {
+    try {
+      return fn()
+    } catch (error) {
+      if (error instanceof DraftNotFound) throw new ApiError(HTTP_NOT_FOUND, error.message)
+      if (error instanceof DraftSetClosed) throw new ApiError(HTTP_CONFLICT, error.message)
+      throw error
+    }
+  })
+}
+
+function requireDraftSet(db: Db, id: number) {
+  const set = getDraftSet(db, id)
+  if (!set) throw new ApiError(HTTP_NOT_FOUND, `draft set ${id} not found`)
+  return set
+}
+
+/** Adds the linked application's company and title, null when it has none or it was deleted. */
+function withApplications<T extends Contact>(db: Db, contacts: T[]) {
+  const names = new Map<number, { company: string; title: string } | null>()
+  const nameOf = (id: number) => {
+    if (!names.has(id)) {
+      const row = getApplicationWithPosting(db, id)
+      names.set(id, row ? { company: row.company, title: row.title } : null)
+    }
+    return names.get(id) ?? null
+  }
+  return contacts.map((contact) => {
+    const name = contact.application_id === null ? null : nameOf(contact.application_id)
+    return { ...contact, application_company: name?.company ?? null, application_title: name?.title ?? null }
+  })
+}
+
+function contactsView(db: Db, home: string, query: URLSearchParams) {
+  const filter = parse(contactsQuerySchema, queryObject(query))
+  return {
+    accounts: accountsStatus(readStoredPermissions(permissionsPath(home)).permissions).network,
+    contacts: withApplications(db, listContacts(db, { limit: MAX_CONTACT_LIST_LIMIT, ...filter })),
+    statuses: CONTACT_STATUSES,
+    roles: CONTACT_ROLES,
+    channels: CONTACT_CHANNELS,
+    orders: CONTACT_ORDERS,
+    warmths: WARMTH_ORDER,
+    tie_kinds: TIE_KINDS,
+  }
+}
+
+function requireContact(db: Db, id: number) {
+  const contact = getContact(db, id)
+  if (!contact) throw new ApiError(HTTP_NOT_FOUND, `contact ${id} not found`)
+  const [withApplication] = withApplications(db, [contact])
+  return withApplication!
+}
+
+function putContactStatus(db: Db, id: number, body: unknown) {
+  const { status, note } = parse(contactStatusSchema, body ?? {})
+  return transaction(db, () => {
+    requireContact(db, id)
+    setContactStatus(db, id, status, note, 'dashboard')
+    return requireContact(db, id)
+  })
+}
+
+/** Saves a contact the user typed in; one whose profile_url or email is already saved is refused with its id. */
+function createContactFromDashboard(db: Db, body: unknown) {
+  const { note, ...fields } = parse(createContactSchema, body ?? {})
+  return transaction(db, () => {
+    const { contact, created } = saving(() => recordContact(db, fields, 'dashboard'))
+    if (!created) {
+      throw new ApiError(HTTP_CONFLICT, `contact ${contact.id} already has that profile_url or email`, { existing_contact_id: contact.id })
+    }
+    if (note?.trim()) logContactEvent(db, contact.id, { kind: 'note', body: note, source: 'dashboard' })
+    return { id: contact.id, contact: requireContact(db, contact.id) }
+  })
+}
+
+function patchContact(db: Db, id: number, body: unknown) {
+  const fields = parse(contactPatchSchema, body ?? {})
+  return transaction(db, () => {
+    requireContact(db, id)
+    saving(() => updateContact(db, id, fields))
+    return requireContact(db, id)
+  })
+}
+
+/** A sent the user logs here is theirs: the agent's daily cap and one-intro rule never refuse it. */
+function postContactEvent(db: Db, id: number, body: unknown) {
+  const { kind, body: text, channel, occurred_at: occurredAt } = parse(contactEventSchema, body ?? {})
+  return transaction(db, () => {
+    requireContact(db, id)
+    saving(() => logContactEvent(db, id, { kind, body: text, channel, occurredAt, source: 'dashboard' }))
+    return requireContact(db, id)
+  })
 }
 
 const workspaceFor = (ctx: ApiContext) => ctx.workspace ?? workspaceOf(ctx.home)
@@ -496,12 +675,12 @@ function createApplicationFromDashboard(ctx: ApiContext, body: unknown) {
   const pdf = input.pdf ? { bytes: Buffer.from(input.pdf.base64, 'base64'), name: input.pdf.name } : undefined
   const workspace = workspaceFor(ctx)
   return transaction(ctx.db, () => {
-    const application = creating(() => createManualApplication(ctx.db, {
+    const { application, reopened } = creating(() => createManualApplication(ctx.db, {
       company: input.company ?? undefined, title: input.title ?? undefined, url, status: input.status,
       appliedAt: input.applied_at ?? undefined, note: input.note ?? undefined,
-    }))
+    }, { reapplyAfterDays: readStoredPermissions(permissionsPath(ctx.home)).permissions.apply.reapply_after_days }))
     if (pdf) attachUndoable(workspace, ctx.db, application, pdf.bytes, pdf.name)
-    return { id: application.id, application: withDocuments(ctx, application) }
+    return { id: application.id, created: !reopened, reopened, application: withDocuments(ctx, application) }
   })
 }
 
@@ -526,6 +705,83 @@ function revealJobDescription(ctx: ApiContext, id: number) {
   if (!ctx.launch) throw new Error('this dashboard has no way to open the file manager')
   ctx.launch(revealCommand(path, ctx.platform ?? process.platform))
   return { ok: true, path }
+}
+
+/** One saved CV with the posting it was tailored for and whether the user must approve it before it is submitted. */
+function requireCvView(ctx: ApiContext, id: number) {
+  const view = cvView(ctx.db, ctx.workspace ?? workspaceOf(ctx.home), id)
+  if (!view) throw new ApiError(HTTP_NOT_FOUND, `CV ${id} not found`)
+  const posting = view.cv.posting_id === null ? undefined : getPosting(ctx.db, view.cv.posting_id)
+  const approveTailoredCv = readStoredPermissions(permissionsPath(ctx.home)).permissions.apply.approve_tailored_cv
+  return {
+    ...view,
+    posting: posting ? { id: posting.id, title: posting.title, company: posting.company } : null,
+    approval_required: approvalRequired(view.cv, approveTailoredCv),
+  }
+}
+
+const logToStderr = (message: string) => {
+  process.stderr.write(`[jobduck] ${message}\n`)
+}
+
+const UPLOADED_CV_PATH = new RegExp(`^/api/cvs/${UPLOADED_CV_PREFIX}([^/]+)$`)
+const headerSafeName = (name: string) => name.replace(/[^\x20-\x7e]|["\\]/g, '_')
+
+/** An uploaded resume by its ledger SHA-256; the file served is one the inbox scan found, never a path from the request. */
+function uploadedCvFile(ctx: ApiContext, req: ApiRequest): InlineFile {
+  const sha256 = UPLOADED_CV_PATH.exec(req.path)?.[1] ?? ''
+  const resume = listUploadedResumes(ctx.home, workspaceFor(ctx), logToStderr).find((candidate) => candidate.sha256 === sha256)
+  if (!resume) throw new ApiError(HTTP_NOT_FOUND, `no uploaded CV in inbox/ has SHA-256 ${sha256}`)
+  return new InlineFile(resume.absolute_path, resume.type, headerSafeName(resume.name))
+}
+
+const CV_EDITS_PATH = /^\/api\/cvs\/(.+)\/edits$/
+const cvEditSchema = z.object({ document: z.unknown() }).strict()
+
+/** Saves the dashboard's edit of a CV as a new CV, its parent the CV edited; an uploaded resume is a file and cannot be edited. */
+function saveCvEditFromDashboard(ctx: ApiContext, req: ApiRequest) {
+  const target = CV_EDITS_PATH.exec(req.path)?.[1] ?? ''
+  if (target.startsWith(UPLOADED_CV_PREFIX)) {
+    throw new ApiError(HTTP_BAD_REQUEST, 'an uploaded CV is the original file and cannot be edited; edit a saved CV or the Current Profile')
+  }
+  const parentId = target === CURRENT_CV_ID ? CURRENT_CV_ID : /^\d+$/.test(target) ? Number(target) : null
+  if (parentId === null) throw new ApiError(HTTP_NOT_FOUND, `CV ${target} not found`)
+  const { document } = parse(cvEditSchema, req.body ?? {})
+  try {
+    const cv = saveCvEdit(ctx.db, parentId, { document, author: 'user' })
+    return { id: cv.id, cv: cvSummary(cv) }
+  } catch (error) {
+    if (error instanceof CvNotFound) throw new ApiError(HTTP_NOT_FOUND, error.message)
+    if (error instanceof CvDocumentError) throw new ApiError(HTTP_BAD_REQUEST, error.message)
+    throw error
+  }
+}
+
+const cvBaseSchema = z.object({ id: z.union([z.number().int().positive(), z.string().min(1)]) }).strict()
+
+/** Marks the CV agents tailor from: a saved CV, or the Current Profile sealed first; an uploaded resume has no parts. */
+function setBaseCvFromDashboard(ctx: ApiContext, req: ApiRequest) {
+  const { id } = parse(cvBaseSchema, req.body ?? {})
+  if (typeof id === 'string' && id.startsWith(UPLOADED_CV_PREFIX)) {
+    throw new ApiError(HTTP_BAD_REQUEST, 'an uploaded CV has no parts to tailor from; mark a saved CV or the Current Profile as the Base CV')
+  }
+  if (typeof id === 'string' && id !== CURRENT_CV_ID) throw new ApiError(HTTP_NOT_FOUND, `CV ${id} not found`)
+  try {
+    return { cv: cvSummary(setBaseCv(ctx.db, id === CURRENT_CV_ID ? CURRENT_CV_ID : id)) }
+  } catch (error) {
+    if (error instanceof CvNotFound) throw new ApiError(HTTP_NOT_FOUND, error.message)
+    if (error instanceof CvNotBaseable) throw new ApiError(HTTP_BAD_REQUEST, error.message)
+    throw error
+  }
+}
+
+function approveCvFromDashboard(ctx: ApiContext, id: number) {
+  try {
+    return { approval: approveCv(ctx.db, id) }
+  } catch (error) {
+    if (error instanceof CvNotFound) throw new ApiError(HTTP_NOT_FOUND, error.message)
+    throw error
+  }
 }
 
 type Handler = (ctx: ApiContext, req: ApiRequest, id: number) => unknown
@@ -579,6 +835,7 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
     method: 'GET', pattern: /^\/api\/applications\/(\d+)$/,
     handler: (ctx, _req, id) => ({
       application: withDocuments(ctx, requireApplication(ctx.db, id)), events: listEvents(ctx.db, id), stages: listStages(ctx.db, id),
+      contacts: contactsForApplication(ctx.db, id),
     }),
   },
   {
@@ -602,12 +859,57 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
     method: 'DELETE', pattern: /^\/api\/applications\/(\d+)$/,
     handler: ({ db }, req, id) => deleteApplication(db, id, req.body),
   },
+  { method: 'GET', pattern: /^\/api\/cvs$/, handler: (ctx) => ({ cvs: cvList(ctx.db, ctx.home, workspaceFor(ctx), logToStderr) }) },
+  { method: 'GET', pattern: /^\/api\/cvs\/current$/, handler: ({ db }) => currentCvView(db) },
+  { method: 'GET', pattern: UPLOADED_CV_PATH, handler: (ctx, req) => uploadedCvFile(ctx, req) },
+  { method: 'GET', pattern: /^\/api\/cvs\/(\d+)$/, handler: (ctx, _req, id) => requireCvView(ctx, id) },
+  { method: 'POST', pattern: CV_EDITS_PATH, handler: (ctx, req) => saveCvEditFromDashboard(ctx, req) },
+  { method: 'PUT', pattern: /^\/api\/cvs\/base$/, handler: (ctx, req) => setBaseCvFromDashboard(ctx, req) },
+  { method: 'DELETE', pattern: /^\/api\/cvs\/base$/, handler: ({ db }) => { clearBaseCv(db); return { cv: null } } },
+  { method: 'POST', pattern: /^\/api\/cvs\/(\d+)\/approve$/, handler: (ctx, _req, id) => approveCvFromDashboard(ctx, id) },
   {
     method: 'GET', pattern: /^\/api\/profile-facts$/,
     handler: ({ db }, req) => ({ facts: listFacts(db, parse(factsQuerySchema, queryObject(req.query))) }),
   },
   { method: 'PATCH', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => patchFact(db, id, req.body) },
   { method: 'DELETE', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => removeFact(db, id, req.body) },
+  { method: 'GET', pattern: /^\/api\/contacts$/, handler: ({ db, home }, req) => contactsView(db, home, req.query) },
+  { method: 'POST', pattern: /^\/api\/contacts$/, handler: ({ db }, req) => createContactFromDashboard(db, req.body) },
+  { method: 'GET', pattern: /^\/api\/contacts\/(\d+)$/, handler: ({ db }, _req, id) => requireContact(db, id) },
+  { method: 'PATCH', pattern: /^\/api\/contacts\/(\d+)$/, handler: ({ db }, req, id) => patchContact(db, id, req.body) },
+  { method: 'POST', pattern: /^\/api\/contacts\/(\d+)\/events$/, handler: ({ db }, req, id) => postContactEvent(db, id, req.body) },
+  { method: 'PUT', pattern: /^\/api\/contacts\/(\d+)\/status$/, handler: ({ db }, req, id) => putContactStatus(db, id, req.body) },
+  {
+    method: 'GET', pattern: /^\/api\/fact-drafts$/,
+    handler: ({ db }, req) => ({ sets: listDraftSets(db, parse(draftSetsQuerySchema, queryObject(req.query))) }),
+  },
+  { method: 'GET', pattern: /^\/api\/fact-drafts\/(\d+)$/, handler: ({ db }, _req, id) => ({ set: requireDraftSet(db, id) }) },
+  {
+    method: 'PATCH', pattern: /^\/api\/fact-drafts\/drafts\/(\d+)$/,
+    handler: ({ db }, req, id) => ({ draft: drafting(() => updateDraft(db, id, parse(draftPatchSchema, req.body ?? {}))) }),
+  },
+  {
+    method: 'DELETE', pattern: /^\/api\/fact-drafts\/drafts\/(\d+)$/,
+    handler: ({ db }, _req, id) => ({ deleted: drafting(() => deleteDraft(db, id)) }),
+  },
+  {
+    method: 'POST', pattern: /^\/api\/fact-drafts\/(\d+)\/reorder$/,
+    handler: ({ db }, req, id) => ({ set: drafting(() => reorderDrafts(db, id, parse(draftOrderSchema, req.body ?? {}).ids)) }),
+  },
+  { method: 'POST', pattern: /^\/api\/fact-drafts\/(\d+)\/commit$/, handler: ({ db }, _req, id) => drafting(() => commitDraftSet(db, id)) },
+  {
+    method: 'POST', pattern: /^\/api\/fact-drafts\/(\d+)\/discard$/,
+    handler: ({ db }, _req, id) => ({ set: drafting(() => discardDraftSet(db, id)) }),
+  },
+  {
+    method: 'GET', pattern: /^\/api\/skills$/,
+    handler: ({ db }, req) => ({ skills: listSkills(db, parse(skillsQuerySchema, queryObject(req.query))) }),
+  },
+  {
+    method: 'POST', pattern: /^\/api\/skills$/,
+    handler: ({ db }, req) => ({ skill: saving(() => addUserSkill(db, parse(NewUserSkillSchema, req.body ?? {}))) }),
+  },
+  { method: 'PATCH', pattern: /^\/api\/skills\/(\d+)$/, handler: ({ db }, req, id) => patchSkill(db, id, req.body) },
   {
     method: 'GET', pattern: /^\/api\/outcomes$/,
     handler: ({ db }, req) => listOutcomes(db, parse(outcomesQuerySchema, queryObject(req.query))).map(withCandidates),

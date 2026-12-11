@@ -1,9 +1,10 @@
 ---
 name: jobduck-setup
-description: Sets up or changes Job Duck. Opens the dashboard setup wizard, imports the user's resume, LinkedIn PDF or LinkedIn export into the profile, asks the required answers still blank in one message, and turns modules (cv, find, track, apply, interview) and their settings on or off. Use when the user says "set up Job Duck", "onboard me", "import my resume", "import my LinkedIn", "change my job search settings", "turn on auto-apply", or "re-run setup for <module>", and whenever get_onboarding_status lists pending imports or a needed module is switched off, even if the user only dropped a file in inbox/ and said nothing. Not for writing a CV, enriching experience into facts, searching for jobs, applying, or showing applications; those belong to the cv, augment, find, apply and track skills.
+description: Sets up or changes Job Duck. Opens the dashboard setup wizard, imports the user's resume, LinkedIn PDF or LinkedIn export into the profile, asks the required answers still blank in one message, and turns modules (cv, find, track, apply, interview, network) and their settings on or off. Use when the user says "set up Job Duck", "onboard me", "import my resume", "import my LinkedIn", "change my job search settings", "turn on auto-apply", or "re-run setup for <module>", and whenever get_onboarding_status lists pending imports or a needed module is switched off, even if the user only dropped a file in inbox/ and said nothing. Not for writing a CV, enriching experience into facts, searching for jobs, applying, or showing applications; those belong to the cv, augment, find, apply, track and network skills.
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
-  modules: "cv find track apply interview"
+  modules: "cv find track apply interview network"
+  tools: "get_profile update_profile get_permissions record_application update_status create_cv get_onboarding_status mark_imported get_network_status mark_network_notice_shown"
   model: medium
 ---
 
@@ -16,7 +17,8 @@ Get the profile and settings filled in with as little typing in chat as possible
 - First run after `jobduck init`, or whenever `get_permissions` shows a needed module switched off.
 - "Import my resume" / "import my LinkedIn": run Step 2 only.
 - `get_onboarding_status` lists `pending_imports` (at session start, or the server's instructions say so): run Step 2 for them only, without asking.
-- `setup --module <name>`: run exactly that module's section in [references/modules.md](references/modules.md), current values as defaults.
+- `setup --module <name>`: run exactly that module's section in [references/modules.md](references/modules.md), asking only what is still unset or what the user wants to change.
+- Setup again on a profile that is already filled in: run Step 1. Every answer already saved is kept.
 
 ## Inputs
 
@@ -36,6 +38,7 @@ Get the profile and settings filled in with as little typing in chat as possible
 ### Step 1: Setup wizard in the browser
 
 1. Run `jobduck dashboard --background --view welcome --workspace <workspace>`. It reuses the running dashboard or starts one in the background, opens the browser on the setup wizard and prints its URL. Tell the user, in one message, to finish the wizard there: drop a resume (it lands in `inbox/`; or skip it and say "import my LinkedIn" afterwards), answer the five Career DNA questions, set target titles, locations, seniority and minimum pay, pick modules, and answer the Common Questions (start date, non-compete, where they live, languages, standard agreements). They need not come back to say they are done: any agent opened in this folder afterwards imports what they uploaded on its own. If they return to this session, go on.
+   When `get_onboarding_status` shows `profile_empty` false, this is a re-run: say instead that every step opens on the answers they already saved, no resume is needed, and Continue keeps each answer as it is, so they change only what they want to.
 2. Call `get_profile` and `get_permissions` to see what the wizard saved. If `interview` is on without `track`, say that recording outcomes needs `track` and let the user choose.
 3. Go on with Step 2 to import the files now in `inbox/`.
 
@@ -59,28 +62,30 @@ To import, for each file in `pending_imports` or in `inbox/` the user pointed at
 2. Copy facts exactly: titles, employers, dates, numbers and degree names as written, because every CV and application later repeats them. When two sources disagree (dates, titles, degree names), list each conflict and ask which is right before writing.
 3. Mark anything you inferred rather than read as `(inferred, confirm)`.
 4. Show a short summary of what you will write, then call `update_profile` with those `fields` and the `revision` from `get_profile`. Merge lists such as `experience` with what the profile already holds first (see Gotchas).
-5. Call `mark_imported` with the paths of the files you imported, so no agent imports them again.
-6. Tell the user what changed and to review and correct it in `jobduck dashboard --view profile`, then ask the Missing fields below.
+5. For a resume or CV file (not a LinkedIn PDF or export), once `update_profile` has written it and when `modules.cv` is true: call `create_cv` with `kind: "original"`, `label` `Original resume`, `file_path` the uploaded file relative to the workspace (e.g. `inbox/resume.pdf`) and `parts` `{ block: "contact" }`, `{ block: "summary" }`, `{ block: "experience" }`, `{ block: "education" }`, `{ block: "skills" }`. Applications that upload this resume bind to that CV; with the cv module off, `record_application` binds them to one it saves itself.
+6. Call `mark_imported` with the paths of the files you imported, so no agent imports them again.
+7. Tell the user what changed and to review and correct it in `jobduck dashboard --view profile`, then ask the Missing fields below.
+8. The imported `skills` are on the dashboard CVs page, Skills tab, as accepted on their own: `update_profile` adds each new one, so make no skill call. Then, once per session, when `modules.cv` is true, `[cv] augment_skills` is not `false` and `target_titles` is set, offer the augment skill's Skills part: it researches postings for each target title and proposes the skills they ask for, for the user to confirm. If the user declines, do not offer again this session.
 
 The user can back up or hand-edit the whole profile as JSON with `jobduck profile export [--out <file>]` and `jobduck profile import <file>`.
 
 ### Missing fields
 
-Call `get_profile` again and ask every entry of `missing_fields` in one message, never one by one: its `label`, its `options` as the choices and its `help` as the hint. Write the answers with `update_profile`, except keys starting with `apply.`, which live in `permissions.toml` (`apply.eeo` → `[apply] eeo`) and go there with your file tools. A `boolean` with no default (such as `sponsorship_required` or `us_person`) is written only from the user's explicit answer; never assume `false`. A field the user skips stays blank, and the skills that read it say so. When `missing_fields` is empty, ask nothing.
+Call `get_profile` again and ask every entry of `missing_fields` in one message, never one by one: its `label`, its `options` as the choices and its `help` as the hint. Write the answers with `update_profile`, except keys starting with `apply.`, which live in `permissions.toml` (`apply.eeo` → `[apply] eeo`) and go there with your file tools. A `boolean` with no default (such as `sponsorship_required` or `us_person`) is written only from the user's explicit answer; never assume `false`. `citizenship` is a list of ISO codes (`["US"]`, `["CA", "FR"]` for a dual citizen): ask it even when the resume suggests one, never infer it from where the user lives or worked. `visa_type` is listed when `sponsorship_required` is true and it is blank: ask it in the same message with its `options` (`none_needed`, `h1b`, `h1b_transfer`, `f1_opt`, `f1_stem_opt`, `o1`, `tn`, `l1`, `green_card_pending`, `other`), with `visa_note` as an optional line for what the type does not say (an end date); never infer the visa from the resume. A field the user skips stays blank, and the skills that read it say so. When `missing_fields` is empty, ask nothing. Never ask a field the profile or `permissions.toml` already answers.
 
 ### Step 3: Module settings
 
-Read [references/modules.md](references/modules.md) and run its section for each chosen module, in order cv, find, track, apply, interview. Point the user to the dashboard Settings tab (`jobduck dashboard --view settings`) first; the reference says how to ask in chat when they cannot use it.
+Read [references/modules.md](references/modules.md) and run its section for each chosen module, in order cv, find, track, apply, interview, network. Point the user to the dashboard Settings tab (`jobduck dashboard --view settings`) first; the reference says how to ask in chat when they cannot use it.
 
 ### Step 4: Verify
 
 1. Call `get_profile` and `get_permissions` and show a one-page summary: modules on, profile fields set, settings that differ from the defaults.
 2. Run `jobduck doctor --workspace <workspace>`. If the `permissions` or `profile` check fails, fix the edit and run it again until both pass.
-3. Tell the user which skills they can now use, and that the dashboard Profile and Settings tabs or `setup --module <name>` change anything later.
+3. Tell the user which skills they can now use, and that the dashboard Profile and Settings pages or `setup --module <name>` change anything later.
 
 ## Examples
 
-**The user dropped a resume and opened the agent.** `get_onboarding_status` lists `inbox/resume.pdf` under `pending_imports`. Without asking, read it, extract the fields, show a short summary, write it with `update_profile` and the current `revision`, call `mark_imported` with `inbox/resume.pdf`, then ask the `missing_fields` labels in one message.
+**The user dropped a resume and opened the agent.** `get_onboarding_status` lists `inbox/resume.pdf` under `pending_imports`. Without asking, read it, extract the fields, show a short summary, write it with `update_profile` and the current `revision`, save it with `create_cv` (`kind: "original"`, `file_path` `inbox/resume.pdf`), call `mark_imported` with `inbox/resume.pdf`, then ask the `missing_fields` labels in one message.
 
 **"Set up Job Duck" in a fresh workspace.** Run `jobduck upgrade --check`, confirm the workspace layout, start the wizard with `jobduck dashboard --background --view welcome --workspace <workspace>` and tell the user what to fill in there. When they come back, read what the wizard saved, import `inbox/`, ask the missing fields, point them to the Settings tab, and finish with `jobduck doctor --workspace <workspace>`.
 
@@ -97,7 +102,8 @@ Read [references/modules.md](references/modules.md) and run its section for each
 
 ## Never
 
-- Ask the basics one question at a time in chat, or ask anything a document in `inbox/` or the profile already answers.
+- Ask the basics one question at a time in chat, or ask anything a document in `inbox/`, the profile or `permissions.toml` already answers, on a re-run too.
+- Reset a saved setting, module or answer to its default because setup ran again.
 - Ask a question for a module the user did not choose, or the same thing twice in one run.
 - Invent, round or upgrade a fact; write a value the user did not give or confirm.
 - Sign in to LinkedIn or any site for the user, or read anyone's profile but theirs.

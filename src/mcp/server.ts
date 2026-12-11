@@ -1,20 +1,20 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { type Db, openDb } from '../engine/db/client'
+import { runSourceFromEnv } from '../engine/db/fact-drafts'
 import { migrate } from '../engine/db/migrate'
 import { importLegacyProfile } from '../engine/db/profile-migration'
-import { type FetchLike, PACKAGE_VERSION } from '../engine/sources/freehire/client'
 import { onboardingStatus, serverInstructions, workspaceOf } from '../engine/onboarding/status'
-import { dbPath, ensureHome, jobduckHome } from '../engine/common/paths'
-import type { LookupLike } from '../engine/posting/fetch'
+import type { NetDeps } from '../engine/common/deps'
+import { errorMessage } from '../engine/common/errors'
+import { PACKAGE_VERSION, dbPath, ensureHome, jobduckHome } from '../engine/common/paths'
 import { registerTools } from './tools'
 
-export interface CreateServerOptions {
+export interface CreateServerOptions extends NetDeps {
   home?: string
   workspace?: string
-  fetch?: FetchLike
-  lookup?: LookupLike
   db?: Db
-  sleep?: (ms: number) => Promise<void>
+  env?: NodeJS.ProcessEnv
+  now?: () => Date
 }
 
 export interface JobduckServer {
@@ -30,7 +30,7 @@ export function startupInstructions(db: Db, home: string, workspace: string): st
   try {
     return serverInstructions(onboardingStatus(db, home, workspace))
   } catch (error) {
-    log(`onboarding status unavailable: ${error instanceof Error ? error.message : String(error)}`)
+    log(`onboarding status unavailable: ${errorMessage(error)}`)
     return undefined
   }
 }
@@ -45,7 +45,9 @@ export function createServer(options: CreateServerOptions = {}): JobduckServer {
   const workspace = options.workspace ?? workspaceOf(home)
   const instructions = startupInstructions(db, home, workspace)
   const server = new McpServer({ name: 'jobduck', version: PACKAGE_VERSION }, instructions ? { instructions } : undefined)
-  registerTools(server, { db, home, workspace, fetch: options.fetch, lookup: options.lookup, sleep: options.sleep })
+  registerTools(server, { db, home, workspace, fetch: options.fetch, lookup: options.lookup, sleep: options.sleep,
+    runSource: runSourceFromEnv(options.env ?? process.env), now: options.now,
+  })
   let closed = false
   return {
     server,

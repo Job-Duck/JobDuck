@@ -9,29 +9,32 @@ apply = false
 interview = false
 
 [apply]
-autonomy = "confirm_each"           # confirm_each | confirm_batch | auto_after_approvals
+autonomy = "auto"                   # auto | confirm_each | confirm_batch | auto_after_approvals
 approvals_before_auto = 10          # approved submissions before auto_after_approvals takes over
-eeo = "decline"                     # decline | from_profile (from_profile answers with [apply.self_id])
-agreements = "ask"                  # accept | ask (accept: the agent accepts the standard application agreements: privacy policy, data processing and terms boxes)
-ats_accounts = "never"              # never | reuse | create
-email_codes = "ask"                 # ask | auto_from_mail
-salary_mode = "leave_blank"         # posting_range_upper | fixed | leave_blank
-salary_floor = 0
+eeo = "from_profile"                # decline | from_profile (from_profile answers with [apply.self_id])
+agreements = "accept"               # accept | ask (accept: the agent accepts the standard application agreements: privacy policy, data processing and terms boxes)
+ats_accounts = "reuse"              # never | reuse | create
+email_codes = "auto_from_mail"      # ask | auto_from_mail
+salary_mode = "match_scaled"        # match_scaled | fixed | leave_blank (match_scaled: the posted range scaled by the match score, never below the profile pay_floor)
 salary_fixed_total = 0
 salary_fixed_base = 0
-uploads = ["cv"]                    # cv, cover_letter, portfolio, transcript
+uploads = ["cv", "cover_letter"]    # cv, cover_letter, portfolio, transcript
 cover_letter = "only_when_required" # only_when_required | never | always
-tailor_cv = "never"                 # never | when_bottleneck | always
-free_text = "draft_for_approval"    # never | draft_for_approval | auto_from_profile
+tailor_cv = "when_bottleneck"       # never | when_bottleneck | always
+approve_tailored_cv = true          # a tailored CV is submitted only after you approve it in the dashboard
+free_text = "auto_from_profile"    # never | draft_for_approval | auto_from_profile
 skip_companies = []
-max_per_run = 10
+max_per_run = 50
+reapply_after_days = 90             # a role closed as rejected, withdrawn or unanswered can be applied to again after this many days
 marker = true                       # paste the JobDuck-Application-Id marker into an editable field
+interview_accommodations = "No"     # answer to "Do you need accommodations for interviews?"
+knows_employee = "No"               # answer to "Do you know or are you related to anyone who works here?"
 
 [apply.consents]
-arbitration = false
-background_check = false
-e_signature = false
-marketing_opt_in = false
+arbitration = true
+background_check = true
+e_signature = true
+marketing_opt_in = true
 
 [apply.self_id]
 # Voluntary self-identification. "decline" picks the form's prefer-not-to-say option.
@@ -43,14 +46,41 @@ disability_status = "decline"       # decline | yes | no
 [apply.answers]
 
 [track]
-auto_apply_interview_signals = false # record matched interview, assessment and offer emails without asking to confirm
+auto_apply_interview_signals = true # record matched interview, assessment and offer emails without asking to confirm
+mail_account = ""                   # the mail account Sort Mail and interview mail act from; blank: Sort Mail is blocked until you set it
 
 [cv]
-page_limit = 2
+# Set in the dashboard: Settings, CV Tailoring.
+page_limit = 2                      # the most pages a CV may have: 1 | 2 | 3
+section_order_mode = "agent"        # agent | rules (agent: the cv skill picks the order per posting; rules: the first [[cv.order_rules]] whose title_keywords match the posting title, else section_order)
+section_order = ["summary", "experience", "education", "skills", "projects"]
+augment_experience = true           # the augment skill breaks each role into facts a CV picks its bullets from
+augment_skills = true               # the augment skill researches the target titles' postings and proposes skills for you to confirm
+# [[cv.order_rules]]
+# title_keywords = ["scientist", "research"]
+# order = ["summary", "education", "experience", "projects", "skills"]
+
+[find]
+# Set in the dashboard: Settings, Find.
+job_sites = ["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"] # job board hosts the find skill searches beside freehire; remove one to switch it off
 
 [schedule]
 # jobduck schedule install adds a daily job to your OS scheduler that runs your agent unattended.
 enabled = false                     # set by jobduck schedule install / remove; false pauses scheduled runs
 time = "08:00"                      # HH:MM, local time
 mode = "find_only"                  # find_only | apply
-# host = "claude"                   # claude | codex | gemini; unset: the first host registered for the workspace, else claude
+sort_mail = false                   # true: the daily scheduled run also sorts job mail with the sort-mail skill
+# host = "claude"                   # claude | codex | gemini: your agent, for scheduled runs and dashboard chats; unset: the first host registered for the workspace, else claude (dashboard chats: the first that can run them)
+
+[agent.augment]
+# Set in the dashboard: Settings, General, under Agent.
+model = ""                          # the model for augment runs, one the [schedule] host agent offers; blank: the augment skill's tier
+effort = ""                         # the reasoning effort for augment runs, one the [schedule] host agent offers; blank: the agent's default
+
+[network]
+daily_send_cap = 10                 # most connection requests and first messages sent in one day, 1 to 50
+no_reply_days = 14                  # days after a request with no reply before the contact is marked no reply, 1 to 90
+# Set in the dashboard: Settings, Networking. Blank, each is left out of this file and its channel's intros are blocked.
+# mail_account = ""                 # the mail account intros are sent from
+# linkedin_account = ""             # your LinkedIn profile URL, the account intros are sent from
+# x_account = ""                    # your X handle, the account intros are sent from

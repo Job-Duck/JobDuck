@@ -24,6 +24,7 @@ import {
   type StageKey,
   type StageMove,
   type StatusAction,
+  CONFIRM_SUBMITTED,
   daysSince,
   isStageKey,
   stageColumns,
@@ -46,12 +47,15 @@ import { day, safeUrl } from '@/lib/format'
 import type { ApplicationRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { JobDescriptionMark } from '@/views/applications/job-description-mark'
+import { CheckSubmissionActions } from '@/views/applications/check-submission-actions'
 import { StatusActionsMenu } from '@/views/applications/status-actions-menu'
+import { CHECK_SUBMISSION, pendingReasonText } from '../../../../src/engine/applications/pending-reasons'
 
 interface CardActions {
   busyId: number | null
   onOpen: (id: number) => void
   onAction: (row: ApplicationRow, action: StatusAction) => void
+  onNotSubmitted: (row: ApplicationRow) => void
 }
 
 interface ApplicationBoardProps extends CardActions {
@@ -280,7 +284,7 @@ function BoardGroup({ column, group, open, onToggle, ...cards }: BoardGroupProps
   )
 }
 
-function SortableCard({ row, density, busyId, onOpen, onAction }: CardActions & { row: ApplicationRow; density: Density }) {
+function SortableCard({ row, density, busyId, onOpen, onAction, onNotSubmitted }: CardActions & { row: ApplicationRow; density: Density }) {
   const busy = busyId === row.id
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: row.id, disabled: busy })
@@ -326,7 +330,18 @@ function SortableCard({ row, density, busyId, onOpen, onAction }: CardActions & 
             row={row}
             handle={handle}
             heading={heading}
-            actions={<StatusActionsMenu row={row} busy={busy} onAction={onAction} className="relative mt-2 flex justify-end" />}
+            actions={(
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                {row.pending_reason === CHECK_SUBMISSION && (
+                  <CheckSubmissionActions
+                    busy={busy}
+                    onMarkApplied={() => onAction(row, CONFIRM_SUBMITTED)}
+                    onNotSubmitted={() => onNotSubmitted(row)}
+                  />
+                )}
+                <StatusActionsMenu row={row} busy={busy} onAction={onAction} className="relative ml-auto" />
+              </div>
+            )}
           />
         )}
     </div>
@@ -382,8 +397,8 @@ function CardBody({ row, dragging = false, handle, heading, actions }: CardBodyP
           <p className="mt-0.5 truncate text-xs text-muted-foreground" title={name.title}>{name.title}</p>
           {name.unread && <div className="mt-1"><AgentWillReadBadge /></div>}
           {row.pending_reason && (
-            <p className="mt-1 truncate text-xs text-amber-700 dark:text-amber-400" title={row.pending_reason}>
-              {row.pending_reason}
+            <p className="mt-1 truncate text-xs text-amber-700 dark:text-amber-400" title={pendingReasonText(row.pending_reason)}>
+              {pendingReasonText(row.pending_reason)}
             </p>
           )}
         </div>

@@ -1,10 +1,10 @@
 # Release
 
-How a change reaches a user: a dev build from every merged pull request, and a release when `dev` is ready.
+How a change reaches a user: a daily dev build when `dev` has moved, and a release when `dev` is ready.
 
 ```mermaid
 flowchart LR
-    PR["Pull request merged into dev"] --> DB["Dev build<br/>X.Y.Z-dev.N.ghPR"]
+    PR["Daily, when dev moved"] --> DB["Dev build<br/>X.Y.Z-dev.N.ghPR"]
     DB --> DL["dev-latest, the rolling tag"]
     DL --> T["Tried by the Human, on the dev channel"]
     T --> RL["Release X.Y.Z, from dev to main"]
@@ -52,12 +52,12 @@ Each binary updates itself on its own channel, and its `init` registers the tool
 | Workflow | Runs on | Does |
 | --- | --- | --- |
 | CI | Every pull request | Tests, type check, lint, the build |
-| Dev channel | A merge into `dev` | Builds, publishes the dev build, moves `dev-latest` |
+| Dev channel | Once a day (09:23 UTC), or by hand | When `dev` moved since the last dev build: builds, publishes the dev build, moves `dev-latest` |
 | Release | A version tag | Builds, publishes the release with its notes |
 | Branch build | Asked for by hand, naming a branch | Builds that branch and publishes it as the prerelease `branch-<branch>`, replacing the last one |
 
 - **Example.** A pull request with a red check is not merged, whoever asks.
-- **Edge case.** The dev build fails after a merge. `dev-latest` stays on the last good build, and the fix is the next task.
+- **Edge case.** A daily dev build fails. `dev-latest` stays on the last good build, and the fix is the next task.
 
 ## 5. An upgrade is safe
 

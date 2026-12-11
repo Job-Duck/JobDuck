@@ -17,7 +17,7 @@ export interface NameParts {
 export interface DisplayName {
   company: string
   title: string
-  /** The posting still lacks a company or title, and the agent has not read it yet. */
+  /** The posting still lacks a company or title. */
   unread: boolean
 }
 
@@ -41,7 +41,7 @@ export function displayName(parts: NameParts): DisplayName {
   return {
     company: company ?? origin ?? UNKNOWN_COMPANY,
     title: title ?? (company === null ? UNTITLED_ROLE : origin ?? UNTITLED_ROLE),
-    unread: parts.resolvedAt === null && (company === null || title === null),
+    unread: company === null || title === null,
   }
 }
 

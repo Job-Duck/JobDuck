@@ -1,15 +1,11 @@
 import { FIELD_GROUP, type FieldGroup, type MissingField } from '../../../../src/engine/profile/profile-fields'
-import { fieldId, PROFILE_GROUPS, type Group } from '@/lib/forms'
-import { hashFor } from '@/lib/routing'
-
-export type SectionBody =
-  | { kind: 'fields'; group: Group }
-  | { kind: 'facts' }
+import { fieldId, PROFILE_GROUPS, type Group } from '../../lib/forms'
+import { hashFor } from '../../lib/routing'
 
 export interface SectionItem {
   slug: string
   label: string
-  body: SectionBody
+  group: Group
 }
 
 export interface SectionGroup {
@@ -19,9 +15,8 @@ export interface SectionGroup {
 
 const NAV_PERSONAL = 'Personal'
 const NAV_BACKGROUND = 'Background'
-const NAV_EXPERIENCE = 'Experience'
 const NAV_DOCUMENTS = 'Documents'
-const NAV_ORDER = [NAV_PERSONAL, NAV_BACKGROUND, NAV_EXPERIENCE, NAV_DOCUMENTS] as const
+const NAV_ORDER = [NAV_PERSONAL, NAV_BACKGROUND, NAV_DOCUMENTS] as const
 type NavLabel = (typeof NAV_ORDER)[number]
 
 const PLACEMENT: Readonly<Record<FieldGroup, { nav: NavLabel; slug: string }>> = {
@@ -34,23 +29,19 @@ const PLACEMENT: Readonly<Record<FieldGroup, { nav: NavLabel; slug: string }>> =
   [FIELD_GROUP.applications]: { nav: NAV_DOCUMENTS, slug: 'applications' },
 }
 
-export const FACTS_SLUG = 'facts'
 export const PROFILE_FORM_NAME = 'profile'
 
 const fieldItems: SectionItem[] = PROFILE_GROUPS.map((group) => ({
   slug: PLACEMENT[group.title as FieldGroup].slug,
   label: group.title,
-  body: { kind: 'fields', group },
+  group,
 }))
 
-const factsItem: SectionItem = { slug: FACTS_SLUG, label: 'Experience Facts', body: { kind: 'facts' } }
-
-const navOf = (item: SectionItem): NavLabel =>
-  item.body.kind === 'facts' ? NAV_EXPERIENCE : PLACEMENT[item.body.group.title as FieldGroup].nav
+const navOf = (item: SectionItem): NavLabel => PLACEMENT[item.group.title as FieldGroup].nav
 
 export const PROFILE_SECTIONS: SectionGroup[] = NAV_ORDER.map((label) => ({
   label,
-  items: [...fieldItems, factsItem].filter((item) => navOf(item) === label),
+  items: fieldItems.filter((item) => navOf(item) === label),
 })).filter((group) => group.items.length > 0)
 
 export interface NeededLink {
@@ -63,8 +54,8 @@ export interface NeededLink {
 
 export function neededLinks(missing: readonly MissingField[]): NeededLink[] {
   return missing.map(({ key, label }) => {
-    const item = fieldItems.find((entry) => entry.body.kind === 'fields' && entry.body.group.fields.some((field) => field.key === key))
-    const field = item?.body.kind === 'fields' ? item.body.group.fields.find((entry) => entry.key === key) : undefined
+    const item = fieldItems.find((entry) => entry.group.fields.some((field) => field.key === key))
+    const field = item?.group.fields.find((entry) => entry.key === key)
     return item && field
       ? { key, label, href: hashFor({ view: 'profile', section: item.slug }), section: item.slug, focusId: fieldId(PROFILE_FORM_NAME, field) }
       : { key, label, href: hashFor({ view: 'settings', section: null }), section: null, focusId: null }

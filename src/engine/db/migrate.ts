@@ -1,8 +1,12 @@
 import { chmodSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { MIGRATIONS } from '../common/assets'
-import { BACKUPS_DIR, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from '../common/paths'
-import { type Db, nowIso, one, transaction } from './client'
+import { errorMessage } from '../common/errors'
+import { BACKUPS_DIR, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, storePath } from '../common/paths'
+import { type Db, nowIso, one, openDb, transaction } from './client'
+import { syncCvStore } from './cvs'
+import { syncProfileSkills } from './profile-skills'
+import { readProfile } from './profile-store'
 
 export interface Migration {
   version: number
@@ -27,9 +31,18 @@ export function currentVersion(db: Db): number {
   return one<{ v: number | null }>(db.prepare('SELECT MAX(version) AS v FROM schema_migrations'))?.v ?? 0
 }
 
+export function recordedVersions(db: Db): Set<number> {
+  if (!hasMigrationsTable(db)) return new Set()
+  const rows = db.prepare('SELECT version FROM schema_migrations').all() as { version: number }[]
+  return new Set(rows.map((row) => row.version))
+}
+
 export function pendingMigrations(db: Db | null, migrations = loadMigrations()): Migration[] {
-  const version = db ? currentVersion(db) : 0
-  return migrations.filter((m) => m.version > version)
+  const recorded = db ? recordedVersions(db) : new Set<number>()
+  const buildLatest = Math.max(0, ...migrations.map((m) => m.version))
+  const storeAhead = [...recorded].some((version) => version > buildLatest)
+  if (storeAhead) return []
+  return migrations.filter((m) => !recorded.has(m.version)).sort((a, b) => a.version - b.version)
 }
 
 export const FOREIGN_KEYS_OFF = '-- jobduck:foreign_keys=off'
@@ -71,9 +84,8 @@ export class MigrationMismatchError extends Error {
 
 export class MigrationFailedError extends Error {
   constructor(readonly migration: string, readonly snapshot: string | undefined, override readonly cause: unknown) {
-    const reason = cause instanceof Error ? cause.message : String(cause)
     const restore = snapshot === undefined ? '' : `; the store before migrating is saved at ${snapshot}`
-    super(`migration ${migration} failed: ${reason}${restore}`)
+    super(`migration ${migration} failed: ${errorMessage(cause)}${restore}`)
     this.name = 'MigrationFailedError'
   }
 }
@@ -122,7 +134,20 @@ export function snapshotStore(db: Db, from: number, to: number): string | undefi
   return snapshot
 }
 
+const CV_STORE_TABLE = 'cv_seals'
+const PROFILE_SKILLS_TABLE = 'profile_skills'
+
+const hasTable = (db: Db, name: string) =>
+  one(db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?"), name) !== undefined
+
 export function migrate(db: Db, migrations = loadMigrations()): number[] {
+  const applied = applyPending(db, migrations)
+  if (hasTable(db, PROFILE_SKILLS_TABLE)) syncProfileSkills(db, () => readProfile(db).profile.skills)
+  if (hasTable(db, CV_STORE_TABLE)) syncCvStore(db)
+  return applied
+}
+
+function applyPending(db: Db, migrations: Migration[]): number[] {
   ensureMigrationsTable(db)
   refuseMismatch(db, migrations)
   fillMissingNames(db, migrations)
@@ -141,4 +166,17 @@ export function migrate(db: Db, migrations = loadMigrations()): number[] {
     applied.push(migration.version)
   }
   return applied
+}
+
+/** Opens the home's store, creating the home when missing, and brings its schema up to date. */
+export function openMigratedStore(home: string): Db {
+  mkdirSync(home, { recursive: true, mode: PRIVATE_DIR_MODE })
+  const db = openDb(storePath(home))
+  try {
+    migrate(db)
+  } catch (error) {
+    db.close()
+    throw error
+  }
+  return db
 }

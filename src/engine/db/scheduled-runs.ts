@@ -33,7 +33,7 @@ export interface FinishInput {
   error: string | null
 }
 
-export const ABANDONED_ERROR = 'did not finish within 2 hours; marked abandoned'
+export const ABANDONED_ERROR = `did not finish within ${IN_FLIGHT_MS / MS_PER_HOUR} hours; marked abandoned`
 
 export type StartResult = { started: ScheduledRun } | { inFlight: ScheduledRun }
 

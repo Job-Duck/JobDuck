@@ -22,6 +22,11 @@ export function postingPay(posting: Pick<ApplicationRow, 'posting_pay_min' | 'po
   return `Posting pay: ${[range, currency, per].filter(Boolean).join(' ')}`
 }
 
+export const matchScoreText = (score: number | null) => (score === null ? null : `${score}%`)
+
+export const salaryAskedText = (amount: number | null, currency: string | null) =>
+  (amount === null ? null : [amount.toLocaleString(), currency].filter(Boolean).join(' '))
+
 export function safeUrl(url: string | null): url is string {
   if (url === null) return false
   try {

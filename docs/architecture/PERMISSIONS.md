@@ -16,7 +16,7 @@ flowchart LR
 
 ## 1. Everything is off until the user turns it on
 
-**Each area of work is a module with a switch: cv, find, track, apply, interview. A new workspace has all of them off.**
+**Each area of work is a module with a switch: cv, find, track, apply, interview, network. A new workspace has all of them off.**
 
 - **Example 1.** With the apply module off, the apply skill explains how to turn it on and does nothing else.
 - **Example 2.** Recording an application needs the track module. The tool refuses without it and names the switch.
@@ -50,10 +50,10 @@ flowchart LR
 | Free-text answers | Draft, then the user approves | Never write them; or write from the profile alone |
 | Voluntary self-identification | Decline | The user's own answers |
 | Tailoring a CV | Never | When it is the bottleneck; always |
-| Applications per run | A fixed cap | A different cap |
+| Applications per run | 10 | A different cap |
 
-- **Example 1.** Account creation is set to never, and an employer's site needs an account to apply. The application is held as saved with that reason.
-- **Example 2.** A form needs consent to a background check, which the user has not allowed. The agent stops before submitting and asks.
+- **Example 1.** Account creation is set to never, and an employer's site needs an account to apply. The agent stops, records the application `pending` with that reason, and moves on.
+- **Example 2.** A form needs consent to a background check, which the user has not allowed. The agent stops before submitting, records the application `pending` naming the consent, and moves on.
 - **Edge case.** The user says "apply to all of them" in the conversation. That approves those applications; it does not open a gate. A site that needs a new account is still held.
 
 ## 4. Eligibility is checked before a form is opened
@@ -68,7 +68,7 @@ flowchart LR
 
 **A gate is one function in the engine that answers "may this run?". Tools call it; skills repeat it only so the agent knows what to expect.**
 
-- **Example.** The cap on applications per run is counted by the engine. A skill that loses count cannot pass it.
+- **Example.** The cap on applications per run, `[apply] max_per_run`: a scheduled apply run gets at most that many open applications from the engine, so a skill that loses count cannot pass it. In a run the user starts, only the apply skill counts its submissions against the cap; Planned: the engine counts them there too.
 - **Edge case.** A gate guards an action that the host's own tool performs, such as clicking the create-account button. The means that hold it are in [ENFORCEMENT.md](ENFORCEMENT.md).
 
 ## 6. Why gates are a file and the profile is not

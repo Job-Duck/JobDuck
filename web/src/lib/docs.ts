@@ -1,6 +1,6 @@
-import { changedFields, type Draft } from '@/lib/forms'
-import { clone } from '@/lib/paths'
-import type { PermissionsView, ProfileView } from '@/lib/types'
+import { changedFields, type Draft } from './forms'
+import { clone } from './paths'
+import type { PermissionsView, ProfileView } from './types'
 
 export const PROFILE_DOC = {
   url: '/api/profile',

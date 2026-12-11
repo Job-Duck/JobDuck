@@ -12,6 +12,7 @@ import { FOREIGN_KEYS_OFF, currentVersion, loadMigrations, migrate } from '../sr
 import { upsertPosting } from '../src/engine/db/postings'
 import { createServer, type JobduckServer } from '../src/mcp/server'
 import { dbPath } from '../src/engine/common/paths'
+import { toolCaller } from './fixtures/mcp'
 
 const REASON = 'Enter the code emailed to you on the Acme form, then tell me to continue.'
 const NOW = '2026-01-02T03:04:05.000Z'
@@ -135,8 +136,6 @@ test('the data layer requires a reason to enter pending and clears it on the way
   db.close()
 })
 
-interface ToolResult { isError?: boolean; content: { type: string; text: string }[] }
-
 test('record_application starts as saved, stores pending_reason, and both tools refuse pending without one', async () => {
   const unexpected: string[] = []
   const jobduck: JobduckServer = createServer({
@@ -149,13 +148,7 @@ test('record_application starts as saved, stores pending_reason, and both tools 
   await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
   const permissions = join(box.home, 'permissions.toml')
   writeFileSync(permissions, readFileSync(permissions, 'utf8').replace('track = false', 'track = true'))
-  const call = async (name: string, args: Record<string, unknown>) =>
-    (await client.callTool({ name, arguments: args })) as ToolResult
-  const data = async (name: string, args: Record<string, unknown>) => {
-    const result = await call(name, args)
-    if (result.isError) throw new Error(`${name} failed: ${result.content[0]?.text}`)
-    return JSON.parse(result.content[0]!.text) as Record<string, Json>
-  }
+  const { call, data } = toolCaller(() => client)
   try {
     const posting = { url: 'https://jobs.lever.co/acme/abc-123', title: 'Staff Engineer', company: 'Acme' }
     const missing = await call('record_application', { ...posting, status: 'pending' })

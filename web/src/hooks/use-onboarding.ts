@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { POLL_MS, useVisiblePoll } from '@/hooks/use-visible-poll'
 import { fetchJSON } from '@/lib/api'
 import type { OnboardingStatus } from '@/lib/types'
+import { ONBOARDING_URL } from '@/lib/wizard-start'
 
 /** Polls the onboarding status, every pendingPollMs while files wait for the agent and every POLL_MS otherwise. */
 export function useOnboarding(active: boolean, refreshKey: unknown = null, pendingPollMs: number = POLL_MS) {
   const [status, setStatus] = useState<OnboardingStatus | null>(null)
 
   const refresh = useCallback(() => {
-    fetchJSON<OnboardingStatus>('/api/onboarding').then(setStatus, () => setStatus(null))
+    fetchJSON<OnboardingStatus>(ONBOARDING_URL).then(setStatus, () => setStatus(null))
   }, [])
 
   useEffect(() => {

@@ -19,6 +19,7 @@ flowchart LR
 
 - **Example.** The user answers half in the wizard and says "set up Job Duck" later. The agent asks only what is still unset.
 - **Edge case.** The user says "change my job search settings" months later. Setup runs for that part alone.
+- **Edge case.** The user opens the wizard again on a filled profile. Every step opens on what is saved, no resume is needed, and Continue through every step changes nothing: each step saves only what the user edits. `jobduck init` run again keeps `permissions.toml` and `jobduck.db` as they are.
 
 ## 2. Import first, then ask
 

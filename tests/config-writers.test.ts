@@ -27,7 +27,7 @@ test('writePermissions round-trips, keeps unknown tables and comments the choice
   expect(loadPermissions(path)).toEqual(next)
   const text = readFileSync(path, 'utf8')
   expect(text).toContain('[custom]')
-  expect(text).toContain('autonomy = "confirm_each"  # confirm_each | confirm_batch | auto_after_approvals')
+  expect(text).toContain('autonomy = "auto"  # auto | confirm_each | confirm_batch | auto_after_approvals')
   expect(text).toContain('"How did you hear about us?" = "Job board"')
   expect(statSync(path).mode & 0o777).toBe(0o600)
 })

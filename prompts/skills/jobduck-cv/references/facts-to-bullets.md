@@ -4,10 +4,10 @@ Read this in steps 2 and 4 whenever `list_profile_facts` returned at least one a
 
 ## Match facts to roles
 
-- A fact belongs to a role when its `company` equals the role's `company` (case-insensitive) and, when the fact's `role` is set, its `role` equals the role's `title`.
+- A fact belongs to a role when its `company` equals the role's `company` (case-insensitive) and, when the fact's `role` is set, its `role` equals the role's `title`. A fact with no `role` goes under the first role at its company, the way the saved CV places it.
 - Facts with no `company` belong under projects.
 - A fact that matches no role in the profile is left out; list it in the report.
-- A role with no matching accepted facts keeps its `bullets` from the profile.
+- A role with no matching accepted fact that fits the target keeps its title, employer, location and dates only, with no bullets; name it in the report. `get_onboarding_status` lists the roles with no accepted fact at all as `roles_without_facts`.
 
 ## Build each bullet
 

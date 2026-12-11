@@ -2,11 +2,14 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
+import { dashboardClient, startTestDashboard } from './fixtures/dashboard'
+import { PLACEHOLDER_PDF as PDF, pdfUpload as pdf } from './fixtures/pdf'
 import { URL_OR_PDF_REQUIRED } from '../src/dashboard/api'
 import { revealCommand } from '../src/dashboard/reveal'
-import { type Dashboard, startDashboard } from '../src/dashboard/server'
+import type { Dashboard } from '../src/dashboard/server'
 import { JOB_DESCRIPTION_MAX_BYTES } from '../src/engine/applications/documents'
 import type { Db } from '../src/engine/db/client'
+import { setStatus } from '../src/engine/db/applications'
 import { ApiError as WebApiError } from '../web/src/lib/api'
 import { jobDescriptionOf, jobDescriptionPath, revealJobDescriptionPath } from '../web/src/lib/documents'
 import { safeUrl } from '../web/src/lib/format'
@@ -22,16 +25,11 @@ let db: Db
 let dash: Dashboard
 let launched: string[][]
 
-const PDF = Buffer.from('%PDF-1.4\n% placeholder job description\n')
-
 beforeEach(async () => {
   box = sandbox()
   db = migratedDb(box.home)
   launched = []
-  dash = await startDashboard({
-    home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined,
-    exec: (argv) => launched.push(argv), platform: 'darwin',
-  })
+  dash = await startTestDashboard({ home: box.home, workspace: box.workspace, exec: (argv) => launched.push(argv), platform: 'darwin' })
 })
 
 afterEach(async () => {
@@ -40,21 +38,7 @@ afterEach(async () => {
   box.cleanup()
 })
 
-const post = async (path: string, body?: unknown, headers: Record<string, string> = {}) => {
-  const res = await fetch(`${dash.url}${path}`, {
-    method: 'POST',
-    headers: { 'X-JobDuck-Dashboard': '1', 'Content-Type': 'application/json', Origin: dash.url, ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  return { res, body: await res.json() as Json }
-}
-
-const get = async (path: string) => {
-  const res = await fetch(`${dash.url}${path}`)
-  return { res, body: await res.json() as Json }
-}
-
-const pdf = (bytes: Buffer = PDF, name = 'Acme role.pdf') => ({ name, base64: bytes.toString('base64') })
+const { get, post } = dashboardClient(() => dash.url)
 
 const create = (fields: Record<string, unknown>) => post('/api/applications', { company: 'Acme', title: 'AI Engineer', ...fields })
 
@@ -154,6 +138,16 @@ test('POST /api/applications refuses a URL that already has a live application w
   const { res, body } = await create({ url: 'https://jobs.example.com/5', pdf: pdf() })
   expect(res.status).toBe(409)
   expect(body.existing_application_id).toBe(first.id)
+  expect(applicationCount()).toBe(1)
+})
+
+test('POST /api/applications reopens a URL whose application closed past the reapply window, answering reopened', async () => {
+  const first = (await create({ url: 'https://jobs.example.com/7' })).body
+  expect(first).toMatchObject({ created: true, reopened: false })
+  setStatus(db, first.id as number, 'deny_by_employer', { occurredAt: '2020-01-01' })
+  const { res, body } = await create({ url: 'https://jobs.example.com/7', status: 'saved' })
+  expect(res.status).toBe(200)
+  expect(body).toMatchObject({ id: first.id, created: false, reopened: true, application: { id: first.id, status: 'saved' } })
   expect(applicationCount()).toBe(1)
 })
 

@@ -1,5 +1,6 @@
 import { missingFields, SKILL_MODULES } from '../../../src/engine/profile/profile-fields'
 import { currencyFor, targetCountries } from './locations'
+import { sameValue } from './paths'
 import type { ProfileFields } from './types'
 
 export interface Targets {
@@ -40,6 +41,11 @@ export function targetChanges(targets: Targets): ProfileFields {
     ...(pay_floor !== undefined && { pay_floor, currency: currencyOf(targets) }),
     ...(countries.length > 0 && { countries }),
   }
+}
+
+export function targetWrites(initial: Targets, current: Targets): ProfileFields {
+  const before = targetChanges(initial)
+  return Object.fromEntries(Object.entries(targetChanges(current)).filter(([key, value]) => !sameValue(value, before[key])))
 }
 
 const ASKED_AS: Readonly<Record<string, string>> = { countries: 'locations' }

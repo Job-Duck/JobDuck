@@ -4,15 +4,16 @@ import type { Db } from '../src/engine/db/client'
 import {
   createApplication, listPostingsWithApplications, setStatus, softDeleteApplication,
 } from '../src/engine/db/applications'
-import { upsertPosting } from '../src/engine/db/postings'
-import { type Dashboard, startDashboard } from '../src/dashboard/server'
+import type { Dashboard } from '../src/dashboard/server'
+import { dashboardClient, startTestDashboard } from './fixtures/dashboard'
+import { seedPosting } from './fixtures/seed'
 
 let box: Sandbox
 let db: Db
 let ids: { applied: number; saved: number; fresh: number; deleted: number; undated: number }
 
 const posting = (n: number, title: string, company: string, postedAt?: string) =>
-  upsertPosting(db, {
+  seedPosting(db, {
     source: n % 2 === 0 ? 'freehire' : 'agent', url: `https://jobs.example.com/${n}`, title, company,
     location: 'Remote', posted_at: postedAt,
   }).id
@@ -85,17 +86,14 @@ describe('GET /api/postings', () => {
   let dash: Dashboard
 
   beforeEach(async () => {
-    dash = await startDashboard({ home: box.home, port: 0, open: false, out: () => undefined })
+    dash = await startTestDashboard({ home: box.home })
   })
 
   afterEach(async () => {
     await dash.close()
   })
 
-  const get = async (path: string) => {
-    const res = await fetch(`${dash.url}${path}`)
-    return { res, body: await res.json() as Json }
-  }
+  const { get } = dashboardClient(() => dash.url)
 
   test('lists postings with their application status', async () => {
     const { res, body } = await get('/api/postings')

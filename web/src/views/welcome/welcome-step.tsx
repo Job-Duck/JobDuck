@@ -2,7 +2,7 @@ import { useRef, useState, type DragEvent } from 'react'
 import { FileTextIcon, FolderInputIcon, UploadIcon, XIcon } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
 import { useFlash } from '@/hooks/use-flash'
-import { inboxProblem, RESUME_TYPES } from '@/lib/wizard'
+import { inboxProblem, RESUME_TYPES, WELCOME_COPY } from '@/lib/wizard'
 import { BYTES_PER_KIB } from '@/lib/constants'
 import { cn } from '@/lib/utils'
 import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
@@ -10,6 +10,7 @@ import { StepActions, StepIntro, stepMotion } from '@/views/welcome/step-parts'
 interface WelcomeStepProps {
   file: File | null
   noInbox: boolean
+  profileFilled: boolean
   onFile: (file: File | null) => void
   onSkip: () => void
   onContinue: () => Promise<void>
@@ -27,7 +28,8 @@ function InboxHelp() {
   )
 }
 
-export function WelcomeStep({ file, noInbox, onFile, onSkip, onContinue }: WelcomeStepProps) {
+export function WelcomeStep({ file, noInbox, profileFilled, onFile, onSkip, onContinue }: WelcomeStepProps) {
+  const copy = profileFilled ? WELCOME_COPY.filled : WELCOME_COPY.empty
   const flash = useFlash()
   const [dragOver, setDragOver] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -51,7 +53,7 @@ export function WelcomeStep({ file, noInbox, onFile, onSkip, onContinue }: Welco
         className="space-y-4"
         title={<>We Value Your Worth — Just As<br />Your Future Employer Does.</>}
       >
-        Tell Job Duck who you are. Your resume goes into your workspace's inbox/ folder, not to a server.
+        {copy.intro}
       </StepIntro>
 
       <div className="w-full space-y-3">
@@ -122,16 +124,14 @@ export function WelcomeStep({ file, noInbox, onFile, onSkip, onContinue }: Welco
                     <span className="text-foreground underline underline-offset-4">Browse</span>
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    PDF, DOCX, Markdown or text — completely optional
+                    {copy.dropHint}
                   </p>
                 </div>
               </>
             )}
           </div>
         )}
-        <p className="text-center text-xs text-muted-foreground">
-          No resume handy? Skip this, then tell your agent "import my LinkedIn". It reads your own LinkedIn profile, read-only.
-        </p>
+        <p className="text-center text-xs text-muted-foreground">{copy.footnote}</p>
       </div>
 
       <StepActions onSkip={onSkip} onContinue={onContinue} />

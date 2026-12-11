@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Sandbox, sandbox, snapshot } from './helpers'
+import { type Sandbox, closeWithoutWalFiles, sandbox, snapshot } from './helpers'
+import { openDb } from '../src/engine/db/client'
+import { writeProfileFields } from '../src/engine/db/profile-store'
 import { BROWSER_SITE_PERMISSION_STEP, claudeCode } from '../src/adapters/claude-code'
 import { CODEX_TRUST_NOTE, codex } from '../src/adapters/codex'
 import { gemini } from '../src/adapters/gemini'
@@ -10,9 +12,9 @@ import { allAdapters } from '../src/adapters/registry'
 import { TODO_HEADING, runDoctor } from '../src/cli/commands/doctor'
 import { runInit } from '../src/cli/commands/init'
 import { DASHBOARD_VIEWS } from '../src/dashboard/server'
-import { PACKAGE_VERSION, installSkills } from '../src/engine/common/paths'
+import { PACKAGE_VERSION, dbPath, installSkills, permissionsPath } from '../src/engine/common/paths'
 
-const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'setup', 'sort-mail', 'track']
+const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'network', 'setup', 'sort-mail', 'track']
 
 let box: Sandbox
 let lines: string[]
@@ -55,17 +57,17 @@ test('init --dry-run --diff prints the three host diffs and touches nothing', as
   expect(text).toContain('Dry run: nothing written.')
 })
 
-test('init --dry-run --diff for claude and codex diffs twenty SKILL.md files', async () => {
+test('init --dry-run --diff for claude and codex diffs one SKILL.md pointer per skill and host', async () => {
   const before = snapshot(box.root)
   expect(await runInit({ ...base(), hosts: ['claude', 'codex'], dryRun: true, diff: true })).toBe(0)
   expect(snapshot(box.root)).toEqual(before)
   const pointers = lines.join('\n').split('\n').filter((line) => /^\+\+\+ .*\/SKILL\.md$/.test(line))
-  expect(pointers).toHaveLength(20)
+  expect(pointers).toHaveLength(SKILLS.length * 2)
   for (const name of SKILLS) {
     expect(pointers).toContain(`+++ ${join(box.workspace, '.claude', 'skills', `jobduck-${name}`, 'SKILL.md')}`)
     expect(pointers).toContain(`+++ ${join(box.workspace, '.agents', 'skills', `jobduck-${name}`, 'SKILL.md')}`)
   }
-  expect(lines.some((line) => line.startsWith('- install 10 skills'))).toBe(true)
+  expect(lines.some((line) => line.startsWith(`- install ${SKILLS.length} skills`))).toBe(true)
 })
 
 test('init --dry-run without --diff prints one line per file and groups the skill folders', async () => {
@@ -75,9 +77,9 @@ test('init --dry-run without --diff prints one line per file and groups the skil
   expect(lines).toContain('- create .mcp.json')
   expect(lines).toContain('- create AGENTS.md')
   expect(lines).toContain('- update CLAUDE.md')
-  expect(lines).toContain('- create .claude/skills/jobduck-*/ (10 skill folders)')
+  expect(lines).toContain(`- create .claude/skills/jobduck-*/ (${SKILLS.length} skill folders)`)
   expect(lines).toContain('- update ~/.codex/config.toml')
-  expect(lines).toContain('- create .agents/skills/jobduck-*/ (10 skill folders)')
+  expect(lines).toContain(`- create .agents/skills/jobduck-*/ (${SKILLS.length} skill folders)`)
   expect(lines).toContain('Pass --diff to see every change in full.')
   expect(lines).toContain('- create inbox/, cv/, cover-letters/ for your documents')
   expect(lines.filter((line) => line.startsWith('- '))).toHaveLength(11)
@@ -101,7 +103,7 @@ test('init asks on a TTY and aborts on no', async () => {
 test('init --yes creates the home, migrates, and registers hosts; doctor then passes', async () => {
   fixtures()
   expect(await runInit({ ...base(), hosts: ['claude', 'codex', 'gemini'], yes: true })).toBe(0)
-  expect(lines).toContain('created .claude/skills/jobduck-*/ (10 skill folders)')
+  expect(lines).toContain(`created .claude/skills/jobduck-*/ (${SKILLS.length} skill folders)`)
   expect(lines).toContain('updated ~/.codex/config.toml')
   expect(lines.filter((line) => line.startsWith('installed ')).map((line) => line.split(' ')[1])).toEqual([String(SKILLS.length)])
   expect(lines).toContain('Done. Open your agent in this workspace once the setup wizard is finished.')
@@ -123,12 +125,12 @@ test('init --yes creates the home, migrates, and registers hosts; doctor then pa
   lines = []
   expect(runDoctor({ ...doctorBase(), json: true })).toBe(0)
   const report = JSON.parse(lines.join('\n'))
-  expect(report.checks.find((c: { name: string }) => c.name === 'database').detail).toBe('migration version 12')
+  expect(report.checks.find((c: { name: string }) => c.name === 'database').detail).toBe('migration version 29')
   expect(report.checks.find((c: { name: string }) => c.name === 'runtime').detail).toBe(`jobduck ${PACKAGE_VERSION} on bun ${Bun.version}`)
   expect(report.checks.find((c: { name: string }) => c.name === 'path').detail).toBe(`jobduck found at ${join(box.root, 'bin', 'jobduck')}`)
   expect(report.checks.some((c: { name: string }) => c.name === 'node')).toBe(false)
   expect(report.hosts.every((h: { registered: boolean }) => h.registered)).toBe(true)
-  expect(report.checks.find((c: { name: string }) => c.name === 'skills').detail).toBe(`10 installed (version ${PACKAGE_VERSION})`)
+  expect(report.checks.find((c: { name: string }) => c.name === 'skills').detail).toBe(`${SKILLS.length} installed (version ${PACKAGE_VERSION})`)
 
   rmSync(join(box.home, 'skills', 'jobduck-apply', 'SKILL.md'))
   lines = []
@@ -160,6 +162,20 @@ test('a re-run of init replaces the old one-line pointers in place and removes t
     expect(readFileSync(join(box.home, 'skills', `jobduck-${name}`, 'SKILL.md'), 'utf8'))
       .toBe(readFileSync(join(import.meta.dir, '..', 'prompts', 'skills', `jobduck-${name}`, 'SKILL.md'), 'utf8'))
   }
+})
+
+test('init on an existing home keeps permissions.toml and jobduck.db byte for byte', async () => {
+  expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
+  const permissions = permissionsPath(box.home)
+  writeFileSync(permissions, `${readFileSync(permissions, 'utf8').replace(/^cv = false$/m, 'cv = true')}\n# kept by the user\n`)
+  const db = openDb(dbPath(box.home))
+  writeProfileFields(db, { fields: { name: '<your name>', target_titles: ['Engineer'] } })
+  closeWithoutWalFiles(db, box.home)
+  const before = { permissions: readFileSync(permissions), db: readFileSync(dbPath(box.home)) }
+
+  expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
+  expect(readFileSync(permissions).equals(before.permissions)).toBe(true)
+  expect(readFileSync(dbPath(box.home)).equals(before.db)).toBe(true)
 })
 
 test('doctor lists what is left for each registered host under For you to do, after the host lines', async () => {
@@ -195,9 +211,9 @@ test('doctor on a fresh home reports skills as not installed without failing', (
   expect(lines).toContain('ok   skills: 0 installed (run jobduck init to install)')
 })
 
-test('doctor fails when permissions.toml is invalid', async () => {
+test('doctor fails when permissions.toml is not valid TOML', async () => {
   expect(runDoctor({ ...doctorBase() })).toBe(0)
-  writeFileSync(join(box.home, 'permissions.toml'), '[modules]\nteleport = true\n')
+  writeFileSync(join(box.home, 'permissions.toml'), '[modules\nteleport = true\n')
   lines = []
   expect(runDoctor({ ...doctorBase() })).toBe(1)
   expect(lines.some((line) => line.startsWith('FAIL permissions.toml'))).toBe(true)
@@ -267,7 +283,7 @@ test('the cli refreshes stale skills before a command', () => {
   expect(readFileSync(join(box.home, 'skills', '.version'), 'utf8').trim()).toBe(PACKAGE_VERSION)
   expect(readFileSync(join(box.home, 'skills', 'jobduck-find', 'SKILL.md'), 'utf8')).not.toBe('stale\n')
   const report = JSON.parse(result.stdout)
-  expect(report.checks.find((c: { name: string }) => c.name === 'skills').detail).toBe(`10 installed (version ${PACKAGE_VERSION})`)
+  expect(report.checks.find((c: { name: string }) => c.name === 'skills').detail).toBe(`${SKILLS.length} installed (version ${PACKAGE_VERSION})`)
 }, 20_000)
 
 test('the cli leaves a missing home alone', () => {

@@ -1,19 +1,16 @@
 import { type Posting, type PostingInput, postingFields, postingSources, updatePosting } from '../engine/db/postings'
 import type { Db } from '../engine/db/client'
-import { type FetchLike, FreehireJob, getJob } from '../engine/sources/freehire/client'
+import type { NetDeps } from '../engine/common/deps'
+import { nowIso } from '../engine/common/time'
+import { FreehireJob, getJob } from '../engine/sources/freehire/client'
 import { toPostingInput } from '../engine/sources/freehire/map'
 import type { AgentProposal } from '../engine/posting/evidence'
-import type { LookupLike } from '../engine/posting/fetch'
 import { missingIdentity, type PostingFields } from '../engine/posting/fields'
 import { type Resolution, resolvePosting } from '../engine/posting/resolve'
 
 export const SEARCH_EXCERPT_CHARS = 1_100
 
-export interface ResolutionDeps {
-  fetch?: FetchLike
-  lookup?: LookupLike
-  sleep?: (ms: number) => Promise<void>
-}
+export type ResolutionDeps = NetDeps
 
 export interface AgentEvidence {
   html?: string
@@ -26,6 +23,8 @@ export interface ResolveRequest extends AgentEvidence {
   posting?: Posting
   seed?: PostingFields
   detail: boolean
+  /** Read the posting afresh, as if nothing were stored: a reapply picks up a description that changed at the same URL. */
+  fresh?: boolean
 }
 
 export interface ResolvedPosting {
@@ -61,12 +60,14 @@ async function fetchDetail(job: FreehireJob | undefined, deps: ResolutionDeps): 
 export async function resolveForPosting(request: ResolveRequest, deps: ResolutionDeps): Promise<ResolvedPosting> {
   const stored = storedFreehire(request.posting)
   const detail = request.detail ? await fetchDetail(stored, deps) : undefined
+  const posting = request.fresh ? undefined : request.posting
   const known = {
-    fields: { ...request.seed, ...(request.posting ? postingFields(request.posting) : {}) },
-    sources: request.posting ? postingSources(request.posting) : {},
+    fields: { ...request.seed, ...(posting ? postingFields(posting) : {}) },
+    sources: posting ? postingSources(posting) : {},
   }
   const resolution = await resolvePosting({
-    url: request.url, freehire: detail ?? stored, known, html: request.html, text: request.text, agent: request.fields,
+    url: request.url, freehire: request.fresh ? detail : (detail ?? stored), known, html: request.html, text: request.text,
+    agent: request.fields,
   }, { fetch: deps.fetch, lookup: deps.lookup })
   return {
     resolution,
@@ -74,7 +75,7 @@ export async function resolveForPosting(request: ResolveRequest, deps: Resolutio
       ...resolution.fields,
       sources: resolution.sources,
       pay_stated: resolution.pay_stated,
-      resolved_at: new Date().toISOString(),
+      resolved_at: nowIso(),
       raw: detail ? JSON.stringify({ ...stored, ...detail }) : undefined,
     },
   }
@@ -98,6 +99,6 @@ export async function withFullDescription(db: Db, posting: Posting, deps: Resolu
   const detail = await fetchDetail(stored, deps)
   if (!detail) return posting
   return updatePosting(db, posting.id, {
-    ...toPostingInput(detail), raw: JSON.stringify({ ...stored, ...detail }), resolved_at: new Date().toISOString(),
+    ...toPostingInput(detail), raw: JSON.stringify({ ...stored, ...detail }), resolved_at: nowIso(),
   })
 }
