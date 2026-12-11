@@ -229,6 +229,11 @@ export const PROFILE_FIELDS = [
     help: 'Whether an agreement with a current or past employer limits where you may work or whom you may approach.',
   },
   {
+    key: 'government_official', store: 'profile', label: 'You Or A Close Relative Is A Government Official', type: 'boolean',
+    required: true, skills: ['apply'], group: FIELD_GROUP.eligibility,
+    help: 'Now or in the past: a public official, an employee of a government body or state-owned company, or a political party official.',
+  },
+  {
     key: 'education_level', store: 'profile', label: 'Highest Education', type: 'text', required: false, default: '',
     skills: ['cv', 'find', 'apply'], group: FIELD_GROUP.eligibility, placeholder: "e.g. Bachelor's degree",
   },

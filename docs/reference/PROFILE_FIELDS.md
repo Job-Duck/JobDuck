@@ -36,6 +36,7 @@ Every field of the profile, by group. The profile lives in the store; see [DATA.
 | `start_date` | `immediately`, `2_weeks`, `1_month`, `2_plus_months`; asked in the Common Questions step | For apply | apply |
 | `notice_period` | Text | No | apply |
 | `non_compete` | Yes or no: bound by a non-compete or non-solicitation agreement; asked in the Common Questions step | For apply | apply |
+| `government_official` | Yes or no: the user or a close relative is or was a government official (public official, employee of a government body or state-owned company, or political party official); asked in the Common Questions step | For apply | apply |
 | `languages` | List; prefilled from the imported resume and confirmed in the Common Questions step | No | cv, apply |
 | `education_level` | Text | No | cv, find, apply |
 | `years_experience` | Number: set from the imported work history | No | find, apply |

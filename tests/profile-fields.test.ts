@@ -4,7 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import { ApplyManifest, Permissions, writePermissions } from '../src/engine/permissions/permissions'
 import { Profile, ProfileUpdate } from '../src/engine/profile/profile'
-import { PROFILE_FIELDS, SKILL_MODULES, START_DATES, VISA_TYPES, missingFields, type FieldSpec } from '../src/engine/profile/profile-fields'
+import { FIELD_GROUP, PROFILE_FIELDS, SKILL_MODULES, START_DATES, VISA_TYPES, missingFields, type FieldSpec } from '../src/engine/profile/profile-fields'
 import { handleApi } from '../src/dashboard/api'
 import type { Db } from '../src/engine/db/client'
 import { createServer } from '../src/mcp/server'
@@ -15,7 +15,7 @@ import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 const FIELDS: readonly FieldSpec[] = PROFILE_FIELDS
 const NO_DEFAULT_KEYS = [
   'us_work_authorized', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation', 'start_date', 'years_experience',
-  'pay_floor', 'non_compete',
+  'pay_floor', 'non_compete', 'government_official',
 ]
 const titleCased = (text: string) =>
   text.split(/[\s-]+/).filter((word) => word !== 'or' && /^\p{L}/u.test(word)).every((word) => /^\p{Lu}/u.test(word))
@@ -68,6 +68,20 @@ describe('the field schema', () => {
     expect(ApplyManifest.parse({}).agreements).toBe('accept')
     expect(ApplyManifest.parse({ agreements: 'ask' }).agreements).toBe('ask')
     expect(() => ApplyManifest.parse({ agreements: 'always' })).toThrow()
+  })
+
+  test('government_official is a required apply boolean in the eligibility group, listed in missing_fields while blank', () => {
+    expect(FIELDS.find((field) => field.key === 'government_official')).toMatchObject({
+      store: 'profile', label: 'You Or A Close Relative Is A Government Official', type: 'boolean', required: true,
+      skills: ['apply'], group: FIELD_GROUP.eligibility,
+    })
+    expect(FIELDS.find((field) => field.key === 'government_official')?.help).toContain('state-owned company')
+    expect(ProfileUpdate.parse({ government_official: false })).toEqual({ government_official: false })
+    expect(ProfileUpdate.parse({ government_official: true })).toEqual({ government_official: true })
+    expect(() => ProfileUpdate.parse({ government_official: 'no' })).toThrow()
+    expect(keysOf(missingFields(Profile.parse({}), modulesOn('apply')))).toContain('government_official')
+    expect(keysOf(missingFields(Profile.parse({ government_official: false }), modulesOn('apply')))).not.toContain('government_official')
+    expect(keysOf(missingFields(Profile.parse({}), modulesOn('find')))).not.toContain('government_official')
   })
 
   test('non_compete is a required apply boolean; postal_code, languages, preferred_name and pronouns are optional', () => {
@@ -157,7 +171,7 @@ describe('missingFields', () => {
   test('reports the apply fields when apply is on', () => {
     expect(keysOf(missingFields(empty(), modulesOn('apply')))).toEqual([
       'citizenship', 'work_authorization', 'sponsorship_required', 'sponsorship_required_future', 'us_person', 'relocation',
-      'start_date', 'non_compete',
+      'start_date', 'non_compete', 'government_official',
     ])
   })
 

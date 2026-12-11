@@ -23,6 +23,7 @@ interface CommonStepProps {
 
 const START_DATE = profileField('start_date')
 const NON_COMPETE = profileField('non_compete')
+const GOVERNMENT_OFFICIAL = profileField('government_official')
 const FORM_NAME = 'wizard'
 const ELIGIBILITY: Group = { title: COMMON_COPY.eligibility, fields: ELIGIBILITY_KEYS.map(profileField) }
 
@@ -132,6 +133,10 @@ export function CommonStep({ answers, residence, sponsorship, onChange, onSkip, 
           <StartDateSelect value={answers.start_date} onChange={set('start_date')} />
         </Question>
         <YesNoQuestion label={NON_COMPETE.label} help={NON_COMPETE.help} value={answers.non_compete} onChange={set('non_compete')} />
+        <YesNoQuestion
+          label={GOVERNMENT_OFFICIAL.label} help={GOVERNMENT_OFFICIAL.help} value={answers.government_official}
+          onChange={set('government_official')}
+        />
         {sponsorship && SPONSORSHIP_KEYS.map((key) => {
           const field = profileField(key)
           return <YesNoQuestion key={key} label={field.label} help={field.help} value={answers[key]} onChange={set(key)} />

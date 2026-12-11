@@ -8,6 +8,7 @@ import type { Permissions, ProfileFields } from './types'
 export interface CommonAnswers {
   start_date?: string
   non_compete?: boolean
+  government_official?: boolean
   location: string
   postal_code: string
   languages: string[]
@@ -33,9 +34,9 @@ export const ELIGIBILITY_KEYS = [
   'citizenship', 'work_authorization', 'visa_type', 'visa_note', 'us_person', 'relocation', 'relocation_locations',
 ] as const
 const ELIGIBILITY_REQUIRED = ['citizenship', 'work_authorization', 'us_person', 'relocation'] as const
-const ALWAYS_REQUIRED = ['start_date', 'non_compete', ...ELIGIBILITY_REQUIRED] as const
+const ALWAYS_REQUIRED = ['start_date', 'non_compete', 'government_official', ...ELIGIBILITY_REQUIRED] as const
 const PROFILE_KEYS = [
-  'start_date', 'non_compete', ...RESIDENCE_KEYS, 'languages', 'preferred_name', 'pronouns', ...SPONSORSHIP_KEYS,
+  'start_date', 'non_compete', 'government_official', ...RESIDENCE_KEYS, 'languages', 'preferred_name', 'pronouns', ...SPONSORSHIP_KEYS,
   ...ELIGIBILITY_KEYS,
 ] as const satisfies readonly (keyof CommonAnswers)[]
 const AGREEMENTS_KEY = 'apply.agreements'
@@ -70,6 +71,7 @@ type ProfileAnswers = Omit<CommonAnswers, 'agreements'>
 const profileAnswersOf = (fields: ProfileFields): ProfileAnswers => ({
   start_date: choice(fields.start_date),
   non_compete: bool(fields.non_compete),
+  government_official: bool(fields.government_official),
   location: text(fields.location),
   postal_code: text(fields.postal_code),
   languages: list(fields.languages),
