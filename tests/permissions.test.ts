@@ -3,7 +3,7 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
 import { z } from 'zod'
-import { type Sandbox, sandbox } from './helpers'
+import { NO_NETWORK_ACCOUNTS, type Sandbox, sandbox } from './helpers'
 import {
   AGENT_WORKFLOWS, AUTONOMY_MODES, ApplyManifest, DEFAULT_DAILY_SEND_CAP, DEFAULT_NO_REPLY_DAYS, MAX_DAILY_SEND_CAP, MAX_NO_REPLY_DAYS,
   MIN_DAILY_SEND_CAP, MIN_NO_REPLY_DAYS, MODULES, NETWORK_SEND_MODES, NetworkSettings, Permissions, RELEASED_MODULES, DEFAULT_REAPPLY_AFTER_DAYS, describeFallback,
@@ -16,6 +16,9 @@ import {
 import { Profile } from '../src/engine/profile/profile'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
 import { effectiveSchedule } from '../src/engine/schedule/settings'
+import {
+  ACCOUNT_CHANNELS, ACCOUNT_PAGES, accountsStatus, checkAccount, normalizeAccount, PAGE_ACCOUNTS, requireAccount,
+} from '../src/engine/permissions/accounts'
 
 const DEFAULT_CV: Permissions['cv'] = {
   page_limit: 2, section_order_mode: 'agent', section_order: ['summary', 'experience', 'education', 'skills', 'projects'], order_rules: [],
@@ -73,10 +76,10 @@ test('permissions template parses with every module off and the Full Auto defaul
   const permissions = loadPermissions()
   for (const name of MODULES) expect(permissions.modules[name]).toBe(false)
   expect(permissions.apply).toEqual(DEFAULT_APPLY)
-  expect(permissions.track).toEqual({ auto_apply_interview_signals: true })
+  expect(permissions.track).toEqual({ auto_apply_interview_signals: true, mail_account: '' })
   expect(permissions.cv).toEqual(DEFAULT_CV)
   expect(permissions.schedule).toEqual({ enabled: false, time: '08:00', mode: 'find_only', sort_mail: false })
-  expect(permissions.network).toEqual({ daily_send_cap: DEFAULT_DAILY_SEND_CAP, no_reply_days: DEFAULT_NO_REPLY_DAYS, send_mode: 'approve_each' })
+  expect(permissions.network).toEqual({ daily_send_cap: DEFAULT_DAILY_SEND_CAP, no_reply_days: DEFAULT_NO_REPLY_DAYS, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
 })
 
 test('an empty permissions file gets the same Full Auto defaults', () => {
@@ -379,7 +382,7 @@ const REMOVED_TRACK_KEYS = [...['url', 'token'].map((part) => `sync_${part}`), `
 
 test('the removed Apps Script keys are not in the declared [track] schema', () => {
   for (const key of REMOVED_TRACK_KEYS) expect(Object.keys(TrackSettings.shape)).not.toContain(key)
-  expect(parsePermissions('').track).toEqual({ auto_apply_interview_signals: true })
+  expect(parsePermissions('').track).toEqual({ auto_apply_interview_signals: true, mail_account: '' })
 })
 
 test('a file still holding old keys under [track] parses, and an unknown [track] key survives a write round-trip', () => {
@@ -800,22 +803,22 @@ test('with network on, a write keeps network = true and the [network] table, and
   expect(text).toMatch(/^\[network\]\ndaily_send_cap = 5\b/m)
   const reread = parsePermissions(text)
   expect(reread.modules.network).toBe(true)
-  expect(reread.network).toEqual({ daily_send_cap: 5, no_reply_days: 30, send_mode: 'approve_each' })
+  expect(reread.network).toEqual({ daily_send_cap: 5, no_reply_days: 30, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
   expect(parsePermissions(serializePermissions(reread)).modules.network).toBe(true)
 })
 
 test('[network] defaults daily_send_cap to 10 and no_reply_days to 14, in the schema and the template', () => {
   expect([DEFAULT_DAILY_SEND_CAP, MIN_DAILY_SEND_CAP, MAX_DAILY_SEND_CAP]).toEqual([10, 1, 50])
   expect([DEFAULT_NO_REPLY_DAYS, MIN_NO_REPLY_DAYS, MAX_NO_REPLY_DAYS]).toEqual([14, 1, 90])
-  expect(parsePermissions('').network).toEqual({ daily_send_cap: 10, no_reply_days: 14, send_mode: 'approve_each' })
+  expect(parsePermissions('').network).toEqual({ daily_send_cap: 10, no_reply_days: 14, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
   const text = readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
   expect(text).toMatch(/^\[network\]\ndaily_send_cap = 10 +# .+, 1 to 50\nno_reply_days = 14 +# .+, 1 to 90$/m)
   expect(parsePermissions(text).network).toEqual(NetworkSettings.parse({}))
 })
 
 test('[network] accepts the bounds; a value outside them or of the wrong type reads as its default with a warning, an unknown key is ignored', () => {
-  expect(parsePermissions('[network]\ndaily_send_cap = 1\nno_reply_days = 90\n').network).toEqual({ daily_send_cap: 1, no_reply_days: 90, send_mode: 'approve_each' })
-  expect(parsePermissions('[network]\ndaily_send_cap = 50\nno_reply_days = 1\n').network).toEqual({ daily_send_cap: 50, no_reply_days: 1, send_mode: 'approve_each' })
+  expect(parsePermissions('[network]\ndaily_send_cap = 1\nno_reply_days = 90\n').network).toEqual({ daily_send_cap: 1, no_reply_days: 90, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
+  expect(parsePermissions('[network]\ndaily_send_cap = 50\nno_reply_days = 1\n').network).toEqual({ daily_send_cap: 50, no_reply_days: 1, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
   for (const [bad, key, fallback] of [
     ['daily_send_cap = 0', 'network.daily_send_cap', 10], ['daily_send_cap = 51', 'network.daily_send_cap', 10],
     ['daily_send_cap = 2.5', 'network.daily_send_cap', 10], ['daily_send_cap = "10"', 'network.daily_send_cap', 10],
@@ -842,7 +845,7 @@ test('[network] round-trips through serializePermissions with its comments', () 
   const text = serializePermissions(permissions)
   expect(text).toMatch(/^daily_send_cap = 5 {2}# most connection requests .+, 1 to 50$/m)
   expect(text).toMatch(/^no_reply_days = 21 {2}# days after a request .+, 1 to 90$/m)
-  expect(parsePermissions(text).network).toEqual({ daily_send_cap: 5, no_reply_days: 21, send_mode: 'approve_each' })
+  expect(parsePermissions(text).network).toEqual({ daily_send_cap: 5, no_reply_days: 21, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
 })
 
 test('[network] send_mode reads approve_each by default and full_auto only when set to exactly full_auto', () => {
@@ -859,7 +862,7 @@ test('[network] send_mode missing or unrecognised reads approve_each and the res
     const permissions = parsePermissions(
       `[modules]\nnetwork = true\n[apply]\nautonomy = "confirm_batch"\n[network]\ndaily_send_cap = 7\nno_reply_days = 30\n${sendMode}\n`,
     )
-    expect(permissions.network).toEqual({ daily_send_cap: 7, no_reply_days: 30, send_mode: 'approve_each' })
+    expect(permissions.network).toEqual({ daily_send_cap: 7, no_reply_days: 30, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
     expect(permissions.modules.network).toBe(true)
     expect(permissions.apply.autonomy).toBe('confirm_batch')
   }
@@ -914,4 +917,125 @@ test('a write with send_mode full_auto keeps it with its comment, and switching 
   const back = writePermissions({ ...auto.permissions, network: { ...auto.permissions.network, send_mode: 'approve_each' } }, auto.revision)
   expect(readFileSync(permissionsPath(), 'utf8')).not.toContain('send_mode')
   expect(back.permissions.network.send_mode).toBe('approve_each')
+})
+
+describe('page accounts', () => {
+  const TEMPLATE = () => readFileSync(join(import.meta.dir, '..', 'templates', 'permissions.toml'), 'utf8')
+  const settings = (track: Record<string, string>, network: Record<string, string> = {}) =>
+    parsePermissions(serializePermissions({ track, network: { daily_send_cap: 10, no_reply_days: 14, ...network } }))
+
+  test('each page names its channels and the setting each reads', () => {
+    expect(ACCOUNT_PAGES).toEqual(['applications', 'network'])
+    expect(ACCOUNT_CHANNELS).toEqual(['mail', 'linkedin', 'x'])
+    expect(PAGE_ACCOUNTS).toEqual({
+      applications: { mail: { table: 'track', key: 'mail_account' } },
+      network: {
+        mail: { table: 'network', key: 'mail_account' },
+        linkedin: { table: 'network', key: 'linkedin_account' },
+        x: { table: 'network', key: 'x_account' },
+      },
+    })
+  })
+
+  test('[track] mail_account and the [network] accounts are blank in the template and in an empty file', () => {
+    const template = parsePermissions(TEMPLATE())
+    expect(template.track.mail_account).toBe('')
+    expect(template.network).toMatchObject(NO_NETWORK_ACCOUNTS)
+    expect(parsePermissions('').track.mail_account).toBe('')
+    expect(parsePermissions('').network).toMatchObject(NO_NETWORK_ACCOUNTS)
+    expect(TEMPLATE()).toMatch(/^mail_account = "" +# the mail account Sort Mail/m)
+    for (const key of ['mail_account', 'linkedin_account', 'x_account']) expect(TEMPLATE()).toMatch(new RegExp(`^# ${key} = ""`, 'm'))
+    expect(accountsStatus(template)).toEqual({
+      applications: { mail: { setting: '[track] mail_account', set: false } },
+      network: {
+        mail: { setting: '[network] mail_account', set: false },
+        linkedin: { setting: '[network] linkedin_account', set: false },
+        x: { setting: '[network] x_account', set: false },
+      },
+    })
+  })
+
+  test('the accounts are written through the revision-checked writer and read back; blank network accounts stay out of the file', () => {
+    ensureHome()
+    const stored = readStoredPermissions()
+    expect(() => writePermissions({ ...stored.permissions, track: { ...stored.permissions.track, mail_account: 'you@example.com' } }, 'stale'))
+      .toThrow()
+    const written = writePermissions({
+      ...stored.permissions,
+      track: { ...stored.permissions.track, mail_account: 'you@example.com' },
+      network: { ...stored.permissions.network, linkedin_account: 'https://www.linkedin.com/in/your-name' },
+    }, stored.revision)
+    expect(written.permissions.track.mail_account).toBe('you@example.com')
+    expect(written.permissions.network).toMatchObject({ mail_account: '', linkedin_account: 'https://www.linkedin.com/in/your-name', x_account: '' })
+    const text = readFileSync(permissionsPath(), 'utf8')
+    expect(text).toMatch(/^linkedin_account = "https:\/\/www\.linkedin\.com\/in\/your-name" {2}# your LinkedIn profile URL/m)
+    expect(text).not.toMatch(/^(x_account|mail_account = "")/m)
+    expect(accountsStatus(written.permissions).network.linkedin.set).toBe(true)
+  })
+
+  test('a write refuses an account that is not one of its channel, and a file holding one reads it as not set', () => {
+    ensureHome()
+    const stored = readStoredPermissions()
+    expect(() => writePermissions({ ...stored.permissions, network: { ...stored.permissions.network, x_account: 'not a handle!' } }, stored.revision))
+      .toThrow(/network\.x_account/)
+    expect(() => writePermissions({ ...stored.permissions, track: { ...stored.permissions.track, mail_account: 'you-at-example' } }, stored.revision))
+      .toThrow(/track\.mail_account/)
+    const read = readPermissions('[network]\nlinkedin_account = "https://example.com/your-name"\n')
+    expect(read.permissions.network.linkedin_account).toBe('')
+    expect(read.warnings.map((warning) => warning.key)).toEqual(['network.linkedin_account'])
+  })
+
+  test('mail matches after trimming and lowercasing, and only on its own page', () => {
+    const both = settings({ mail_account: 'You@Example.com' }, { mail_account: 'you.network@example.com' })
+    expect(checkAccount(both, 'applications', 'mail', '  YOU@example.COM ')).toEqual({ status: 'match', expected: 'you@example.com', setting: '[track] mail_account' })
+    expect(checkAccount(both, 'applications', 'mail', 'you.network@example.com').status).toBe('mismatch')
+    expect(checkAccount(both, 'network', 'mail', 'You.Network@example.com')).toEqual({ status: 'match', expected: 'you.network@example.com', setting: '[network] mail_account' })
+    expect(checkAccount(both, 'applications', 'mail', 'you+jobs@example.com').status).toBe('mismatch')
+  })
+
+  test('linkedin matches on the /in/ slug whatever the scheme, www, country subdomain, query or trailing slash', () => {
+    const set = settings({}, { linkedin_account: 'https://www.linkedin.com/in/Your-Name/' })
+    for (const observed of [
+      'https://www.linkedin.com/in/your-name', 'http://linkedin.com/in/YOUR-NAME/', 'linkedin.com/in/your-name',
+      'https://uk.linkedin.com/in/your-name?trk=public_profile', 'www.linkedin.com/in/your-name/?originalSubdomain=de',
+    ]) {
+      expect(checkAccount(set, 'network', 'linkedin', observed)).toEqual({ status: 'match', expected: '/in/your-name', setting: '[network] linkedin_account' })
+    }
+    for (const observed of ['https://www.linkedin.com/in/someone-else', 'https://example.com/in/your-name', 'your-name', 'https://www.linkedin.com/company/acme']) {
+      expect(checkAccount(set, 'network', 'linkedin', observed).status).toBe('mismatch')
+    }
+  })
+
+  test('x matches on the handle, with or without @, from x.com or twitter.com URLs', () => {
+    const set = settings({}, { x_account: '@Your_Handle' })
+    for (const observed of ['@your_handle', 'YOUR_HANDLE', 'https://x.com/your_handle', 'twitter.com/Your_Handle/', 'https://www.twitter.com/your_handle?s=20']) {
+      expect(checkAccount(set, 'network', 'x', observed)).toEqual({ status: 'match', expected: '@your_handle', setting: '[network] x_account' })
+    }
+    for (const observed of ['@someone_else', 'https://example.com/your_handle', 'https://x.com/your_handle/status/1']) {
+      expect(checkAccount(set, 'network', 'x', observed).status).toBe('mismatch')
+    }
+    expect(normalizeAccount('x', 'https://x.com/your_handle')).toBe('@your_handle')
+  })
+
+  test('an empty or unparsable observed account is a mismatch; a blank setting is not_set; a channel off the page is an error', () => {
+    const set = settings({ mail_account: 'you@example.com' })
+    for (const observed of ['', '   ', null, undefined, 'not an address']) {
+      expect(checkAccount(set, 'applications', 'mail', observed).status).toBe('mismatch')
+    }
+    for (const channel of ACCOUNT_CHANNELS) {
+      expect(checkAccount(set, 'network', channel, 'you@example.com')).toMatchObject({ status: 'not_set', expected: null })
+    }
+    expect(() => checkAccount(set, 'applications', 'linkedin', 'https://www.linkedin.com/in/your-name'))
+      .toThrow('the applications page has no linkedin account; its channels are mail')
+  })
+
+  test('requireAccount returns the normalized account on a match and otherwise says what is wrong', () => {
+    const set = settings({ mail_account: 'you@example.com' })
+    expect(requireAccount(set, 'applications', 'mail', 'You@Example.com')).toBe('you@example.com')
+    expect(() => requireAccount(set, 'applications', 'mail', 'other@example.com'))
+      .toThrow('the mail account does not match [track] mail_account: expected you@example.com, observed "other@example.com"; nothing was recorded')
+    expect(() => requireAccount(set, 'applications', 'mail', undefined)).toThrow('expected you@example.com, observed no account')
+    expect(() => requireAccount(set, 'network', 'x', '@your_handle'))
+      .toThrow('no x account is set for the network page ([network] x_account): the user sets it in the dashboard Settings, Networking tab; nothing was recorded')
+  })
 })

@@ -25,6 +25,7 @@ import migration024 from '../db/migrations/024_mail_sorts.sql' with { type: 'tex
 import migration025 from '../db/migrations/025_mail_threads.sql' with { type: 'text' }
 import migration026 from '../db/migrations/026_reapply.sql' with { type: 'text' }
 import migration027 from '../db/migrations/027_one_application_per_posting.sql' with { type: 'text' }
+import migration028 from '../db/migrations/028_action_accounts.sql' with { type: 'text' }
 import skillApply from '../../../prompts/skills/jobduck-apply/SKILL.md' with { type: 'text' }
 import skillApplyTriggers from '../../../prompts/skills/jobduck-apply/evals/triggers.json' with { type: 'text' }
 import skillApplyFormQuestions from '../../../prompts/skills/jobduck-apply/references/form-questions.md' with { type: 'text' }
@@ -188,4 +189,5 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
   { name: '025_mail_threads.sql', sql: migration025 },
   { name: '026_reapply.sql', sql: migration026 },
   { name: '027_one_application_per_posting.sql', sql: migration027 },
+  { name: '028_action_accounts.sql', sql: migration028 },
 ]

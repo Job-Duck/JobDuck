@@ -53,8 +53,10 @@ export function threadsToRead(db: Db, threads: MailThreadRef[]): MailThreadRef[]
   })
 }
 
-/** Upserts each thread's latest verdict. Nothing is written when any row is invalid. */
-export function recordMailThreads(db: Db, sortId: number | null, rows: MailThreadVerdict[], now = new Date()): number {
+/** Upserts each thread's latest verdict with the normalized mail account the run acted from. Nothing is written when any row is invalid. */
+export function recordMailThreads(
+  db: Db, sortId: number | null, rows: MailThreadVerdict[], now = new Date(), account: string | null = null,
+): number {
   rows.forEach((row, index) => {
     const problem = verdictProblem(row)
     if (problem) throw new Error(`thread ${index} (${row.thread_id}): ${problem}`)
@@ -65,13 +67,13 @@ export function recordMailThreads(db: Db, sortId: number | null, rows: MailThrea
       throw new Error(`mail sort ${sortId} not found`)
     }
     const upsert = db.prepare(`INSERT INTO mail_threads
-        (thread_id, latest_message_id, result, reason, body_read, sort_id, checked_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        (thread_id, latest_message_id, result, reason, body_read, sort_id, checked_at, account)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (thread_id) DO UPDATE SET latest_message_id = excluded.latest_message_id,
           result = excluded.result, reason = excluded.reason, body_read = excluded.body_read,
-          sort_id = excluded.sort_id, checked_at = excluded.checked_at`)
+          sort_id = excluded.sort_id, checked_at = excluded.checked_at, account = excluded.account`)
     for (const row of rows) {
-      upsert.run(row.thread_id, row.latest_message_id, row.result, row.reason ?? null, row.body_read ? 1 : 0, sortId, checkedAt)
+      upsert.run(row.thread_id, row.latest_message_id, row.result, row.reason ?? null, row.body_read ? 1 : 0, sortId, checkedAt, account?.trim() || null)
     }
     return rows.length
   })

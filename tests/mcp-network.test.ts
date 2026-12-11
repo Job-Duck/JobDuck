@@ -76,7 +76,21 @@ const editPermissions = (from: string, to: string) => {
   writeFileSync(permissionsFile(), text.replace(from, to))
 }
 
-const enableNetwork = () => editPermissions('[modules]\n', '[modules]\nnetwork = true\n')
+const MAIL_ACCOUNT = 'you@example.com'
+const LINKEDIN_ACCOUNT = 'https://www.linkedin.com/in/your-name'
+const X_ACCOUNT = '@your_handle'
+
+const setNetworkAccounts = (accounts: Record<string, string>) => {
+  const lines = Object.entries(accounts).map(([key, value]) => `${key} = "${value}"\n`).join('')
+  editPermissions('[network]\n', `[network]\n${lines}`)
+}
+
+const enableNetwork = (accounts: Record<string, string> = {
+  mail_account: MAIL_ACCOUNT, linkedin_account: LINKEDIN_ACCOUNT, x_account: X_ACCOUNT,
+}) => {
+  editPermissions('[modules]\n', '[modules]\nnetwork = true\n')
+  setNetworkAccounts(accounts)
+}
 
 const application = () => {
   seq += 1
@@ -146,7 +160,7 @@ test('an agent records a contact for an application, logs an intro and a reply, 
   expect(again).toMatchObject({ created: false, contact: { id } })
 
   expect((await data('log_contact_event', { id, kind: 'drafted', body: 'Hi Alex, ...' })).contact.status).toBe('drafted')
-  const sent = await data('log_contact_event', { id, kind: 'sent', channel: 'email', body: 'Hi Alex, ...' })
+  const sent = await data('log_contact_event', { id, kind: 'sent', account: MAIL_ACCOUNT, channel: 'email', body: 'Hi Alex, ...' })
   expect(sent.contact.status).toBe('requested')
   expect(sent.event).toMatchObject({ kind: 'sent', channel: 'email' })
   const reply = await data('log_contact_event', { id, kind: 'reply', body: 'Happy to refer you.' })
@@ -252,12 +266,12 @@ test('log_contact_event refuses a sent past the daily cap, and get_network_statu
 
   for (let n = 0; n < 2; n += 1) {
     const contact = await person()
-    await data('log_contact_event', { id: contact.id, kind: 'sent', body: 'Hi' })
+    await data('log_contact_event', { id: contact.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi' })
   }
   expect(await data('get_network_status')).toMatchObject({ sent_today: 2, remaining_today: 0 })
 
   const third = await person()
-  expect(await refusal('log_contact_event', { id: third.id, kind: 'sent', body: 'Hi' })).toContain('daily send cap reached')
+  expect(await refusal('log_contact_event', { id: third.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi' })).toContain('daily send cap reached')
   expect((await data('get_contact', { id: third.id })).contact.status).toBe('found')
   expect((await data('get_network_status')).sent_today).toBe(2)
 
@@ -269,12 +283,12 @@ test('get_network_status lists requested contacts with no reply after no_reply_d
   enableNetwork()
   editPermissions('no_reply_days = 14', 'no_reply_days = 7')
   const silent = await person()
-  await data('log_contact_event', { id: silent.id, kind: 'sent', occurred_at: daysAgo(8) })
+  await data('log_contact_event', { id: silent.id, kind: 'sent', account: LINKEDIN_ACCOUNT, occurred_at: daysAgo(8) })
   const answered = await person()
-  await data('log_contact_event', { id: answered.id, kind: 'sent', occurred_at: daysAgo(9) })
+  await data('log_contact_event', { id: answered.id, kind: 'sent', account: LINKEDIN_ACCOUNT, occurred_at: daysAgo(9) })
   await data('log_contact_event', { id: answered.id, kind: 'reply', body: 'Thanks', occurred_at: daysAgo(2) })
   const recent = await person()
-  await data('log_contact_event', { id: recent.id, kind: 'sent', occurred_at: daysAgo(3) })
+  await data('log_contact_event', { id: recent.id, kind: 'sent', account: LINKEDIN_ACCOUNT, occurred_at: daysAgo(3) })
 
   const status = await data<{ no_reply_days: number; no_reply_due: ContactView[]; sent_today: number }>('get_network_status')
   expect(status.no_reply_days).toBe(7)
@@ -374,16 +388,16 @@ for (const mode of ['approve_each', 'full_auto'] as const) {
     setSendMode(mode)
     editPermissions('daily_send_cap = 10', 'daily_send_cap = 2')
     const first = await person()
-    await data('log_contact_event', { id: first.id, kind: 'sent', body: 'Hi' })
-    expect(await refusal('log_contact_event', { id: first.id, kind: 'sent', body: 'Hi again' })).toContain('one intro per person')
+    await data('log_contact_event', { id: first.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi' })
+    expect(await refusal('log_contact_event', { id: first.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi again' })).toContain('one intro per person')
     const events = (await data<{ contact: { events: EventView[] } }>('get_contact', { id: first.id })).contact.events
     expect(events.filter((event) => event.kind === 'sent')).toHaveLength(1)
     await data('log_contact_event', { id: first.id, kind: 'note', body: 'Waiting for a reply' })
 
     const second = await person()
-    await data('log_contact_event', { id: second.id, kind: 'sent', body: 'Hi' })
+    await data('log_contact_event', { id: second.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi' })
     const third = await person()
-    expect(await refusal('log_contact_event', { id: third.id, kind: 'sent', body: 'Hi' })).toContain('daily send cap reached')
+    expect(await refusal('log_contact_event', { id: third.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi' })).toContain('daily send cap reached')
     expect(await data('get_network_status')).toMatchObject({ send_mode: mode, sent_today: 2, remaining_today: 0 })
   })
 }
@@ -405,13 +419,13 @@ test('with the cap reached, a user sent is still logged, counts toward nothing, 
   enableNetwork()
   editPermissions('daily_send_cap = 10', 'daily_send_cap = 1')
   const first = await person()
-  await data('log_contact_event', { id: first.id, kind: 'sent', body: 'Hi' })
+  await data('log_contact_event', { id: first.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi' })
   const mine = await person()
   const logged = await data('log_contact_event', { id: mine.id, kind: 'sent', body: 'I wrote to them', source: 'user' })
   expect(logged.event).toMatchObject({ kind: 'sent', source: 'user' })
   expect(await data('get_network_status')).toMatchObject({ sent_today: 1, remaining_today: 0 })
   editPermissions('daily_send_cap = 1', 'daily_send_cap = 10')
-  expect(await refusal('log_contact_event', { id: mine.id, kind: 'sent', body: 'Hi' })).toContain('one intro per person')
+  expect(await refusal('log_contact_event', { id: mine.id, kind: 'sent', account: LINKEDIN_ACCOUNT, body: 'Hi' })).toContain('one intro per person')
   expect((await data('log_contact_event', { id: first.id, kind: 'sent', body: 'Following up', source: 'user' })).event.source)
     .toBe('user')
 })
@@ -425,4 +439,80 @@ test('the contact tools say a user sent is the user\'s own message and faking it
   expect(byName.get('log_contact_event')!.description).toContain('never counts toward the')
   expect(byName.get('get_contact')!.description).toContain('source')
   expect(byName.get('get_network_status')!.description).toContain('messages you sent')
+})
+
+const eventCount = () => {
+  const db = openDb(dbPath(box.home))
+  try {
+    return (db.prepare('SELECT COUNT(*) AS n FROM contact_events').get() as { n: number }).n
+  } finally {
+    db.close()
+  }
+}
+
+test('check_account answers match, mismatch or not_set per page and channel, whatever modules are on', async () => {
+  const before = await data('check_account', { page: 'network', channel: 'linkedin', observed: LINKEDIN_ACCOUNT })
+  expect(before).toEqual({ status: 'not_set', expected: null, setting: '[network] linkedin_account' })
+  setNetworkAccounts({ linkedin_account: 'https://uk.linkedin.com/in/Your-Name/', x_account: 'https://x.com/Your_Handle' })
+  expect(await data('check_account', { page: 'network', channel: 'linkedin', observed: 'linkedin.com/in/your-name?trk=nav' }))
+    .toEqual({ status: 'match', expected: '/in/your-name', setting: '[network] linkedin_account' })
+  expect(await data('check_account', { page: 'network', channel: 'x', observed: '@YOUR_HANDLE' }))
+    .toEqual({ status: 'match', expected: '@your_handle', setting: '[network] x_account' })
+  expect((await data('check_account', { page: 'network', channel: 'x', observed: '@someone_else' })).status).toBe('mismatch')
+  expect((await data('check_account', { page: 'network', channel: 'mail', observed: MAIL_ACCOUNT })).status).toBe('not_set')
+  expect((await data('check_account', { page: 'applications', channel: 'mail', observed: MAIL_ACCOUNT })).status).toBe('not_set')
+  expect(await refusal('check_account', { page: 'applications', channel: 'x', observed: X_ACCOUNT }))
+    .toBe('the applications page has no x account; its channels are mail')
+  const { tools } = await client.listTools()
+  expect(tools.find((tool) => tool.name === 'check_account')!.annotations?.readOnlyHint).toBe(true)
+})
+
+test('get_network_status reports which network channels have an account set', async () => {
+  enableNetwork({ linkedin_account: LINKEDIN_ACCOUNT })
+  expect((await data('get_network_status')).accounts).toEqual({
+    mail: { setting: '[network] mail_account', set: false },
+    linkedin: { setting: '[network] linkedin_account', set: true },
+    x: { setting: '[network] x_account', set: false },
+  })
+})
+
+test('an agent sent is refused and records nothing when the account is missing, not set or another one', async () => {
+  enableNetwork({ linkedin_account: LINKEDIN_ACCOUNT })
+  const contact = await person()
+  expect(await refusal('log_contact_event', { id: contact.id, kind: 'sent', body: 'Hi' }))
+    .toBe('the linkedin account does not match [network] linkedin_account: expected /in/your-name, observed no account; nothing was recorded')
+  expect(await refusal('log_contact_event', { id: contact.id, kind: 'sent', body: 'Hi', account: 'https://www.linkedin.com/in/someone-else' }))
+    .toContain('expected /in/your-name, observed "https://www.linkedin.com/in/someone-else"')
+  expect(await refusal('log_contact_event', { id: contact.id, kind: 'sent', channel: 'email', body: 'Hi', account: MAIL_ACCOUNT }))
+    .toBe('no mail account is set for the network page ([network] mail_account): the user sets it in the dashboard Settings, Networking tab; nothing was recorded')
+  expect(await refusal('log_contact_event', { id: contact.id, kind: 'sent', channel: 'x', body: 'Hi', account: X_ACCOUNT }))
+    .toContain('[network] x_account')
+  expect(eventCount()).toBe(1)
+  expect((await data('get_contact', { id: contact.id })).contact.status).toBe('found')
+})
+
+test('a matching agent sent stores the normalized account on the event, and get_contact returns it', async () => {
+  enableNetwork()
+  const contact = await person()
+  const sent = await data('log_contact_event', {
+    id: contact.id, kind: 'sent', body: 'Hi', account: 'https://uk.linkedin.com/in/Your-Name/?trk=nav',
+  })
+  expect(sent.event).toMatchObject({ kind: 'sent', channel: 'linkedin', source: 'agent', account: '/in/your-name' })
+  const other = await person({ channel: 'email', email: 'alex@example.com', profile_url: null })
+  const mailed = await data('log_contact_event', { id: other.id, kind: 'sent', body: 'Hi', account: 'You@Example.com' })
+  expect(mailed.event).toMatchObject({ channel: 'email', account: 'you@example.com' })
+  const timeline = (await data('get_contact', { id: contact.id })).contact.events
+  expect(timeline.map((event: { kind: string; account: string | null }) => [event.kind, event.account]))
+    .toEqual([['found', null], ['sent', '/in/your-name']])
+})
+
+test('a user sent takes an optional account that is not checked, and other kinds need none', async () => {
+  enableNetwork({})
+  const contact = await person()
+  expect((await data('log_contact_event', { id: contact.id, kind: 'sent', body: 'I wrote', source: 'user' })).event.account).toBeNull()
+  const named = await data('log_contact_event', {
+    id: contact.id, kind: 'sent', body: 'Again', source: 'user', account: 'https://www.linkedin.com/in/Someone-Else',
+  })
+  expect(named.event.account).toBe('/in/someone-else')
+  expect((await data('log_contact_event', { id: contact.id, kind: 'note', body: 'Coffee' })).event.account).toBeNull()
 })

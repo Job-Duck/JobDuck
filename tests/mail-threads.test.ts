@@ -42,7 +42,7 @@ test('migration 025 holds the exported reason and result sets and no column for 
   expect(listIn('reason')).toEqual([...MAIL_THREAD_REASONS])
   expect(listIn('result')).toEqual([...MAIL_THREAD_RESULTS])
   const columns = (db.prepare('PRAGMA table_info(mail_threads)').all() as { name: string }[]).map((row) => row.name)
-  expect(columns).toEqual(['thread_id', 'latest_message_id', 'result', 'reason', 'body_read', 'sort_id', 'checked_at'])
+  expect(columns).toEqual(['thread_id', 'latest_message_id', 'result', 'reason', 'body_read', 'sort_id', 'checked_at', 'account'])
 })
 
 test('the table refuses a moved row without a read body or with a reason, and an untouched row without one', () => {
@@ -86,10 +86,10 @@ test('recordMailThreads upserts the latest verdict in place', () => {
   expect(recordMailThreads(db, first, [untouched('t-1', 'm-1', 'not_certain')], new Date('2026-12-01T00:00:00Z'))).toBe(1)
   expect(recordMailThreads(db, null, [
     { thread_id: 't-1', latest_message_id: 'm-2', result: 'rejections', body_read: true },
-  ], new Date('2026-12-02T00:00:00Z'))).toBe(1)
+  ], new Date('2026-12-02T00:00:00Z'), 'you@example.com')).toBe(1)
   expect(stored()).toEqual([{
     thread_id: 't-1', latest_message_id: 'm-2', result: 'rejections', reason: null, body_read: 1, sort_id: null,
-    checked_at: '2026-12-02T00:00:00.000Z',
+    checked_at: '2026-12-02T00:00:00.000Z', account: 'you@example.com',
   }])
 })
 

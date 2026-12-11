@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { type Json, type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Json, NO_NETWORK_ACCOUNTS, type Sandbox, migratedDb, sandbox } from './helpers'
 import { DASHBOARD_CONTACT_EVENT_KINDS, handleApi } from '../src/dashboard/api'
 import { type Dashboard, DASHBOARD_VIEWS, startDashboard } from '../src/dashboard/server'
 import type { Db } from '../src/engine/db/client'
@@ -523,7 +523,7 @@ describe('Networking settings', () => {
     expect(saved.status).toBe(200)
     const stored = readStoredPermissions(permissionsPath(box.home)).permissions
     expect(stored.modules.network).toBe(true)
-    expect(stored.network).toEqual({ daily_send_cap: 7, no_reply_days: 21, send_mode: 'approve_each' })
+    expect(stored.network).toEqual({ daily_send_cap: 7, no_reply_days: 21, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
     expect(stored.cv.page_limit).toBe(1)
   })
 
@@ -533,7 +533,7 @@ describe('Networking settings', () => {
     const field = (key: string) => networking.fields.find((candidate) => candidate.key === key)!
     const draft = withField(withField(SETTINGS_DOC.fromView(view), field('network.daily_send_cap'), 25), field('network.no_reply_days'), 30)
     expect(call('PUT', '/api/permissions', SETTINGS_DOC.body(draft, draft, view)).status).toBe(200)
-    expect(readStoredPermissions(permissionsPath(box.home)).permissions.network).toEqual({ daily_send_cap: 25, no_reply_days: 30, send_mode: 'approve_each' })
+    expect(readStoredPermissions(permissionsPath(box.home)).permissions.network).toEqual({ daily_send_cap: 25, no_reply_days: 30, send_mode: 'approve_each', ...NO_NETWORK_ACCOUNTS })
     const current = call('GET', '/api/permissions').body as PermissionsView
     const tooMany = withField(SETTINGS_DOC.fromView(current), field('network.daily_send_cap'), MAX_DAILY_SEND_CAP + 1)
     expect(call('PUT', '/api/permissions', SETTINGS_DOC.body(tooMany, tooMany, current)).status).toBe(400)

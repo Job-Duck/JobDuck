@@ -93,6 +93,13 @@ const enableTrack = () => {
   writeFileSync(path, readFileSync(path, 'utf8').replace('track = false', 'track = true'))
 }
 
+const MAIL_ACCOUNT = 'you@example.com'
+
+const setTrackMailAccount = (account = MAIL_ACCOUNT) => {
+  const path = join(box.home, 'permissions.toml')
+  writeFileSync(path, readFileSync(path, 'utf8').replace(/^mail_account = "[^"]*"/m, `mail_account = "${account}"`))
+}
+
 const enableCv = () => {
   const path = join(box.home, 'permissions.toml')
   writeFileSync(path, readFileSync(path, 'utf8').replace('cv = false', 'cv = true'))
@@ -208,7 +215,7 @@ test('get_profile reads the database profile and get_permissions the home file',
   const all = await data('get_permissions')
   expect(all.modules.track).toBe(false)
   expect(await data('get_permissions', { module: 'track' })).toEqual({
-    module: 'track', enabled: false, settings: { auto_apply_interview_signals: true },
+    module: 'track', enabled: false, settings: { auto_apply_interview_signals: true, mail_account: '' },
   })
   enableTrack()
   expect((await data('get_permissions', { module: 'track' })).enabled).toBe(true)
@@ -955,12 +962,14 @@ test('check_mail_threads and record_mail_threads are gated on track', async () =
 
 test('record_mail_threads records verdicts that check_mail_threads then skips until a new message arrives', async () => {
   enableTrack()
+  setTrackMailAccount()
   const page = [
     { thread_id: 't-1', latest_message_id: 'm-1' },
     { thread_id: 't-2', latest_message_id: 'm-1' },
   ]
   expect(await data('check_mail_threads', { threads: page })).toEqual({ to_read: page })
   expect(await data('record_mail_threads', {
+    account: MAIL_ACCOUNT,
     threads: [
       { ...page[0], result: 'rejections', body_read: true },
       { ...page[1], result: 'untouched', reason: 'body_not_read', body_read: false },
@@ -973,8 +982,11 @@ test('record_mail_threads records verdicts that check_mail_threads then skips un
 
 test('record_mail_threads returns isError and records nothing for an invalid verdict', async () => {
   enableTrack()
+  setTrackMailAccount()
   const thread = { thread_id: 't-1', latest_message_id: 'm-1' }
-  const unread = await call('record_mail_threads', { threads: [{ ...thread, result: 'applications', body_read: false }] })
+  const unread = await call('record_mail_threads', {
+    account: MAIL_ACCOUNT, threads: [{ ...thread, result: 'applications', body_read: false }],
+  })
   expect(unread.isError).toBe(true)
   expect(unread.content[0]?.text).toContain('needs body_read true')
   const unknownReason = await call('record_mail_threads', {
@@ -989,6 +1001,33 @@ test('record_mail_threads returns isError and records nothing for an invalid ver
   const tooMany = Array.from({ length: MAX_MAIL_THREADS + 1 }, (_, i) => ({ thread_id: `t-${i}`, latest_message_id: 'm' }))
   expect((await call('check_mail_threads', { threads: tooMany })).isError).toBe(true)
   inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM mail_threads').get()).toEqual({ n: 0 }))
+})
+
+test('record_mail_threads with a moved thread refuses and records nothing unless account matches [track] mail_account', async () => {
+  enableTrack()
+  const moved = [{ thread_id: 't-1', latest_message_id: 'm-1', result: 'applications', body_read: true }]
+  const notSet = await call('record_mail_threads', { account: MAIL_ACCOUNT, threads: moved })
+  expect(notSet.isError).toBe(true)
+  expect(notSet.content[0]?.text).toBe('no mail account is set for the applications page ([track] mail_account): the user sets it '
+    + 'in the dashboard Settings, Applications tab; nothing was recorded')
+  setTrackMailAccount()
+  const missing = await call('record_mail_threads', { threads: moved })
+  expect(missing.isError).toBe(true)
+  expect(missing.content[0]?.text).toContain('expected you@example.com, observed no account')
+  const other = await call('record_mail_threads', { account: 'other@example.com', threads: moved })
+  expect(other.isError).toBe(true)
+  expect(other.content[0]?.text).toContain('expected you@example.com, observed "other@example.com"')
+  inspect((db) => expect(db.prepare('SELECT COUNT(*) AS n FROM mail_threads').get()).toEqual({ n: 0 }))
+
+  expect(await data('record_mail_threads', { account: ' You@Example.com ', threads: moved })).toEqual({ recorded: 1 })
+  inspect((db) => expect(db.prepare('SELECT thread_id, account FROM mail_threads').all()).toEqual([{ thread_id: 't-1', account: 'you@example.com' }]))
+})
+
+test('record_mail_threads with only untouched threads needs no account', async () => {
+  enableTrack()
+  const untouched = [{ thread_id: 't-1', latest_message_id: 'm-1', result: 'untouched', reason: 'not_job_mail', body_read: true }]
+  expect(await data('record_mail_threads', { threads: untouched })).toEqual({ recorded: 1 })
+  inspect((db) => expect(db.prepare('SELECT account FROM mail_threads').all()).toEqual([{ account: null }]))
 })
 
 test('check_mail_evidence is gated on track and checks the quote against the body only', async () => {

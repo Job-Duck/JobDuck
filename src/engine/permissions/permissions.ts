@@ -12,6 +12,7 @@ import {
   SETTINGS_MODES,
 } from './modes'
 import { type SettingFallback, lenientParse, setAt, valueAt } from './lenient-read'
+import { accountSetting } from './accounts'
 
 export { describeFallback, type SettingFallback } from './lenient-read'
 
@@ -125,6 +126,7 @@ export const ApplyManifest = z.object({
 
 export const TrackSettings = z.looseObject({
   auto_apply_interview_signals: z.boolean().default(FULL_AUTO.track.auto_apply_interview_signals),
+  mail_account: accountSetting('mail'),
 })
 
 const CvSectionOrder = z.array(z.enum(CV_SECTIONS))
@@ -182,6 +184,9 @@ const networkSettings = (sendMode: z.ZodType<NetworkSendMode, unknown>) => z.obj
   daily_send_cap: wholeNumber(MIN_DAILY_SEND_CAP, MAX_DAILY_SEND_CAP, DEFAULT_DAILY_SEND_CAP),
   no_reply_days: wholeNumber(MIN_NO_REPLY_DAYS, MAX_NO_REPLY_DAYS, DEFAULT_NO_REPLY_DAYS),
   send_mode: sendMode,
+  mail_account: accountSetting('mail'),
+  linkedin_account: accountSetting('linkedin'),
+  x_account: accountSetting('x'),
 }).strict()
 
 /** Fail-safe on read: a send_mode this build does not know reads as the stricter approve_each, never as full_auto. */
@@ -325,6 +330,10 @@ const COMMENTS: Record<string, string> = {
   'agent.augment.effort': 'the reasoning effort for augment runs, one the [schedule] host agent offers; blank: the agent\'s default',
   'find.job_sites': 'job board hosts the find skill searches beside freehire; remove one to switch it off',
   'track.auto_apply_interview_signals': 'record matched interview, assessment and offer emails without asking to confirm',
+  'track.mail_account': 'the mail account Sort Mail and interview mail act from; blank: Sort Mail is blocked until you set it',
+  'network.mail_account': 'the mail account intros are sent from; blank: email intros are blocked until you set it',
+  'network.linkedin_account': 'your LinkedIn profile URL, the account intros are sent from; blank: LinkedIn intros are blocked',
+  'network.x_account': 'your X handle, the account intros are sent from; blank: X intros are blocked',
   'schedule.enabled': 'set by jobduck schedule install / remove; false pauses scheduled runs',
   'schedule.time': 'HH:MM, local time',
   'schedule.mode': 'find_only | apply',
@@ -350,6 +359,9 @@ function withoutUnreleasedModulesOff(permissions: Record<string, unknown>): Reco
 /** Released builds parse these tables strictly, so a setting added since is written only when it differs from its default. */
 const OMITTED_AT_DEFAULT: readonly { table: string; key: string; value: unknown }[] = [
   { table: 'network', key: 'send_mode', value: DEFAULT_NETWORK_SEND_MODE },
+  { table: 'network', key: 'mail_account', value: '' },
+  { table: 'network', key: 'linkedin_account', value: '' },
+  { table: 'network', key: 'x_account', value: '' },
 ]
 
 function withoutSettingsAtDefault(permissions: Record<string, unknown>): Record<string, unknown> {

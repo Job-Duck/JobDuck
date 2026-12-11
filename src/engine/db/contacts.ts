@@ -96,6 +96,8 @@ export interface ContactEvent {
   from_status: ContactStatus | null
   to_status: ContactStatus | null
   source: ContactEventSource
+  /** The normalized account an agent send ran from, or the one the user named for their own send. */
+  account: string | null
   occurred_at: string
   created_at: string
 }
@@ -157,6 +159,7 @@ export interface ContactEventInput {
   occurredAt?: string
   dailySendCap?: number
   source?: ContactEventSource
+  account?: string | null
 }
 
 export interface RecordContactResult {
@@ -255,15 +258,16 @@ interface EventRow {
   from?: ContactStatus | null
   to?: ContactStatus | null
   source: ContactEventSource
+  account?: string | null
   occurredAt: string
 }
 
 function insertEvent(db: Db, contactId: number, row: EventRow, now: string): ContactEvent {
   const event = one<ContactEvent>(db.prepare(`INSERT INTO contact_events
-      (contact_id, kind, channel, body, from_status, to_status, source, occurred_at, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`),
+      (contact_id, kind, channel, body, from_status, to_status, source, account, occurred_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`),
     contactId, row.kind, row.channel ?? null, row.body ?? null, row.from ?? null, row.to ?? null, row.source,
-    row.occurredAt, now)
+    row.account?.trim() || null, row.occurredAt, now)
   if (!event) throw new Error('contact event insert returned no row')
   return event
 }
@@ -395,7 +399,7 @@ export function logContactEvent(db: Db, id: number, input: ContactEventInput): C
     const now = nowIso()
     const event = insertEvent(db, id, {
       kind, channel: channel ?? (kind === 'note' ? null : contact.channel), body,
-      from: to === undefined ? null : contact.status, to: to ?? null, source, occurredAt,
+      from: to === undefined ? null : contact.status, to: to ?? null, source, account: input.account, occurredAt,
     }, now)
     const updated = to === undefined
       ? one<Contact>(db.prepare('UPDATE contacts SET updated_at = ? WHERE id = ? RETURNING *'), now, id)!

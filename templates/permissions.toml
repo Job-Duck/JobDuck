@@ -47,6 +47,7 @@ disability_status = "decline"       # decline | yes | no
 
 [track]
 auto_apply_interview_signals = true # record matched interview, assessment and offer emails without asking to confirm
+mail_account = ""                   # the mail account Sort Mail and interview mail act from; blank: Sort Mail is blocked until you set it
 
 [cv]
 # Set in the dashboard: Settings, CV Tailoring.
@@ -79,3 +80,7 @@ effort = ""                         # the reasoning effort for augment runs, one
 [network]
 daily_send_cap = 10                 # most connection requests and first messages sent in one day, 1 to 50
 no_reply_days = 14                  # days after a request with no reply before the contact is marked no reply, 1 to 90
+# Set in the dashboard: Settings, Networking. Blank, each is left out of this file and its channel's intros are blocked.
+# mail_account = ""                 # the mail account intros are sent from
+# linkedin_account = ""             # your LinkedIn profile URL, the account intros are sent from
+# x_account = ""                    # your X handle, the account intros are sent from
