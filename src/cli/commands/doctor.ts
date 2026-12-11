@@ -11,7 +11,7 @@ import type { HostContext } from '../../adapters/host-adapter'
 import { allAdapters } from '../../adapters/registry'
 import {
   HOME_DIR, LEGACY_SETTINGS_FILE, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SETTINGS_FILE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome,
-  installedSkillsPath, legacySettingsPath, resolveWorkspace, settingsPath, settingsTextOfCopy, skillNames,
+  homeSkillTexts, installedSkillsPath, legacySettingsPath, resolveWorkspace, settingsPath, settingsTextOfCopy, skillNames,
 } from '../../engine/common/paths'
 import { SKILL_FILE } from '../../engine/common/assets'
 import { type BinaryIdentity, CHANNEL_BINARIES, FIRST_SETTINGS_TOML_VERSION, binaryIdentity } from '../../engine/common/binary'
@@ -19,7 +19,21 @@ import { compareVersions, parseVersion } from '../../engine/release/version'
 import type { Env } from '../../engine/common/deps'
 import { errorMessage } from '../../engine/common/errors'
 import { workspaceLine } from './init'
-import { pendingMerges } from '../../engine/common/managed'
+import { type ManagedMerge, pendingMerges } from '../../engine/common/managed'
+
+const INIT_UPDATES_HINT = 'run jobduck init to update the files you did not edit; it keeps edited ones and queues them for your agent to merge'
+
+/** What keeps the installed skills from matching this build: home copies with other text, and edited files waiting for the agent merge. */
+function staleSkillDetail(home: string, merges: readonly ManagedMerge[]): string | undefined {
+  const queued = new Set(merges.map((merge) => resolve(merge.path)))
+  const differing = homeSkillTexts(home).filter((file) => existsSync(file.path) && readFileSync(file.path, 'utf8') !== file.text)
+  const notQueued = differing.filter((file) => !queued.has(resolve(file.path))).length
+  const parts = [
+    ...(notQueued > 0 ? [`${notQueued} home skill file(s) differ from this build; ${INIT_UPDATES_HINT}`] : []),
+    ...(merges.length > 0 ? [`${merges.length} edited file(s) wait for your agent to merge this build's changes`] : []),
+  ]
+  return parts.length > 0 ? parts.join('; ') : undefined
+}
 
 export interface Check {
   name: string
@@ -275,11 +289,15 @@ function homeChecks(home: string): Check[] {
   const skills = checks.at(-1)!
   const stamped = join(installedSkillsPath(home), SKILLS_VERSION_FILE)
   const installedVersion = existsSync(stamped) ? readFileSync(stamped, 'utf8').trim() : null
-  if (skills.ok && installedVersion !== null && installedVersion !== PACKAGE_VERSION) {
-    skills.warn = true
-    skills.detail = `version ${installedVersion} installed, jobduck is ${PACKAGE_VERSION}; run jobduck init to refresh them`
-  }
   const merges = pendingMerges(home)
+  const stale = staleSkillDetail(home, merges)
+  if (skills.ok && stale !== undefined) {
+    skills.warn = true
+    skills.detail = `${skills.detail}; ${stale}`
+  } else if (skills.ok && installedVersion !== null && installedVersion !== PACKAGE_VERSION) {
+    skills.warn = true
+    skills.detail = `version ${installedVersion} installed, jobduck is ${PACKAGE_VERSION}; ${INIT_UPDATES_HINT}`
+  }
   if (merges.length > 0) {
     checks.push({
       name: 'skill merges',

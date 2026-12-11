@@ -272,7 +272,24 @@ test('doctor warns when the installed skills are from another version', () => {
   stampSkills('0.0.1')
   expect(runDoctor({ ...doctorBase() })).toBe(0)
   const warning = lines.find((line) => line.startsWith('warn skills: '))
-  expect(warning).toBe(`warn skills: version 0.0.1 installed, jobduck is ${PACKAGE_VERSION}; run jobduck init to refresh them`)
+  expect(warning).toBe(`warn skills: version 0.0.1 installed, jobduck is ${PACKAGE_VERSION}; ${INIT_HINT}`)
+  expect(lines.some((line) => line.startsWith('ok   skills'))).toBe(false)
+})
+
+const INIT_HINT = 'run jobduck init to update the files you did not edit; it keeps edited ones and queues them for your agent to merge'
+
+test('doctor does not report ok skills while a home copy differs from this build or a merge is pending', () => {
+  stampSkills(PACKAGE_VERSION)
+  const skill = homeSkillTexts(box.home)[0]!
+  writeFileSync(skill.path, 'my own version\n')
+  expect(runDoctor({ ...doctorBase() })).toBe(0)
+  expect(lines).toContain(`warn skills: ${SKILLS.length} installed (version ${PACKAGE_VERSION}); 1 home skill file(s) differ from this build; ${INIT_HINT}`)
+
+  lines.length = 0
+  installSkills(box.home)
+  expect(readFileSync(join(box.home, 'skills', '.version'), 'utf8').trim()).toBe(PACKAGE_VERSION)
+  expect(runDoctor({ ...doctorBase() })).toBe(0)
+  expect(lines).toContain(`warn skills: ${SKILLS.length} installed (version ${PACKAGE_VERSION}); 1 edited file(s) wait for your agent to merge this build's changes`)
   expect(lines.some((line) => line.startsWith('ok   skills'))).toBe(false)
 })
 
@@ -329,6 +346,7 @@ test('the cli keeps an edited skill copy and queues it for the agent merge', asy
   expect(readFileSync(merge!.base!, 'utf8')).toBe('older build\n')
   expect(readFileSync(merge!.new, 'utf8')).toBe(skill.text)
   expect(result.stdout).toContain(`warn skill merges: 1 waiting for your agent: ${skill.path}`)
+  expect(result.stdout).toContain(`warn skills: ${SKILLS.length} installed (version ${PACKAGE_VERSION}); 1 edited file(s) wait for your agent to merge this build's changes`)
 }, 20_000)
 
 test('the cli leaves a missing home alone', () => {
