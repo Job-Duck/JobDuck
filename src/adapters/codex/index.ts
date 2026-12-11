@@ -2,9 +2,10 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { parse, stringify } from 'smol-toml'
-import { agentsPointer } from '../common/agents-file'
+import { agentsBlockText } from '../common/agents-file'
 import { applyChanges, planChange, readText } from '../common/files'
 import { promptOnlyMailSort } from '../common/mail-sort'
+import { applyInstall } from '../common/managed'
 import { onPath } from '../common/path-lookup'
 import { skillFolders } from '../common/skills'
 import { type McpServerEntry, contextBinary, mcpServer, toolServerCommand, toolServerName } from '../common/tool-server'
@@ -25,6 +26,8 @@ const codexExec = (prompt: string) => ['codex', 'exec', prompt]
 const globalConfigToml = (ctx: HostContext) => join(userHomeOf(ctx), '.codex', 'config.toml')
 const codexConfigPath = (ctx: HostContext) =>
   isWorkspaceLocal(ctx) ? join(ctx.workspace, '.codex', 'config.toml') : globalConfigToml(ctx)
+
+const codexSkills = (ctx: HostContext) => skillFolders(join(ctx.workspace, '.agents', 'skills'), null)
 
 const tableKey = (name: string) => (/^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name))
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -135,11 +138,12 @@ export const codex: HostAdapter<'codex'> = {
       return config !== undefined && registeredServer(config, toolServerName(contextBinary(ctx))) !== undefined
     },
     register: (ctx) =>
-      applyChanges([
+      applyInstall(ctx, [
         planChange(codexConfigPath(ctx), mergeCodexConfig(readText(codexConfigPath(ctx)), mcpServer(ctx), toolServerName(contextBinary(ctx)))),
-        agentsPointer(ctx),
-        ...skillFolders(join(ctx.workspace, '.agents', 'skills'), null),
-      ], ctx.dryRun),
+        agentsBlockText(ctx),
+        ...codexSkills(ctx),
+      ]),
+    managedFiles: (ctx) => [agentsBlockText(ctx), ...codexSkills(ctx)],
     unregister: (ctx) => {
       const after = removeCodexServer(readText(codexConfigPath(ctx)), toolServerName(contextBinary(ctx)))
       return applyChanges([after === null ? null : planChange(codexConfigPath(ctx), after)], ctx.dryRun)

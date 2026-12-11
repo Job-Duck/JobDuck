@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import pkg from '../../../package.json'
 import { SKILL_EVALS_DIR, SKILLS, TEMPLATES } from './assets'
 import { isInside, writePrivateFile } from './files'
+import { type ManagedText, syncManaged } from './managed'
 import { PRIVATE_DIR_MODE } from './modes'
 
 export { EXECUTABLE_FILE_MODE, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from './modes'
@@ -134,28 +135,20 @@ export function skillsUpToDate(home = jobduckHome()): boolean {
   }))
 }
 
+export function homeSkillTexts(home = jobduckHome()): ManagedText[] {
+  const target = installedSkillsPath(home)
+  return skillNames().flatMap((name) => installableSkillFiles(name)
+    .map(([file, text]): ManagedText => ({ path: join(target, name, file), text, region: 'file', private: true })))
+}
+
+/** Installs the home's skill copies through the managed-file sync; returns the paths that hold this build's text. */
 export function installSkills(home = jobduckHome()): string[] {
   const target = installedSkillsPath(home)
   mkdirSync(target, { recursive: true, mode: PRIVATE_DIR_MODE })
-  const written: string[] = []
-  for (const name of skillNames()) {
-    for (const [file, text] of installableSkillFiles(name)) {
-      const path = join(target, name, file)
-      mkdirSync(dirname(path), { recursive: true, mode: PRIVATE_DIR_MODE })
-      writePrivateFile(path, text)
-      written.push(path)
-    }
-    rmSync(legacySkillFile(target, name), { force: true })
-  }
-  const versionFile = join(target, SKILLS_VERSION_FILE)
-  writePrivateFile(versionFile, `${PACKAGE_VERSION}\n`)
-  return written
-}
-
-export function refreshStaleSkills(home = jobduckHome()): boolean {
-  if (!existsSync(home) || skillsUpToDate(home)) return false
-  installSkills(home)
-  return true
+  const outcomes = syncManaged(home, homeSkillTexts(home), { dryRun: false })
+  for (const name of skillNames()) rmSync(legacySkillFile(target, name), { force: true })
+  writePrivateFile(join(target, SKILLS_VERSION_FILE), `${PACKAGE_VERSION}\n`)
+  return outcomes.filter((outcome) => outcome.action !== 'merge').map((outcome) => outcome.file.path)
 }
 
 export interface EnsureHomeResult {

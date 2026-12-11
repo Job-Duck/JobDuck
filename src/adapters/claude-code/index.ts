@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { agentsPointer } from '../common/agents-file'
-import { applyChanges, planChange, readText } from '../common/files'
+import { agentsBlockText } from '../common/agents-file'
+import { planChange, readText } from '../common/files'
 import { hasJsonMcpServer, mergeMcpServersJson, unregisterJsonMcpServer } from '../common/json-tool-server'
 import { onPath } from '../common/path-lookup'
+import { applyInstall } from '../common/managed'
 import { skillFolders } from '../common/skills'
 import { contextBinary, mcpServer, toolServerName } from '../common/tool-server'
 import { userHomeOf } from '../common/workspace'
@@ -30,6 +31,7 @@ export const BROWSER_SITE_PERMISSION_STEP =
   'In Claude in Chrome, allow each job site when it asks for permission to act on that site.'
 
 const mcpJson = (ctx: HostContext) => join(ctx.workspace, '.mcp.json')
+const claudeSkills = (ctx: HostContext) => skillFolders(join(ctx.workspace, '.claude', 'skills'), CLAUDE_MODELS)
 
 export const claudeCode: HostAdapter<'claude'> = {
   id: 'claude',
@@ -40,12 +42,13 @@ export const claudeCode: HostAdapter<'claude'> = {
     configPath: mcpJson,
     isRegistered: (ctx) => hasJsonMcpServer(mcpJson(ctx), toolServerName(contextBinary(ctx))),
     register: (ctx) =>
-      applyChanges([
+      applyInstall(ctx, [
         planChange(mcpJson(ctx), mergeMcpServersJson(mcpJson(ctx), toolServerName(contextBinary(ctx)), mcpServer(ctx))),
-        agentsPointer(ctx),
+        agentsBlockText(ctx),
         claudeMdPointer(ctx),
-        ...skillFolders(join(ctx.workspace, '.claude', 'skills'), CLAUDE_MODELS),
-      ], ctx.dryRun),
+        ...claudeSkills(ctx),
+      ]),
+    managedFiles: (ctx) => [agentsBlockText(ctx), ...claudeSkills(ctx)],
     unregister: (ctx) => unregisterJsonMcpServer(mcpJson(ctx), toolServerName(contextBinary(ctx)), ctx.dryRun),
   },
   models: CLAUDE_MODELS,

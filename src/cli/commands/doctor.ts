@@ -19,6 +19,7 @@ import { compareVersions, parseVersion } from '../../engine/release/version'
 import type { Env } from '../../engine/common/deps'
 import { errorMessage } from '../../engine/common/errors'
 import { workspaceLine } from './init'
+import { pendingMerges } from '../../engine/common/managed'
 
 export interface Check {
   name: string
@@ -277,6 +278,15 @@ function homeChecks(home: string): Check[] {
   if (skills.ok && installedVersion !== null && installedVersion !== PACKAGE_VERSION) {
     skills.warn = true
     skills.detail = `version ${installedVersion} installed, jobduck is ${PACKAGE_VERSION}; run jobduck init to refresh them`
+  }
+  const merges = pendingMerges(home)
+  if (merges.length > 0) {
+    checks.push({
+      name: 'skill merges',
+      ok: true,
+      warn: true,
+      detail: `${merges.length} waiting for your agent: ${merges.map((merge) => merge.path).join(', ')}; it merges this build's changes into your edits at its next session start`,
+    })
   }
   return checks
 }

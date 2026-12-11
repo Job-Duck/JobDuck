@@ -6,6 +6,7 @@ import { ApplyManifest, CONSENT_KEYS, MODULES, SELF_ID_KEYS } from '../src/engin
 import { skillFrontMatter } from '../src/adapters/common/skills'
 import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
 import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/engine/common/paths'
+import { pendingMerges } from '../src/engine/common/managed'
 import { HELD_NOTE_MARKER, PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/engine/schedule/run'
 import { SKILLS as EMBEDDED, TEMPLATES } from '../src/engine/common/assets'
 import { DOCUMENT_KINDS } from '../src/engine/db/application-documents'
@@ -544,8 +545,9 @@ test('installSkills copies the skill folders privately and stamps the version', 
 
   writeFileSync(join(dir, 'jobduck-apply', 'SKILL.md'), 'edited\n')
   expect(skillsUpToDate(box.home)).toBe(false)
-  installSkills(box.home)
-  expect(readFileSync(join(dir, 'jobduck-apply', 'SKILL.md'), 'utf8')).toBe(read('apply'))
+  expect(installSkills(box.home)).not.toContain(join(dir, 'jobduck-apply', 'SKILL.md'))
+  expect(readFileSync(join(dir, 'jobduck-apply', 'SKILL.md'), 'utf8')).toBe('edited\n')
+  expect(pendingMerges(box.home).map((merge) => merge.path)).toEqual([join(dir, 'jobduck-apply', 'SKILL.md')])
 })
 
 test('installSkills removes the old flat skill files and is stale while one is left', () => {

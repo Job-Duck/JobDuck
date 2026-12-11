@@ -15,6 +15,7 @@ import {
 import type { Env } from '../../engine/common/deps'
 import { errorMessage } from '../../engine/common/errors'
 import { writePrivateFile } from '../../engine/common/files'
+import { pendingMerges, recordManagedWorkspace } from '../../engine/common/managed'
 import { launchDashboard } from './dashboard'
 
 export interface InitOptions extends Pick<Env, 'userHome' | 'pathEnv'> {
@@ -32,8 +33,9 @@ export interface InitOptions extends Pick<Env, 'userHome' | 'pathEnv'> {
   confirm?: (question: string) => Promise<boolean>
 }
 
-type Verb = 'create' | 'update'
-const PAST: Record<Verb, string> = { create: 'created', update: 'updated' }
+type Verb = 'create' | 'update' | 'merge'
+const PRESENT: Record<Verb, string> = { create: 'create', update: 'update', merge: 'keep your edits, queue a merge for' }
+const PAST: Record<Verb, string> = { create: 'created', update: 'updated', merge: 'kept your edits, queued a merge for' }
 
 async function promptYesNo(question: string): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stdout })
@@ -67,6 +69,7 @@ export function shortPath(path: string, ctx: HostContext): string {
 }
 
 function verbOf(change: FileChange): Verb {
+  if (change.pendingMerge) return 'merge'
   return change.before === null ? 'create' : 'update'
 }
 
@@ -81,18 +84,19 @@ export function planLines(changes: FileChange[], ctx: HostContext, tense: 'prese
       continue
     }
     const [, dir, skill] = match as unknown as [string, string, string]
-    const index = groups.get(dir)
+    const group = `${dir}\0${change.pendingMerge ? 'merge' : 'install'}`
+    const index = groups.get(group)
     if (index === undefined) {
-      groups.set(dir, entries.length)
+      groups.set(group, entries.length)
       entries.push({ verb: verbOf(change), label: `${shortPath(dir, ctx)}/jobduck-*/`, skills: new Set([skill]) })
     } else {
       const entry = entries[index]!
       entry.skills.add(skill)
-      if (entry.verb !== verbOf(change)) entry.verb = 'update'
+      if (entry.verb !== verbOf(change) && !change.pendingMerge) entry.verb = 'update'
     }
   }
   return entries.map(({ verb, label, skills }) => {
-    const word = tense === 'past' ? PAST[verb] : verb
+    const word = (tense === 'past' ? PAST : PRESENT)[verb]
     return skills.size > 1 ? `${word} ${label} (${skills.size} skill folders)` : `${word} ${label}`
   })
 }
@@ -230,12 +234,15 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
     db.close()
   }
   const written = dedupe(hosts.flatMap((host) => host.install.register({ ...ctx, dryRun: false })))
+  if (hosts.length > 0) recordManagedWorkspace(home, workspace)
   for (const folder of folders) mkdirSync(join(ctx.workspace, folder), { recursive: true })
   for (const path of created) out(`created ${show(path)}`)
   out(`installed ${skillCount} skills to ${show(skillsDir)}`)
   if (applied.length > 0) out(`applied migrations ${applied.join(', ')}`)
   for (const line of planLines(written, ctx, 'past')) out(line)
   if (folders.length > 0) out(`created ${folders.map((folder) => `${folder}/`).join(', ')}`)
+  const merges = pendingMerges(home).length
+  if (merges > 0) out(`kept your edits to ${merges} installed file${merges === 1 ? '' : 's'}; your agent merges this build's changes into them at its next session start`)
   for (const step of hosts.flatMap((host) => host.whatIsLeft(ctx))) if (step.atInstall) out(step.text)
   if (hosts.length > 0) await finishSetup(ctx, isTTY, options, out)
   return 0

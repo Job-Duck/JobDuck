@@ -282,7 +282,7 @@ test('Codex gets the AGENTS.md block, since Codex reads AGENTS.md itself', () =>
 })
 
 const ALL_CAPABILITIES: Capability[] = ['browse', 'mail', 'headless', 'ask']
-const INSTALL_PARTS = ['configPath', 'isRegistered', 'register', 'unregister']
+const INSTALL_PARTS = ['configPath', 'isRegistered', 'managedFiles', 'register', 'unregister']
 
 test('every adapter provides the six parts of the contract', () => {
   for (const adapter of allAdapters()) {
