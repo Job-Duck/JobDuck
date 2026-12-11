@@ -187,6 +187,53 @@ test('migration 027 restores one non-deleted application per posting on a store 
   db.close()
 })
 
+test('migration 027 soft-deletes the older of two live applications a 026 reapply left on one posting, keeping both rows and their events', () => {
+  const db = openDb(':memory:')
+  migrate(db, loadMigrations().filter((m) => m.version <= 26))
+  seedPosting(db)
+  const now = '2026-01-02T03:04:05.000Z'
+  db.prepare(`INSERT INTO applications (id, posting_id, status, closed_at, created_at, updated_at)
+    VALUES (1, 1, 'deny_by_employer', ?, ?, ?)`).run(now, now, now)
+  db.prepare(`INSERT INTO applications (id, posting_id, status, reapplied_from, applied_at, created_at, updated_at)
+    VALUES (2, 1, 'applied', 1, ?, ?, ?)`).run(now, now, now)
+  db.prepare(`INSERT INTO application_events (id, application_id, from_status, to_status, source, created_at)
+    VALUES (1, 1, 'applied', 'deny_by_employer', 'agent', ?), (2, 2, NULL, 'applied', 'agent', ?)`).run(now, now)
+  const events = db.prepare('SELECT * FROM application_events ORDER BY id').all()
+
+  expect(migrate(db)).toEqual([27])
+  const rows = db.prepare('SELECT id, status, reapplied_from, deleted_at, updated_at FROM applications ORDER BY id')
+    .all() as { id: number, status: string, reapplied_from: number | null, deleted_at: string | null, updated_at: string }[]
+  expect(rows.map(({ id, status, reapplied_from }) => ({ id, status, reapplied_from }))).toEqual([
+    { id: 1, status: 'deny_by_employer', reapplied_from: null }, { id: 2, status: 'applied', reapplied_from: 1 },
+  ])
+  const [older, newer] = rows
+  expect(older?.deleted_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  expect(older?.updated_at).toBe(older?.deleted_at ?? '')
+  expect(newer).toMatchObject({ deleted_at: null, updated_at: now })
+  expect(db.prepare('SELECT * FROM application_events ORDER BY id').all()).toEqual(events)
+  expect(indexes(db)).toContain('applications_live_posting')
+  db.close()
+})
+
+test('migration 027 soft-deletes nothing on a store at 026 without two live applications on one posting', () => {
+  const db = openDb(':memory:')
+  migrate(db, loadMigrations().filter((m) => m.version <= 26))
+  seedPosting(db)
+  seedPosting(db, 2)
+  const now = '2026-01-02T03:04:05.000Z'
+  const insert = db.prepare(`INSERT INTO applications (id, posting_id, status, deleted_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)`)
+  insert.run(1, 1, 'deny_by_employer', now, now, now)
+  insert.run(2, 1, 'applied', null, now, now)
+  insert.run(3, 2, 'saved', null, now, now)
+  expect(migrate(db, loadMigrations().filter((m) => m.version <= 26))).toEqual([])
+  const before = db.prepare('SELECT * FROM applications ORDER BY id').all()
+
+  expect(migrate(db)).toEqual([27])
+  expect(db.prepare('SELECT * FROM applications ORDER BY id').all()).toEqual(before)
+  db.close()
+})
+
 test('migration 018 adds fact draft sets and drafts that check their target, status and selection and cascade', () => {
   const db = migratedDb(box.home)
   expect(columns(db, 'fact_draft_sets')).toEqual(['id', 'company', 'title', 'experience_index', 'target', 'note', 'status', 'source',
@@ -516,10 +563,10 @@ const fileDb = (home: string) => {
   return openDb(dbPath(home))
 }
 const backups = (home: string) => existsSync(join(home, BACKUPS_DIR)) ? readdirSync(join(home, BACKUPS_DIR)) : []
-const seedPosting = (db: Db) => {
+const seedPosting = (db: Db, id = 1) => {
   const now = '2026-01-02T03:04:05.000Z'
   db.prepare(`INSERT INTO postings (id, source, url, url_key, title, company, created_at, updated_at)
-    VALUES (1, 'manual', 'https://acme.com/jobs/1', 'acme.com/jobs/1', 'Engineer', 'Acme', ?, ?)`).run(now, now)
+    VALUES (?, 'manual', ?, ?, 'Engineer', 'Acme', ?, ?)`).run(id, `https://acme.com/jobs/${id}`, `acme.com/jobs/${id}`, now, now)
 }
 
 test('migration 011 deletes the stored visa_transfer answer and leaves every other row intact', () => {

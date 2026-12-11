@@ -603,7 +603,7 @@ export function reopenApplication(db: Db, id: number, input: ReopenApplicationIn
           note = CASE WHEN ? IS NULL THEN note WHEN note IS NULL THEN ? ELSE note || char(10) || ? END
         WHERE id = ?
         RETURNING *`),
-      status, pendingReason, isUnsubmitted(status) ? null : (input.appliedAt ?? now), cvId,
+      status, pendingReason, isUnsubmitted(status) ? null : (input.appliedAt ?? input.now?.toISOString() ?? now), cvId,
       ...REAPPLY_RESET_FIELDS.map((field) => stored[field] ?? null), toJson(input.extracted), now, note, note, note, id)
     if (!row) throw new Error(`application ${id} not found`)
     const occurredAt = isUnsubmitted(status) ? null : (input.appliedAt ?? null)

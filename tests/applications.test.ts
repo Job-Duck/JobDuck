@@ -152,6 +152,13 @@ test('a reapply after the window reopens the same application with a fresh attem
   expect(() => createApplication(db, { postingId: closed.posting_id })).toThrow()
 })
 
+test('a reapply without an applied date takes applied_at from the injected now', () => {
+  const closed = submittedApplication()
+  const now = daysAfterClose(91)
+  const reopened = reopenApplication(db, closed.id, { status: 'applied', reapplyAfterDays: REAPPLY_AFTER_DAYS, now })
+  expect(reopened.applied_at).toBe(now.toISOString())
+})
+
 test('a reopened application starts its attempt over: saved or pending, then applied again, closed again', () => {
   const closed = submittedApplication()
   const reopen = { reapplyAfterDays: REAPPLY_AFTER_DAYS, now: daysAfterClose(91) }
