@@ -29,7 +29,7 @@ export function PageSettingsButton({ tab }: { tab: SettingsTabId }) {
         <SettingsIcon data-icon="inline-start" aria-hidden />
         Settings
       </Button>
-      <SheetContent className="w-full gap-0 sm:max-w-lg">
+      <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
         <SheetHeader className="pr-10">
           <SheetTitle>{label} Settings</SheetTitle>
           <SheetDescription>Also on the Settings page, under {label}. Save to keep your changes.</SheetDescription>

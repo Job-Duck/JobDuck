@@ -11,7 +11,9 @@ import {
 } from '@/lib/forms'
 import { getPath } from '@/lib/paths'
 import type { PermissionsView } from '@/lib/types'
+import { cn } from '@/lib/utils'
 import { CvTailoringCard } from './cv-tailoring-card'
+import { SETTINGS_TWO_COLUMNS } from './layout'
 
 interface FieldProps {
   formName: string
@@ -22,7 +24,7 @@ interface FieldProps {
 
 function SwitchRow({ formName, field, draft, onChange }: FieldProps) {
   return (
-    <Label className="flex items-center justify-between rounded-lg border p-4 gap-4 sm:col-span-2 cursor-pointer">
+    <Label className="flex items-center justify-between rounded-lg border p-4 gap-4 col-span-full cursor-pointer">
       <span className="space-y-0.5">
         <span className="block text-base">{field.label}</span>
         {field.help && <span className="block text-sm font-normal text-muted-foreground">{field.help}</span>}
@@ -50,8 +52,8 @@ function SettingsCard({ formName, group, draft, onChange }: GroupProps) {
         <GanCardTitle><h2>{group.title}</h2></GanCardTitle>
         {group.help && <GanCardDescription>{group.help}</GanCardDescription>}
       </GanCardHeader>
-      <GanCardContent>
-        <div className="grid gap-4 sm:grid-cols-2">
+      <GanCardContent className="@container">
+        <div className={cn('grid gap-4', SETTINGS_TWO_COLUMNS)}>
           {visibleFields(group, draft).map((field) => field.type === 'switch'
             ? <SwitchRow key={field.key} formName={formName} field={field} draft={draft} onChange={onChange} />
             : (

@@ -129,7 +129,7 @@ export function FieldControl(props: FieldControlProps) {
   const help = field.help && <p className={styles.help}>{field.help}</p>
   if (field.type === 'checkbox') {
     return (
-      <div className="space-y-1 sm:col-span-2">
+      <div className="space-y-1 col-span-full">
         <Label className="flex cursor-pointer items-center gap-2 font-normal">
           <Checkbox id={id} checked={Boolean(value)} onCheckedChange={(on) => onChange(on)} />
           {field.label}
@@ -139,7 +139,7 @@ export function FieldControl(props: FieldControlProps) {
     )
   }
   return (
-    <div className={cn(styles.item, 'min-w-0', field.wide && 'sm:col-span-2')}>
+    <div className={cn(styles.item, 'min-w-0', field.wide && 'col-span-full')}>
       <Label htmlFor={id} className={styles.label}>{field.label}</Label>
       <Control {...props} id={id} />
       {help}

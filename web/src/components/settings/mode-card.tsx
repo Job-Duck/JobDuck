@@ -4,6 +4,8 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import type { Draft } from '@/lib/forms'
 import { changedSettingLabels, currentMode, modeChoices, withSettingsMode } from '@/lib/settings-modes'
+import { cn } from '@/lib/utils'
+import { SETTINGS_TWO_COLUMNS } from './layout'
 
 /** The mode picker: fills the shared settings draft with a mode's apply and track values; the Save bar saves them. */
 export function ModeCard({ draft, original, onChange }: { draft: Draft; original: Draft; onChange: (draft: Draft) => void }) {
@@ -15,12 +17,12 @@ export function ModeCard({ draft, original, onChange }: { draft: Draft; original
         <GanCardTitle><h2 id={titleId}>Mode</h2></GanCardTitle>
         <GanCardDescription>A mode sets the Applying, consent and email settings in one go. Save to keep it.</GanCardDescription>
       </GanCardHeader>
-      <GanCardContent className="space-y-4">
+      <GanCardContent className="@container space-y-4">
         <RadioGroup
           aria-labelledby={titleId}
           value={currentMode(draft)}
           onValueChange={(next) => onChange(withSettingsMode(draft, next))}
-          className="grid gap-3 sm:grid-cols-2"
+          className={cn('grid gap-3', SETTINGS_TWO_COLUMNS)}
         >
           {modeChoices(draft).map((choice) => (
             <Label key={choice.value} className="flex items-start gap-3 rounded-lg border p-4 cursor-pointer has-data-checked:border-primary">
