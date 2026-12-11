@@ -104,6 +104,29 @@ export const DEFAULT_JOB_SITES = [
 ] as const
 export const DEFAULT_JOB_SITE_HOSTS: readonly string[] = DEFAULT_JOB_SITES.map((site) => site.host)
 
+const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//
+const WEB_SCHEME = /^https?:\/\//
+const HOST_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/
+const TOP_LEVEL = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/
+
+/** The job board host a host or URL names: lowercase, no scheme, `www.`, port or path; null when it names no public host. */
+export function normalizeJobSiteHost(input: string): string | null {
+  const text = input.trim().toLowerCase()
+  if (text === '' || /\s/.test(text)) return null
+  if (SCHEME.test(text) && !WEB_SCHEME.test(text)) return null
+  let url: URL
+  try {
+    url = new URL(WEB_SCHEME.test(text) ? text : `https://${text}`)
+  } catch {
+    return null
+  }
+  if (url.username || url.password) return null
+  const host = url.hostname.replace(/^www\./, '')
+  const labels = host.split('.')
+  if (labels.length < 2 || !labels.every((label) => HOST_LABEL.test(label))) return null
+  return TOP_LEVEL.test(labels.at(-1)!) ? host : null
+}
+
 /** The CV sections `[cv] section_order` and each `[[cv.order_rules]]` order list, each exactly once. */
 export const CV_SECTIONS = ['summary', 'experience', 'education', 'skills', 'projects'] as const
 export type CvSection = (typeof CV_SECTIONS)[number]

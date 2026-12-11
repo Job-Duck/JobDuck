@@ -9,7 +9,7 @@ import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } f
 import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
 import {
   CV_PAGE_LIMITS, CV_SECTION_ORDER_MODES, CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, DEFAULT_JOB_SITE_HOSTS, isCvSectionOrder,
-  SETTINGS_MODES,
+  normalizeJobSiteHost, SETTINGS_MODES,
 } from './modes'
 import { type SettingFallback, lenientParse, setAt, valueAt } from './lenient-read'
 import { accountSetting } from './accounts'
@@ -157,9 +157,15 @@ export function sectionOrderFor(cv: CvSettings, postingTitle: string): CvSection
   return [...(rule?.order ?? cv.section_order)]
 }
 
-/** `[find]`: `job_sites` are the job board hosts the find skill searches beside freehire; a list the user saved is kept as it is. */
+const JobSiteHost = z.string().transform((input, context) => {
+  const host = normalizeJobSiteHost(input)
+  if (host === null) context.addIssue({ code: 'custom', message: `"${input}" is not a job board host such as wellfound.com` })
+  return host ?? z.NEVER
+})
+
+/** `[find]`: `job_sites` are the job board hosts the find skill searches beside freehire, each normalized to a bare lowercase host; a list the user saved is otherwise kept as it is. */
 export const FindSettings = z.looseObject({
-  job_sites: z.array(z.string().trim().min(1)).default(() => [...DEFAULT_JOB_SITE_HOSTS]),
+  job_sites: z.array(JobSiteHost).transform((hosts) => [...new Set(hosts)]).default(() => [...DEFAULT_JOB_SITE_HOSTS]),
 })
 
 export type FindSettings = z.infer<typeof FindSettings>

@@ -11,7 +11,7 @@ import {
   TrackSettings, writePermissions,
 } from '../src/engine/permissions/permissions'
 import {
-  CV_SECTIONS, type CvSection, currentMode, DEFAULT_CV_SECTION_ORDER, DEFAULT_JOB_SITE_HOSTS, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode,
+  CV_SECTIONS, type CvSection, currentMode, DEFAULT_CV_SECTION_ORDER, DEFAULT_JOB_SITE_HOSTS, normalizeJobSiteHost, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode,
 } from '../src/engine/permissions/modes'
 import { Profile } from '../src/engine/profile/profile'
 import { ensureHome, permissionsPath } from '../src/engine/common/paths'
@@ -695,6 +695,32 @@ describe('[find] job sites', () => {
     writePermissions({ ...stored.permissions, find: { job_sites: kept } }, stored.revision)
     expect(parse(readFileSync(permissionsPath(), 'utf8')).find).toEqual({ job_sites: kept })
     expect(loadPermissions().find.job_sites).toEqual(kept)
+  })
+
+  test('a host or URL normalizes to a bare lowercase host', () => {
+    expect(normalizeJobSiteHost('https://wellfound.com/jobs')).toBe('wellfound.com')
+    expect(normalizeJobSiteHost('www.ycombinator.com/jobs')).toBe('ycombinator.com')
+    expect(normalizeJobSiteHost('HTTP://WWW.Example.com:8080/search?q=1')).toBe('example.com')
+    expect(normalizeJobSiteHost('  Jobs.Lever.co  ')).toBe('jobs.lever.co')
+    expect(normalizeJobSiteHost('boards.greenhouse.io')).toBe('boards.greenhouse.io')
+  })
+
+  test('anything that names no public host normalizes to null', () => {
+    for (const input of ['', '   ', 'wellfound', 'jobs example.com', 'ftp://example.com', 'mailto:me@example.com', 'https://', 'http://localhost:3000', '192.168.0.1', '-bad.example.com', 'user@example.com']) {
+      expect(normalizeJobSiteHost(input)).toBeNull()
+    }
+  })
+
+  test('a hand-edited list is normalized like the dashboard and loses duplicates', () => {
+    const text = '[find]\njob_sites = ["https://www.Wellfound.com/jobs", "wellfound.com", "JOBS.LEVER.CO"]\n'
+    expect(readPermissions(text).permissions.find.job_sites).toEqual(['wellfound.com', 'jobs.lever.co'])
+  })
+
+  test('a list holding an invalid host reads as the defaults with a warning, and a save refuses it', () => {
+    const read = readPermissions('[find]\njob_sites = ["jobs.lever.co", "not a host"]\n')
+    expect(read.permissions.find.job_sites).toEqual(DEFAULTS)
+    expect(read.warnings.map((warning) => warning.key)).toEqual(['find.job_sites'])
+    expect(() => Permissions.parse({ find: { job_sites: ['not a host'] } })).toThrow(/not a job board host/)
   })
 
   test('the template ships the three defaults', () => {
