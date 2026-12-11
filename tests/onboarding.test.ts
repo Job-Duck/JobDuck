@@ -14,6 +14,7 @@ import { DASHBOARD_HINT, onboardingStatus, profileEmpty, serverInstructions, wor
 import { type FactInput, saveFacts, updateFact } from '../src/engine/db/profile-facts'
 import { BINARY_NAME_ENV } from '../src/engine/common/binary'
 import { ensureHome, settingsPath } from '../src/engine/common/paths'
+import { syncManaged } from '../src/engine/common/managed'
 import { writeSettings } from '../src/engine/settings/settings'
 
 let box: Sandbox
@@ -166,6 +167,7 @@ describe('onboarding status and server instructions', () => {
       profile_migration: null,
       postings_to_read: [],
       roles_without_facts: [],
+      skill_merges: [],
     })
   })
 
@@ -327,6 +329,37 @@ describe('MCP surface', () => {
 
     const outside = await mcp.call('mark_imported', { files: ['../outside.pdf'] })
     expect(outside.isError).toBe(true)
+    await mcp.close()
+  })
+
+  test('skill_merges lists an edited skill copy, mark_skill_merged records it and a refresh leaves it alone', async () => {
+    const path = join(box.workspace, '.claude', 'skills', 'jobduck-find', 'SKILL.md')
+    const file = { path, text: 'older build\n', region: 'file' as const }
+    syncManaged(box.home, [file], { dryRun: false })
+    writeFileSync(path, 'older build\nmy edge case\n')
+    syncManaged(box.home, [{ ...file, text: 'new build\n' }], { dryRun: false })
+
+    let mcp = await connect()
+    expect(mcp.instructions).toContain(path)
+    expect(mcp.instructions).toContain('mark_skill_merged')
+    const [merge] = (await mcp.call('get_onboarding_status')).body.skill_merges
+    expect(merge).toMatchObject({ path, region: 'file', current: path })
+    expect(readFileSync(merge.base, 'utf8')).toBe('older build\n')
+    expect(readFileSync(merge.new, 'utf8')).toBe('new build\n')
+
+    writeFileSync(path, 'new build\nmy edge case\n')
+    const marked = await mcp.call('mark_skill_merged', { path })
+    expect(marked.body).toMatchObject({ path, skill_merges: [] })
+    const again = await mcp.call('mark_skill_merged', { path })
+    expect(again.isError).toBe(true)
+    expect(again.body).toContain('no merge is pending')
+    await mcp.close()
+
+    expect(syncManaged(box.home, [{ ...file, text: 'new build\n' }], { dryRun: false })[0]!.action).toBe('none')
+    expect(readFileSync(path, 'utf8')).toBe('new build\nmy edge case\n')
+    mcp = await connect()
+    expect((await mcp.call('get_onboarding_status')).body.skill_merges).toEqual([])
+    expect(mcp.instructions ?? '').not.toContain('mark_skill_merged')
     await mcp.close()
   })
 
