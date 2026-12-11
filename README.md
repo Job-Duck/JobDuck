@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/Job-Duck/JobDuck/dev/scripts/instal
 
 ### Installer details
 
-The installer downloads the binary for your platform from [GitHub Releases](https://github.com/Job-Duck/JobDuck/releases), checks it against the release's `SHA256SUMS`, and puts it in `~/.local/bin` (`jobduck.exe` on Windows) without root or admin rights. `JOBDUCK_CHANNEL` picks the [release channel](#release-channels) (`dev`, `rc` or `stable`, the default); `JOBDUCK_VERSION=0.1.0` pins a version; `JOBDUCK_INSTALL_DIR=<dir>` picks another directory. `jobduck upgrade --channel dev` moves an installed stable binary to the dev channel.
+The installer downloads the binary for your platform from [GitHub Releases](https://github.com/Job-Duck/JobDuck/releases), checks it against the release's `SHA256SUMS`, and puts it in `~/.local/bin` (`jobduck.exe` on Windows) without root or admin rights. `JOBDUCK_CHANNEL` picks the [release channel](#release-channels) (`dev`, `rc` or `stable`, the default); `JOBDUCK_VERSION=0.1.0` pins a version; `JOBDUCK_INSTALL_DIR=<dir>` picks another directory. With a stable `jobduck` installed, `jobduck upgrade --channel dev` installs the dev build as a separate `jobduck-dev` beside it and leaves `jobduck` on stable; to make `jobduck` itself the dev build, run the installer with `JOBDUCK_CHANNEL=dev`.
 
 Without Bun: download the binary for your platform from the [`dev-latest` prerelease](https://github.com/Job-Duck/JobDuck/releases/tag/dev-latest) (or the latest stable release), for example `jobduck-windows-x64.exe`, rename it to `jobduck` (`jobduck.exe` on Windows), make it executable on macOS and Linux, and put it in a directory on your `PATH`.
 
