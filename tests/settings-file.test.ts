@@ -195,7 +195,7 @@ const RETIRED_IDENTIFIERS: { name: string; pattern: RegExp }[] = [
   { name: 'a permissions variable', pattern: new RegExp(`\\b(?:const|let|var)\\s+(?:\\[[^\\]]*)?\\b${'permissions'}\\b`) },
   { name: 'a permissions hook, query or store constant', pattern: new RegExp(`\\b(?:use${'Permissions'}|${'permissions'}Query|${'PERMISSIONS'}_STORE)\\b`) },
 ]
-const RENAMED_SOURCES = ['src/', 'web/src/', 'scripts/']
+const RENAMED_SOURCES = ['src/', 'web/src/', 'scripts/', 'test-sites/evals/']
 
 test('the code no longer names the settings file permissions', () => {
   const root = join(import.meta.dir, '..')

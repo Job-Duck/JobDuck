@@ -276,7 +276,7 @@ describe('sandbox seeding', () => {
 
   test('case overrides merge on top of the eval defaults', async () => {
     const [evalCase] = parseCases([{
-      ...EVAL_CASES[0]!, profile: { years_experience: 2 }, permissions: { apply: { email_codes: 'auto_from_mail' } },
+      ...EVAL_CASES[0]!, profile: { years_experience: 2 }, settings: { apply: { email_codes: 'auto_from_mail' } },
     }])
     const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, hostId: claudeCode.id, runtime: 'bun' })
     expect(storedProfile(sandbox.home).years_experience).toBe(2)

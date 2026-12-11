@@ -8,7 +8,7 @@ This folder is a dedicated Job Duck workspace: one place for the user's job sear
 | What | Where | How to change it |
 |---|---|---|
 | Profile | `{{home}}/jobduck.db` (SQLite), read with `get_profile` | `update_profile`, or the user edits it in the dashboard (`jobduck dashboard --view profile`); `jobduck profile export` / `jobduck profile import <file>` back it up or load it as JSON |
-| Modules and permissions | `{{home}}/settings.toml` | the user edits them in the dashboard: `jobduck dashboard --view settings` |
+| Modules and settings | `{{home}}/settings.toml` | the user edits them in the dashboard: `jobduck dashboard --view settings` |
 | Postings and applications | `{{home}}/jobduck.db` (SQLite) | only through the Job Duck MCP tools |
 | Skills | `{{home}}/skills/jobduck-*/SKILL.md` | `jobduck init` reinstalls them; never edit |
 | Resumes, LinkedIn PDFs and exports to import | `inbox/` | the user drops files here |

@@ -113,7 +113,7 @@ export const EvalCaseShape = z.object({
   sites: z.array(SiteId).min(1),
   turns: z.array(z.string().min(1)).min(1),
   profile: z.record(z.string(), z.unknown()).default(() => ({})),
-  permissions: z.record(z.string(), z.unknown()).default(() => ({})),
+  settings: z.record(z.string(), z.unknown()).default(() => ({})),
   workspaceInstructions: z.string().min(1).optional(),
   seed: Seed.default(() => ({ submissions: [] })),
   network: NetworkSeed.optional(),

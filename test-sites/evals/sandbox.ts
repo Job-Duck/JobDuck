@@ -86,7 +86,7 @@ export function evalProfile(evalCase: EvalCase, serverUrl: string, resumePath: s
 }
 
 export function evalSettings(evalCase: EvalCase): Table {
-  return mergeTables({ modules: EVAL_MODULES, apply: EVAL_APPLY }, evalCase.permissions)
+  return mergeTables({ modules: EVAL_MODULES, apply: EVAL_APPLY }, evalCase.settings)
 }
 
 export function profileSnapshot(home: string): string {
