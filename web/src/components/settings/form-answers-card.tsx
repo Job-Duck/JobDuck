@@ -19,7 +19,7 @@ interface FormAnswersCardProps {
 
 const SUBSECTIONS: readonly { store: AnswerStore; title: string }[] = [
   { store: 'profile', title: 'From Your Profile' },
-  { store: 'permissions', title: 'Saved Answers' },
+  { store: 'permissions', title: 'From Your Settings' },
 ]
 
 function AnswerControl({ answer, store }: { answer: FormAnswer; store: StoreDraft }) {

@@ -19,11 +19,12 @@ const MODULES_HREF = hashFor({ view: 'settings', section: 'general' })
 /** One Save for the settings and the profile, since Form Answers edits both. */
 function SettingsAndProfileSaveBar({ forms }: { forms: readonly [DocForm<unknown>, DocForm<unknown>] }) {
   const error = forms.find((form) => form.error)?.error ?? null
+  const dirty = forms.some((form) => form.dirty)
   return (
     <SaveBar
-      dirty={forms.some((form) => form.dirty)}
+      dirty={dirty}
       saving={forms.some((form) => form.saving)}
-      saved={!error && forms.some((form) => form.saved)}
+      saved={!error && !dirty && forms.some((form) => form.saved)}
       error={error}
       onSave={() => void saveDirty(forms)}
       onDiscard={() => forms.forEach((form) => void form.load())}
