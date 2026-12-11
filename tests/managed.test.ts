@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join, relative, sep } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
 import { agentsBlockText } from '../src/adapters/common/agents-file'
 import { applyInstall, refreshInstalledFiles } from '../src/adapters/common/managed'
@@ -9,7 +9,10 @@ import {
   MANAGED_DIR, type ManagedText, managedTextPath, markMerged, pendingMerges, recordManagedWorkspace, syncManaged,
 } from '../src/engine/common/managed'
 import type { HostAdapter, HostContext } from '../src/adapters/host-adapter'
-import { homeSkillTexts } from '../src/engine/common/paths'
+import { claudeCode } from '../src/adapters/claude-code'
+import { codex } from '../src/adapters/codex'
+import { HOME_DIR, homeSkillTexts, installableSkillFiles, skillNames } from '../src/engine/common/paths'
+import { SHIPPED_TEXTS_SOURCE, shippedSkillKey, wasShipped } from '../src/engine/common/shipped'
 
 let box: Sandbox
 let ctx: HostContext
@@ -159,4 +162,65 @@ test('a refresh of the same build skips when nothing is missing and writes a del
   rmSync(homeSkill.path)
   expect(refresh()).toBe(true)
   expect(readFileSync(homeSkill.path, 'utf8')).toBe(homeSkill.text)
+})
+
+const OLDER_BUILD = join(import.meta.dir, 'fixtures', 'build-36d05ed')
+
+/** Writes the fixture, real texts init wrote in build 36d05ed (before the manifest), into a workspace with its own home. */
+function installOlderBuild(): { ctx: HostContext; files: ManagedText[]; written: string[] } {
+  const home = join(box.workspace, HOME_DIR)
+  const targets: Record<string, string> = {
+    home,
+    claude: join(box.workspace, '.claude'),
+    agents: join(box.workspace, '.agents'),
+    'AGENTS.md': join(box.workspace, 'AGENTS.md'),
+  }
+  for (const [source, target] of Object.entries(targets)) cpSync(join(OLDER_BUILD, source), target, { recursive: true })
+  const written = readdirSync(OLDER_BUILD, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => {
+    const [top, ...rest] = relative(OLDER_BUILD, join(entry.parentPath, entry.name)).split(sep)
+    return join(targets[top!]!, ...rest)
+  })
+  const older: HostContext = { workspace: box.workspace, home, userHome: box.userHome, dryRun: false }
+  const hostFiles = [...claudeCode.install.managedFiles(older), ...codex.install.managedFiles(older)]
+  const files = [...homeSkillTexts(home), ...hostFiles.filter((file, index) => hostFiles.findIndex((other) => other.path === file.path) === index)]
+  return { ctx: older, files, written }
+}
+
+test('a workspace an older build installed has every unedited file replaced and nothing queued', () => {
+  const { ctx: older, files, written } = installOlderBuild()
+  const agents = join(box.workspace, 'AGENTS.md')
+  const before = new Map(written.map((file) => [file, readFileSync(file, 'utf8')]))
+  const outcomes = new Map(syncManaged(older.home, files, { dryRun: false }).map((outcome) => [outcome.file.path, outcome.action]))
+
+  const replaced = written.filter((file) => readFileSync(file, 'utf8') !== before.get(file))
+  const cvSkills = [older.home, join(box.workspace, '.claude'), join(box.workspace, '.agents')].map((dir) => join(dir, 'skills', 'jobduck-cv', 'SKILL.md'))
+  expect(replaced).toEqual(expect.arrayContaining([agents, ...cvSkills]))
+  for (const file of written) expect([file, outcomes.get(file)]).toEqual([file, replaced.includes(file) ? 'write' : 'record'])
+  for (const file of files.filter((each) => each.region === 'file')) expect(readFileSync(file.path, 'utf8')).toBe(file.text)
+  expect(readFileSync(agents, 'utf8')).toContain(agentsBlockText(older).text)
+  expect(pendingMerges(older.home)).toEqual([])
+})
+
+test('in a workspace an older build installed, a file the user edited is kept and queued while the rest are replaced', () => {
+  const { ctx: older, files, written } = installOlderBuild()
+  const edited = join(box.workspace, '.claude', 'skills', 'jobduck-cv', 'SKILL.md')
+  const mine = `${readFileSync(edited, 'utf8')}\nMy own rule.\n`
+  writeFileSync(edited, mine)
+  const outcomes = new Map(syncManaged(older.home, files, { dryRun: false }).map((outcome) => [outcome.file.path, outcome.action]))
+
+  expect(outcomes.get(edited)).toBe('merge')
+  expect(readFileSync(edited, 'utf8')).toBe(mine)
+  expect(pendingMerges(older.home).map((merge) => [merge.path, merge.base])).toEqual([[edited, null]])
+  for (const file of written.filter((each) => each !== edited)) expect(['write', 'record']).toContain(outcomes.get(file)!)
+})
+
+test('the shipped-text data holds every managed text this build installs, for the home, each host and any home label', () => {
+  const missing = `missing from ${SHIPPED_TEXTS_SOURCE}; run bun run shipped-texts`
+  for (const name of skillNames()) {
+    for (const [file, text] of installableSkillFiles(name)) expect([shippedSkillKey(name, file), wasShipped(shippedSkillKey(name, file), text)]).toEqual([shippedSkillKey(name, file), true])
+  }
+  const contexts = [ctx, { ...ctx, home: join(box.workspace, HOME_DIR) }]
+  const hostFiles = contexts.flatMap((each) => [...claudeCode.install.managedFiles(each), ...codex.install.managedFiles(each)])
+  const unshipped = [...homeSkillTexts(box.home), ...hostFiles].filter((file) => file.shipped?.(file.text) !== true).map((file) => file.path)
+  expect(unshipped, missing).toEqual([])
 })
