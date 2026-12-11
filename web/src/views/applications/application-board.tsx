@@ -48,6 +48,7 @@ import type { ApplicationRow } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { JobDescriptionMark } from '@/views/applications/job-description-mark'
 import { CheckSubmissionActions } from '@/views/applications/check-submission-actions'
+import { dragHandleProps } from '@/views/applications/drag-handle'
 import { StatusActionsMenu } from '@/views/applications/status-actions-menu'
 import { CHECK_SUBMISSION, pendingReasonText } from '../../../../src/engine/applications/pending-reasons'
 
@@ -293,9 +294,7 @@ function SortableCard({ row, density, busyId, onOpen, onAction, onNotSubmitted }
     <button
       ref={setActivatorNodeRef}
       type="button"
-      {...attributes}
-      onKeyDown={(event) => listeners?.onKeyDown?.(event)}
-      aria-pressed={undefined}
+      {...dragHandleProps(attributes, listeners)}
       aria-label={`Move ${applicationName(row).company}`}
       disabled={busy}
       className={cn(
