@@ -13,7 +13,7 @@ import { allAdapters } from '../src/adapters/registry'
 import { TODO_HEADING, runDoctor } from '../src/cli/commands/doctor'
 import { runInit, skillInstallLines } from '../src/cli/commands/init'
 import { DASHBOARD_VIEWS } from '../src/dashboard/server'
-import { PACKAGE_VERSION, dbPath, homeSkillTexts, installSkills, settingsPath } from '../src/engine/common/paths'
+import { LEGACY_SETTINGS_FILE, PACKAGE_VERSION, dbPath, homeSkillTexts, installSkills, settingsPath } from '../src/engine/common/paths'
 import { type ManagedText, pendingMerges, syncManaged } from '../src/engine/common/managed'
 
 const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'network', 'setup', 'sort-mail', 'track']
@@ -204,7 +204,7 @@ test('init with JOBDUCK_HOME at ~/.jobduck replaces a v0.1.x AGENTS.md with the 
   expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
   const agents = readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')
   expect(agents).toBe(mergeAgentsMd(null, '~/.jobduck'))
-  expect(agents).not.toContain('permissions.toml')
+  expect(agents).not.toContain(LEGACY_SETTINGS_FILE)
   expect(agents).not.toContain('profile.md')
 })
 
