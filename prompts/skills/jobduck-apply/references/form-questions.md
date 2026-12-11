@@ -20,7 +20,7 @@ Read this in step 5 before filling the first form of a run, and whenever a quest
 
 ## Asked before the run
 
-`citizenship`, `work_authorization` and `relocation` are required answers, and `us_person` is one too when the profile's `countries` include `US` (`missing_fields` lists it only then): SKILL.md step 0 asks them, with every other blank required apply field, in one message before the first form. A form that still meets one blank (the user skipped it) is a question nothing covers (below): ask once and save it with `update_profile`.
+`citizenship`, `work_authorization`, `us_person` and `relocation` are required answers: SKILL.md step 0 asks them (`us_person` only when the profile's `countries` include `US`, the only time `missing_fields` lists it), with every other blank required apply field, in one message before the first form. A form that still meets one blank (the user skipped it) is a question nothing covers (below): ask once and save it with `update_profile`.
 
 ## Citizenship
 
