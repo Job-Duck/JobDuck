@@ -24,7 +24,7 @@ Every tool checks its module's switch first and refuses, with the reason, when t
 - **Example.** `get_profile` for the apply skill returns the eligibility fields and "unset: notice_period".
 - **Edge case.** An agent tries to store a guess. The tool cannot tell, so the rule is in the skills: write only what the user said or confirmed.
 
-## 3. Permissions
+## 3. Settings
 
 | Tool | Does | Refuses |
 | --- | --- | --- |

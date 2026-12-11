@@ -80,7 +80,7 @@ Read [references/modules.md](references/modules.md) and run its section for each
 ### Step 4: Verify
 
 1. Call `get_profile` and `get_settings` and show a one-page summary: modules on, profile fields set, settings that differ from the defaults.
-2. Run `jobduck doctor --workspace <workspace>`. If the `permissions` or `profile` check fails, fix the edit and run it again until both pass.
+2. Run `jobduck doctor --workspace <workspace>`. If the `settings.toml` or `profile` check fails, fix the edit and run it again until both pass.
 3. Tell the user which skills they can now use, and that the dashboard Profile and Settings pages or `setup --module <name>` change anything later.
 
 ## Examples

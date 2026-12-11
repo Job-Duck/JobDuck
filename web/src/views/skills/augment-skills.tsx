@@ -14,7 +14,7 @@ import { AgentRunNote } from '@/views/facts/agent-run-note'
 export function AugmentSkills({ active, onDone }: { active: boolean; onDone: () => void }) {
   const agent = useAgentStatus()
   const { store, state } = useAgentChat(SKILLS_CHAT_SCOPE)
-  const [permissions, setSettings] = useState<SettingsFileView['permissions'] | null>(null)
+  const [settings, setSettings] = useState<SettingsFileView['permissions'] | null>(null)
   const [chatOpen, setChatOpen] = useState(false)
 
   useEffect(() => {
@@ -30,7 +30,7 @@ export function AugmentSkills({ active, onDone }: { active: boolean; onDone: () 
 
   const reason = agent !== null && !agent.available
     ? 'Set up an agent to augment from the dashboard.'
-    : permissions === null ? 'Loading your settings…' : augmentSkillsBlock(permissions) ?? (state.running ? 'Your agent is researching skills.' : null)
+    : settings === null ? 'Loading your settings…' : augmentSkillsBlock(settings) ?? (state.running ? 'Your agent is researching skills.' : null)
 
   const start = () => {
     setChatOpen(true)

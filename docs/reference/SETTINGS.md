@@ -4,6 +4,8 @@ Every key in `.jobduck/settings.toml`: which modules are on, how far the agent m
 
 Planned (issue: Make the first-time setup comprehensive): the keys that describe the user, such as pay figures, standing answers, self-identification answers and companies to skip, move from this file into the [profile](PROFILE_FIELDS.md). This page lists the file as it is today, and marks those keys.
 
+Older binaries named this file by its earlier name (`LEGACY_SETTINGS_FILE` in `src/engine/common/paths.ts`). The first read in a home that holds only the earlier file renames it to `settings.toml`, content unchanged. When both exist, `settings.toml` wins and the earlier file is left alone: `jobduck doctor` warns about it and says to delete it after checking. `jobduck doctor` also warns about any stable, rc, dev or local binary on `PATH` older than itself, since it still reads only the earlier name and would run on default settings, and names the `upgrade` command for each.
+
 Only a file that is not valid TOML is an error. An unknown key is ignored. A value outside the ones listed, such as one written by a newer version, reads as that key's default: `jobduck doctor` shows a `warn` naming the key, the value and the default used, the MCP server logs the same line to stderr, and the next save keeps the stored value unless the user changes that setting. The dashboard refuses to save an unknown key or a value outside the ones listed. Every module starts off; once on, the `[apply]` and `[track]` defaults are the Full Auto mode (section 10).
 
 ## 1. `[modules]`
