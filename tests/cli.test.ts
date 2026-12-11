@@ -8,6 +8,7 @@ import { writeProfileFields } from '../src/engine/db/profile-store'
 import { BROWSER_SITE_PERMISSION_STEP, claudeCode } from '../src/adapters/claude-code'
 import { CODEX_TRUST_NOTE, codex } from '../src/adapters/codex'
 import { gemini } from '../src/adapters/gemini'
+import { mergeAgentsMd } from '../src/adapters/common/agents-file'
 import { allAdapters } from '../src/adapters/registry'
 import { TODO_HEADING, runDoctor } from '../src/cli/commands/doctor'
 import { runInit, skillInstallLines } from '../src/cli/commands/init'
@@ -187,6 +188,33 @@ test('init with JOBDUCK_HOME at ~/.jobduck replaces every unedited v0.1.x pointe
   expect(pendingMerges(home).map((merge) => [merge.path, merge.base])).toEqual([[edited, null]])
   for (const pointer of pointers.slice(1)) expect(readFileSync(pointer, 'utf8')).not.toContain('~/.jobduck/skills/')
   for (const name of ['cv', 'setup']) expect([name, existsSync(join(home, 'skills', `${name}.md`))]).toEqual([name, false])
+})
+
+const installFirstBuildAgentsMd = (edit: (text: string) => string = (text) => text) => {
+  const legacy = edit(readFileSync(join(import.meta.dir, 'fixtures', 'build-0.1.1', 'AGENTS.md'), 'utf8'))
+  writeFileSync(join(box.workspace, 'AGENTS.md'), legacy)
+  return legacy
+}
+
+test('init with JOBDUCK_HOME at ~/.jobduck replaces a v0.1.x AGENTS.md with the Job Duck block alone', async () => {
+  fixtures()
+  process.env.JOBDUCK_HOME = join(box.userHome, '.jobduck')
+  installFirstBuildAgentsMd()
+
+  expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
+  const agents = readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')
+  expect(agents).toBe(mergeAgentsMd(null, '~/.jobduck'))
+  expect(agents).not.toContain('permissions.toml')
+  expect(agents).not.toContain('profile.md')
+})
+
+test('init with JOBDUCK_HOME at ~/.jobduck keeps the user text of an edited v0.1.x AGENTS.md above the Job Duck block', async () => {
+  fixtures()
+  process.env.JOBDUCK_HOME = join(box.userHome, '.jobduck')
+  const legacy = installFirstBuildAgentsMd((text) => `${text}\nMy own rule.\n`)
+
+  expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
+  expect(readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')).toBe(`${legacy.replace(/\n*$/, '')}\n\n${mergeAgentsMd(null, '~/.jobduck')}`)
 })
 
 test('init on an existing home keeps settings.toml and jobduck.db byte for byte', async () => {

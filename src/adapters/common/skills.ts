@@ -5,7 +5,7 @@ import { installableSkillFiles, skillNames } from '../../engine/common/paths'
 import { shippedSkillKey, shippedSkillPointerKey, wasShipped } from '../../engine/common/shipped'
 import type { ModelTier, ModelTiers } from '../host-adapter'
 import { FRONT_MATTER, frontMatterError, skillFrontMatter } from '../../engine/common/skill-front-matter'
-import { normalizeHomeLabel } from './workspace'
+import { wasShippedUnderLabel } from './workspace'
 
 export { SKILL_KEYS, type SkillFrontMatter, skillFrontMatter } from '../../engine/common/skill-front-matter'
 
@@ -47,13 +47,10 @@ function shippedHostCopy(key: string, models: ModelTiers): (part: string) => boo
   }
 }
 
-/**
- * A host SKILL.md is also shipped when it is the pointer to the home's flat skill file that builds before the skill folders wrote.
- * The raw text counts too: the first builds wrote `~/.jobduck` whatever the home, so a home labelled that way must not be normalized.
- */
+/** A host SKILL.md is also shipped when it is the pointer to the home's flat skill file that builds before the skill folders wrote. */
 function shippedPointer(name: string, label: string): (part: string) => boolean {
   const key = shippedSkillPointerKey(name)
-  return (part) => wasShipped(key, part) || wasShipped(key, normalizeHomeLabel(part, label))
+  return (part) => wasShippedUnderLabel(key, part, label)
 }
 
 /**
