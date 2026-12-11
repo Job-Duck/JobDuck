@@ -7,6 +7,7 @@ import { hostDirectory } from '../common/host-directory'
 import { permissionsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
 import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
+import { DEFAULT_SKILL_YEARS_MODE, SKILL_YEARS_MODES } from '../profile/profile-skill-schema'
 import {
   CV_PAGE_LIMITS, CV_SECTION_ORDER_MODES, CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, DEFAULT_JOB_SITE_HOSTS, isCvSectionOrder,
   normalizeJobSiteHost, SETTINGS_MODES,
@@ -118,6 +119,7 @@ export const ApplyManifest = z.object({
   skip_companies: z.array(z.string()).default(() => []),
   max_per_run: z.number().int().positive().default(FULL_AUTO.apply.max_per_run),
   reapply_after_days: z.number().int().min(0).default(DEFAULT_REAPPLY_AFTER_DAYS),
+  skill_years: z.enum(SKILL_YEARS_MODES).default(DEFAULT_SKILL_YEARS_MODE),
   marker: z.boolean().default(true),
   interview_accommodations: z.string().default(STANDARD_ANSWER_DEFAULT),
   knows_employee: z.string().default(STANDARD_ANSWER_DEFAULT),

@@ -1286,6 +1286,22 @@ test('skills: GET lists by status, PATCH accepts with a level, renames and moves
     .toEqual(['PyTorch Lightning', 'k8s', 'Rust'])
 })
 
+test('skills: GET adds years by [apply] skill_years, PATCH and POST take since, a bad since gets 400', async () => {
+  const [pytorch] = seedSkills()
+  writeProfileFields(db, { fields: { years_experience: 11 } })
+  const firstUsed = String(new Date().getFullYear() - 4)
+  const dated = await mutate('PATCH', `/api/skills/${pytorch!.id}`, { status: 'accepted', since: firstUsed })
+  expect(dated.body.skill).toMatchObject({ since: firstUsed })
+  expect((await mutate('POST', '/api/skills', { name: 'Rust', since: firstUsed })).body.skill).toMatchObject({ since: firstUsed })
+  const yearsOf = async () => (await get('/api/skills')).body.skills.map((skill: Json) => [skill.name, skill.since, skill.years])
+  expect(await yearsOf()).toEqual([['PyTorch', firstUsed, 4], ['Kubernetes', null, 11], ['Rust', firstUsed, 4]])
+  writeFileSync(permissionsPath(box.home), '[apply]\nskill_years = "overall"\n')
+  expect(await yearsOf()).toEqual([['PyTorch', firstUsed, 11], ['Kubernetes', null, 11], ['Rust', firstUsed, 11]])
+  for (const since of ['20', '2020-13', '2020/01']) {
+    expect((await mutate('PATCH', `/api/skills/${pytorch!.id}`, { since })).res.status).toBe(400)
+  }
+})
+
 test('skills: bad input gets 400, a taken name 409, unknown ids 404, and mutations need the dashboard header', async () => {
   const [pytorch, k8s] = seedSkills()
   for (const bad of [{ status: 'maybe' }, { level: 'guru' }, { category: 'Spells' }, { name: '  ' }, { unknown: 1 }]) {

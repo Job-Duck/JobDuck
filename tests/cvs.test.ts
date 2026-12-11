@@ -87,7 +87,7 @@ describe('migration 014', () => {
 
   test('binds existing applications to the backfilled CV, which has parts after the first open', () => {
     const db = version13Store()
-    expect(migrate(db)).toEqual([14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30])
+    expect(migrate(db)).toEqual([14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31])
     const application = getApplication(db, 1)!
     expect(application).toMatchObject({ cv_id: 1, applied_via: null, approval: null, approved_at: null, confirmation_url: null,
       confirmation_ref: null })
@@ -795,6 +795,25 @@ describe('MCP tools', () => {
     expect((await call('update_profile_skill', { id: 999, status: 'accepted' })).isError).toBe(true)
     expect((await call('propose_skills', { target_title: 'X', skills: [{ name: 'Go', category: 'Spells', market_share: 0.1 }] }))
       .isError).toBe(true)
+  })
+
+  test('list_profile_skills returns since and years by [apply] skill_years; propose and update take since', async () => {
+    withDb((db) => writeProfileFields(db, { fields: { years_experience: 12 } }))
+    const firstUsed = String(new Date().getFullYear() - 3)
+    const [spark, kafka] = (await data('propose_skills', { target_title: 'Data Engineer', skills: [
+      { name: 'Spark', category: 'Data', since: firstUsed }, { name: 'Kafka', category: 'Data' },
+    ] })).added as SkillView[]
+    expect(spark).toMatchObject({ since: firstUsed })
+    expect((await data('update_profile_skill', { id: kafka!.id, since: `${firstUsed}-01` })).skill).toMatchObject({ since: `${firstUsed}-01` })
+    await data('update_profile_skill', { id: kafka!.id, since: null })
+    const yearsOf = async () => ((await data('list_profile_skills')).skills as (SkillView & { since: string | null; years: number | null })[])
+      .map((skill) => [skill.name, skill.since, skill.years])
+    expect(await yearsOf()).toEqual([['Spark', firstUsed, 3], ['Kafka', null, 12]])
+    editPermissions('reapply_after_days = 90', 'reapply_after_days = 90\nskill_years = "overall"')
+    expect(await yearsOf()).toEqual([['Spark', firstUsed, 12], ['Kafka', null, 12]])
+    const bad = await call('update_profile_skill', { id: kafka!.id, since: '2020-13' })
+    expect(bad.isError).toBe(true)
+    expect(bad.content[0]!.text).toContain('YYYY or YYYY-MM')
   })
 
   test('propose_skills takes a skill with market_share missing or null and stores no share', async () => {

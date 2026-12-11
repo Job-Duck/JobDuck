@@ -59,8 +59,9 @@ import { htmlToText } from '../engine/posting/html'
 import { CV_KINDS, createCv, getCvDetail, saveCvEdit } from '../engine/db/cvs'
 import {
   listSkills, MAX_SKILL_NAME_LENGTH, MAX_SKILLS_PER_PROPOSAL, MAX_TARGET_TITLE_LENGTH, proposeSkills, updateSkill,
+  withSkillYears,
 } from '../engine/db/profile-skills'
-import { SKILL_CATEGORIES, SKILL_LEVELS, SKILL_STATUSES } from '../engine/profile/profile-skill-schema'
+import { SKILL_CATEGORIES, SKILL_LEVELS, SKILL_SINCE_FORMAT, SKILL_STATUSES } from '../engine/profile/profile-skill-schema'
 import { workspaceCvFile } from '../engine/cv/file'
 import { approvalRequired, baseCvView, cvSummary, cvView, listCvSummaries } from '../engine/cv/view'
 import { PROFILE_BLOCKS } from '../engine/profile/profile-blocks'
@@ -306,6 +307,8 @@ const CvPartInput = z.union([
 
 const SkillStatus = z.enum(SKILL_STATUSES)
 const SkillName = z.string().trim().min(1).max(MAX_SKILL_NAME_LENGTH)
+const SkillSince = z.string().trim().describe(`when the user first used the skill, ${SKILL_SINCE_FORMAT} (a bare year `
+  + 'counts from January), read from the resume or LinkedIn at scan time, including roles the CV leaves out')
 
 const applicationPatch = {
   ...askedFields,
@@ -1002,18 +1005,27 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   server.registerTool('list_profile_skills', {
     description: 'List profile skills in their order: id, name, key (the name normalized for dedup), category, source '
-      + '(profile, market or user), status, level, market_share, target_title, evidence_fact_ids and revision_id, the id '
-      + 'of the current name, category and level, which create_cv takes as a part. Filter: status (proposed, accepted, '
+      + '(profile, market or user), status, level, market_share, target_title, since (when the user first used the skill, '
+      + `${SKILL_SINCE_FORMAT}, or null), years, evidence_fact_ids and revision_id, the id `
+      + 'of the current name, category and level, which create_cv takes as a part. years answers an "N+ years of <skill>" '
+      + 'question without reading the CV: whole years as [apply] skill_years in permissions.toml counts them, '
+      + 'since_first_use (the default) from since to today, overall from the profile\'s years_experience; a skill with no '
+      + 'since falls back to years_experience, and years is null when both are blank. Filter: status (proposed, accepted, '
       + 'rejected; one or an array). Only accepted skills go on a CV.',
     inputSchema: { status: z.union([SkillStatus, z.array(SkillStatus)]).optional() },
     annotations: { readOnlyHint: true },
-  }, (filter) => run(() => ({ skills: listSkills(db, filter) })))
+  }, (filter) => run(() => ({
+    skills: withSkillYears(listSkills(db, filter), {
+      mode: permissions().apply.skill_years, yearsExperience: readProfile(db).profile.years_experience, today: now(),
+    }),
+  })))
 
   server.registerTool('propose_skills', {
     description: `Propose up to ${MAX_SKILLS_PER_PROPOSAL} skills found in postings for one target title (requires the cv `
       + 'module and [cv] augment_skills). Each skill: name, category (' + SKILL_CATEGORIES.join(', ') + ') and '
       + 'market_share, the share of the researched postings that mention it, 0 to 1, or null or left out when no research '
-      + 'counted it (a skill one application form asked about). A null share never replaces a stored one. Names are deduplicated by key, so '
+      + 'counted it (a skill one application form asked about), and optional since, when the user first used it. A null '
+      + 'share never replaces a stored one, nor does a missing since. Names are deduplicated by key, so '
       + '"Node.js", "node js" and "NodeJS" are one skill. A key the user already accepted or rejected is skipped; a key '
       + 'still proposed gets the new share and target title. Returns { added, updated, skipped: [{ name, key, reason, id }] }. '
       + 'Proposed skills never reach a CV until the user accepts them.',
@@ -1023,6 +1035,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         name: SkillName,
         category: z.enum(SKILL_CATEGORIES),
         market_share: z.number().min(0).max(1).nullable().optional(),
+        since: SkillSince.nullable().optional(),
       })).min(1).max(MAX_SKILLS_PER_PROPOSAL),
     },
   }, (proposal) => run(() => {
@@ -1032,14 +1045,17 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   server.registerTool('update_profile_skill', {
     description: 'Change one profile skill by id (requires the cv module): status (accepted when the user says they '
-      + 'have it, rejected when not), level (familiar, proficient or expert; null clears it), category or name. A new '
-      + 'name, category or level adds a revision and leaves CVs that used the old one unchanged.',
+      + 'have it, rejected when not), level (familiar, proficient or expert; null clears it), category, name, or since '
+      + `(when the user first used the skill, ${SKILL_SINCE_FORMAT}; null clears it), which list_profile_skills turns into `
+      + 'years as [apply] skill_years says. A new name, category or level adds a revision and leaves CVs that used the old '
+      + 'one unchanged; since does not.',
     inputSchema: {
       id: Id,
       status: SkillStatus.optional(),
       level: z.enum(SKILL_LEVELS).nullable().optional(),
       category: z.enum(SKILL_CATEGORIES).optional(),
       name: SkillName.optional(),
+      since: SkillSince.nullable().optional(),
     },
   }, ({ id, ...patch }) => run(() => {
     requireCv()

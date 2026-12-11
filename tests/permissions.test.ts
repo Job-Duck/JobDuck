@@ -47,6 +47,7 @@ const DEFAULT_APPLY: Permissions['apply'] = {
   skip_companies: [],
   max_per_run: 50,
   reapply_after_days: 90,
+  skill_years: 'since_first_use',
   marker: true,
   interview_accommodations: 'No',
   knows_employee: 'No',

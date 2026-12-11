@@ -48,7 +48,7 @@ import {
   matchOutcome, notAwaitingConfirm,
 } from '../engine/db/outcomes'
 import {
-  addUserSkill, getSkill, listSkills, NewUserSkillSchema, SkillKeyConflict, SkillPatchSchema, updateSkill,
+  addUserSkill, getSkill, listSkills, NewUserSkillSchema, SkillKeyConflict, SkillPatchSchema, updateSkill, withSkillYears,
 } from '../engine/db/profile-skills'
 import { SKILL_STATUSES } from '../engine/profile/profile-skill-schema'
 import { readProfile, writeProfileFields } from '../engine/db/profile-store'
@@ -938,7 +938,13 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   },
   {
     method: 'GET', pattern: /^\/api\/skills$/,
-    handler: ({ db }, req) => ({ skills: listSkills(db, parse(skillsQuerySchema, queryObject(req.query))) }),
+    handler: ({ db, home }, req) => ({
+      skills: withSkillYears(listSkills(db, parse(skillsQuerySchema, queryObject(req.query))), {
+        mode: readStoredPermissions(permissionsPath(home)).permissions.apply.skill_years,
+        yearsExperience: readProfile(db).profile.years_experience,
+        today: new Date(),
+      }),
+    }),
   },
   {
     method: 'POST', pattern: /^\/api\/skills$/,

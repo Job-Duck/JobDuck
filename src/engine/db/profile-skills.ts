@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
-  SKILL_CATEGORIES, SKILL_LEVELS, SKILL_STATUSES, type SkillCategory, type SkillLevel, type SkillSource, type SkillStatus,
-  skillKey, UNCATEGORIZED_SKILL,
+  isSkillSince, SKILL_CATEGORIES, SKILL_LEVELS, SKILL_SINCE_FORMAT, SKILL_STATUSES, type SkillCategory, type SkillLevel,
+  type SkillSource, type SkillStatus, type SkillYearsMode, skillKey, skillYears, UNCATEGORIZED_SKILL,
 } from '../profile/profile-skill-schema'
 import { formatIssues } from '../common/zod'
 import { type Db, nowIso, one, transaction } from './client'
@@ -23,6 +23,8 @@ export interface ProfileSkill {
   level: SkillLevel | null
   market_share: number | null
   target_title: string | null
+  /** When the user first used the skill, YYYY or YYYY-MM; null when unknown. */
+  since: string | null
   evidence_fact_ids: number[]
   sort_order: number
   /** The id of the skill's current revision in profile_skill_revisions, which a CV part references. */
@@ -44,6 +46,9 @@ export interface SkillRevision {
   level: SkillLevel | null
 }
 
+const SkillSince = z.string().trim()
+  .refine(isSkillSince, `must be a year or a year and month (${SKILL_SINCE_FORMAT}), such as 2019 or 2019-06`)
+
 const SkillName = z.string().trim().min(1, 'is required').max(MAX_SKILL_NAME_LENGTH)
   .refine((name) => skillKey(name) !== '', 'needs at least one letter or digit')
 
@@ -51,6 +56,7 @@ export const ProposedSkillSchema = z.object({
   name: SkillName,
   category: z.enum(SKILL_CATEGORIES),
   market_share: z.number().min(0).max(1).nullable().default(null),
+  since: SkillSince.nullable().default(null),
 })
 
 export const SkillProposalSchema = z.object({
@@ -63,12 +69,14 @@ export const SkillPatchSchema = z.object({
   category: z.enum(SKILL_CATEGORIES).optional(),
   level: z.enum(SKILL_LEVELS).nullable().optional(),
   status: z.enum(SKILL_STATUSES).optional(),
+  since: SkillSince.nullable().optional(),
 })
 
 export const NewUserSkillSchema = z.object({
   name: SkillName,
   category: z.enum(SKILL_CATEGORIES).default(UNCATEGORIZED_SKILL),
   level: z.enum(SKILL_LEVELS).nullable().default(null),
+  since: SkillSince.nullable().default(null),
 }).strict()
 
 export type SkillProposal = z.input<typeof SkillProposalSchema>
@@ -150,16 +158,17 @@ interface NewSkill {
   status: SkillStatus
   market_share: number | null
   target_title: string | null
+  since: string | null
 }
 
 function insertSkill(db: Db, skill: NewSkill): SkillRow {
   const now = nowIso()
   const sortOrder = one<{ next: number }>(db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM profile_skills'))!.next
   const inserted = one<{ id: number }>(db.prepare(`INSERT INTO profile_skills
-      (name, key, category, level, source, status, market_share, target_title, sort_order, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (name, key, category, level, source, status, market_share, target_title, since, sort_order, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       RETURNING id`), skill.name, skillKey(skill.name), skill.category, skill.level, skill.source, skill.status,
-  skill.market_share, skill.target_title, sortOrder, now, now)
+  skill.market_share, skill.target_title, skill.since, sortOrder, now, now)
   if (!inserted) throw new Error('saving the skill returned no row')
   return reviseSkill(db, inserted.id)
 }
@@ -203,7 +212,7 @@ export function proposeSkills(db: Db, proposal: SkillProposal): ProposalResult {
       if (!existing) {
         result.added.push(toSkill(insertSkill(db, {
           name: skill.name, category: skill.category, level: null, source: 'market', status: 'proposed',
-          market_share: skill.market_share, target_title: targetTitle,
+          market_share: skill.market_share, target_title: targetTitle, since: skill.since,
         })))
         continue
       }
@@ -215,13 +224,16 @@ export function proposeSkills(db: Db, proposal: SkillProposal): ProposalResult {
         db.prepare('UPDATE profile_skills SET market_share = ?, target_title = ?, updated_at = ? WHERE id = ?')
           .run(skill.market_share, targetTitle, nowIso(), existing.id)
       }
+      if (skill.since !== null) {
+        db.prepare('UPDATE profile_skills SET since = ?, updated_at = ? WHERE id = ?').run(skill.since, nowIso(), existing.id)
+      }
       result.updated.push(getSkill(db, existing.id)!)
     }
     return result
   })
 }
 
-/** Changes a skill's status, name, category or level; a new name, category or level appends a revision. */
+/** Changes a skill's status, name, category, level or since; a new name, category or level appends a revision. */
 export function updateSkill(db: Db, id: number, patch: SkillPatch): ProfileSkill {
   const changes = parse(SkillPatchSchema, patch, `skill ${id}`)
   return transaction(db, () => {
@@ -231,9 +243,10 @@ export function updateSkill(db: Db, id: number, patch: SkillPatch): ProfileSkill
     const key = skillKey(name)
     const owner = findByKey(db, key)
     if (owner && owner.id !== id) throw new SkillKeyConflict(key, owner.id)
-    db.prepare(`UPDATE profile_skills SET name = ?, key = ?, category = ?, level = ?, status = ?, updated_at = ?
+    db.prepare(`UPDATE profile_skills SET name = ?, key = ?, category = ?, level = ?, status = ?, since = ?, updated_at = ?
         WHERE id = ?`).run(name, key, changes.category ?? current.category,
-      changes.level === undefined ? current.level : changes.level, changes.status ?? current.status, nowIso(), id)
+      changes.level === undefined ? current.level : changes.level, changes.status ?? current.status,
+      changes.since === undefined ? current.since : changes.since, nowIso(), id)
     return toSkill(reviseSkill(db, id))
   })
 }
@@ -251,7 +264,7 @@ export function acceptProfileSkillNames(db: Db, names: readonly string[]): Profi
       if (key === '' || trimmed.length > MAX_SKILL_NAME_LENGTH || findByKey(db, key)) continue
       added.push(toSkill(insertSkill(db, {
         name: trimmed, category: UNCATEGORIZED_SKILL, level: null, source: 'profile', status: 'accepted',
-        market_share: null, target_title: null,
+        market_share: null, target_title: null, since: null,
       })))
     }
     return added
@@ -268,10 +281,22 @@ export function addUserSkill(db: Db, input: NewUserSkill): ProfileSkill {
     const key = skillKey(skill.name)
     const existing = findByKey(db, key)
     if (existing?.status === 'accepted') throw new SkillKeyConflict(key, existing.id)
-    if (existing) return updateSkill(db, existing.id, { ...skill, status: 'accepted' })
+    if (existing) return updateSkill(db, existing.id, { ...skill, since: skill.since ?? existing.since, status: 'accepted' })
     return toSkill(insertSkill(db, { ...skill, source: 'user', status: 'accepted', market_share: null, target_title: null }))
   })
 }
+
+export interface SkillYearsBasis {
+  mode: SkillYearsMode
+  yearsExperience: number | null | undefined
+  today: Date
+}
+
+export type ProfileSkillWithYears = ProfileSkill & { years: number | null }
+
+/** Each skill with its whole years as of `today`, counted as the `[apply] skill_years` mode says. */
+export const withSkillYears = (skills: readonly ProfileSkill[], basis: SkillYearsBasis): ProfileSkillWithYears[] =>
+  skills.map((skill) => ({ ...skill, years: skillYears(skill.since, basis.mode, basis.yearsExperience, basis.today) }))
 
 /**
  * Splits the profile's skills list into accepted rows with revision 1, once: only while the row migration 016 left is

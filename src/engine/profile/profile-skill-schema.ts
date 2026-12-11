@@ -8,6 +8,37 @@ export type SkillSource = (typeof SKILL_SOURCES)[number]
 export type SkillStatus = (typeof SKILL_STATUSES)[number]
 export type SkillLevel = (typeof SKILL_LEVELS)[number]
 
+/**
+ * How a skill's years are counted for "N+ years of <skill>" questions: since_first_use from the skill's own first-use
+ * date, overall from the profile's years_experience, for a CV that leaves out older roles.
+ */
+export const SKILL_YEARS_MODES = ['since_first_use', 'overall'] as const
+export type SkillYearsMode = (typeof SKILL_YEARS_MODES)[number]
+export const DEFAULT_SKILL_YEARS_MODE: SkillYearsMode = 'since_first_use'
+
+/** A skill's first-use date: a year, or a year and month. */
+export const SKILL_SINCE_PATTERN = /^\d{4}(-(0[1-9]|1[0-2]))?$/
+export const SKILL_SINCE_FORMAT = 'YYYY or YYYY-MM'
+export const isSkillSince = (value: string) => SKILL_SINCE_PATTERN.test(value)
+
+const MONTHS_PER_YEAR = 12
+
+/**
+ * Whole years of a skill as of `today`: under since_first_use, from its `since` (a bare year counts from January) to
+ * today, 0 when `since` is in the future; under overall, or when `since` is blank or malformed, the profile's
+ * years_experience rounded down; null when that is unknown too.
+ */
+export function skillYears(
+  since: string | null, mode: SkillYearsMode, yearsExperience: number | null | undefined, today: Date,
+): number | null {
+  const overall = typeof yearsExperience === 'number' && Number.isFinite(yearsExperience)
+    ? Math.max(0, Math.floor(yearsExperience)) : null
+  if (mode === 'overall' || since === null || !isSkillSince(since)) return overall
+  const [year, month = 1] = since.split('-').map(Number) as [number, number?]
+  const months = (today.getFullYear() - year) * MONTHS_PER_YEAR + (today.getMonth() + 1 - month)
+  return Math.max(0, Math.floor(months / MONTHS_PER_YEAR))
+}
+
 /** The category a skill gets when nothing names one, as the profile's own skills list does. */
 export const UNCATEGORIZED_SKILL: SkillCategory = 'Other'
 
