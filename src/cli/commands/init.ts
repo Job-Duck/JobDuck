@@ -9,7 +9,7 @@ import { isWorkspaceLocal, userHomeOf } from '../../adapters/common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../../adapters/host-adapter'
 import { adapterById, detectedAdapters } from '../../adapters/registry'
 import {
-  HOME_DIR, INBOX_DIR, PACKAGE_VERSION, SETTINGS_FILE, dbPath, discoverHome, ensureHome, findHome, installSkills, legacySettingsPath,
+  HOME_DIR, INBOX_DIR, PACKAGE_VERSION, SETTINGS_FILE, dbPath, discoverHome, ensureHome, findHome, installHomeSkills, legacySettingsPath,
   installedSkillsPath, resolveWorkspace, skillNames, skillsUpToDate, storePath,
 } from '../../engine/common/paths'
 import type { Env } from '../../engine/common/deps'
@@ -71,6 +71,17 @@ export function shortPath(path: string, ctx: HostContext): string {
 function verbOf(change: FileChange): Verb {
   if (change.pendingMerge) return 'merge'
   return change.before === null ? 'create' : 'update'
+}
+
+const skillsWord = (count: number) => `${count} skill${count === 1 ? '' : 's'}`
+
+/** What installing the home's skills did: the skills with a file written now, and those kept because the user edited them. */
+export function skillInstallLines(written: readonly string[], kept: readonly string[], dir: string): string[] {
+  const lines = [
+    ...(written.length > 0 ? [`installed ${skillsWord(written.length)} to ${dir}`] : []),
+    ...(kept.length > 0 ? [`kept your edits to ${skillsWord(kept.length)} in ${dir}: ${kept.join(', ')}`] : []),
+  ]
+  return lines.length > 0 ? lines : [`skills in ${dir} are up to date`]
 }
 
 export function planLines(changes: FileChange[], ctx: HostContext, tense: 'present' | 'past' = 'present'): string[] {
@@ -224,7 +235,8 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
     created.push(gitignore)
   }
   const skillsDir = installedSkillsPath(home)
-  const skillCount = new Set(installSkills(home).map((path) => relative(skillsDir, path).split(sep)[0])).size
+  const skillInstall = installHomeSkills(home)
+  const skillsOf = (paths: string[]) => [...new Set(paths.map((path) => relative(skillsDir, path).split(sep)[0]!))].sort()
   const db = openDb(dbPath(home))
   let applied: number[]
   try {
@@ -237,7 +249,7 @@ export async function runInit(options: InitOptions = {}): Promise<number> {
   if (hosts.length > 0) recordManagedWorkspace(home, workspace)
   for (const folder of folders) mkdirSync(join(ctx.workspace, folder), { recursive: true })
   for (const path of created) out(`created ${show(path)}`)
-  out(`installed ${skillCount} skills to ${show(skillsDir)}`)
+  for (const line of skillInstallLines(skillsOf(skillInstall.written), skillsOf(skillInstall.kept), show(skillsDir))) out(line)
   if (applied.length > 0) out(`applied migrations ${applied.join(', ')}`)
   for (const line of planLines(written, ctx, 'past')) out(line)
   if (folders.length > 0) out(`created ${folders.map((folder) => `${folder}/`).join(', ')}`)

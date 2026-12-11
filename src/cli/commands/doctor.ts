@@ -11,7 +11,7 @@ import type { HostContext } from '../../adapters/host-adapter'
 import { allAdapters } from '../../adapters/registry'
 import {
   HOME_DIR, LEGACY_SETTINGS_FILE, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SETTINGS_FILE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome,
-  homeSkillTexts, installedSkillsPath, legacySettingsPath, resolveWorkspace, settingsPath, settingsTextOfCopy, skillNames,
+  editedLegacySkillFiles, homeSkillTexts, installedSkillsPath, legacySettingsPath, resolveWorkspace, settingsPath, settingsTextOfCopy, skillNames,
 } from '../../engine/common/paths'
 import { SKILL_FILE } from '../../engine/common/assets'
 import { type BinaryIdentity, CHANNEL_BINARIES, FIRST_SETTINGS_TOML_VERSION, binaryIdentity } from '../../engine/common/binary'
@@ -21,6 +21,7 @@ import { errorMessage } from '../../engine/common/errors'
 import { workspaceLine } from './init'
 import { type ManagedMerge, pendingMerges } from '../../engine/common/managed'
 
+const LEGACY_SKILLS_HINT = 'Job Duck no longer reads them: move your changes into the skill folder of the same name, then delete them'
 const INIT_UPDATES_HINT = 'run jobduck init to update the files you did not edit; it keeps edited ones and queues them for your agent to merge'
 
 /** What keeps the installed skills from matching this build: home copies with other text, and edited files waiting for the agent merge. */
@@ -28,9 +29,11 @@ function staleSkillDetail(home: string, merges: readonly ManagedMerge[]): string
   const queued = new Set(merges.map((merge) => resolve(merge.path)))
   const differing = homeSkillTexts(home).filter((file) => existsSync(file.path) && readFileSync(file.path, 'utf8') !== file.text)
   const notQueued = differing.filter((file) => !queued.has(resolve(file.path))).length
+  const legacy = editedLegacySkillFiles(home)
   const parts = [
     ...(notQueued > 0 ? [`${notQueued} home skill file(s) differ from this build; ${INIT_UPDATES_HINT}`] : []),
     ...(merges.length > 0 ? [`${merges.length} edited file(s) wait for your agent to merge this build's changes`] : []),
+    ...(legacy.length > 0 ? [`${legacy.length} old flat skill file(s) kept because you edited them: ${legacy.join(', ')}; ${LEGACY_SKILLS_HINT}`] : []),
   ]
   return parts.length > 0 ? parts.join('; ') : undefined
 }

@@ -11,7 +11,9 @@ import {
 import type { HostAdapter, HostContext } from '../src/adapters/host-adapter'
 import { claudeCode } from '../src/adapters/claude-code'
 import { codex } from '../src/adapters/codex'
-import { HOME_DIR, homeSkillTexts, installableSkillFiles, skillNames } from '../src/engine/common/paths'
+import {
+  HOME_DIR, editedLegacySkillFiles, homeSkillTexts, installHomeSkills, installableSkillFiles, skillNames,
+} from '../src/engine/common/paths'
 import { SHIPPED_TEXTS_SOURCE, shippedSkillKey, wasShipped } from '../src/engine/common/shipped'
 
 let box: Sandbox
@@ -165,9 +167,11 @@ test('a refresh of the same build skips when nothing is missing and writes a del
 })
 
 const OLDER_BUILD = join(import.meta.dir, 'fixtures', 'build-36d05ed')
+/** Real texts init wrote in build 5bbdae1, before the skill folders: host pointers to flat home skill files. */
+const POINTER_BUILD = join(import.meta.dir, 'fixtures', 'build-5bbdae1')
 
-/** Writes the fixture, real texts init wrote in build 36d05ed (before the manifest), into a workspace with its own home. */
-function installOlderBuild(): { ctx: HostContext; files: ManagedText[]; written: string[] } {
+/** Writes the fixture, real texts init wrote in an older build (before the manifest), into a workspace with its own home. */
+function installOlderBuild(fixture = OLDER_BUILD): { ctx: HostContext; files: ManagedText[]; written: string[] } {
   const home = join(box.workspace, HOME_DIR)
   const targets: Record<string, string> = {
     home,
@@ -175,9 +179,9 @@ function installOlderBuild(): { ctx: HostContext; files: ManagedText[]; written:
     agents: join(box.workspace, '.agents'),
     'AGENTS.md': join(box.workspace, 'AGENTS.md'),
   }
-  for (const [source, target] of Object.entries(targets)) cpSync(join(OLDER_BUILD, source), target, { recursive: true })
-  const written = readdirSync(OLDER_BUILD, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => {
-    const [top, ...rest] = relative(OLDER_BUILD, join(entry.parentPath, entry.name)).split(sep)
+  for (const [source, target] of Object.entries(targets)) cpSync(join(fixture, source), target, { recursive: true })
+  const written = readdirSync(fixture, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => {
+    const [top, ...rest] = relative(fixture, join(entry.parentPath, entry.name)).split(sep)
     return join(targets[top!]!, ...rest)
   })
   const older: HostContext = { workspace: box.workspace, home, userHome: box.userHome, dryRun: false }
@@ -212,6 +216,66 @@ test('in a workspace an older build installed, a file the user edited is kept an
   expect(readFileSync(edited, 'utf8')).toBe(mine)
   expect(pendingMerges(older.home).map((merge) => [merge.path, merge.base])).toEqual([[edited, null]])
   for (const file of written.filter((each) => each !== edited)) expect(['write', 'record']).toContain(outcomes.get(file)!)
+})
+
+/** Updates a workspace an older build installed the way the refresh does: the home's skills, then the host files. */
+function updateOlderBuild(older: HostContext, files: ManagedText[]): Map<string, string> {
+  const home = homeSkillTexts(older.home).map((file) => file.path)
+  installHomeSkills(older.home)
+  const hostFiles = files.filter((file) => !home.includes(file.path))
+  return new Map(syncManaged(older.home, hostFiles, { dryRun: false }).map((outcome) => [outcome.file.path, outcome.action]))
+}
+
+const hostPointers = () => ['cv', 'find'].flatMap((skill) => ['.claude', '.agents'].map((dir) => join(box.workspace, dir, 'skills', `jobduck-${skill}`, 'SKILL.md')))
+
+test('a workspace a build before the skill folders installed has every unedited file replaced, nothing queued and no flat home skill left', () => {
+  const { ctx: older, files, written } = installOlderBuild(POINTER_BUILD)
+  const flat = written.filter((file) => file.startsWith(join(older.home, 'skills')))
+  expect(flat).toHaveLength(2)
+  const outcomes = updateOlderBuild(older, files)
+
+  for (const pointer of hostPointers()) expect([pointer, outcomes.get(pointer)]).toEqual([pointer, 'write'])
+  for (const file of files.filter((each) => each.region === 'file')) expect(readFileSync(file.path, 'utf8')).toBe(file.text)
+  expect(readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')).toContain(agentsBlockText(older).text)
+  for (const file of flat) expect([file, existsSync(file)]).toEqual([file, false])
+  expect(editedLegacySkillFiles(older.home)).toEqual([])
+  expect(pendingMerges(older.home)).toEqual([])
+})
+
+test('in a workspace a build before the skill folders installed, an edited pointer is kept and queued while the rest are replaced', () => {
+  const { ctx: older, files } = installOlderBuild(POINTER_BUILD)
+  const [edited, ...others] = hostPointers() as [string, ...string[]]
+  const mine = `${readFileSync(edited, 'utf8')}\nMy own rule.\n`
+  writeFileSync(edited, mine)
+  const outcomes = updateOlderBuild(older, files)
+
+  expect(outcomes.get(edited)).toBe('merge')
+  expect(readFileSync(edited, 'utf8')).toBe(mine)
+  expect(pendingMerges(older.home).map((merge) => [merge.path, merge.base])).toEqual([[edited, null]])
+  for (const pointer of others) expect([pointer, outcomes.get(pointer)]).toEqual([pointer, 'write'])
+})
+
+test('a pointer from a build before the skill folders is shipped only under the home label its workspace gives it', () => {
+  const { ctx: older } = installOlderBuild(POINTER_BUILD)
+  const pointer = readFileSync(hostPointers()[0]!, 'utf8')
+  const claudeSkill = claudeCode.install.managedFiles(older).find((file) => file.path === hostPointers()[0])!
+  expect(claudeSkill.shipped!(pointer)).toBe(true)
+  const elsewhere = claudeCode.install.managedFiles({ ...older, home: join(box.root, 'elsewhere', HOME_DIR) }).find((file) => file.path === hostPointers()[0])!
+  expect(elsewhere.shipped!(pointer)).toBe(false)
+  expect(claudeSkill.shipped!(pointer.replace('Read and follow', 'Read'))).toBe(false)
+})
+
+test('a flat home skill file the user edited is left in place, not queued, and reported', () => {
+  const { ctx: older } = installOlderBuild(POINTER_BUILD)
+  const [cv, find] = ['cv', 'find'].map((skill) => join(older.home, 'skills', `${skill}.md`)) as [string, string]
+  writeFileSync(cv, `${readFileSync(cv, 'utf8')}\nMy own rule.\n`)
+  const install = installHomeSkills(older.home)
+
+  expect(existsSync(cv)).toBe(true)
+  expect(existsSync(find)).toBe(false)
+  expect(install.kept).toEqual([])
+  expect(editedLegacySkillFiles(older.home)).toEqual([cv])
+  expect(pendingMerges(older.home)).toEqual([])
 })
 
 test('the shipped-text data holds every managed text this build installs, for the home, each host and any home label', () => {
