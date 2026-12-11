@@ -300,6 +300,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     fields: [
       { key: 'track.auto_apply_interview_signals', label: 'Record Interview, Assessment And Offer Emails Without Asking', type: 'checkbox', help: 'Off: each one waits on the Applications tab for you to confirm or dismiss.' },
       { key: 'schedule.sort_mail', label: 'Sort Mail Daily', type: 'switch', help: "The daily scheduled run sorts your job mail after its other work. It needs scheduled runs on and your agent's mail connector." },
+      { key: 'track.mail_account', label: 'Mail Account', type: 'email', placeholder: 'you@example.com', help: 'The agent checks it is signed in to this account before it moves mail or replies in your name; Sort Mail is blocked until it is set.' },
     ],
   },
   {
@@ -323,6 +324,9 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { key: 'network.send_mode', label: 'Send Mode', type: 'select', options: [['approve_each', 'Ask me before every message'], ['full_auto', 'Send drafted intros on their own']], help: "Full auto still keeps the daily send cap, the pause between sends and one intro per person. LinkedIn's terms forbid automated messaging, so full auto there is at your own risk." },
       { key: 'network.daily_send_cap', label: 'Daily Send Cap', type: 'number', ...DAILY_SEND_CAP_BOUNDS, help: 'Most connection requests and first messages sent in one day.' },
       { key: 'network.no_reply_days', label: 'No Reply After Days', type: 'number', ...NO_REPLY_DAYS_BOUNDS, help: 'Days after a request with no reply before the contact is marked No Reply.' },
+      { key: 'network.mail_account', label: 'Mail Account', type: 'email', placeholder: 'you@example.com', help: 'The agent checks it is signed in to this account before it sends an email intro in your name; email intros are blocked until it is set.' },
+      { key: 'network.linkedin_account', label: 'LinkedIn Profile', type: 'url', placeholder: 'https://www.linkedin.com/in/your-name', help: 'The agent checks it is signed in to this profile before it sends on LinkedIn in your name; LinkedIn intros are blocked until it is set.' },
+      { key: 'network.x_account', label: 'X Handle', placeholder: '@your_handle', help: 'The agent checks it is signed in to this account before it sends on X in your name; X intros are blocked until it is set.' },
     ],
   },
   {

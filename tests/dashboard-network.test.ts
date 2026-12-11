@@ -464,10 +464,13 @@ describe('Networking settings', () => {
       ['network.send_mode', 'Send Mode', undefined, undefined],
       ['network.daily_send_cap', 'Daily Send Cap', MIN_DAILY_SEND_CAP, MAX_DAILY_SEND_CAP],
       ['network.no_reply_days', 'No Reply After Days', MIN_NO_REPLY_DAYS, MAX_NO_REPLY_DAYS],
+      ['network.mail_account', 'Mail Account', undefined, undefined],
+      ['network.linkedin_account', 'LinkedIn Profile', undefined, undefined],
+      ['network.x_account', 'X Handle', undefined, undefined],
     ])
     expect(networking.when?.({ modules: { network: false } })).toBe(false)
     expect(networking.when?.({ modules: { network: true } })).toBe(true)
-    expect(visibleFields(networking, { modules: { network: true } })).toHaveLength(3)
+    expect(visibleFields(networking, { modules: { network: true } })).toHaveLength(6)
   })
 
   test('Send Mode offers every engine mode with its label, and its help names the limits and LinkedIn\'s terms', () => {

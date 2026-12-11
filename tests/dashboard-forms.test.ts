@@ -164,6 +164,47 @@ describe('settings apply fields', () => {
   })
 })
 
+describe('page accounts', () => {
+  const fieldsOn = (tab: string) => SETTINGS_GROUPS.filter((group) => group.tab === tab).flatMap((group) => group.fields)
+
+  test('the Applications tab edits [track] mail_account and the Networking tab the three [network] accounts, in Title Case', () => {
+    const pick = ({ key, label, type }: Field) => ({ key, label, type })
+    expect(fieldsOn('applications').filter((field) => field.key.endsWith('_account')).map(pick)).toEqual([
+      { key: 'track.mail_account', label: 'Mail Account', type: 'email' },
+    ])
+    expect(fieldsOn('network').filter((field) => field.key.endsWith('_account')).map(pick)).toEqual([
+      { key: 'network.mail_account', label: 'Mail Account', type: 'email' },
+      { key: 'network.linkedin_account', label: 'LinkedIn Profile', type: 'url' },
+      { key: 'network.x_account', label: 'X Handle', type: undefined },
+    ])
+    expect(SETTINGS_GROUPS.filter((group) => group.tab === 'general').flatMap((group) => group.fields)
+      .filter((field) => field.key.endsWith('_account'))).toEqual([])
+  })
+
+  test('each account field says the agent checks it before acting and that its feature is blocked until it is set', () => {
+    const accounts = SETTINGS_GROUPS.flatMap((group) => group.fields).filter((field) => field.key.endsWith('_account'))
+    expect(accounts).toHaveLength(4)
+    for (const field of accounts) {
+      expect(field.help).toMatch(/^The agent checks it is signed in to this .+ before it .+ in your name; .+ blocked until it is set\.$/)
+      expect(titleCased(field.label)).toBe(true)
+    }
+  })
+
+  test('a draft with the accounts set is accepted by the settings schema', () => {
+    let draft = Permissions.parse({ modules: { track: true, network: true } }) as unknown as Record<string, unknown>
+    const values: Record<string, string> = {
+      'track.mail_account': 'you@example.com', 'network.mail_account': 'you@example.com',
+      'network.linkedin_account': 'https://www.linkedin.com/in/your-name', 'network.x_account': '@your_handle',
+    }
+    for (const field of SETTINGS_GROUPS.flatMap((group) => group.fields).filter((candidate) => candidate.key in values)) {
+      draft = withField(draft, field, values[field.key])
+    }
+    const parsed = Permissions.parse(draft)
+    expect(parsed.track.mail_account).toBe('you@example.com')
+    expect(parsed.network).toMatchObject({ mail_account: 'you@example.com', linkedin_account: 'https://www.linkedin.com/in/your-name', x_account: '@your_handle' })
+  })
+})
+
 describe('profile middle name and GPA', () => {
   test('the Profile tab edits middle_name beside the name and a GPA column on each education entry', () => {
     expect(profileField('middle_name')).toMatchObject({ label: 'Middle Name', autocomplete: 'additional-name' })

@@ -371,7 +371,6 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     if (!parsed.modules.network) throw new Error(NETWORK_DISABLED)
     return parsed.network
   }
-  const networkSettings = () => permissions().network
   const agentSendAccount = (channel: ContactChannelName | null, observed: string | undefined) => {
     if (channel === null) throw new Error('a sent needs a channel: pass channel, or set the contact\'s channel first')
     return requireAccount(permissions(), 'network', ACCOUNT_CHANNEL_OF[channel], observed)
