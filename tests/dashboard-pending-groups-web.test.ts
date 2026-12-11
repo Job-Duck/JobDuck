@@ -6,6 +6,11 @@ import {
   confirmCopy, groupNeedsAnswer, matchesBlocker, resolvedMessage, rowBlockerLabel,
 } from '../web/src/lib/pending-groups'
 import type { PendingGroup } from '../web/src/lib/types'
+import type { StorageLike } from '../web/src/lib/board-density'
+import {
+  CARD_FOLD_KEYS, GROUPS_PREVIEW, followUpCount, groupCountLabel, pendingFoldTitle, readCardOpen, saveCardOpen, showMoreGroupsLabel,
+  visibleGroups,
+} from '../web/src/lib/card-folds'
 
 const group = (patch: Partial<PendingGroup> = {}): PendingGroup => ({
   blocker: 'verification', label: 'Verification Needed', key: null, count: 12, ids: [9, 8, 7, 6], actions: PENDING_BLOCKERS.verification.actions,
@@ -126,5 +131,56 @@ describe('answerTarget', () => {
     expect(written).toEqual({ apply: { autonomy: 'ask', answers: { a: 'b', 'years.k8s': '3' } }, modules: {} })
     expect(target.read(written)).toBe('3')
     expect(answerTarget('years_rust').write({}, 'Four')).toEqual({ apply: { answers: { years_rust: 'Four' } } })
+  })
+})
+
+describe('card folds', () => {
+  const memoryStorage = (seed: Record<string, string> = {}): StorageLike & { data: Record<string, string> } => {
+    const data = { ...seed }
+    return { data, getItem: (key) => data[key] ?? null, setItem: (key, value) => { data[key] = value } }
+  }
+  const throwingStorage: StorageLike = {
+    getItem: () => { throw new Error('blocked') },
+    setItem: () => { throw new Error('blocked') },
+  }
+
+  test('every card is folded by default', () => {
+    for (const key of Object.values(CARD_FOLD_KEYS)) expect(readCardOpen(key, memoryStorage())).toBe(false)
+  })
+
+  test('each card keeps its own fold state under its own key', () => {
+    const storage = memoryStorage()
+    saveCardOpen(CARD_FOLD_KEYS.waitingOnYou, true, storage)
+    expect(readCardOpen(CARD_FOLD_KEYS.waitingOnYou, storage)).toBe(true)
+    expect(readCardOpen(CARD_FOLD_KEYS.followUps, storage)).toBe(false)
+    expect(readCardOpen(CARD_FOLD_KEYS.schedule, storage)).toBe(false)
+    saveCardOpen(CARD_FOLD_KEYS.waitingOnYou, false, storage)
+    expect(readCardOpen(CARD_FOLD_KEYS.waitingOnYou, storage)).toBe(false)
+    expect(new Set(Object.values(CARD_FOLD_KEYS)).size).toBe(3)
+  })
+
+  test('a storage that throws reads as folded and saving does not throw', () => {
+    expect(readCardOpen(CARD_FOLD_KEYS.schedule, throwingStorage)).toBe(false)
+    expect(() => saveCardOpen(CARD_FOLD_KEYS.schedule, true, throwingStorage)).not.toThrow()
+  })
+
+  test('the folded pending row names the pending count and the group count in Title Case', () => {
+    expect(pendingFoldTitle(23)).toBe('23 Pending Applications Need You')
+    expect(pendingFoldTitle(1)).toBe('1 Pending Application Needs You')
+    expect(groupCountLabel(7)).toBe('7 Groups')
+    expect(groupCountLabel(1)).toBe('1 Group')
+    expect(followUpCount(3)).toBe('3 Due')
+    expect(isTitleCase(pendingFoldTitle(23))).toBe(true)
+  })
+
+  test('at most five groups show before Show More, which then shows them all', () => {
+    const groups = Array.from({ length: 23 }, (_, index) => index)
+    expect(GROUPS_PREVIEW).toBe(5)
+    expect(visibleGroups(groups, false)).toEqual({ visible: [0, 1, 2, 3, 4], more: 18 })
+    expect(visibleGroups(groups, true)).toEqual({ visible: groups, more: 0 })
+    expect(visibleGroups(groups.slice(0, 5), false).more).toBe(0)
+    expect(visibleGroups([], false)).toEqual({ visible: [], more: 0 })
+    expect(showMoreGroupsLabel(18)).toBe('Show 18 More Groups')
+    expect(showMoreGroupsLabel(1)).toBe('Show 1 More Group')
   })
 })
