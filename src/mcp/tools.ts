@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { describeFallback, MODULES, readStoredSettings } from '../engine/settings/settings'
+import { describeFallback, MODULES, type ModuleName, readStoredSettings } from '../engine/settings/settings'
 import { AUGMENT_SKILLS_OFF_MESSAGE } from '../engine/settings/messages'
 import {
   ACCOUNT_CHANNELS, ACCOUNT_PAGES, type AccountChannel, accountsStatus, checkAccount, normalizeAccount, requireAccount,
@@ -82,8 +82,12 @@ export interface ToolDeps {
   now?: () => Date
 }
 
+/** The name `get_settings` had before the settings file was renamed; registered as a deprecated alias for older skills. */
+export const LEGACY_SETTINGS_TOOL = 'get_permissions'
+export const SETTINGS_TOOL_RENAMED_NOTE = `${LEGACY_SETTINGS_TOOL} was renamed to get_settings; call get_settings instead`
+
 export const TOOL_NAMES = [
-  'get_profile', 'update_profile', 'get_settings', 'search_jobs', 'find_application',
+  'get_profile', 'update_profile', 'get_settings', LEGACY_SETTINGS_TOOL, 'search_jobs', 'find_application',
   'record_application', 'resolve_posting', 'update_status', 'list_applications', 'resolve_pending', 'get_application', 'update_application',
   'record_interview', 'update_interview', 'delete_interview',
   'list_follow_ups_due', 'record_follow_up', 'set_follow_up_wait',
@@ -465,16 +469,24 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     return { ...profileView(), fields_written: changedFieldKeys(fields) }
   }))
 
-  server.registerTool('get_settings', {
-    description: 'Read settings.toml: every module switch and manifest, or one module with its settings table.',
-    inputSchema: { module: z.enum(MODULES).optional() },
-    annotations: { readOnlyHint: true },
-  }, ({ module }) => run(() => {
+  const settingsView = (module: ModuleName | undefined) => {
     const parsed = currentSettings()
     if (module === undefined) return parsed
     const settings = (parsed as Record<string, unknown>)[module]
     return { module, enabled: parsed.modules[module], settings: isPlainObject(settings) ? settings : {} }
-  }))
+  }
+
+  server.registerTool('get_settings', {
+    description: 'Read settings.toml: every module switch and manifest, or one module with its settings table.',
+    inputSchema: { module: z.enum(MODULES).optional() },
+    annotations: { readOnlyHint: true },
+  }, ({ module }) => run(() => settingsView(module)))
+
+  server.registerTool(LEGACY_SETTINGS_TOOL, {
+    description: 'Deprecated: renamed to get_settings, which returns the same settings; this adds a note saying so.',
+    inputSchema: { module: z.enum(MODULES).optional() },
+    annotations: { readOnlyHint: true },
+  }, ({ module }) => run(() => ({ ...settingsView(module), note: SETTINGS_TOOL_RENAMED_NOTE })))
 
   server.registerTool('search_jobs', {
     description: 'Search freehire.me job postings (relevance order by default), save them locally, and report which are '

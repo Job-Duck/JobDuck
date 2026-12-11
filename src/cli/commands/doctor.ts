@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
+import { parse as parseToml } from 'smol-toml'
 import { describeFallback, readSettingsFile } from '../../engine/settings/settings'
 import { openDb } from '../../engine/db/client'
 import { currentVersion, loadMigrations, migrate, pendingMigrations } from '../../engine/db/migrate'
@@ -10,10 +11,10 @@ import type { HostContext } from '../../adapters/host-adapter'
 import { allAdapters } from '../../adapters/registry'
 import {
   HOME_DIR, LEGACY_SETTINGS_FILE, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SETTINGS_FILE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome,
-  installedSkillsPath, legacySettingsPath, resolveWorkspace, settingsPath, skillNames,
+  installedSkillsPath, legacySettingsPath, resolveWorkspace, settingsPath, settingsTextOfCopy, skillNames,
 } from '../../engine/common/paths'
 import { SKILL_FILE } from '../../engine/common/assets'
-import { type BinaryIdentity, CHANNEL_BINARIES, binaryIdentity } from '../../engine/common/binary'
+import { type BinaryIdentity, CHANNEL_BINARIES, FIRST_SETTINGS_TOML_VERSION, binaryIdentity } from '../../engine/common/binary'
 import { compareVersions, parseVersion } from '../../engine/release/version'
 import type { Env } from '../../engine/common/deps'
 import { errorMessage } from '../../engine/common/errors'
@@ -64,12 +65,15 @@ const readBinaryVersion: BinaryVersionReader = (path) => {
   }
 }
 
-function isOlder(version: string | undefined): version is string {
-  if (version === undefined || parseVersion(version) === undefined) return false
-  return compareVersions(version, PACKAGE_VERSION) < 0
+const releaseBase = (version: string): string | undefined => parseVersion(version)?.core.join('.')
+
+/** Only the release base decides, so a prerelease of the first settings.toml version is never older than another prerelease of it. */
+export function isOlder(version: string | undefined): version is string {
+  const base = version === undefined ? undefined : releaseBase(version)
+  return base !== undefined && compareVersions(base, FIRST_SETTINGS_TOML_VERSION) < 0
 }
 
-/** Older builds read only the legacy settings file, so after the rename they would run on default settings. */
+/** Older builds read only the compatibility copy of the settings file, and a change they make there is not kept. */
 function olderChannelBinariesCheck(current: string, pathEnv: string, versionOf: BinaryVersionReader): Check | undefined {
   const older = CHANNEL_BINARIES.filter((name) => name !== current).flatMap((name) => {
     const path = findOnPath(pathEnv, name)
@@ -81,7 +85,8 @@ function olderChannelBinariesCheck(current: string, pathEnv: string, versionOf: 
     name: 'other binaries',
     ok: true,
     warn: true,
-    detail: `older than ${PACKAGE_VERSION}, they read only ${LEGACY_SETTINGS_FILE}, not ${SETTINGS_FILE}, and would run on default settings: ${older.join('; ')}`,
+    detail: `older than ${FIRST_SETTINGS_TOML_VERSION}, they read only the compatibility copy ${LEGACY_SETTINGS_FILE}, not ${SETTINGS_FILE}, `
+      + `and settings they change are not kept: ${older.join('; ')}`,
   }
 }
 
@@ -171,6 +176,33 @@ export function newerStoreMessage(version: number, latest: number): string {
     + 'run jobduck upgrade to use its newer features'
 }
 
+function sameSettings(copyText: string, settingsText: string): boolean {
+  const copied = settingsTextOfCopy(copyText)
+  if (copied === settingsText) return true
+  try {
+    return Bun.deepEquals(parseToml(copied), parseToml(settingsText))
+  } catch {
+    return false
+  }
+}
+
+/** The copy older binaries read: fine while it matches the settings file; a change an older binary or a hand edit made there is ignored. */
+function compatibilityCopyCheck(home: string): Check | undefined {
+  const copy = legacySettingsPath(home)
+  const settings = settingsPath(home)
+  if (!existsSync(copy) || !existsSync(settings)) return undefined
+  if (sameSettings(readFileSync(copy, 'utf8'), readFileSync(settings, 'utf8'))) {
+    return { name: LEGACY_SETTINGS_FILE, ok: true, detail: `read-only copy of ${SETTINGS_FILE} for older jobduck binaries, up to date` }
+  }
+  return {
+    name: LEGACY_SETTINGS_FILE,
+    ok: true,
+    warn: true,
+    detail: `${copy} differs from ${SETTINGS_FILE}: an older jobduck or a hand edit changed it, and those changes are ignored; `
+      + `make them in ${SETTINGS_FILE}, and the next settings save rewrites the copy`,
+  }
+}
+
 function homeChecks(home: string): Check[] {
   const checks: Check[] = []
   checks.push(attempt('home', () => {
@@ -211,15 +243,8 @@ function homeChecks(home: string): Check[] {
     return [`parses; modules enabled: ${enabled.length > 0 ? enabled.join(', ') : 'none'}`, ...warnings.map(describeFallback)].join('; ')
   }))
   if (settingFallbacks) checks.at(-1)!.warn = true
-  if (existsSync(legacySettingsPath(home))) {
-    checks.push({
-      name: LEGACY_SETTINGS_FILE,
-      ok: true,
-      warn: true,
-      detail: `${legacySettingsPath(home)} is left from an older jobduck and is ignored, because ${SETTINGS_FILE} wins; `
-        + `check that ${SETTINGS_FILE} holds what you want, then delete ${LEGACY_SETTINGS_FILE}`,
-    })
-  }
+  const copyCheck = compatibilityCopyCheck(home)
+  if (copyCheck !== undefined) checks.push(copyCheck)
 
   checks.push(attempt('profile', () => {
     const db = openDb(dbPath(home))

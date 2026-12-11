@@ -12,8 +12,13 @@ export const HOME_DIR = '.jobduck'
 export const DB_FILE = 'jobduck.db'
 export const BACKUPS_DIR = 'backups'
 export const SETTINGS_FILE = 'settings.toml'
-/** The settings file's name in older binaries: it still marks a home, and is renamed to `SETTINGS_FILE` on first read. */
+/** The settings file's name in older binaries: it still marks a home, is renamed to `SETTINGS_FILE` on first read, and then holds the compatibility copy. */
 export const LEGACY_SETTINGS_FILE = 'permissions.toml'
+/** Opens the copy of `SETTINGS_FILE` written under `LEGACY_SETTINGS_FILE` for older binaries; TOML comments, so they parse it unchanged. */
+export const COMPATIBILITY_COPY_HEADER = [
+  `# Read-only copy of ${SETTINGS_FILE} for older jobduck binaries, which read only ${LEGACY_SETTINGS_FILE}.`,
+  `# Job Duck rewrites it on every settings save and ignores changes made here: make them in ${SETTINGS_FILE}.`,
+].map((line) => `${line}\n`).join('')
 export const SKILLS_DIR = 'skills'
 export const SKILLS_VERSION_FILE = '.version'
 export const DASHBOARD_STATE_FILE = 'dashboard.json'
@@ -73,7 +78,19 @@ export const storeStatePath = (file: string, home = jobduckHome()): string => jo
 
 export const legacySettingsPath = (home = jobduckHome()) => join(home, LEGACY_SETTINGS_FILE)
 
-/** Renames a home's legacy settings file to `SETTINGS_FILE` when only the legacy one exists; with both, `SETTINGS_FILE` wins and the legacy one stays. */
+export const compatibilityCopyOf = (settingsText: string): string => `${COMPATIBILITY_COPY_HEADER}${settingsText}`
+
+/** The settings text a compatibility copy holds, without its header; text without the header is returned whole. */
+export const settingsTextOfCopy = (copyText: string): string =>
+  copyText.startsWith(COMPATIBILITY_COPY_HEADER) ? copyText.slice(COMPATIBILITY_COPY_HEADER.length) : copyText
+
+/** Writes a settings file and, beside it, its compatibility copy under `LEGACY_SETTINGS_FILE`. */
+export function writeSettingsFile(path: string, text: string): void {
+  writePrivateFile(path, text)
+  writePrivateFile(join(dirname(path), LEGACY_SETTINGS_FILE), compatibilityCopyOf(text))
+}
+
+/** Renames a home's legacy settings file to `SETTINGS_FILE` when only the legacy one exists, then writes the compatibility copy; with both, `SETTINGS_FILE` wins and the legacy one stays. */
 export function migrateLegacySettings(home: string): boolean {
   const target = join(home, SETTINGS_FILE)
   const legacy = legacySettingsPath(home)
@@ -84,6 +101,7 @@ export function migrateLegacySettings(home: string): boolean {
     if (existsSync(target)) return false
     throw error
   }
+  writeSettingsFile(target, readFileSync(target, 'utf8'))
   return true
 }
 
@@ -156,7 +174,7 @@ export function ensureHome(home = jobduckHome()): EnsureHomeResult {
   for (const file of [SETTINGS_FILE]) {
     const target = join(home, file)
     if (existsSync(target)) continue
-    writePrivateFile(target, TEMPLATES[file]!)
+    writeSettingsFile(target, TEMPLATES[file]!)
     created.push(target)
   }
   return { home, created }

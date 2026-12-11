@@ -4,6 +4,8 @@ import { basename } from 'node:path'
 export const STABLE_BINARY = 'jobduck'
 export const BINARY_NAME_ENV = 'JOBDUCK_BINARY_NAME'
 export const LOCAL_SUFFIX = 'local'
+/** The first release whose binaries read `settings.toml`; older ones read only the compatibility copy. */
+export const FIRST_SETTINGS_TOML_VERSION = '0.2.0'
 
 export const WINDOWS_PLATFORM: NodeJS.Platform = 'win32'
 const WINDOWS_EXECUTABLE_EXTENSION = '.exe'
