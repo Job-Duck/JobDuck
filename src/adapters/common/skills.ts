@@ -47,8 +47,14 @@ function shippedHostCopy(key: string, models: ModelTiers): (part: string) => boo
   }
 }
 
-/** A host SKILL.md is also shipped when it is the pointer to the home's flat skill file that builds before the skill folders wrote. */
-const shippedPointer = (name: string, label: string) => (part: string) => wasShipped(shippedSkillPointerKey(name), normalizeHomeLabel(part, label))
+/**
+ * A host SKILL.md is also shipped when it is the pointer to the home's flat skill file that builds before the skill folders wrote.
+ * The raw text counts too: the first builds wrote `~/.jobduck` whatever the home, so a home labelled that way must not be normalized.
+ */
+function shippedPointer(name: string, label: string): (part: string) => boolean {
+  const key = shippedSkillPointerKey(name)
+  return (part) => wasShipped(key, part) || wasShipped(key, normalizeHomeLabel(part, label))
+}
 
 /**
  * Every skill file a host loads from dir, with the host's model tiers added to SKILL.md when it has them.

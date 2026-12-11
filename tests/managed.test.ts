@@ -171,8 +171,7 @@ const OLDER_BUILD = join(import.meta.dir, 'fixtures', 'build-36d05ed')
 const POINTER_BUILD = join(import.meta.dir, 'fixtures', 'build-5bbdae1')
 
 /** Writes the fixture, real texts init wrote in an older build (before the manifest), into a workspace with its own home. */
-function installOlderBuild(fixture = OLDER_BUILD): { ctx: HostContext; files: ManagedText[]; written: string[] } {
-  const home = join(box.workspace, HOME_DIR)
+function installOlderBuild(fixture = OLDER_BUILD, home = join(box.workspace, HOME_DIR)): { ctx: HostContext; files: ManagedText[]; written: string[] } {
   const targets: Record<string, string> = {
     home,
     claude: join(box.workspace, '.claude'),
@@ -263,6 +262,35 @@ test('a pointer from a build before the skill folders is shipped only under the 
   const elsewhere = claudeCode.install.managedFiles({ ...older, home: join(box.root, 'elsewhere', HOME_DIR) }).find((file) => file.path === hostPointers()[0])!
   expect(elsewhere.shipped!(pointer)).toBe(false)
   expect(claudeSkill.shipped!(pointer.replace('Read and follow', 'Read'))).toBe(false)
+})
+
+/** Real texts v0.1.1 (and v0.1.0, which wrote the same) installed: pointers naming `~/.jobduck` whatever the home. */
+const FIRST_BUILD = join(import.meta.dir, 'fixtures', 'build-0.1.1')
+const firstBuildPointers = () => ['cv', 'setup'].flatMap((skill) => ['.claude', '.agents'].map((dir) => join(box.workspace, dir, 'skills', `jobduck-${skill}`, 'SKILL.md')))
+
+test('a workspace v0.1.x installed, its home kept at ~/.jobduck, has every unedited pointer replaced and nothing queued', () => {
+  const { ctx: older, files, written } = installOlderBuild(FIRST_BUILD, join(box.userHome, HOME_DIR))
+  const flat = written.filter((file) => file.startsWith(join(older.home, 'skills')))
+  expect(flat).toHaveLength(2)
+  const outcomes = updateOlderBuild(older, files)
+
+  for (const pointer of firstBuildPointers()) expect([pointer, outcomes.get(pointer)]).toEqual([pointer, 'write'])
+  for (const file of files.filter((each) => each.region === 'file')) expect(readFileSync(file.path, 'utf8')).toBe(file.text)
+  for (const file of flat) expect([file, existsSync(file)]).toEqual([file, false])
+  expect(pendingMerges(older.home)).toEqual([])
+})
+
+test('in a workspace v0.1.x installed, its home kept at ~/.jobduck, an edited pointer is kept and queued while the rest are replaced', () => {
+  const { ctx: older, files } = installOlderBuild(FIRST_BUILD, join(box.userHome, HOME_DIR))
+  const [edited, ...others] = firstBuildPointers() as [string, ...string[]]
+  const mine = `${readFileSync(edited, 'utf8')}\nMy own rule.\n`
+  writeFileSync(edited, mine)
+  const outcomes = updateOlderBuild(older, files)
+
+  expect(outcomes.get(edited)).toBe('merge')
+  expect(readFileSync(edited, 'utf8')).toBe(mine)
+  expect(pendingMerges(older.home).map((merge) => [merge.path, merge.base])).toEqual([[edited, null]])
+  for (const pointer of others) expect([pointer, outcomes.get(pointer)]).toEqual([pointer, 'write'])
 })
 
 test('a flat home skill file the user edited is left in place, not queued, and reported', () => {

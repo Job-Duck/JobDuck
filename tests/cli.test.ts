@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, closeWithoutWalFiles, sandbox, snapshot } from './helpers'
 import { openDb } from '../src/engine/db/client'
@@ -168,6 +168,25 @@ test('a re-run of init keeps an edited old one-line pointer for the agent merge,
     expect(readFileSync(join(box.home, 'skills', `jobduck-${name}`, 'SKILL.md'), 'utf8'))
       .toBe(readFileSync(join(import.meta.dir, '..', 'prompts', 'skills', `jobduck-${name}`, 'SKILL.md'), 'utf8'))
   }
+})
+
+test('init with JOBDUCK_HOME at ~/.jobduck replaces every unedited v0.1.x pointer with no merge and keeps an edited one queued', async () => {
+  fixtures()
+  const fixture = join(import.meta.dir, 'fixtures', 'build-0.1.1')
+  const home = join(box.userHome, '.jobduck')
+  process.env.JOBDUCK_HOME = home
+  cpSync(join(fixture, 'home'), home, { recursive: true })
+  for (const dir of ['claude', 'agents']) cpSync(join(fixture, dir), join(box.workspace, `.${dir}`), { recursive: true })
+  const pointers = ['cv', 'setup'].flatMap((skill) => ['.claude', '.agents'].map((dir) => join(box.workspace, dir, 'skills', `jobduck-${skill}`, 'SKILL.md')))
+  const edited = pointers[0]!
+  const mine = `${readFileSync(edited, 'utf8')}\nMy own rule.\n`
+  writeFileSync(edited, mine)
+
+  expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
+  expect(readFileSync(edited, 'utf8')).toBe(mine)
+  expect(pendingMerges(home).map((merge) => [merge.path, merge.base])).toEqual([[edited, null]])
+  for (const pointer of pointers.slice(1)) expect(readFileSync(pointer, 'utf8')).not.toContain('~/.jobduck/skills/')
+  for (const name of ['cv', 'setup']) expect([name, existsSync(join(home, 'skills', `${name}.md`))]).toEqual([name, false])
 })
 
 test('init on an existing home keeps settings.toml and jobduck.db byte for byte', async () => {
