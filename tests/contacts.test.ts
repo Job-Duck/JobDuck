@@ -310,8 +310,8 @@ test('a store at 019 with contacts and events migrates to 020 keeping every row 
   const before = db.prepare('SELECT * FROM contacts ORDER BY id').all() as Record<string, unknown>[]
   const events = db.prepare('SELECT * FROM contact_events ORDER BY id').all()
 
-  expect(migrate(db)).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28])
-  expect(currentVersion(db)).toBe(28)
+  expect(migrate(db)).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29])
+  expect(currentVersion(db)).toBe(29)
   expect(db.prepare('SELECT * FROM contacts ORDER BY id').all())
     .toEqual(before.map((row) => ({ ...row, degree: null, department: null, team: null })))
   expect(db.prepare('SELECT * FROM contact_events ORDER BY id').all())
@@ -425,7 +425,7 @@ test('a store at 020 migrates to 021 with every existing contact event reading s
     VALUES (3, 7, 'found', 'found', ?, ?), (4, 7, 'sent', 'requested', ?, ?)`).run(now, now, now, now)
   const before = db.prepare('SELECT * FROM contact_events ORDER BY id').all() as Record<string, unknown>[]
 
-  expect(migrate(db)).toEqual([21, 22, 23, 24, 25, 26, 27, 28])
+  expect(migrate(db)).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29])
   expect(db.prepare('SELECT * FROM contact_events ORDER BY id').all())
     .toEqual(before.map((row) => ({ ...row, source: 'agent', account: null })))
   expect(getContact(db, 7)!.events.map((event) => event.source)).toEqual(['agent', 'agent'])

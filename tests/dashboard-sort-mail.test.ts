@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, sandbox } from './helpers'
 import type { Db } from '../src/engine/db/client'
 import { permissionsPath } from '../src/engine/common/paths'
 import { lastMailSort } from '../src/engine/db/mail-sorts'
@@ -21,7 +21,7 @@ const row = (fields: Partial<MailSortRow> = {}): MailSortRow => ({
 
 const view = (fields: Partial<MailSortView> = {}): MailSortView => ({
   status: { last: null, connected: null }, lastSorted: null, running: false, startedAt: null, host: { id: 'claude', label: 'Claude Code' },
-  connectGuide: GUIDE, summary: null, signInFix: null, signInWarning: null, ...fields,
+  connectGuide: GUIDE, summary: null, signInFix: null, signInWarning: null, mailAccountSet: true, ...fields,
 })
 
 const SORTED = row()
@@ -134,7 +134,7 @@ describe('the startedAt the mail sort view reports', () => {
   test("is the open row's started_at while the fake runner runs, and null once it ends", async () => {
     box = sandbox()
     db = migratedDb(box.home)
-    writeFileSync(permissionsPath(box.home), '[modules]\ntrack = true\n\n[schedule]\nhost = "claude"\n')
+    writeFileSync(permissionsPath(box.home), `[modules]\ntrack = true\n\n[track]\nmail_account = "${TEST_MAIL_ACCOUNT}"\n\n[schedule]\nhost = "claude"\n`)
     let release: () => void = () => undefined
     const gate = new Promise<void>((resolve) => { release = resolve })
     let calls = 0

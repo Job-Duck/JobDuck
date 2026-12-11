@@ -30,6 +30,32 @@ export const CONTACT_CHANNEL_LABELS: Readonly<Record<string, string>> = {
   email: 'Email',
 }
 
+/** The send channels of the Networking accounts, keyed as the network API reports them. */
+export const SEND_ACCOUNT_LABELS: Readonly<Record<string, string>> = {
+  mail: 'Email',
+  linkedin: 'LinkedIn',
+  x: 'X',
+}
+
+export const SEND_ACCOUNTS_NOT_SET_TITLE = 'Sending Blocked Until Accounts Are Set'
+
+export type SendAccounts = Readonly<Record<string, { setting: string; set: boolean }>>
+
+const listed = (names: string[]) =>
+  names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+
+/** The send channels whose Networking account is blank, in the API's order, by label. */
+export const blockedSendChannels = (accounts: SendAccounts | undefined) =>
+  Object.entries(accounts ?? {}).filter(([, state]) => !state.set).map(([channel]) => SEND_ACCOUNT_LABELS[channel] ?? channel)
+
+/** One sentence naming each blocked send channel, or null when every account is set. */
+export function sendAccountsNotice(accounts: SendAccounts | undefined): string | null {
+  const blocked = blockedSendChannels(accounts)
+  if (blocked.length === 0) return null
+  const which = blocked.length === 1 ? 'its account is' : 'their accounts are'
+  return `Sending by ${listed(blocked)} is blocked until ${which} set in Networking Settings.`
+}
+
 export const CONTACT_EVENT_LABELS: Readonly<Record<string, string>> = {
   found: 'Found',
   drafted: 'Drafted',

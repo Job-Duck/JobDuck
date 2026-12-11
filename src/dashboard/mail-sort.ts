@@ -1,8 +1,8 @@
 import type { Db } from '../engine/db/client'
 import { hostDirectory } from '../engine/common/host-directory'
-import { HTTP_ACCEPTED, HTTP_CONFLICT, HTTP_OK } from '../engine/common/http-status'
+import { HTTP_ACCEPTED, HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_OK } from '../engine/common/http-status'
 import { MAIL_SORT_IN_FLIGHT_MS, type MailSort, lastSuccessfulMailSort, mailSortStatus } from '../engine/db/mail-sorts'
-import { describeMailSort, runSortMail } from '../engine/mail/run-sort-mail'
+import { describeMailSort, mailAccountSet, runSortMail, sortMailRefusal } from '../engine/mail/run-sort-mail'
 import { readSchedule } from '../engine/schedule/settings'
 import { type HostRunner, spawnHost } from '../engine/schedule/system'
 
@@ -65,12 +65,15 @@ export function createMailSorter(context: MailSorterContext): MailSorter {
       host: { id, label: directory.hosts.find((summary) => summary.id === id)?.label ?? id },
       connectGuide: directory.mailSort(id)?.connectGuide ?? null,
       summary: status.last ? describeMailSort(status.last) : null,
+      mailAccountSet: mailAccountSet(context.home),
       ...signIn,
     }
   }
 
   const start = () => {
     if (running !== null || inFlight(mailSortStatus(context.db).last, now())) return { status: HTTP_CONFLICT, body: body() }
+    const refusal = sortMailRefusal(context.home)
+    if (refusal) return { status: HTTP_BAD_REQUEST, body: { error: refusal } }
     const run = new AbortController()
     controller = run
     startCalledAt = now().toISOString()

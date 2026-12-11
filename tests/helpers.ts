@@ -126,3 +126,6 @@ export function recordReportedThreads(home: string | undefined, stdout: string, 
 
 /** The [network] accounts a home holds until the user sets them. */
 export const NO_NETWORK_ACCOUNTS = { mail_account: '', linkedin_account: '', x_account: '' } as const
+
+/** The `[track] mail_account` a test sets so Sort Mail is allowed to start. */
+export const TEST_MAIL_ACCOUNT = 'you@example.com'

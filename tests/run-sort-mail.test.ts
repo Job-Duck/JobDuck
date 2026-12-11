@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Sandbox, migratedDb, recordReportedThreads, sandbox } from './helpers'
+import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, recordReportedThreads, sandbox } from './helpers'
 import {
   CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_MAIL_JOBDUCK_TOOLS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SIGN_IN_FIX, CLAUDE_SUBAGENT_TOOLS,
 } from '../src/adapters/claude-code'
@@ -31,10 +31,12 @@ beforeEach(() => {
 })
 afterEach(() => box.cleanup())
 
-function setTrack(track: boolean) {
+function setTrack(track: boolean, mailAccount = TEST_MAIL_ACCOUNT) {
   mkdirSync(box.home, { recursive: true })
   const stored = readStoredPermissions(permissionsPath(box.home))
-  writePermissions({ ...stored.permissions, modules: { ...stored.permissions.modules, track } }, stored.revision, permissionsPath(box.home))
+  writePermissions({
+    ...stored.permissions, modules: { ...stored.permissions.modules, track }, track: { ...stored.permissions.track, mail_account: mailAccount },
+  }, stored.revision, permissionsPath(box.home))
 }
 
 const gmail = (tool: string) => `mcp__claude_ai_Gmail__${tool}`

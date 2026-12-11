@@ -87,7 +87,7 @@ describe('migration 014', () => {
 
   test('binds existing applications to the backfilled CV, which has parts after the first open', () => {
     const db = version13Store()
-    expect(migrate(db)).toEqual([14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28])
+    expect(migrate(db)).toEqual([14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29])
     const application = getApplication(db, 1)!
     expect(application).toMatchObject({ cv_id: 1, applied_via: null, approval: null, approved_at: null, confirmation_url: null,
       confirmation_ref: null })

@@ -4,7 +4,7 @@ import { stamp } from './format'
 export const MAIL_SORT_PATH = '/api/mail/sort'
 export const MAIL_SORT_POLL_MS = 3000
 
-export type MailSortOutcome = 'sorted' | 'no_mail_tool' | 'signed_out' | 'failed'
+export type MailSortOutcome = 'sorted' | 'no_mail_tool' | 'signed_out' | 'failed' | 'wrong_account'
 
 export interface MailSortRow {
   id: number
@@ -30,6 +30,8 @@ export interface MailSortView {
   summary: string | null
   signInFix: string | null
   signInWarning: string | null
+  /** False while `[track] mail_account` is blank: the server refuses a sort until it is set. */
+  mailAccountSet: boolean
 }
 
 export const fetchMailSort = () => fetchJSON<MailSortView>(MAIL_SORT_PATH)
@@ -50,6 +52,10 @@ export const MAIL_NOT_CONNECTED_LABEL = 'Mail Not Connected'
 export const MAIL_SORT_TICK_MS = 1000
 export const SORTING_MAIL_TOOLTIP =
   'Your agent is sorting your job mail in the background. It usually takes a few minutes. You can keep using the dashboard, and your inbox updates as threads move.'
+
+export const MAIL_ACCOUNT_NOT_SET_TOOLTIP = 'Set your mail account in Applications Settings to sort mail'
+export const WRONG_ACCOUNT_MESSAGE = "The last mail sort moved nothing: your agent's mail connector is not signed in to the Applications mail account. "
+  + 'Set the account in Applications Settings, or sign the connector in to that account.'
 
 const SECONDS_PER_MINUTE = 60
 const MINUTES_PER_HOUR = 60
@@ -78,6 +84,10 @@ export function sortMailButtonLabel(view: MailSortView | null, starting: boolean
 
 export const sortMailBusy = (view: MailSortView | null, starting: boolean) => starting || view?.running === true
 
+/** True once the view says no mail account is set and no sort is running, so the button cannot start one. */
+export const sortMailBlocked = (view: MailSortView | null, starting: boolean) =>
+  view !== null && !view.mailAccountSet && !sortMailBusy(view, starting)
+
 /** The counts of a sorted run, then its detail, which says when more mail was left for the next sort. */
 export function sortedCountsLine(sort: MailSortRow): string {
   const counts = `Moved ${sort.applications ?? 0} to Applications, ${sort.rejections ?? 0} to Rejections, left ${sort.untouched ?? 0} untouched`
@@ -96,6 +106,7 @@ export type MailSortNotice =
   | { kind: 'no_mail_tool'; message: string; detail: string | null; guide: MailSortView['connectGuide'] }
   | { kind: 'signed_out'; message: string }
   | { kind: 'failed'; message: string }
+  | { kind: 'wrong_account'; message: string }
 
 /** What the page says about the last finished sort when it did not sort; null after a sorted run or while one runs. */
 export function mailSortNotice(view: MailSortView): MailSortNotice | null {
@@ -113,6 +124,7 @@ export function mailSortNotice(view: MailSortView): MailSortNotice | null {
   if (last.outcome === 'signed_out') {
     return { kind: 'signed_out', message: [`${agent} is signed out, so Job Duck can't sort your mail.`, view.signInFix].filter(Boolean).join(' ') }
   }
+  if (last.outcome === 'wrong_account') return { kind: 'wrong_account', message: WRONG_ACCOUNT_MESSAGE }
   if (last.outcome === 'failed') return { kind: 'failed', message: `Last mail sort: ${view.summary ?? 'failed'}` }
   return null
 }

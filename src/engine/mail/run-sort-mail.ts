@@ -5,6 +5,7 @@ import { MS_PER_MINUTE } from '../common/time'
 import { type MailSort, type MailSortResult, finishMailSort, startMailSort } from '../db/mail-sorts'
 import { countThreadsForSort } from '../db/mail-threads'
 import { openMigratedStore } from '../db/migrate'
+import { accountsStatus } from '../permissions/accounts'
 import { readStoredPermissions } from '../permissions/permissions'
 import {
   MAIL_SORT_COUNT_KEYS, type MailSortCounts, type MailSortSource, readSortMailOutcome, sortMailPrompt, sortMailSystemNote,
@@ -43,6 +44,9 @@ export const NO_INIT_ERROR = 'the mail precheck ended before the host reported i
 export const SORT_MAIL_STOPPED_ERROR = 'the sort-mail run was stopped because the dashboard closed'
 export const TRACK_MODULE_OFF_ERROR = 'the track module is off: turn it on in Settings, General, Modules'
 
+export const MAIL_ACCOUNT_NOT_SET_ERROR =
+  'the Applications mail account is not set: set it in Settings, Applications, Mail Account, then sort mail'
+
 /** A permissions.toml that is not TOML reads as the defaults, where every module is off. */
 function trackModuleOn(home: string): boolean {
   try {
@@ -50,6 +54,23 @@ function trackModuleOn(home: string): boolean {
   } catch {
     return false
   }
+}
+
+/** Whether `[track] mail_account` holds an address; a permissions.toml that is not TOML reads as the defaults, where it is blank. */
+export function mailAccountSet(home: string): boolean {
+  try {
+    return accountsStatus(readStoredPermissions(permissionsPath(home)).permissions).applications.mail.set
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Why a sort is refused before anything is recorded or spawned: the track module is on but `[track] mail_account` is
+ * blank. A track module that is off is not refused here: the run records it as failed with TRACK_MODULE_OFF_ERROR.
+ */
+export function sortMailRefusal(home: string): string | null {
+  return trackModuleOn(home) && !mailAccountSet(home) ? MAIL_ACCOUNT_NOT_SET_ERROR : null
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -187,10 +208,13 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
 }
 
 /**
- * One sort-mail run on the host, recorded in mail_sorts and refused while another is in flight. The host's output is
- * read for the result line and sign-in problems only; it is never stored, logged or returned.
+ * One sort-mail run on the host, recorded in mail_sorts and refused while another is in flight. Throws
+ * the sortMailRefusal before recording or spawning anything. The host's
+ * output is read for the result line and sign-in problems only; it is never stored, logged or returned.
  */
 export async function runSortMail(options: RunSortMailOptions): Promise<RunSortMailResult> {
+  const refused = sortMailRefusal(options.home)
+  if (refused) throw new Error(refused)
   const now = options.now ?? (() => new Date())
   const timeoutMs = options.timeoutMs ?? SORT_MAIL_TIMEOUT_MS
   let db = openMigratedStore(options.home)

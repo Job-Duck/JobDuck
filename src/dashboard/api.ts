@@ -13,6 +13,7 @@ import { CURRENT_CV_ID, UPLOADED_CV_PREFIX, approvalRequired, currentCvView, cvL
 import { CvDocumentError } from '../engine/cv/document'
 import { approveCv, clearBaseCv, CvNotBaseable, CvNotFound, saveCvEdit, setBaseCv } from '../engine/db/cvs'
 import { RevisionConflict } from '../engine/common/files'
+import { accountsStatus } from '../engine/permissions/accounts'
 import { readStoredPermissions, writePermissions } from '../engine/permissions/permissions'
 import { missingFields } from '../engine/profile/profile-fields'
 import {
@@ -575,9 +576,10 @@ function withApplications<T extends Contact>(db: Db, contacts: T[]) {
   })
 }
 
-function contactsView(db: Db, query: URLSearchParams) {
+function contactsView(db: Db, home: string, query: URLSearchParams) {
   const filter = parse(contactsQuerySchema, queryObject(query))
   return {
+    accounts: accountsStatus(readStoredPermissions(permissionsPath(home)).permissions).network,
     contacts: withApplications(db, listContacts(db, { limit: MAX_CONTACT_LIST_LIMIT, ...filter })),
     statuses: CONTACT_STATUSES,
     roles: CONTACT_ROLES,
@@ -871,7 +873,7 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
   },
   { method: 'PATCH', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => patchFact(db, id, req.body) },
   { method: 'DELETE', pattern: /^\/api\/profile-facts\/(\d+)$/, handler: ({ db }, req, id) => removeFact(db, id, req.body) },
-  { method: 'GET', pattern: /^\/api\/contacts$/, handler: ({ db }, req) => contactsView(db, req.query) },
+  { method: 'GET', pattern: /^\/api\/contacts$/, handler: ({ db, home }, req) => contactsView(db, home, req.query) },
   { method: 'POST', pattern: /^\/api\/contacts$/, handler: ({ db }, req) => createContactFromDashboard(db, req.body) },
   { method: 'GET', pattern: /^\/api\/contacts\/(\d+)$/, handler: ({ db }, _req, id) => requireContact(db, id) },
   { method: 'PATCH', pattern: /^\/api\/contacts\/(\d+)$/, handler: ({ db }, req, id) => patchContact(db, id, req.body) },

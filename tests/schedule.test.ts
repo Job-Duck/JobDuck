@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Sandbox, migratedDb, recordReportedThreads, sandbox } from './helpers'
+import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, recordReportedThreads, sandbox } from './helpers'
 import {
   runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatus, jobduckProgram,
 } from '../src/cli/commands/schedule'
@@ -913,8 +913,11 @@ describe('run', () => {
   describe('daily mail sort', () => {
     beforeEach(() => {
       const stored = readStoredPermissions(permissionsPath(box.home))
-      writePermissions({ ...stored.permissions, modules: { ...stored.permissions.modules, track: true } }, stored.revision,
-        permissionsPath(box.home))
+      writePermissions({
+        ...stored.permissions,
+        modules: { ...stored.permissions.modules, track: true },
+        track: { ...stored.permissions.track, mail_account: TEST_MAIL_ACCOUNT },
+      }, stored.revision, permissionsPath(box.home))
     })
 
     const MAIL_INIT = JSON.stringify({

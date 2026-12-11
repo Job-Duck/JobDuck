@@ -86,8 +86,8 @@ test('mail access denies every other tool of the connected server plus the risky
   expect(argv.filter((arg) => arg === CLAUDE_FLAGS.tools)).toHaveLength(1)
 })
 
-test('the Claude sort-mail argv allows Job Duck\'s three mail tools on the Job Duck tool server', () => {
-  expect(SORT_MAIL_JOBDUCK_TOOLS).toEqual(['check_mail_threads', 'record_mail_threads', 'check_mail_evidence'])
+test('the Claude sort-mail argv allows check_account and Job Duck\'s three mail tools on the Job Duck tool server', () => {
+  expect(SORT_MAIL_JOBDUCK_TOOLS).toEqual(['check_account', 'check_mail_threads', 'record_mail_threads', 'check_mail_evidence'])
   for (const tool of SORT_MAIL_JOBDUCK_TOOLS) expect(TOOL_NAMES as readonly string[]).toContain(tool)
   const expected = SORT_MAIL_JOBDUCK_TOOLS.map((tool) => `mcp__${claudeToolServerKey(TOOL_SERVER_NAME)}__${tool}`)
   expect(CLAUDE_MAIL_JOBDUCK_TOOLS).toEqual(expected)

@@ -288,6 +288,7 @@ export interface ContactDetail extends Omit<ContactRow, 'last_event_at'> {
 }
 
 export interface ContactsResponse {
+  accounts: Record<string, { setting: string; set: boolean }>
   contacts: ContactRow[]
   statuses: string[]
   roles: string[]

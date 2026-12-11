@@ -6,8 +6,8 @@ import { useFlash } from '@/hooks/use-flash'
 import { useVisiblePoll } from '@/hooks/use-visible-poll'
 import { errorMessage } from '@/lib/api'
 import {
-  MAIL_NOT_CONNECTED_LABEL, MAIL_SORT_POLL_MS, MAIL_SORT_TICK_MS, SORTING_MAIL_TOOLTIP, type MailSortView, fetchMailSort, mailSortNotice,
-  signInWarningLine, sortMailBusy, sortMailButtonLabel, sortedCountsLine, sortedWhen, sortingStatusLine, startMailSort,
+  MAIL_ACCOUNT_NOT_SET_TOOLTIP, MAIL_NOT_CONNECTED_LABEL, MAIL_SORT_POLL_MS, MAIL_SORT_TICK_MS, SORTING_MAIL_TOOLTIP, type MailSortView, fetchMailSort, mailSortNotice,
+  signInWarningLine, sortMailBlocked, sortMailBusy, sortMailButtonLabel, sortedCountsLine, sortedWhen, sortingStatusLine, startMailSort,
 } from '@/lib/mail-sort'
 
 export interface MailSortState {
@@ -62,20 +62,21 @@ function useNow(enabled: boolean, tickMs: number): number {
 
 export function SortMailButton({ state }: { state: MailSortState }) {
   const busy = sortMailBusy(state.view, state.starting)
+  const blocked = sortMailBlocked(state.view, state.starting)
   const now = useNow(busy, MAIL_SORT_TICK_MS)
   const label = sortMailButtonLabel(state.view, state.starting, now)
   const Icon = busy ? Loader2Icon : label === MAIL_NOT_CONNECTED_LABEL ? MailXIcon : MailIcon
   const button = (
-    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={state.start}>
+    <Button type="button" variant="outline" size="sm" disabled={busy || blocked} onClick={state.start}>
       <Icon data-icon="inline-start" className={busy ? 'animate-spin motion-reduce:animate-none' : undefined} aria-hidden />
       <span className="tabular-nums">{label}</span>
     </Button>
   )
-  if (!busy) return button
+  if (!busy && !blocked) return button
   return (
     <Tooltip>
       <TooltipTrigger render={<span tabIndex={0} className="inline-flex rounded-md" />}>{button}</TooltipTrigger>
-      <TooltipContent side="bottom">{SORTING_MAIL_TOOLTIP}</TooltipContent>
+      <TooltipContent side="bottom">{busy ? SORTING_MAIL_TOOLTIP : MAIL_ACCOUNT_NOT_SET_TOOLTIP}</TooltipContent>
     </Tooltip>
   )
 }
@@ -125,7 +126,7 @@ export function SortMailStatus({ view }: { view: MailSortView | null }) {
           </div>
         </div>
       )}
-      {(notice?.kind === 'signed_out' || notice?.kind === 'failed') && (
+      {(notice?.kind === 'signed_out' || notice?.kind === 'failed' || notice?.kind === 'wrong_account') && (
         <p role="alert" className="flex items-start gap-2 text-destructive">
           <AlertCircleIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>{notice.message}</span>

@@ -1,8 +1,9 @@
 import { type ReactNode, useCallback, useRef, useState } from 'react'
-import { AlertCircleIcon, PlusIcon, SearchIcon, UsersIcon, XCircleIcon } from 'lucide-react'
+import { AlertCircleIcon, LockIcon, PlusIcon, SearchIcon, UsersIcon, XCircleIcon } from 'lucide-react'
 import { Pager } from '@/components/pager'
 import { PageSettingsButton } from '@/components/settings/page-settings-button'
 import { ContactStatusBadge } from '@/components/status-badge'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,7 +16,8 @@ import { fetchJSON } from '@/lib/api'
 import { day } from '@/lib/format'
 import {
   CONTACT_ORDER_LABELS, DEFAULT_CONTACT_ORDER, contactChannelLabel, contactIdFromSection, contactOrderLabel, contactRoleLabel,
-  contactSection, contactStatusLabel, contactWarmthLabel, contactsPathFor, filterContacts, statusCounts,
+  SEND_ACCOUNTS_NOT_SET_TITLE, contactSection, contactStatusLabel, contactWarmthLabel, contactsPathFor, filterContacts,
+  sendAccountsNotice, statusCounts,
 } from '@/lib/network'
 import type { ContactRow, ContactsResponse, PermissionsView } from '@/lib/types'
 import { AddContactDialog } from '@/views/network/add-contact-dialog'
@@ -119,6 +121,7 @@ export function NetworkView({ active, section }: NetworkViewProps) {
   const counts = statusCounts(contacts, statuses)
   const rows = filterContacts(contacts, { status, channel, role, search })
   const page = rows.slice(offset, offset + PAGE_SIZE)
+  const accountsNotice = moduleOn === false ? null : sendAccountsNotice(data?.accounts)
   const filtersActive = status !== '' || channel !== '' || role !== '' || search.trim() !== ''
 
   const resetFilters = () => {
@@ -266,6 +269,14 @@ export function NetworkView({ active, section }: NetworkViewProps) {
             Retry
           </Button>
         </div>
+      )}
+
+      {accountsNotice && (
+        <Alert>
+          <LockIcon aria-hidden />
+          <AlertTitle>{SEND_ACCOUNTS_NOT_SET_TITLE}</AlertTitle>
+          <AlertDescription>{accountsNotice}</AlertDescription>
+        </Alert>
       )}
 
       {content()}

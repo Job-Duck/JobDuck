@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { dirname, join } from 'node:path'
-import { type Json, type Sandbox, migratedDb, recordReportedThreads, sandbox } from './helpers'
+import { type Json, type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, recordReportedThreads, sandbox } from './helpers'
 import { INBOX_EXTENSIONS, INBOX_MAX_FILE_BYTES, handleApi } from '../src/dashboard/api'
 import { INBOX_TYPES, MAX_UPLOAD_BYTES } from '../web/src/lib/inbox'
 import { matchScoreText, salaryAskedText } from '../web/src/lib/format'
@@ -1476,8 +1476,9 @@ describe('Sort Mail API', () => {
     mail = undefined
   })
 
-  async function mailDashboard(runHost: HostRunner, track = true) {
-    writeFileSync(permissionsPath(box.home), `[modules]\ntrack = ${track}\n\n[schedule]\nhost = "claude"\n`)
+  async function mailDashboard(runHost: HostRunner, track = true, mailAccount = TEST_MAIL_ACCOUNT) {
+    writeFileSync(permissionsPath(box.home),
+      `[modules]\ntrack = ${track}\n\n[track]\nmail_account = "${mailAccount}"\n\n[schedule]\nhost = "claude"\n`)
     mail = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined, mailSort: { runHost } })
     return mail
   }
