@@ -7,8 +7,8 @@ import {
   startMailSort,
 } from '../src/engine/db/mail-sorts'
 import {
-  MORE_MAIL_LEFT, NO_MAIL_TOOL_SENTENCE, NO_RESULT_LINE_ERROR, RESULT_MARKER, SORT_MAIL_SKILL, readSortMailOutcome, sortMailPrompt,
-  sortMailSystemNote,
+  MORE_MAIL_LEFT, NO_MAIL_TOOL_SENTENCE, NO_RESULT_LINE_ERROR, RESULT_MARKER, SORT_MAIL_JOBDUCK_TOOLS, SORT_MAIL_SKILL, WRONG_ACCOUNT_SENTENCE,
+  readSortMailOutcome, sortMailPrompt, sortMailSystemNote,
 } from '../src/engine/mail/sort-mail'
 import { MAIL_PRECHECK_TIMEOUT_MS, MAX_THREADS_PER_SORT, SORT_MAIL_TIMEOUT_MS } from '../src/engine/mail/sort-mail-budget'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
@@ -55,6 +55,10 @@ describe('readSortMailOutcome', () => {
     expect(readSortMailOutcome(`Checking tools.\n${NO_MAIL_TOOL_SENTENCE}.`)).toEqual({ outcome: 'no_mail_tool', detail: null })
   })
 
+  test('reports wrong_account when the text holds the wrong-account sentence, with no agent text kept', () => {
+    expect(readSortMailOutcome(`Checked the Sent folder.\n${WRONG_ACCOUNT_SENTENCE}.`)).toEqual({ outcome: 'wrong_account', detail: null })
+  })
+
   test('fails without copying the agent text into the error', () => {
     const outcome = readSortMailOutcome(SECRET_MAIL_TEXT)
     expect(outcome).toEqual({ outcome: 'failed', error: NO_RESULT_LINE_ERROR })
@@ -93,6 +97,18 @@ describe('the sort-mail prompt and skill', () => {
     expect(prompt).toContain('body_not_read')
     expect(prompt).toContain('Record every thread you read with record_mail_threads')
     expect(prompt).toContain('counting only the threads you read this run')
+  })
+
+  test('the run may call check_account and is told to check the Applications mail account before anything else', () => {
+    expect(SORT_MAIL_JOBDUCK_TOOLS).toContain('check_account')
+    for (const source of ['dashboard', 'schedule'] as const) {
+      const prompt = sortMailPrompt(source, 5)
+      expect(prompt).toContain("Follow the skill's step 2 before anything else")
+      expect(prompt).toContain('read the From address of the newest message in the Sent folder')
+      expect(prompt).toContain('call check_account with page applications, channel mail and that address as observed')
+      expect(prompt).toContain(`On any answer but match, search, read and move nothing, and end with exactly this sentence: ${WRONG_ACCOUNT_SENTENCE}`)
+      expect(prompt.indexOf('check_account')).toBeLessThan(prompt.indexOf('Search the whole Inbox'))
+    }
   })
 
   test('the prompt caps the threads a run reads at MAX_THREADS_PER_SORT and says the next sort continues', () => {

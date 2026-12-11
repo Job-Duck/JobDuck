@@ -34,7 +34,7 @@ import { CLAUDE_GMAIL_CONNECTOR, CLAUDE_SIGN_IN_FIX } from '../src/adapters/clau
 import { lastMailSort, startMailSort } from '../src/engine/db/mail-sorts'
 import { MAIL_SORT_STOP_GRACE_MS } from '../src/dashboard/mail-sort'
 import { RESULT_MARKER } from '../src/engine/mail/sort-mail'
-import { SORT_MAIL_STOPPED_ERROR, TRACK_MODULE_OFF_ERROR } from '../src/engine/mail/run-sort-mail'
+import { MAIL_ACCOUNT_NOT_SET_ERROR, SORT_MAIL_STOPPED_ERROR, TRACK_MODULE_OFF_ERROR } from '../src/engine/mail/run-sort-mail'
 import type { HostRunner } from '../src/engine/schedule/system'
 
 let box: Sandbox
@@ -1586,6 +1586,22 @@ describe('Sort Mail API', () => {
     expect(host.calls).toHaveLength(0)
     expect(body.status.last).toMatchObject({ outcome: 'failed', error: TRACK_MODULE_OFF_ERROR })
     expect(body.summary).toBe(`failed: ${TRACK_MODULE_OFF_ERROR}`)
+  })
+
+  test('with no Applications mail account the POST is a client error, spawns no host and records no sort', async () => {
+    const host = fakeHost([])
+    const target = await mailDashboard(host.runHost, true, '')
+    const { res, body } = await call(target, 'POST')
+    expect(res.status).toBe(400)
+    expect(body).toEqual({ error: MAIL_ACCOUNT_NOT_SET_ERROR })
+    const view = (await call(target, 'GET')).body
+    expect(view).toMatchObject({ running: false, mailAccountSet: false, status: { last: null } })
+    expect(host.calls).toHaveLength(0)
+  })
+
+  test('the mail sort view says whether the Applications mail account is set', async () => {
+    const target = await mailDashboard(fakeHost([]).runHost)
+    expect((await call(target, 'GET')).body.mailAccountSet).toBe(true)
   })
 
   test('close aborts a sort whose host never ends, returns within the grace period and records the stop', async () => {

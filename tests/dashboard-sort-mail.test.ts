@@ -8,8 +8,8 @@ import { lastMailSort } from '../src/engine/db/mail-sorts'
 import { createMailSorter } from '../src/dashboard/mail-sort'
 import type { HostRunner } from '../src/engine/schedule/system'
 import {
-  MAIL_NOT_CONNECTED_LABEL, type MailSortRow, type MailSortView, SORTING_MAIL_LABEL, SORT_MAIL_LABEL, mailSortNotice, signInWarningLine,
-  sortMailBusy, sortMailButtonLabel, sortedCountsLine,
+  MAIL_ACCOUNT_NOT_SET_TOOLTIP, MAIL_NOT_CONNECTED_LABEL, type MailSortRow, type MailSortView, SORTING_MAIL_LABEL, SORT_MAIL_LABEL,
+  WRONG_ACCOUNT_MESSAGE, mailSortNotice, signInWarningLine, sortMailBlocked, sortMailBusy, sortMailButtonLabel, sortedCountsLine,
 } from '../web/src/lib/mail-sort'
 
 const GUIDE = { url: 'https://example.com/connect-mail', steps: 'Open the connectors page and connect Gmail.' }
@@ -53,6 +53,18 @@ describe('the Sort Mail button label', () => {
     expect(sortMailButtonLabel(failedSince, false)).toBe('Mail Not Connected')
   })
 
+  test('is blocked while no mail account is set, unless a sort is already running', () => {
+    expect(sortMailBlocked(null, false)).toBe(false)
+    expect(sortMailBlocked(view(), false)).toBe(false)
+    expect(sortMailBlocked(view({ mailAccountSet: false }), false)).toBe(true)
+    expect(sortMailBlocked(view({ mailAccountSet: false, running: true }), false)).toBe(false)
+    expect(sortMailBlocked(view({ mailAccountSet: false }), true)).toBe(false)
+  })
+
+  test('the blocked tooltip says where to set the mail account, with the Settings tab in Title Case', () => {
+    expect(MAIL_ACCOUNT_NOT_SET_TOOLTIP).toBe('Set your mail account in Applications Settings to sort mail')
+  })
+
   test('every label is Title Case', () => {
     for (const label of [SORT_MAIL_LABEL, SORTING_MAIL_LABEL, MAIL_NOT_CONNECTED_LABEL]) {
       expect(label.split(' ').every((word) => /^\p{Lu}/u.test(word))).toBe(true)
@@ -94,6 +106,14 @@ describe('the notice after a sort that did not sort', () => {
     expect(mailSortNotice(failed)).toEqual({ kind: 'failed', message: 'Last mail sort: failed: the sort-mail run exited with code 1' })
   })
 
+  test('wrong_account says nothing moved and names both fixes', () => {
+    const wrong = view({ status: { last: row({ outcome: 'wrong_account', applications: null, rejections: null, untouched: null }), connected: true } })
+    expect(mailSortNotice(wrong)).toEqual({ kind: 'wrong_account', message: WRONG_ACCOUNT_MESSAGE })
+    expect(WRONG_ACCOUNT_MESSAGE).toContain('moved nothing')
+    expect(WRONG_ACCOUNT_MESSAGE).toContain('Set the account in Applications Settings')
+    expect(WRONG_ACCOUNT_MESSAGE).toContain('sign the connector in to that account')
+  })
+
   test('an expiring sign-in is a quiet warning line', () => {
     expect(signInWarningLine(view())).toBeNull()
     expect(signInWarningLine(view({ signInWarning: 'Run claude auth login in a terminal, then try again.' })))
@@ -109,6 +129,13 @@ describe('the Applications page', () => {
     const page = read('views', 'applications', 'applications-view.tsx')
     expect(page).toContain('<SortMailButton state={mailSort} />\n          <PageSettingsButton tab="applications" />')
     expect(page).toContain('<SortMailStatus view={mailSort.view} />')
+  })
+
+  test('disables the button while blocked, with the blocked tooltip, and shows the wrong-account notice as an alert', () => {
+    const component = read('views', 'applications', 'sort-mail-button.tsx')
+    expect(component).toContain('disabled={busy || blocked}')
+    expect(component).toContain('{busy ? SORTING_MAIL_TOOLTIP : MAIL_ACCOUNT_NOT_SET_TOOLTIP}')
+    expect(component).toContain("notice?.kind === 'wrong_account'")
   })
 
   test('shows the no-connector message inline with a How To Connect link, never as a card, and never asks for a password', () => {

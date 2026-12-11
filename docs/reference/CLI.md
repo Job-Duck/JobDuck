@@ -95,6 +95,10 @@ Its **Applications** page has a **Sort Mail** button. It runs the sort-mail skil
 
 - **No connector:** the page names the agent and gives a **How To Connect** link to that agent's guide, and the button reads **Mail Not Connected** until a sort succeeds. For Claude Code, run `claude` in a terminal, type `/mcp`, then sign in to claude.ai Gmail. Job Duck never asks for a mail password.
 - **Signed out:** the page says to run `claude auth login`.
+- **No mail account:** while `[track] mail_account` is blank the button is disabled and its tooltip says to set it in Applications Settings; the dashboard and the daily run refuse the sort before any agent starts.
+- **Wrong account:** the run first checks the Sent folder's From address with `check_account`; when the connector is signed in to another mailbox it moves nothing, and the page says to set the account in Applications Settings or sign the connector in to that account.
+
+The **Network** page names each send channel (Email, LinkedIn, X) whose Networking account is not set, as blocked until it is set in Networking Settings.
 
 The daily run's switch is `[schedule] sort_mail` ([SETTINGS.md](SETTINGS.md) section 7).
 

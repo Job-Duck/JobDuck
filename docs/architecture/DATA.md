@@ -222,7 +222,7 @@ A contact's warmth is the warmest kind it holds, in the order `known`, `mutual`,
 
 ## 11. A sorted mail thread is a ledger row, and a move names its account
 
-**The store keeps a verdict per mail thread, never the mail.** `mail_sorts` holds one row per Sort Mail run (who started it, the host, the outcome and its counts), and `mail_threads` one row per thread the sort checked: the thread id, its newest message id, the `result` (`applications`, `rejections` or `untouched`), the reason for an untouched one, whether its body was read, the run's `sort_id` and when it was checked. No sender, subject or body is stored. A thread is read again only when its newest message changes.
+**The store keeps a verdict per mail thread, never the mail.** `mail_sorts` holds one row per Sort Mail run (who started it, the host, the outcome and its counts; `wrong_account`, added by migration 029, marks a run that stopped because the mail connector was not signed in to `[track] mail_account`), and `mail_threads` one row per thread the sort checked: the thread id, its newest message id, the `result` (`applications`, `rejections` or `untouched`), the reason for an untouched one, whether its body was read, the run's `sort_id` and when it was checked. No sender, subject or body is stored. A thread is read again only when its newest message changes.
 
 `mail_threads.account` (migration 028) is the normalized mail address a moved thread was moved in, which `record_mail_threads` checked against `[track] mail_account`. It is null for an untouched thread and for rows from before 028.
 

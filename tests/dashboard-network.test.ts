@@ -22,8 +22,10 @@ import {
   WARMTH_ORDER as WEB_WARMTH_ORDER, contactDegreeLabel, contactIdFromSection, contactSection, contactStatusLabel,
   contactsPathFor, filterContacts, statusCounts, CONTACT_DEGREES as WEB_CONTACT_DEGREES, CONTACT_ENTRY_KINDS, CONTACT_SOURCE_LABELS,
   contactDraftFrom, contactDraftProblem, contactEntryBody, contactEventsPath, contactPatchBody, contactSourceLabel, emptyContactDraft,
-  emptyEntryDraft, existingContactId, newContactBody,
+  emptyEntryDraft, existingContactId, newContactBody, SEND_ACCOUNT_LABELS, SEND_ACCOUNTS_NOT_SET_TITLE, blockedSendChannels,
+  sendAccountsNotice,
 } from '../web/src/lib/network'
+import { ACCOUNT_CHANNELS, PAGE_ACCOUNTS } from '../src/engine/permissions/accounts'
 import { readFileSync } from 'node:fs'
 import { VIEWS, hashFor, routeFromHash } from '../web/src/lib/routing'
 import type { PermissionsView } from '../web/src/lib/types'
@@ -95,6 +97,18 @@ describe('GET /api/contacts', () => {
     expect(body.contacts.find((contact: Json) => contact.id === ids.cai)).toMatchObject({
       application_id: null, application_company: null, application_title: null,
     })
+  })
+
+  test('reports each Networking send account and whether it is set', () => {
+    expect(call('GET', '/api/contacts').body.accounts).toEqual({
+      mail: { setting: '[network] mail_account', set: false },
+      linkedin: { setting: '[network] linkedin_account', set: false },
+      x: { setting: '[network] x_account', set: false },
+    })
+    const { permissions, revision } = readStoredPermissions(permissionsPath(box.home))
+    writePermissions({ ...permissions, network: { ...permissions.network, mail_account: 'you@example.com' } }, revision,
+      permissionsPath(box.home))
+    expect(call('GET', '/api/contacts').body.accounts.mail).toEqual({ setting: '[network] mail_account', set: true })
   })
 
   test('filters by status, channel, role, company and application', () => {
@@ -540,5 +554,38 @@ describe('Networking settings', () => {
     const current = call('GET', '/api/permissions').body as PermissionsView
     const tooMany = withField(SETTINGS_DOC.fromView(current), field('network.daily_send_cap'), MAX_DAILY_SEND_CAP + 1)
     expect(call('PUT', '/api/permissions', SETTINGS_DOC.body(tooMany, tooMany, current)).status).toBe(400)
+  })
+})
+
+describe('the Network page send accounts notice', () => {
+  const state = (set: boolean, key: string) => ({ setting: `[network] ${key}`, set })
+  const accounts = (mail: boolean, linkedin: boolean, x: boolean) => ({
+    mail: state(mail, 'mail_account'), linkedin: state(linkedin, 'linkedin_account'), x: state(x, 'x_account'),
+  })
+
+  test('labels every Networking send channel', () => {
+    expect(Object.keys(SEND_ACCOUNT_LABELS).sort()).toEqual(Object.keys(PAGE_ACCOUNTS.network).sort())
+    expect(Object.keys(SEND_ACCOUNT_LABELS).every((channel) => (ACCOUNT_CHANNELS as readonly string[]).includes(channel))).toBe(true)
+  })
+
+  test('names each send channel whose account is not set, as blocked until it is set in Networking Settings', () => {
+    expect(blockedSendChannels(accounts(false, true, false))).toEqual(['Email', 'X'])
+    expect(sendAccountsNotice(accounts(false, false, false)))
+      .toBe('Sending by Email, LinkedIn and X is blocked until their accounts are set in Networking Settings.')
+    expect(sendAccountsNotice(accounts(true, false, true)))
+      .toBe('Sending by LinkedIn is blocked until its account is set in Networking Settings.')
+  })
+
+  test('is absent once every account is set or before the accounts load', () => {
+    expect(sendAccountsNotice(accounts(true, true, true))).toBeNull()
+    expect(sendAccountsNotice(undefined)).toBeNull()
+  })
+
+  test('the notice title is Title Case and the page shows it in a shadcn Alert', () => {
+    expect(SEND_ACCOUNTS_NOT_SET_TITLE.split(' ').every((word) => /^\p{Lu}/u.test(word))).toBe(true)
+    const page = readFileSync(new URL('../web/src/views/network/network-view.tsx', import.meta.url), 'utf8')
+    expect(page).toContain("import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'")
+    expect(page).toContain('sendAccountsNotice(data?.accounts)')
+    expect(page).toContain('<AlertTitle>{SEND_ACCOUNTS_NOT_SET_TITLE}</AlertTitle>')
   })
 })

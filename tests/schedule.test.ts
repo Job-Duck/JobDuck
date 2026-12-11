@@ -26,7 +26,7 @@ import {
 } from '../src/engine/schedule/system'
 import { CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_SIGN_IN_FIX } from '../src/adapters/claude-code'
 import { type MailSort, finishMailSort, startMailSort } from '../src/engine/db/mail-sorts'
-import { MAIL_PRECHECK_TIMEOUT_MS, SORT_MAIL_TIMEOUT_MS } from '../src/engine/mail/run-sort-mail'
+import { MAIL_ACCOUNT_NOT_SET_ERROR, MAIL_PRECHECK_TIMEOUT_MS, SORT_MAIL_TIMEOUT_MS } from '../src/engine/mail/run-sort-mail'
 import { RESULT_MARKER } from '../src/engine/mail/sort-mail'
 import { SETTINGS_GROUPS } from '../web/src/lib/forms'
 import { withAgentChoices } from '../web/src/lib/agent-settings'
@@ -993,6 +993,20 @@ describe('run', () => {
       expect(await runScheduleRun(runOptions(runHost).options)).toBe(1)
       expect(kinds).toEqual(['find', 'precheck', 'sort'])
       expect(runs()[0]).toMatchObject({ exit_code: 2, error: 'the agent host exited with code 2' })
+    })
+
+    test('with no Applications mail account the sort is refused before any host starts and the run stays successful', async () => {
+      setSchedule({ enabled: true, host: 'claude', mode: 'find_only', sort_mail: true })
+      const stored = readStoredPermissions(permissionsPath(box.home))
+      writePermissions({ ...stored.permissions, track: { ...stored.permissions.track, mail_account: '' } }, stored.revision,
+        permissionsPath(box.home))
+      const { kinds, runHost } = mailHost()
+      const { options, out } = runOptions(runHost)
+      expect(await runScheduleRun(options)).toBe(0)
+      expect(kinds).toEqual(['find'])
+      expect(sorts()).toHaveLength(0)
+      expect(out).toContain(`mail sort: could not run: ${MAIL_ACCOUNT_NOT_SET_ERROR}`)
+      expect(runs()[0]).toMatchObject({ exit_code: 0, error: null })
     })
 
     test('a failing sort leaves a successful run successful', async () => {

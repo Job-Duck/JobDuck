@@ -15,10 +15,10 @@ import { DEFAULT_TIMEOUT_MS } from '../src/engine/schedule/run'
 import { type MailSort, finishMailSort, startMailSort } from '../src/engine/db/mail-sorts'
 import { countThreadsForSort, recordMailThreads } from '../src/engine/db/mail-threads'
 import {
-  MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, sortTimedOutError, SORT_MAIL_STOPPED_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError,
+  MAIL_ACCOUNT_NOT_SET_ERROR, MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, sortTimedOutError, SORT_MAIL_STOPPED_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError,
   describeMailSort, runSortMail,
 } from '../src/engine/mail/run-sort-mail'
-import { MORE_MAIL_LEFT, type MailSortCounts, type MailSortSource } from '../src/engine/mail/sort-mail'
+import { MORE_MAIL_LEFT, type MailSortCounts, type MailSortSource, WRONG_ACCOUNT_SENTENCE } from '../src/engine/mail/sort-mail'
 import { permissionsPath } from '../src/engine/common/paths'
 import { readStoredPermissions, writePermissions } from '../src/engine/permissions/permissions'
 import { NO_RESULT_LINE_ERROR, RESULT_MARKER } from '../src/engine/mail/sort-mail'
@@ -396,6 +396,43 @@ describe('track module off', () => {
     const run = await sortFor('dashboard', host)
     expect(host.calls).toHaveLength(0)
     expect(run.sort).toMatchObject({ outcome: 'failed', error: TRACK_MODULE_OFF_ERROR })
+  })
+})
+
+describe('no Applications mail account', () => {
+  for (const source of ['dashboard', 'schedule'] as const) {
+    test(`a ${source} sort is refused before any row is recorded or host spawned`, async () => {
+      setTrack(true, '')
+      const host = fakeHost([{ stdout: [initLine('connected'), resultLine(SORTED)].join('\n') }])
+      await expect(runSortMail({ home: box.home, workspace: box.workspace, source, host: 'claude', runHost: host, env: PARENT_ENV }))
+        .rejects.toThrow(MAIL_ACCOUNT_NOT_SET_ERROR)
+      expect(host.calls).toHaveLength(0)
+      const db = migratedDb(box.home)
+      try {
+        expect(db.prepare('SELECT COUNT(*) AS n FROM mail_sorts').get()).toEqual({ n: 0 })
+      } finally {
+        db.close()
+      }
+    })
+  }
+
+  test('the refusal names where to set the account', () => {
+    expect(MAIL_ACCOUNT_NOT_SET_ERROR).toContain('Settings, Applications, Mail Account')
+  })
+})
+
+describe('a run on the wrong mail account', () => {
+  test('the wrong-account sentence records wrong_account with nothing moved and no agent text', async () => {
+    const host = fakeHost([
+      { stdout: initLine('connected') },
+      { stdout: resultLine(`${EMAIL_TEXT}\n${WRONG_ACCOUNT_SENTENCE}`), recorded: { applications: 0, rejections: 0, untouched: 0 } },
+    ])
+    const run = finished(await runSortMail({
+      home: box.home, workspace: box.workspace, source: 'dashboard', host: 'claude', runHost: host, env: PARENT_ENV,
+    }))
+    expect(run.sort).toMatchObject({ outcome: 'wrong_account', applications: null, rejections: null, untouched: null, detail: null, error: null })
+    expect(JSON.stringify(run.sort)).not.toContain('Acme')
+    expect(describeMailSort(run.sort)).toBe('wrong_account')
   })
 })
 

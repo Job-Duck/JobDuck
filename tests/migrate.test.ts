@@ -7,6 +7,7 @@ import {
   type Migration, MigrationFailedError, MigrationMismatchError, currentVersion, loadMigrations, migrate,
 } from '../src/engine/db/migrate'
 import { BACKUPS_DIR, dbPath } from '../src/engine/common/paths'
+import { MIGRATIONS } from '../src/engine/common/assets'
 import { defaultCvId } from '../src/engine/db/cvs'
 
 let box: Sandbox
@@ -799,5 +800,38 @@ test('a contacts table referencing applications keeps its links when 013-018 reb
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
   expect(db.prepare('SELECT application_id FROM contacts WHERE id = 1').get()).toEqual({ application_id: 7 })
   expect(db.prepare('SELECT id FROM applications').all()).toEqual([{ id: 7 }])
+  db.close()
+})
+
+test('migration 029 only widens mail_sorts.outcome to wrong_account, keeping every row, the index and the mail_threads link', () => {
+  const migration029 = loadMigrations().find((m) => m.version === 29)!
+  expect(migration029.name).toBe('029_mail_sort_account_outcome.sql')
+  expect(MIGRATIONS.find((file) => file.name === migration029.name)?.sql).toBe(migration029.sql)
+
+  const db = openDb(':memory:')
+  migrate(db, loadMigrations().filter((m) => m.version <= 28))
+  const now = '2026-01-02T03:04:05.000Z'
+  const insertSort = db.prepare(`INSERT INTO mail_sorts (id, started_at, finished_at, source, host, outcome, applications, rejections,
+    untouched, detail, error) VALUES (?, ?, ?, ?, 'claude', ?, ?, ?, ?, ?, ?)`)
+  insertSort.run(1, now, now, 'dashboard', 'sorted', 3, 1, 12, null, null)
+  insertSort.run(2, now, now, 'schedule', 'no_mail_tool', null, null, null, 'needs-auth', null)
+  insertSort.run(3, now, now, 'dashboard', 'signed_out', null, null, null, null, null)
+  insertSort.run(4, now, now, 'schedule', 'failed', null, null, null, null, 'exited with code 1')
+  insertSort.run(5, now, null, 'dashboard', null, null, null, null, null, null)
+  expect(() => insertSort.run(6, now, now, 'dashboard', 'wrong_account', null, null, null, null, null)).toThrow(/CHECK/)
+  db.prepare(`INSERT INTO mail_threads (thread_id, latest_message_id, result, body_read, sort_id, checked_at, account)
+    VALUES ('t-1', 'm-1', 'rejections', 1, 1, ?, 'you@example.com')`).run(now)
+  const sorts = db.prepare('SELECT * FROM mail_sorts ORDER BY id').all()
+  const threads = db.prepare('SELECT * FROM mail_threads').all()
+
+  expect(migrate(db)).toEqual([29])
+  expect(db.prepare('SELECT * FROM mail_sorts ORDER BY id').all()).toEqual(sorts)
+  expect(db.prepare('SELECT * FROM mail_threads').all()).toEqual(threads)
+  insertSort.run(6, now, now, 'dashboard', 'wrong_account', null, null, null, null, null)
+  expect(() => insertSort.run(7, now, now, 'dashboard', 'unknown', null, null, null, null, null)).toThrow(/CHECK/)
+  expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'mail_sorts' AND name = 'mail_sorts_started'").get())
+    .toEqual({ name: 'mail_sorts_started' })
+  expect(() => db.prepare(`INSERT INTO mail_threads (thread_id, latest_message_id, result, body_read, sort_id, checked_at)
+    VALUES ('t-2', 'm-2', 'applications', 1, 999, ?)`).run(now)).toThrow(/FOREIGN KEY/)
   db.close()
 })
