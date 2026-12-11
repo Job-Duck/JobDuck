@@ -4,7 +4,7 @@ Read this in step 5 whenever a form shows a human check, asks for a code or a pa
 
 ## Gates for the user
 
-Always stop, in every mode, and record `pending` per Stops:
+Always stop, in every mode, and record `pending` per Stops with blocker `verification`:
 
 - "Verify you are human" or any human check, even a single checkbox: never tick, solve or get around it.
 - A page that asks to set, choose or confirm a password: the user types it; never type, generate or store one.
