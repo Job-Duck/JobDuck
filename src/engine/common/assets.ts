@@ -76,7 +76,7 @@ import skillTrackTriggers from '../../../prompts/skills/jobduck-track/evals/trig
 import skillTrackImport from '../../../prompts/skills/jobduck-track/references/import.md' with { type: 'text' }
 import skillTrackNeedsAMatch from '../../../prompts/skills/jobduck-track/references/needs-a-match.md' with { type: 'text' }
 import templateAgents from '../../../prompts/rules/AGENTS.md' with { type: 'text' }
-import templatePermissions from '../../../templates/permissions.toml' with { type: 'text' }
+import templateSettings from '../../../templates/settings.toml' with { type: 'text' }
 
 export const SKILL_FILE = 'SKILL.md'
 export const SKILL_EVALS_DIR = 'evals'
@@ -161,7 +161,7 @@ export const SKILLS: Record<string, Record<string, string>> = {
 
 export const TEMPLATES: Record<string, string> = {
   'AGENTS.md': templateAgents,
-  'permissions.toml': templatePermissions,
+  'settings.toml': templateSettings,
 }
 
 export const MIGRATIONS: { name: string; sql: string }[] = [

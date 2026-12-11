@@ -89,19 +89,19 @@ async function data<T = Record<string, Json>>(name: string, args: Record<string,
 }
 
 const enableTrack = () => {
-  const path = join(box.home, 'permissions.toml')
+  const path = join(box.home, 'settings.toml')
   writeFileSync(path, readFileSync(path, 'utf8').replace('track = false', 'track = true'))
 }
 
 const MAIL_ACCOUNT = 'you@example.com'
 
 const setTrackMailAccount = (account = MAIL_ACCOUNT) => {
-  const path = join(box.home, 'permissions.toml')
+  const path = join(box.home, 'settings.toml')
   writeFileSync(path, readFileSync(path, 'utf8').replace(/^mail_account = "[^"]*"/m, `mail_account = "${account}"`))
 }
 
 const enableCv = () => {
-  const path = join(box.home, 'permissions.toml')
+  const path = join(box.home, 'settings.toml')
   writeFileSync(path, readFileSync(path, 'utf8').replace('cv = false', 'cv = true'))
 }
 
@@ -208,48 +208,48 @@ test('tools/list returns every tool', async () => {
   expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort())
 })
 
-test('get_profile reads the database profile and get_permissions the home file', async () => {
+test('get_profile reads the database profile and get_settings the home file', async () => {
   const profile = await data('get_profile')
   expect(Object.keys(profile).sort()).toEqual(['missing_fields', 'profile', 'revision'])
   expect(profile.profile.experience).toEqual([])
-  const all = await data('get_permissions')
+  const all = await data('get_settings')
   expect(all.modules.track).toBe(false)
-  expect(await data('get_permissions', { module: 'track' })).toEqual({
+  expect(await data('get_settings', { module: 'track' })).toEqual({
     module: 'track', enabled: false, settings: { auto_apply_interview_signals: true, mail_account: '' },
   })
   enableTrack()
-  expect((await data('get_permissions', { module: 'track' })).enabled).toBe(true)
+  expect((await data('get_settings', { module: 'track' })).enabled).toBe(true)
 })
 
-test('get_permissions returns every [cv] key, rules included', async () => {
-  expect((await data('get_permissions', { module: 'cv' })).settings).toEqual({
+test('get_settings returns every [cv] key, rules included', async () => {
+  expect((await data('get_settings', { module: 'cv' })).settings).toEqual({
     page_limit: 2, section_order_mode: 'agent', section_order: ['summary', 'experience', 'education', 'skills', 'projects'], order_rules: [],
     augment_experience: true, augment_skills: true,
   })
-  const path = join(box.home, 'permissions.toml')
+  const path = join(box.home, 'settings.toml')
   const order = ['summary', 'education', 'experience', 'projects', 'skills']
   writeFileSync(path, readFileSync(path, 'utf8').replace('section_order_mode = "agent"', 'section_order_mode = "rules"')
     + `\n[[cv.order_rules]]\ntitle_keywords = ["scientist"]\norder = ${JSON.stringify(order)}\n`)
-  const settings = (await data('get_permissions', { module: 'cv' })).settings
+  const settings = (await data('get_settings', { module: 'cv' })).settings
   expect(settings.section_order_mode).toBe('rules')
   expect(settings.order_rules).toEqual([{ title_keywords: ['scientist'], order }])
 })
 
 test('a settings value this binary does not accept falls back to its default, the tools keep working and the warning goes to stderr once', async () => {
-  const path = join(box.home, 'permissions.toml')
+  const path = join(box.home, 'settings.toml')
   writeFileSync(path, readFileSync(path, 'utf8').replace('track = false', 'track = true').replace('salary_mode = "match_scaled"', 'salary_mode = "future_mode"'))
   const logged: string[] = []
   const write = process.stderr.write.bind(process.stderr)
   process.stderr.write = ((chunk: string | Uint8Array) => { logged.push(String(chunk)); return true }) as typeof process.stderr.write
   try {
-    expect((await data('get_permissions', { module: 'apply' })).settings.salary_mode).toBe('match_scaled')
+    expect((await data('get_settings', { module: 'apply' })).settings.salary_mode).toBe('match_scaled')
     expect((await data('record_application', application)).application.status).toBe('applied')
     await data('get_profile')
   } finally {
     process.stderr.write = write
   }
   expect(logged).toEqual([
-    '[jobduck] permissions.toml: apply.salary_mode = "future_mode" is not a value this version accepts; using the default "match_scaled"\n',
+    '[jobduck] settings.toml: apply.salary_mode = "future_mode" is not a value this version accepts; using the default "match_scaled"\n',
   ])
 })
 
@@ -313,7 +313,7 @@ test('record_application is refused while track is off and writes once enabled',
 test('update_status is gated on track and writes an event', async () => {
   enableTrack()
   const { application: created } = await data('record_application', application)
-  const path = join(box.home, 'permissions.toml')
+  const path = join(box.home, 'settings.toml')
   writeFileSync(path, readFileSync(path, 'utf8').replace('track = true', 'track = false'))
   const refused = await call('update_status', { id: created.id, status: 'interviewing' })
   expect(refused.isError).toBe(true)
@@ -510,7 +510,7 @@ test('list_applications joins postings and filters', async () => {
   const { application: a } = await data('record_application', application)
   const { application: b } = await data('record_application', {
     url: 'https://jobs.ashbyhq.com/initech/3003', title: 'ML Engineer', company: 'Initech', location: 'Toronto', status: 'pending',
-    pending_reason: 'Sign in to the Initech careers site, then tell me to continue.', pending_blocker: 'verification',
+    pending_reason: 'Sign in to the Initech careers site, then Mark Ready on the dashboard.', pending_blocker: 'verification',
   })
   inspect((db) => db.prepare("UPDATE applications SET company_override = 'Acme Corp' WHERE id = ?").run(a.id))
 
@@ -525,7 +525,7 @@ test('list_applications joins postings and filters', async () => {
   })
   const pending = await data('list_applications', { status: 'pending' })
   expect(pending.applications.map((row: Json) => row.id)).toEqual([b.id])
-  expect(pending.applications[0].pending_reason).toBe('Sign in to the Initech careers site, then tell me to continue.')
+  expect(pending.applications[0].pending_reason).toBe('Sign in to the Initech careers site, then Mark Ready on the dashboard.')
   expect((await data('list_applications', { limit: 1 })).applications).toHaveLength(1)
   expect((await data('list_applications', { since: '2999-01-01T00:00:00Z' })).applications).toEqual([])
   expect((await data('list_applications', { since: '2000-01-01' })).applications).toHaveLength(2)

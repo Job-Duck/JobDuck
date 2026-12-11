@@ -4,7 +4,7 @@ description: Handles the thank-you notes and post-interview follow-ups that are 
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "interview track"
-  tools: "get_permissions check_account find_application get_application update_interview list_follow_ups_due record_follow_up set_follow_up_wait list_profile_facts"
+  tools: "get_settings check_account find_application get_application update_interview list_follow_ups_due record_follow_up set_follow_up_wait list_profile_facts"
   model: medium
 ---
 
@@ -23,7 +23,7 @@ There is no background daemon: reminders surface when the user asks, in the trac
 ## When
 
 - The user asks whether any follow-ups are due, asks for a thank-you note, or asks to follow up with a company. Never run it on your own, except as the host-scheduled run in step 9 when the user set one up.
-- `get_permissions` with `module: "interview"` returns `enabled: true`, and with `module: "track"` too for recording a sent note. If not, stop and offer the setup skill (`setup --module interview` or `setup --module track`).
+- `get_settings` with `module: "interview"` returns `enabled: true`, and with `module: "track"` too for recording a sent note. If not, stop and offer the setup skill (`setup --module interview` or `setup --module track`).
 
 ## Inputs
 

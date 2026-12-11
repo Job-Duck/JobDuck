@@ -4,7 +4,7 @@ import {
 } from '../../../src/engine/profile/profile-fields'
 import { SENIORITIES } from '../../../src/engine/posting/fields'
 import { SKILL_YEARS_MODES, type SkillYearsMode } from '../../../src/engine/profile/profile-skill-schema'
-import { DEFAULT_JOB_SITES, normalizeJobSiteHost } from '../../../src/engine/permissions/modes'
+import { DEFAULT_JOB_SITES, normalizeJobSiteHost } from '../../../src/engine/settings/modes'
 import { DAILY_SEND_CAP_BOUNDS, NO_REPLY_DAYS_BOUNDS } from './network'
 import { setPath } from './paths'
 

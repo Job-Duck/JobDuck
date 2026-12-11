@@ -81,7 +81,7 @@ describe('the sort-mail prompt and skill', () => {
       expect(prompt).toContain('never a browser')
       expect(prompt).toContain('never ask a question')
       expect(prompt).toContain('Job Duck already checked that the track module is on')
-      expect(prompt).toContain('skip the skill\'s get_permissions check')
+      expect(prompt).toContain('skip the skill\'s get_settings check')
     }
     expect(sortMailPrompt('dashboard', 7)).not.toBe(sortMailPrompt('schedule', 7))
   })

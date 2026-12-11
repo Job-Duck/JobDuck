@@ -15,7 +15,7 @@ flowchart LR
 
 | Command | Does |
 | --- | --- |
-| `jobduck init` | Makes the current folder a workspace: the Job Duck home, the store, `permissions.toml`, the folders, and the host's skills and tool server |
+| `jobduck init` | Makes the current folder a workspace: the Job Duck home, the store, `settings.toml`, the folders, and the host's skills and tool server |
 | `jobduck doctor` | Checks the workspace and says how to fix each problem |
 | `jobduck dashboard` | Starts the dashboard on this machine and opens it |
 | `jobduck mcp` | Runs the tool server. The host starts it; the user does not |
@@ -45,7 +45,7 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 **A command runs in a workspace, prints what is now true, and exits with zero only on success.**
 
 - **Example.** `jobduck doctor` exits non-zero when any check fails, so a script can rely on it.
-- **Edge case.** A command is run outside a workspace. The home is `JOBDUCK_HOME`, else the nearest `.jobduck/` from the working folder upward that holds `jobduck.db` or `permissions.toml`, skipping one directly in the user's home folder. With none found, the command says so and names `jobduck init` and `JOBDUCK_HOME`.
+- **Edge case.** A command is run outside a workspace. The home is `JOBDUCK_HOME`, else the nearest `.jobduck/` from the working folder upward that holds `jobduck.db` or `settings.toml`, skipping one directly in the user's home folder. With none found, the command says so and names `jobduck init` and `JOBDUCK_HOME`.
 
 | Option | On | Does |
 | --- | --- | --- |
@@ -72,9 +72,9 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 
 ## 4. doctor
 
-**`jobduck doctor` checks the binary, the store and its migrations, `permissions.toml`, the installed skills, the tool server's registration, the profile's unset required fields and the schedule.**
+**`jobduck doctor` checks the binary, the store and its migrations, `settings.toml`, the installed skills, the tool server's registration, the profile's unset required fields and the schedule.**
 
-- **Example.** "permissions.toml: unknown key `apply.autonomy_level`; did you mean `apply.autonomy`?"
+- **Example.** "settings.toml: unknown key `apply.autonomy_level`; did you mean `apply.autonomy`?"
 - **Edge case.** A problem only the user can fix, such as signing in to the host. It is listed under "For you to do", apart from the failures.
 
 ## 5. dashboard
@@ -89,7 +89,7 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 
 Its **CVs** page lists every saved CV (`list_cvs`) and renders the one picked from its parts (`get_cv`). An application's panel shows the CV it was submitted with, the bullets it used, and its submission fields (Applied Via, Approval, Approved At, Confirmation, Confirmation Ref) read-only. **Print / Save PDF** prints only the CV, on Letter paper, through the browser's own print dialog. The dashboard never builds or edits a CV; the agent does, with the cv skill.
 
-Its **Settings** page edits `permissions.toml` in tabs that match the pages: **General**, **Applications**, **Jobs** and **CVs**. The Applications, Jobs and CVs pages each have a **Settings** button that opens their tab's settings in a side sheet. The **Mode** card (Full Auto, Balanced, Hands-On, Custom) sits at the top of the **Applications** tab and of the Applications page's sheet. The **CVs** tab's CV Tailoring card, shown while the cv module is on, holds Max Pages (1, 2 or 3) and a Section Order toggle between **Let the Agent Decide** and **Use My Rules**. In rules mode it adds a Default Order and Order Rules. Each rule has comma-separated title keywords and its own order, and every order is sorted with up and down buttons. **Save** writes the `[cv]` keys in [SETTINGS.md](SETTINGS.md) section 6.
+Its **Settings** page edits `settings.toml` in tabs that match the pages: **General**, **Applications**, **Jobs** and **CVs**. The Applications, Jobs and CVs pages each have a **Settings** button that opens their tab's settings in a side sheet. The **Mode** card (Full Auto, Balanced, Hands-On, Custom) sits at the top of the **Applications** tab and of the Applications page's sheet. The **CVs** tab's CV Tailoring card, shown while the cv module is on, holds Max Pages (1, 2 or 3) and a Section Order toggle between **Let the Agent Decide** and **Use My Rules**. In rules mode it adds a Default Order and Order Rules. Each rule has comma-separated title keywords and its own order, and every order is sorted with up and down buttons. **Save** writes the `[cv]` keys in [SETTINGS.md](SETTINGS.md) section 6.
 
 Its **Applications** page has a **Sort Mail** button. It runs the sort-mail skill once, headless, on the `[schedule] host` agent, through the agent's mail connector, never a browser. Then it shows how many threads moved to Applications, how many moved to Rejections and how many were left untouched.
 

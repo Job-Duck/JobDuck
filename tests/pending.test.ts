@@ -14,7 +14,7 @@ import { createServer, type JobduckServer } from '../src/mcp/server'
 import { dbPath } from '../src/engine/common/paths'
 import { toolCaller } from './fixtures/mcp'
 
-const REASON = 'Enter the code emailed to you on the Acme form, then tell me to continue.'
+const REASON = 'Enter the code emailed to you on the Acme form, then Mark Ready on the dashboard.'
 const NOW = '2026-01-02T03:04:05.000Z'
 
 let box: Sandbox
@@ -147,7 +147,7 @@ test('record_application starts as saved, stores pending_reason, and both tools 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'jobduck-test', version: '0.0.0' })
   await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
-  const permissions = join(box.home, 'permissions.toml')
+  const permissions = join(box.home, 'settings.toml')
   writeFileSync(permissions, readFileSync(permissions, 'utf8').replace('track = false', 'track = true'))
   const { call, data } = toolCaller(() => client)
   try {

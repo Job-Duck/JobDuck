@@ -10,7 +10,7 @@ import {
   AUGMENT_SKILL, CHAT_RESULT_TOOLS, DASHBOARD_EXPAND_CAP, EXPAND_CAP_MESSAGE, MAX_MESSAGE_CHARS, NO_SESSION_HOST_MESSAGE, type AgentEvent, type SessionHost, agentStatus,
   BLANK_RUN_HEADER_VALUE, RUN_EFFORT_HEADER, RUN_MODEL_HEADER, augmentSystemPrompt, augmentTools, augmentTurn, chatEvents, chatRunChoice, createAgent, parseAugmentBody,
 } from '../src/dashboard/agent'
-import { type Permissions } from '../src/engine/permissions/permissions'
+import { type Settings } from '../src/engine/settings/settings'
 import { HOST_DIRECTORY } from '../src/adapters/registry'
 import { ApiError } from '../src/dashboard/api'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
@@ -527,8 +527,8 @@ function seedHome({ augmentSkills = true }: { augmentSkills?: boolean } = {}) {
   const db = migratedDb(box.home)
   writeProfileFields(db, { fields: { experience: EXPERIENCE, target_titles: ['Data Engineer'] } })
   db.close()
-  const permissions = TEMPLATES['permissions.toml']!.replace(/^cv = false/m, 'cv = true')
-  writeFileSync(join(box.home, 'permissions.toml'), augmentSkills ? permissions : permissions.replace(/^augment_skills = true/m, 'augment_skills = false'))
+  const permissions = TEMPLATES['settings.toml']!.replace(/^cv = false/m, 'cv = true')
+  writeFileSync(join(box.home, 'settings.toml'), augmentSkills ? permissions : permissions.replace(/^augment_skills = true/m, 'augment_skills = false'))
 }
 
 const readBack = <T>(read: (db: ReturnType<typeof migratedDb>) => T): T => {
@@ -658,9 +658,9 @@ const flagValue = (args: string[], flag: string) => (args.includes(flag) ? args[
 
 /** Saves the Settings page's Agent, Model and Effort through the revision-checked permissions route, as the dashboard does. */
 async function saveAgentSettings(host: string, model: string, effort: string): Promise<Response> {
-  const view = await (await fetch(`${dash!.url}/api/permissions`)).json() as { permissions: Permissions; revision: string }
+  const view = await (await fetch(`${dash!.url}/api/settings`)).json() as { permissions: Settings; revision: string }
   const permissions = { ...view.permissions, schedule: { ...view.permissions.schedule, host }, agent: { augment: { model, effort } } }
-  return fetch(`${dash!.url}/api/permissions`, {
+  return fetch(`${dash!.url}/api/settings`, {
     method: 'PUT',
     headers: { 'X-JobDuck-Dashboard': '1', 'Content-Type': 'application/json', Origin: dash!.url },
     body: JSON.stringify({ permissions, revision: view.revision }),
@@ -671,7 +671,7 @@ test('saving Claude Code, Fable and High in Settings writes [agent.augment] and 
   seedHome()
   await start({ command: fake('--fake-mode=cards', `--fake-home=${box.home}`) })
   expect((await saveAgentSettings('claude', 'fable', 'high')).status).toBe(200)
-  const text = readFileSync(join(box.home, 'permissions.toml'), 'utf8')
+  const text = readFileSync(join(box.home, 'settings.toml'), 'utf8')
   expect(text).toMatch(/^\[agent\.augment\]\nmodel = "fable".*\neffort = "high"/m)
   expect(await (await fetch(`${dash!.url}/api/agent`)).json()).toMatchObject({ augment: { model: 'fable', effort: 'high' } })
 
@@ -737,7 +737,7 @@ test('a model or effort the agent does not offer is a 400, on save and on a run,
   }
   await Bun.sleep(100)
   expect(existsSync(out)).toBe(false)
-  expect(readFileSync(join(box.home, 'permissions.toml'), 'utf8')).not.toContain('gpt-5')
+  expect(readFileSync(join(box.home, 'settings.toml'), 'utf8')).not.toContain('gpt-5')
 })
 
 test('the dashboard chat runs on the [schedule] host when it can chat, else on the first adapter that can', () => {

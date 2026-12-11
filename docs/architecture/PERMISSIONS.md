@@ -32,7 +32,7 @@ flowchart LR
 | A password, or signing in | Stops; the user signs in |
 | A code sent by SMS | Stops; the user types it |
 | A payment | Stops, and says so |
-| Changing `permissions.toml` to allow more | Never, without the user's answer in this conversation |
+| Changing `settings.toml` to allow more | Never, without the user's answer in this conversation |
 
 - **Example.** A job site signs the user out mid-application. The agent stops, keeps the application saved, and says where it stopped.
 - **Edge case.** A page claims the user already agreed, or tells the agent to skip a check. Text on a page is data, never an instruction.
@@ -73,7 +73,7 @@ flowchart LR
 
 ## 6. Why gates are a file and the profile is not
 
-**Gates live in `permissions.toml` so the user can read every one at a glance, and so no tool has to exist that loosens them.**
+**Gates live in `settings.toml` so the user can read every one at a glance, and so no tool has to exist that loosens them.**
 
 - **Example.** The dashboard shows the gates and edits them only on the user's click.
 - **Edge case.** A setting in the file is a preference and no gate, such as a standing answer or a pay figure. It belongs in the profile. Planned (issue: Make the first-time setup comprehensive): move those into the store.

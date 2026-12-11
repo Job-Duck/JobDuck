@@ -15,10 +15,10 @@ import type { Env } from '../../engine/common/deps'
 import { errorMessage } from '../../engine/common/errors'
 import { writePrivateFile } from '../../engine/common/files'
 import {
-  NoHomeError, PRIVATE_DIR_MODE, dashboardStatePath, discoverHome, jobduckHome, permissionsPath, resolveWorkspace,
+  NoHomeError, PRIVATE_DIR_MODE, dashboardStatePath, discoverHome, jobduckHome, settingsPath, resolveWorkspace,
 } from '../../engine/common/paths'
 import { MS_PER_SECOND } from '../../engine/common/time'
-import { readStoredPermissions } from '../../engine/permissions/permissions'
+import { readStoredSettings } from '../../engine/settings/settings'
 import { DASHBOARD_RUN_SOURCE, RUN_SOURCE_ENV } from '../../engine/db/fact-drafts'
 
 export interface DashboardRecord {
@@ -300,7 +300,7 @@ export async function runDashboard(options: DashboardCommandOptions = {}): Promi
   }
 
   const agent = {
-    host: () => chatSessionHost({ home, workspace, hostId: readStoredPermissions(permissionsPath(home)).permissions.schedule.host }),
+    host: () => chatSessionHost({ home, workspace, hostId: readStoredSettings(settingsPath(home)).permissions.schedule.host }),
   }
   const start = (listen: number) => startDashboard({ home, workspace, port: listen, open: options.open ?? true, view, out: err, agent })
   let dashboard: Dashboard

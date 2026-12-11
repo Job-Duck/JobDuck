@@ -116,7 +116,7 @@ export const COPY_PROMPT =
 export const BUSY_MESSAGE = 'Your agent is still finishing the last message. Try again in a moment.'
 
 export const TOOL_LABELS: Record<string, string> = {
-  get_permissions: 'Checked Permissions',
+  get_settings: 'Checked Settings',
   get_profile: 'Read Profile',
   list_profile_facts: 'Listed Profile Facts',
   save_profile_facts: 'Saved Proposed Facts',

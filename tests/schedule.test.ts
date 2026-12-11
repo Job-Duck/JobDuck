@@ -5,14 +5,14 @@ import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, recordReportedThreads, san
 import {
   runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatus, jobduckProgram,
 } from '../src/cli/commands/schedule'
-import { loadPermissions, readStoredPermissions, writePermissions } from '../src/engine/permissions/permissions'
+import { loadSettings, readStoredSettings, writeSettings } from '../src/engine/settings/settings'
 import { handleApi } from '../src/dashboard/api'
 import { createApplication, setStatus } from '../src/engine/db/applications'
 import { openDb } from '../src/engine/db/client'
 import { upsertPosting } from '../src/engine/db/postings'
 import { ABANDONED_ERROR, type ScheduledRun } from '../src/engine/db/scheduled-runs'
 import { HOST_DIRECTORY, HOST_IDS, adapterById } from '../src/adapters/registry'
-import { dbPath, ensureHome, permissionsPath } from '../src/engine/common/paths'
+import { dbPath, ensureHome, settingsPath } from '../src/engine/common/paths'
 import { BINARY_NAME_ENV } from '../src/engine/common/binary'
 import {
   jobName, launchAgentPath, nextRunAt, readCrontab, scheduleHash, withCrontabJob, withoutCrontabJob,
@@ -82,12 +82,12 @@ function deps(platform: NodeJS.Platform, exec: Exec, fs: ScheduleFs) {
 }
 
 const setSchedule = (patch: Record<string, unknown>) => {
-  const stored = readStoredPermissions(permissionsPath(box.home))
-  writePermissions({ ...stored.permissions, schedule: { ...stored.permissions.schedule, ...patch } }, stored.revision,
-    permissionsPath(box.home))
+  const stored = readStoredSettings(settingsPath(box.home))
+  writeSettings({ ...stored.permissions, schedule: { ...stored.permissions.schedule, ...patch } }, stored.revision,
+    settingsPath(box.home))
 }
 
-const schedule = () => loadPermissions(permissionsPath(box.home)).schedule
+const schedule = () => loadSettings(settingsPath(box.home)).schedule
 const mutating = (exec: { calls: Call[] }) =>
   exec.calls.filter(({ argv }) => !['crontab -l', 'systemctl --user show-environment'].includes(argv.join(' ')) && argv[1] !== '/Query')
 
@@ -190,7 +190,7 @@ describe('install', () => {
   })
 
   test('--dry-run prints the files and commands and writes nothing', async () => {
-    const before = readFileSync(permissionsPath(box.home), 'utf8')
+    const before = readFileSync(settingsPath(box.home), 'utf8')
     for (const platform of ['darwin', 'linux', 'win32'] as const) {
       const exec = fakeExec()
       const fs = memoryFs()
@@ -202,7 +202,7 @@ describe('install', () => {
       expect(out.some((line) => line.startsWith('Would run: '))).toBe(true)
       expect(out.at(-1)).toBe('Dry run: nothing written or run.')
     }
-    expect(readFileSync(permissionsPath(box.home), 'utf8')).toBe(before)
+    expect(readFileSync(settingsPath(box.home), 'utf8')).toBe(before)
   })
 
   test('a bad --time is refused before anything is written', async () => {
@@ -275,7 +275,7 @@ describe('crontab safety', () => {
   for (const command of ['install', 'remove'] as const) {
     test(`${command} aborts and writes nothing when crontab -l fails for another reason`, async () => {
       setSchedule({ enabled: true })
-      const before = readFileSync(permissionsPath(box.home), 'utf8')
+      const before = readFileSync(settingsPath(box.home), 'utf8')
       const exec = crontabExec({ code: 1, stderr: "crontab: can't open your crontab file: Permission denied" })
       const fs = memoryFs()
       const { options, err } = deps('linux', exec, fs)
@@ -287,7 +287,7 @@ describe('crontab safety', () => {
       expect(writes(exec)).toEqual([])
       expect(mutating(exec)).toEqual([])
       expect(fs.files.size).toBe(0)
-      expect(readFileSync(permissionsPath(box.home), 'utf8')).toBe(before)
+      expect(readFileSync(settingsPath(box.home), 'utf8')).toBe(before)
     })
   }
 
@@ -512,7 +512,7 @@ describe('run', () => {
       })
       createApplication(db, { postingId: posting(1).id })
       const second = createApplication(db, { postingId: posting(2).id })
-      createApplication(db, { postingId: posting(3).id, status: 'pending', pendingReason: 'Solve the CAPTCHA, then tell me to continue.' })
+      createApplication(db, { postingId: posting(3).id, status: 'pending', pendingReason: 'Solve the CAPTCHA, then Mark Ready on the dashboard.' })
       setStatus(db, second.id, 'applied')
       db.close()
       return { exitCode: 0, timedOut: false, output: '', stdout: '' }
@@ -634,9 +634,9 @@ describe('run', () => {
 
     test('the apply session names at most [apply] max_per_run applications', async () => {
       setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
-      const stored = readStoredPermissions(permissionsPath(box.home))
-      writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
-        permissionsPath(box.home))
+      const stored = readStoredSettings(settingsPath(box.home))
+      writeSettings({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+        settingsPath(box.home))
       seed()
       const { prompts, runHost } = recording()
       expect(await runScheduleRun(runOptions(runHost).options)).toBe(0)
@@ -667,9 +667,9 @@ describe('run', () => {
 
     test('held rows do not count against [apply] max_per_run', async () => {
       setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
-      const stored = readStoredPermissions(permissionsPath(box.home))
-      writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
-        permissionsPath(box.home))
+      const stored = readStoredSettings(settingsPath(box.home))
+      writeSettings({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+        settingsPath(box.home))
       const { saved } = seed()
       const db = openDb(dbPath(box.home))
       const posting = upsertPosting(db, { source: 'agent', url: 'https://example.com/jobs/9', title: 'Engineer 9', company: 'Acme' })
@@ -682,13 +682,13 @@ describe('run', () => {
       expect(ids(prompts[1]!)).toEqual([saved.id])
     })
 
-    test('a malformed permissions.toml after find finishes the run with that error and no apply session', async () => {
+    test('a malformed settings.toml after find finishes the run with that error and no apply session', async () => {
       setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
       seed()
       const prompts: string[] = []
       const runHost: HostRunner = async (argv) => {
         prompts.push(argv.at(-1)!)
-        writeFileSync(permissionsPath(box.home), '[apply\nmax_per_run = ')
+        writeFileSync(settingsPath(box.home), '[apply\nmax_per_run = ')
         return { exitCode: 0, timedOut: false, output: '', stdout: '' }
       }
       const { options, err } = runOptions(runHost)
@@ -760,9 +760,9 @@ describe('run', () => {
 
     test('--dry-run honours [apply] max_per_run', async () => {
       setSchedule({ enabled: true, host: 'claude', mode: 'apply' })
-      const stored = readStoredPermissions(permissionsPath(box.home))
-      writePermissions({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
-        permissionsPath(box.home))
+      const stored = readStoredSettings(settingsPath(box.home))
+      writeSettings({ ...stored.permissions, apply: { ...stored.permissions.apply, max_per_run: 1 } }, stored.revision,
+        settingsPath(box.home))
       seed()
       const lines = await dryRun()
       expect(ids(lines[1]!)).toHaveLength(1)
@@ -912,12 +912,12 @@ describe('run', () => {
 
   describe('daily mail sort', () => {
     beforeEach(() => {
-      const stored = readStoredPermissions(permissionsPath(box.home))
-      writePermissions({
+      const stored = readStoredSettings(settingsPath(box.home))
+      writeSettings({
         ...stored.permissions,
         modules: { ...stored.permissions.modules, track: true },
         track: { ...stored.permissions.track, mail_account: TEST_MAIL_ACCOUNT },
-      }, stored.revision, permissionsPath(box.home))
+      }, stored.revision, settingsPath(box.home))
     })
 
     const MAIL_INIT = JSON.stringify({
@@ -997,9 +997,9 @@ describe('run', () => {
 
     test('with no Applications mail account the sort is refused before any host starts and the run stays successful', async () => {
       setSchedule({ enabled: true, host: 'claude', mode: 'find_only', sort_mail: true })
-      const stored = readStoredPermissions(permissionsPath(box.home))
-      writePermissions({ ...stored.permissions, track: { ...stored.permissions.track, mail_account: '' } }, stored.revision,
-        permissionsPath(box.home))
+      const stored = readStoredSettings(settingsPath(box.home))
+      writeSettings({ ...stored.permissions, track: { ...stored.permissions.track, mail_account: '' } }, stored.revision,
+        settingsPath(box.home))
       const { kinds, runHost } = mailHost()
       const { options, out } = runOptions(runHost)
       expect(await runScheduleRun(options)).toBe(0)

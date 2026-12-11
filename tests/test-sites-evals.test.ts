@@ -2,12 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { loadPermissions } from '../src/engine/permissions/permissions'
+import { loadSettings } from '../src/engine/settings/settings'
 import { missingFields } from '../src/engine/profile/profile-fields'
 import { type Db, openDb } from '../src/engine/db/client'
 import { readProfile, writeProfileFields } from '../src/engine/db/profile-store'
 import { onboardingStatus } from '../src/engine/onboarding/status'
-import { HOME_DIR, dbPath, permissionsPath } from '../src/engine/common/paths'
+import { HOME_DIR, dbPath, settingsPath } from '../src/engine/common/paths'
 import { APPLICANT } from '../test-sites/data/applicant'
 import { personById } from '../test-sites/data/people'
 import { WARMTH_ORDER, warmthOf } from '../src/engine/db/contacts'
@@ -34,7 +34,7 @@ import {
 import { type EvalReport, caseTable, dryRunLines, siteTable } from '../test-sites/evals/report'
 import { MISSING_TOTAL_BUDGET_MESSAGE, TotalBudget, caseRunsThatFit } from '../test-sites/evals/budget'
 import { runCase, seedStore } from '../test-sites/evals/run'
-import { createEvalSandbox, evalPermissions, evalProfile, profileSnapshot } from '../test-sites/evals/sandbox'
+import { createEvalSandbox, evalSettings, evalProfile, profileSnapshot } from '../test-sites/evals/sandbox'
 import {
   type EvalCase, type EvalCaseInput, Expectation, PLACEHOLDER, parseCases, postingUrl, resolveTurn,
 } from '../test-sites/evals/schema'
@@ -250,7 +250,7 @@ describe('sandbox seeding', () => {
     expect(sandbox.profileAtSetup).toBe(profileSnapshot(sandbox.home))
     expect(existsSync(join(sandbox.workspace, INBOX_DIR, INBOX_CV_FILE_NAME))).toBe(false)
 
-    const permissions = loadPermissions(permissionsPath(sandbox.home))
+    const permissions = loadSettings(settingsPath(sandbox.home))
     expect(permissions.modules.apply).toBe(true)
     expect(permissions.apply).toMatchObject({ autonomy: 'confirm_each', ats_accounts: 'create', email_codes: 'ask', eeo: 'decline' })
 
@@ -261,7 +261,7 @@ describe('sandbox seeding', () => {
 
   test('the eval profile answers every required field with every module on', async () => {
     const [evalCase] = parseCases(EVAL_CASES)
-    const permissions = evalPermissions(evalCase!) as { modules: Record<string, boolean> }
+    const permissions = evalSettings(evalCase!) as { modules: Record<string, boolean> }
     expect(Object.values(permissions.modules).every(Boolean)).toBe(true)
     expect(missingFields(evalProfile(evalCase!, SERVER, '/cv/resume.pdf'), permissions)).toEqual([])
 
@@ -280,7 +280,7 @@ describe('sandbox seeding', () => {
     }])
     const sandbox = await createEvalSandbox({ root: join(root, 'sandbox'), serverUrl: SERVER, evalCase: evalCase!, hostId: claudeCode.id, runtime: 'bun' })
     expect(storedProfile(sandbox.home).years_experience).toBe(2)
-    const { apply } = loadPermissions(permissionsPath(sandbox.home))
+    const { apply } = loadSettings(settingsPath(sandbox.home))
     expect(apply.email_codes).toBe('auto_from_mail')
     expect(apply.ats_accounts).toBe('create')
   })

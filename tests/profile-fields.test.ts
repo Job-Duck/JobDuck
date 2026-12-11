@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { ApplyManifest, Permissions, writePermissions } from '../src/engine/permissions/permissions'
+import { ApplyManifest, Settings, writeSettings } from '../src/engine/settings/settings'
 import { Profile, ProfileUpdate } from '../src/engine/profile/profile'
 import { FIELD_GROUP, PROFILE_FIELDS, SKILL_MODULES, START_DATES, VISA_TYPES, missingFields, type FieldSpec } from '../src/engine/profile/profile-fields'
 import { handleApi } from '../src/dashboard/api'
@@ -10,7 +10,7 @@ import type { Db } from '../src/engine/db/client'
 import { createServer } from '../src/mcp/server'
 import { onboardingStatus } from '../src/engine/onboarding/status'
 import { readProfile, writeProfileFields } from '../src/engine/db/profile-store'
-import { ensureHome, permissionsPath } from '../src/engine/common/paths'
+import { ensureHome, settingsPath } from '../src/engine/common/paths'
 
 const FIELDS: readonly FieldSpec[] = PROFILE_FIELDS
 const NO_DEFAULT_KEYS = [
@@ -38,7 +38,7 @@ function sample(field: FieldSpec): unknown {
   return 'answered'
 }
 
-const modulesOn = (...on: string[]) => Permissions.parse({ modules: Object.fromEntries(on.map((name) => [name, true])) })
+const modulesOn = (...on: string[]) => Settings.parse({ modules: Object.fromEntries(on.map((name) => [name, true])) })
 const keysOf = (fields: { key: string }[]) => fields.map((field) => field.key)
 
 describe('the field schema', () => {
@@ -292,7 +292,7 @@ describe('missingFields', () => {
   test('an empty string or empty list counts as unanswered; a full profile has nothing missing', () => {
     const blank = { ...fullProfile(), relocation_locations: [], relocation: 'yes' as const, countries: [] }
     expect(keysOf(missingFields(blank, modulesOn('find')))).toEqual(['countries'])
-    const answered = Permissions.parse({ modules: { cv: true, find: true, apply: true, interview: true } })
+    const answered = Settings.parse({ modules: { cv: true, find: true, apply: true, interview: true } })
     expect(missingFields(fullProfile(), answered)).toEqual([])
   })
 })
@@ -305,7 +305,7 @@ describe('missing_fields on the read surfaces', () => {
     box = sandbox()
     ensureHome(box.home)
     db = migratedDb(box.home)
-    writePermissions({ modules: { find: true } }, undefined, permissionsPath(box.home))
+    writeSettings({ modules: { find: true } }, undefined, settingsPath(box.home))
     writeProfileFields(db, { fields: { work_authorization: 'Citizen', years_experience: 4 } })
   })
 

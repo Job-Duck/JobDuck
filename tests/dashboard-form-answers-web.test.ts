@@ -5,7 +5,7 @@ import {
   FORM_ANSWERS_HELP, FORM_ANSWERS_TITLE, PROFILE_ANSWER_FIELDS, answerSlugs, formAnswers, isBlankRequired, saveDirty,
 } from '../web/src/lib/form-answers'
 import { type Draft, PROFILE_GROUPS } from '../web/src/lib/forms'
-import type { PermissionsView, ProfileView } from '../web/src/lib/types'
+import type { SettingsFileView, ProfileView } from '../web/src/lib/types'
 
 const MINOR_WORDS = new Set(['a', 'an', 'and', 'or', 'of', 'to', 'in'])
 const isTitleCase = (text: string) => text.split(/\s+/).every((word, index) => !/^[a-z]/.test(word) || (index > 0 && MINOR_WORDS.has(word)))
@@ -96,7 +96,7 @@ describe('form answer save payloads', () => {
     missing_fields: [],
     revision: 'profile-rev',
   }
-  const settingsView: PermissionsView = { permissions: permissions() as PermissionsView['permissions'], revision: 'settings-rev', path: '<home>/permissions.toml' }
+  const settingsView: SettingsFileView = { permissions: permissions() as SettingsFileView['permissions'], revision: 'settings-rev', path: '<home>/settings.toml' }
 
   test('a profile answer saves only that field to /api/profile at the loaded revision', () => {
     const original = PROFILE_DOC.fromView(profileView)
@@ -111,7 +111,7 @@ describe('form answer save payloads', () => {
     const heard = answer('apply.answers.heard_about_us', {}, original)
     const next = heard.write(original, 'Company website')
     const body = SETTINGS_DOC.body(next, original, settingsView) as { permissions: Draft; revision: string }
-    expect(SETTINGS_DOC.url).toBe('/api/permissions')
+    expect(SETTINGS_DOC.url).toBe('/api/settings')
     expect(body.revision).toBe('settings-rev')
     expect((body.permissions.apply as Draft).answers).toEqual({ heard_about_us: 'Company website' })
     expect(heard.read(next)).toBe('Company website')

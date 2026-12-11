@@ -13,11 +13,11 @@ import {
   HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK,
   HTTP_PAYLOAD_TOO_LARGE,
 } from '../engine/common/http-status'
-import { dbPath, ensureHome, jobduckHome, permissionsPath } from '../engine/common/paths'
+import { dbPath, ensureHome, jobduckHome, settingsPath } from '../engine/common/paths'
 import type { Db } from '../engine/db/client'
 import { readProfile } from '../engine/db/profile-store'
 import { hostDirectory } from '../engine/common/host-directory'
-import { readStoredPermissions } from '../engine/permissions/permissions'
+import { readStoredSettings } from '../engine/settings/settings'
 import {
   AGENT_PATH, AGENT_SESSIONS_PATH, AUGMENT_PATH, RESUME_COMMAND_PATH, runChoiceHeaders, type Agent, type AgentEvent,
   type AgentOptions, type RunChoice, createAgent, parseAugmentBody,
@@ -159,7 +159,7 @@ function parseJson(raw: string): unknown {
 const TERMINAL_EVENTS = new Set<AgentEvent['type']>(['done', 'error'])
 
 function augmentContext(db: Db, home: string): AugmentContext {
-  const { permissions } = readStoredPermissions(permissionsPath(home))
+  const { permissions } = readStoredSettings(settingsPath(home))
   return {
     experience: readProfile(db).profile.experience,
     cvEnabled: permissions.modules.cv,
@@ -168,7 +168,7 @@ function augmentContext(db: Db, home: string): AugmentContext {
 }
 
 function savedRunChoice(home: string): RunChoice {
-  const { model, effort } = readStoredPermissions(permissionsPath(home)).permissions.agent.augment
+  const { model, effort } = readStoredSettings(settingsPath(home)).permissions.agent.augment
   return { model, effort }
 }
 
@@ -221,7 +221,7 @@ const newestCvId = (db: Db) => listCvs(db).reduce((newest, cv) => Math.max(newes
 
 /** The saved CV a run starts from: the one named for a polish, else the Base CV, else the Current Profile sealed now. */
 function cvRunContext(db: Db, home: string, request: CvAgentRequest): CvAgentContext {
-  const { permissions } = readStoredPermissions(permissionsPath(home))
+  const { permissions } = readStoredSettings(settingsPath(home))
   if (!permissions.modules.cv) throw new ApiError(HTTP_BAD_REQUEST, CV_MODULE_OFF_MESSAGE)
   const posting = request.mode === 'tailor' ? getPosting(db, request.postingId) : undefined
   if (request.mode === 'tailor' && !posting) throw new ApiError(HTTP_NOT_FOUND, `posting ${request.postingId} not found`)

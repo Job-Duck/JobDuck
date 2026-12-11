@@ -1,5 +1,5 @@
 import { SENIORITIES, WORK_MODES, type Seniority, type WorkMode } from '../posting/fields'
-import { SETTINGS_MODES } from '../permissions/modes'
+import { SETTINGS_MODES } from '../settings/modes'
 
 const MULTI_SELECT = 'multi-select'
 export const FIELD_TYPES = ['text', 'email', 'tel', 'url', 'number', 'boolean', 'select', MULTI_SELECT, 'strings', 'records'] as const

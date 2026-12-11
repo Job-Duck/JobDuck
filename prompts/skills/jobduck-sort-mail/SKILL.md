@@ -4,7 +4,7 @@ description: Sorts the user's job mail with a small model, when they ask. Labels
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "track"
-  tools: "get_permissions check_account check_mail_threads record_mail_threads check_mail_evidence"
+  tools: "get_settings check_account check_mail_threads record_mail_threads check_mail_evidence"
   model: small
 ---
 
@@ -15,7 +15,7 @@ Opt-in: this skill, interview-mail, follow-up and network are the only skills th
 ## When
 
 - The user asks to sort, file or clean up their job mail, directly or through a schedule they set up. Never run it on your own.
-- `get_permissions` with `module: "track"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module track`).
+- `get_settings` with `module: "track"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module track`).
 
 ## Inputs
 

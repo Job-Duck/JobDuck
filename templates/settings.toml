@@ -1,4 +1,4 @@
-# Job Duck permissions. The setup skill fills this in; edit by hand any time.
+# Job Duck settings. The setup skill fills this in; edit by hand any time.
 # Nothing runs until its module is switched on. CAPTCHAs and SMS codes always stop for you; emailed codes do too unless email_codes = "auto_from_mail".
 
 [modules]

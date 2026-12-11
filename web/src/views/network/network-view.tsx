@@ -20,7 +20,7 @@ import {
   SEND_ACCOUNTS_NOT_SET_TITLE, contactSection, contactStatusLabel, contactWarmthLabel, contactsPathFor, filterContacts,
   sendAccountsNotice, statusCounts,
 } from '@/lib/network'
-import type { ContactRow, ContactsResponse, PermissionsView } from '@/lib/types'
+import type { ContactRow, ContactsResponse, SettingsFileView } from '@/lib/types'
 import { AddContactDialog } from '@/views/network/add-contact-dialog'
 import { ContactSheet } from '@/views/network/contact-sheet'
 import { FilterSelect } from '@/views/network/filter-select'
@@ -84,7 +84,7 @@ export function NetworkView({ active, section }: NetworkViewProps) {
     try {
       const [contacts, permissions] = await Promise.all([
         fetchJSON<ContactsResponse>(contactsPathFor(order)),
-        fetchJSON<PermissionsView>('/api/permissions'),
+        fetchJSON<SettingsFileView>('/api/settings'),
       ])
       if (request !== latestRequest.current) return
       setData(contacts)

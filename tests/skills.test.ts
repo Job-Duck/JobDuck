@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
-import { ApplyManifest, CONSENT_KEYS, MODULES, SELF_ID_KEYS } from '../src/engine/permissions/permissions'
+import { ApplyManifest, CONSENT_KEYS, MODULES, SELF_ID_KEYS } from '../src/engine/settings/settings'
 import { skillFrontMatter } from '../src/adapters/common/skills'
 import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
 import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/engine/common/paths'
@@ -11,7 +11,7 @@ import { SKILLS as EMBEDDED, TEMPLATES } from '../src/engine/common/assets'
 import { DOCUMENT_KINDS } from '../src/engine/db/application-documents'
 import { CHECK_SUBMISSION } from '../src/engine/applications/pending-reasons'
 import { VISA_TYPES } from '../src/engine/profile/profile-fields'
-import { DEFAULT_JOB_SITE_HOSTS } from '../src/engine/permissions/modes'
+import { DEFAULT_JOB_SITE_HOSTS } from '../src/engine/settings/modes'
 
 const skillsDir = () => join(import.meta.dir, '..', 'prompts', 'skills')
 
@@ -495,7 +495,7 @@ test('apply form-questions says where each saved answer lives and how to read it
   for (const row of [
     '| You or a relative a government official | profile `government_official` (boolean) | `get_profile` → `profile.government_official` |',
     '| Self-identification, EEO | `[apply] eeo`, `[apply.self_id]`',
-    '| Any other recurring question | `apply.answers.<key>` | `get_permissions` → `[apply.answers]` | as stored |',
+    '| Any other recurring question | `apply.answers.<key>` | `get_settings` → `[apply.answers]` | as stored |',
     '| Years of a skill, "Do you have experience with X?" | accepted skills;',
   ]) expect(table).toContain(row)
   expect(table).toContain('| A kind with no row, or a blank saved answer')
@@ -763,14 +763,14 @@ test('setup no longer asks non_compete in [apply.answers] nor relocation', () =>
 test('setup never re-asks an answered field, and a re-run opens the wizard and keeps the saved answers', () => {
   const setup = readWithReferences('setup')
   const never = setup.slice(setup.indexOf('## Never'))
-  expect(never).toContain('the profile or `permissions.toml` already answers, on a re-run too')
+  expect(never).toContain('the profile or `settings.toml` already answers, on a re-run too')
   expect(never).toContain('Reset a saved setting, module or answer to its default because setup ran again')
   const when = setup.slice(setup.indexOf('## When'), setup.indexOf('## Inputs'))
   expect(when).toContain('Setup again on a profile that is already filled in: run Step 1. Every answer already saved is kept.')
   const wizard = setup.slice(setup.indexOf('### Step 1'), setup.indexOf('### Step 2'))
   expect(wizard).toContain('every step opens on the answers they already saved')
-  expect(setup).toContain('when `permissions.toml` or the profile already holds a value, keep it and do not ask it again')
-  expect(setup).toContain('Never ask a field the profile or `permissions.toml` already answers.')
+  expect(setup).toContain('when `settings.toml` or the profile already holds a value, keep it and do not ask it again')
+  expect(setup).toContain('Never ask a field the profile or `settings.toml` already answers.')
 })
 
 test('setup derives years_experience from the imported work history', () => {
@@ -862,7 +862,7 @@ test('track mentions the follow-ups due in one line and offers the follow-up ski
 
 test('follow-up checks for a reply, drafts from known facts on a confirm, never sends and leaves ghosted to the user', () => {
   const text = read('follow-up')
-  for (const tool of ['list_follow_ups_due', 'record_follow_up', 'set_follow_up_wait', 'update_interview', 'list_profile_facts', 'get_application', 'find_application', 'get_permissions']) {
+  for (const tool of ['list_follow_ups_due', 'record_follow_up', 'set_follow_up_wait', 'update_interview', 'list_profile_facts', 'get_application', 'find_application', 'get_settings']) {
     expect(text).toContain(`\`${tool}\``)
   }
   expect(text).toContain('A company reply suppresses the nudge')
@@ -1233,7 +1233,7 @@ test("augment's Skills part is gated on the cv module and [cv] augment_skills, r
   expect(Number(limit)).toBe(25)
   expect(reason).toContain('one `search_jobs` request')
   const skills = augment.slice(augment.indexOf('### Skills'), augment.indexOf('## Examples'))
-  expect(augment).toContain('`get_permissions` with `module: "cv"` returns `enabled: true`')
+  expect(augment).toContain('`get_settings` with `module: "cv"` returns `enabled: true`')
   expect(augment).toContain('`augment_skills` for Skills (both on when unset)')
   expect(skills).toContain('`search_jobs` with `q` the title and `max_results` `MAX_POSTINGS_PER_TITLE`')
   expect(skills).toContain("The host's web search tool for `<title> skills` pages")
@@ -1243,7 +1243,7 @@ test("augment's Skills part is gated on the cv module and [cv] augment_skills, r
   expect(skills).toContain('dashboard CVs page, Skills tab (I Have This with an optional level, or Not Me)')
   expect(skills).toContain('`update_profile_skill` with its `id`, `status: "accepted"`')
   expect(augment).toContain('only the user accepts facts and skills')
-  for (const tool of ['search_jobs', 'find_application', 'list_profile_skills', 'propose_skills', 'update_profile_skill', 'get_permissions']) {
+  for (const tool of ['search_jobs', 'find_application', 'list_profile_skills', 'propose_skills', 'update_profile_skill', 'get_settings']) {
     expect(TOOL_NAMES as readonly string[]).toContain(tool)
     expect(augment).toContain(`\`${tool}\``)
   }
@@ -1381,7 +1381,7 @@ test('find drops a posting needing US citizenship or a clearance when citizenshi
 
 test('find searches every [find] job_sites host in the browser beside search_jobs, falling back to a site: web search, and setup documents the key', () => {
   const find = readWithReferences('find')
-  expect(find).toContain('`get_permissions` (`module: "find"`): `settings.job_sites`')
+  expect(find).toContain('`get_settings` (`module: "find"`): `settings.job_sites`')
   for (const host of DEFAULT_JOB_SITE_HOSTS) expect(find).toContain(`\`${host}\``)
   const search = between(read('find'), '2. **Search.**', '3. **Hard filters.**')
   expect(search).toContain("search each host in `[find] job_sites` for each target title with the host's browser tool")

@@ -8,9 +8,9 @@ import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { DocForm } from '@/hooks/use-doc-form'
 import { MODE_TAB, settingsTab, visibleSettingsTabs } from '@/lib/forms'
-import type { PermissionsView } from '@/lib/types'
+import type { SettingsFileView } from '@/lib/types'
 
-export function SettingsView({ form, active, section }: { form: DocForm<PermissionsView>; active: boolean; section: string | null }) {
+export function SettingsView({ form, active, section }: { form: DocForm<SettingsFileView>; active: boolean; section: string | null }) {
   const { loaded, load, view, draft, original, version, setDraft, loadError } = form
 
   useEffect(() => {

@@ -12,7 +12,7 @@ import { allAdapters } from '../src/adapters/registry'
 import { TODO_HEADING, runDoctor } from '../src/cli/commands/doctor'
 import { runInit } from '../src/cli/commands/init'
 import { DASHBOARD_VIEWS } from '../src/dashboard/server'
-import { PACKAGE_VERSION, dbPath, installSkills, permissionsPath } from '../src/engine/common/paths'
+import { PACKAGE_VERSION, dbPath, installSkills, settingsPath } from '../src/engine/common/paths'
 
 const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'network', 'setup', 'sort-mail', 'track']
 
@@ -109,7 +109,7 @@ test('init --yes creates the home, migrates, and registers hosts; doctor then pa
   expect(lines).toContain('Done. Open your agent in this workspace once the setup wizard is finished.')
   expect(lines.some((line) => line.startsWith('Finish setup in your browser: jobduck dashboard --background --view welcome'))).toBe(true)
   expect(lines.some((line) => line.includes('set up Job Duck'))).toBe(false)
-  for (const file of ['jobduck.db', 'permissions.toml']) expect(existsSync(join(box.home, file))).toBe(true)
+  for (const file of ['jobduck.db', 'settings.toml']) expect(existsSync(join(box.home, file))).toBe(true)
   for (const file of ['.mcp.json', 'AGENTS.md', 'GEMINI.md']) expect(existsSync(join(box.workspace, file))).toBe(true)
   const skills = join(box.home, 'skills')
   for (const name of SKILLS) {
@@ -164,9 +164,9 @@ test('a re-run of init replaces the old one-line pointers in place and removes t
   }
 })
 
-test('init on an existing home keeps permissions.toml and jobduck.db byte for byte', async () => {
+test('init on an existing home keeps settings.toml and jobduck.db byte for byte', async () => {
   expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
-  const permissions = permissionsPath(box.home)
+  const permissions = settingsPath(box.home)
   writeFileSync(permissions, `${readFileSync(permissions, 'utf8').replace(/^cv = false$/m, 'cv = true')}\n# kept by the user\n`)
   const db = openDb(dbPath(box.home))
   writeProfileFields(db, { fields: { name: '<your name>', target_titles: ['Engineer'] } })
@@ -211,12 +211,12 @@ test('doctor on a fresh home reports skills as not installed without failing', (
   expect(lines).toContain('ok   skills: 0 installed (run jobduck init to install)')
 })
 
-test('doctor fails when permissions.toml is not valid TOML', async () => {
+test('doctor fails when settings.toml is not valid TOML', async () => {
   expect(runDoctor({ ...doctorBase() })).toBe(0)
-  writeFileSync(join(box.home, 'permissions.toml'), '[modules\nteleport = true\n')
+  writeFileSync(join(box.home, 'settings.toml'), '[modules\nteleport = true\n')
   lines = []
   expect(runDoctor({ ...doctorBase() })).toBe(1)
-  expect(lines.some((line) => line.startsWith('FAIL permissions.toml'))).toBe(true)
+  expect(lines.some((line) => line.startsWith('FAIL settings.toml'))).toBe(true)
 })
 
 test('doctor fails the path check when jobduck is not on PATH', () => {

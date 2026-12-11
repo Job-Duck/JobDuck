@@ -314,7 +314,7 @@ test('listPostingsPage caps limit at 200', () => {
 
 const pendingApplication = (slug: string) => createApplication(db, {
   postingId: upsertPosting(db, { source: 'manual', url: `https://acme.com/jobs/${slug}`, title: 'Engineer', company: 'Acme' }).id,
-  status: 'pending', pendingReason: 'Enter the code emailed to you, then tell me to continue.', pendingBlocker: 'verification',
+  status: 'pending', pendingReason: 'Enter the code emailed to you, then Mark Ready on the dashboard.', pendingBlocker: 'verification',
 })
 
 test('closing a pending or saved application one by one leaves applied_at null and the applied-today count unchanged', () => {

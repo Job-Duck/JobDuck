@@ -5,7 +5,7 @@ From nothing to a workspace the user's host can work in. The commands are in [CL
 ```mermaid
 flowchart LR
     A["Installer puts jobduck on the path"] --> B["User makes a folder and runs jobduck init"]
-    B --> C["Job Duck home: store and permissions.toml"]
+    B --> C["Job Duck home: store and settings.toml"]
     B --> D["Workspace folders: inbox, cv, cover-letters"]
     B --> E["Adapter installs skills and the tool server"]
     E --> F["jobduck doctor: what is left for the user"]
@@ -31,7 +31,7 @@ flowchart LR
 
 | Step | What appears |
 | --- | --- |
-| The Job Duck home | An empty store at its newest shape, and `permissions.toml` with every module off |
+| The Job Duck home | An empty store at its newest shape, and `settings.toml` with every module off |
 | The workspace folders | `inbox/`, `cv/original/`, `cv/generated/`, `cover-letters/` |
 | The host's files | Through the adapter: each skill in the host's format, the tool server's entry, and the agent file that names the Job Duck home |
 

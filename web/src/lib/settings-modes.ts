@@ -1,6 +1,6 @@
 import {
   currentMode, SETTINGS_MODE_IDS, withMode, type CurrentSettingsMode,
-} from '../../../src/engine/permissions/modes'
+} from '../../../src/engine/settings/modes'
 import { type Draft, SETTINGS_GROUPS } from './forms'
 import { getPath } from './paths'
 

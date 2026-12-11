@@ -58,7 +58,7 @@ test('jobduckHome prefers JOBDUCK_HOME, then the nearest marked .jobduck upward,
   mark(join(box.workspace, '.jobduck'))
   expect(jobduckHome(deep, box.userHome)).toBe(join(box.workspace, '.jobduck'))
 
-  mark(join(box.workspace, 'cv', '.jobduck'), 'permissions.toml')
+  mark(join(box.workspace, 'cv', '.jobduck'), 'settings.toml')
   expect(jobduckHome(deep, box.userHome)).toBe(join(box.workspace, 'cv', '.jobduck'))
 
   process.env.JOBDUCK_HOME = join(box.root, 'elsewhere')
@@ -80,7 +80,7 @@ test('a marked .jobduck in the user home folder is ignored by the walk-up but wo
   expect(jobduckHome(deep, box.userHome)).toBe(userLevel)
 })
 
-test('a bare .jobduck folder without jobduck.db or permissions.toml is not a home', () => {
+test('a bare .jobduck folder without jobduck.db or settings.toml is not a home', () => {
   mkdirSync(join(box.workspace, '.jobduck', 'skills'), { recursive: true })
   writeFileSync(join(box.workspace, '.jobduck', 'profile.md'), '')
   expect(findHome(box.workspace, box.userHome)).toBeUndefined()
@@ -105,7 +105,7 @@ test('init picks --home, then JOBDUCK_HOME, then an existing home, then the work
 })
 
 test('init never picks a marked .jobduck in the user home folder', () => {
-  mark(join(box.userHome, '.jobduck'), 'permissions.toml')
+  mark(join(box.userHome, '.jobduck'), 'settings.toml')
   expect(chooseHome({ workspace: box.workspace, userHome: box.userHome })).toBe(join(box.workspace, '.jobduck'))
   expect(chooseHome({ workspace: box.userHome, userHome: box.userHome })).toBeUndefined()
 })
@@ -140,7 +140,7 @@ test('init in a dedicated folder keeps the home and every host config in the wor
   expect(code).toBe(0)
   expect(readdirSync(box.userHome)).toEqual([])
   expect(existsSync(box.home)).toBe(false)
-  for (const file of ['jobduck.db', 'permissions.toml', 'skills']) expect(existsSync(join(home, file))).toBe(true)
+  for (const file of ['jobduck.db', 'settings.toml', 'skills']) expect(existsSync(join(home, file))).toBe(true)
   expect(readFileSync(join(home, '.gitignore'), 'utf8')).toBe('*\n')
   expect(lines).toContain('Job Duck home: .jobduck')
   expect(lines).toContain(CODEX_TRUST_NOTE)

@@ -18,4 +18,4 @@ Resolve the answer before writing it:
 - `apply` adds `find` and `track`, because applying needs postings to apply to and a place to record them.
 - `interview` works best with `track`, since recording outcomes needs it; say so and let the user choose.
 
-Set `[modules]` in `permissions.toml` to exactly the resolved set, with every other module `false`. Every module needs the profile, so Step 2 of the setup skill always runs next.
+Set `[modules]` in `settings.toml` to exactly the resolved set, with every other module `false`. Every module needs the profile, so Step 2 of the setup skill always runs next.

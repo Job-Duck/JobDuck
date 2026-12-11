@@ -212,12 +212,12 @@ export interface ProfileView {
   revision: string
 }
 
-export type Permissions = Record<string, Record<string, unknown>> & {
+export type Settings = Record<string, Record<string, unknown>> & {
   modules: Record<string, boolean>
 }
 
-export interface PermissionsView {
-  permissions: Permissions
+export interface SettingsFileView {
+  permissions: Settings
   revision: string
   path: string
 }

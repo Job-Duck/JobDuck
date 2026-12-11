@@ -3,7 +3,7 @@ import {
   type FieldCondition,
 } from '../../../src/engine/profile/profile-fields'
 import { setPath } from './paths'
-import type { Permissions, ProfileFields } from './types'
+import type { Settings, ProfileFields } from './types'
 
 export interface CommonAnswers {
   start_date?: string
@@ -61,7 +61,7 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 const bool = (value: unknown): boolean | undefined => (typeof value === 'boolean' ? value : undefined)
 const choice = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value : undefined)
 
-const agreementsOf = (permissions: Permissions): AgreementMode => {
+const agreementsOf = (permissions: Settings): AgreementMode => {
   const stored = fieldValue(permissions, AGREEMENTS_KEY)
   return (AGREEMENT_MODES as readonly unknown[]).includes(stored) ? stored as AgreementMode : AGREEMENTS_DEFAULT
 }
@@ -88,7 +88,7 @@ const profileAnswersOf = (fields: ProfileFields): ProfileAnswers => ({
   relocation_locations: list(fields.relocation_locations),
 })
 
-export const commonAnswersOf = (fields: ProfileFields, permissions: Permissions): CommonAnswers => ({
+export const commonAnswersOf = (fields: ProfileFields, permissions: Settings): CommonAnswers => ({
   ...profileAnswersOf(fields),
   agreements: agreementsOf(permissions),
 })
@@ -145,8 +145,8 @@ export function commonChanges(
   return changes
 }
 
-export const agreementsChanged = (answers: CommonAnswers, permissions: Permissions) =>
+export const agreementsChanged = (answers: CommonAnswers, permissions: Settings) =>
   answers.agreements !== agreementsOf(permissions)
 
-export const withAgreements = (permissions: Permissions, agreements: AgreementMode): Permissions =>
+export const withAgreements = (permissions: Settings, agreements: AgreementMode): Settings =>
   setPath(permissions, AGREEMENTS_KEY, agreements)

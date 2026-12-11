@@ -1,6 +1,6 @@
 # Settings
 
-Every key in `.jobduck/permissions.toml`: which modules are on, how far the agent may go alone, the job sites find searches, the schedule, networking and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
+Every key in `.jobduck/settings.toml`: which modules are on, how far the agent may go alone, the job sites find searches, the schedule, networking and feedback. What a gate is, and why these live in a file, is in [PERMISSIONS.md](../architecture/PERMISSIONS.md).
 
 Planned (issue: Make the first-time setup comprehensive): the keys that describe the user, such as pay figures, standing answers, self-identification answers and companies to skip, move from this file into the [profile](PROFILE_FIELDS.md). This page lists the file as it is today, and marks those keys.
 
@@ -19,7 +19,7 @@ Only a file that is not valid TOML is an error. An unknown key is ignored. A val
 
 - **Example.** With `find = true` and `apply = false`, an agent can build a shortlist, and every apply tool refuses.
 - **Edge case 1.** `apply = true` with `track = false`. Apply still records what it submits; only the track skill and its tools are off.
-- **Edge case 2.** `network = true`. Builds released before networking know only the first five keys, so they cannot read `permissions.toml` until they are upgraded. While `network` is off, Job Duck leaves the key out of the file, so every build reads it.
+- **Edge case 2.** `network = true`. Builds released before networking know only the first five keys, so they cannot read `settings.toml` until they are upgraded. While `network` is off, Job Duck leaves the key out of the file, so every build reads it.
 
 ## 2. `[apply]`: how far the agent goes alone
 
@@ -106,7 +106,7 @@ Planned: these keys are not read yet.
 
 ## 7. `[cv]`
 
-The dashboard writes these from Settings, **CVs** (or the CVs page's **Settings** button). The cv skill reads them with `get_permissions`.
+The dashboard writes these from Settings, **CVs** (or the CVs page's **Settings** button). The cv skill reads them with `get_settings`.
 
 | Key | Default | Values |
 | --- | --- | --- |
@@ -143,7 +143,7 @@ A rule matches when the posting title contains one of its `title_keywords`, igno
 
 ## 8. `[network]`
 
-**How fast the user reaches out to people, and how long a request waits for a reply.** Each bound and default is a named constant in `src/engine/permissions/permissions.ts`.
+**How fast the user reaches out to people, and how long a request waits for a reply.** Each bound and default is a named constant in `src/engine/settings/settings.ts`.
 
 | Key | Default | Values |
 | --- | --- | --- |
@@ -180,7 +180,7 @@ Planned (issue: Feedback command: auto-submit workflow violations to our issue b
 
 ## 10. Modes
 
-**A mode is a preset over the `[apply]` and `[track]` settings below.** Picking one in the Mode card, at the top of Settings → Applications and of the Applications page's Settings sheet, writes its values into the draft, and the Save bar saves them. No mode key is stored: the dashboard shows the mode whose every value matches, else Custom. A new home starts as Full Auto. The modes are `SETTINGS_MODES` in `src/engine/permissions/modes.ts`.
+**A mode is a preset over the `[apply]` and `[track]` settings below.** Picking one in the Mode card, at the top of Settings → Applications and of the Applications page's Settings sheet, writes its values into the draft, and the Save bar saves them. No mode key is stored: the dashboard shows the mode whose every value matches, else Custom. A new home starts as Full Auto. The modes are `SETTINGS_MODES` in `src/engine/settings/modes.ts`.
 
 | Setting | Full Auto | Balanced | Hands-On |
 | --- | --- | --- | --- |
@@ -207,13 +207,13 @@ No mode touches `approve_tailored_cv`, `skip_companies`, `reapply_after_days`, `
 
 ## 11. `[find]`
 
-The dashboard writes it from Settings, **Jobs** (or the Jobs page's **Settings** button), shown while the find module is on. The find skill reads it with `get_permissions`.
+The dashboard writes it from Settings, **Jobs** (or the Jobs page's **Settings** button), shown while the find module is on. The find skill reads it with `get_settings`.
 
 | Key | Default | Values |
 | --- | --- | --- |
 | `job_sites` | `["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]` | The job board hosts the find skill searches beside freehire, in the browser or as a `site:<host>` web search when a board has no search page of its own: by default the Greenhouse, Lever and Ashby boards, plus any host the user adds. The **Jobs** tab has a checkbox for each and an **Add A Job Board** input that takes a host or a URL; clearing a box removes the host from the list, and a host the user added can also be removed |
 
-Each entry is normalized to a bare lowercase host: no scheme, no `www.`, no port and no path, so `https://www.Wellfound.com/jobs` is stored as `wellfound.com`; a repeated host is kept once. The dashboard and a hand-edited file follow the same rule (`normalizeJobSiteHost` in `src/engine/permissions/modes.ts`). A user's own saved search page, a URL with filters, belongs in the profile's `job_sites` instead.
+Each entry is normalized to a bare lowercase host: no scheme, no `www.`, no port and no path, so `https://www.Wellfound.com/jobs` is stored as `wellfound.com`; a repeated host is kept once. The dashboard and a hand-edited file follow the same rule (`normalizeJobSiteHost` in `src/engine/settings/modes.ts`). A user's own saved search page, a URL with filters, belongs in the profile's `job_sites` instead.
 
 A home whose file has no `job_sites`, because it was made before this key or never saved it, reads the three defaults. A list the user saved is kept as it is otherwise, an empty one included. A list that is not all valid hosts reads as the defaults, with a warning, and the next save keeps the stored value unless the user changes it.
 
@@ -223,7 +223,7 @@ A home whose file has no `job_sites`, because it was made before this key or nev
 
 ## 12. `[agent]`
 
-The dashboard writes it from Settings, **General**, **Agent And Scheduled Runs**, under the **Agent** select. The agent is `[schedule] host`: the one agent for scheduled runs and the dashboard's own chats. A dashboard chat runs on it when it can stream a chat, else on the first registered agent that can. `[agent]` holds, per workflow, the model and reasoning effort for that agent. The only workflow today is `augment`, which covers a role's **Augment** and **Augment Skills**; the workflow names live in `AGENT_WORKFLOWS` (`src/engine/permissions/permissions.ts`).
+The dashboard writes it from Settings, **General**, **Agent And Scheduled Runs**, under the **Agent** select. The agent is `[schedule] host`: the one agent for scheduled runs and the dashboard's own chats. A dashboard chat runs on it when it can stream a chat, else on the first registered agent that can. `[agent]` holds, per workflow, the model and reasoning effort for that agent. The only workflow today is `augment`, which covers a role's **Augment** and **Augment Skills**; the workflow names live in `AGENT_WORKFLOWS` (`src/engine/settings/settings.ts`).
 
 | Key | Default | Values |
 | --- | --- | --- |

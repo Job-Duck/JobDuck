@@ -85,8 +85,8 @@ function seed({ cv = true }: { cv?: boolean } = {}) {
     })
     return { cvId: saved.id, postingId: posting.id }
   })
-  const permissions = TEMPLATES['permissions.toml']!
-  writeFileSync(join(box.home, 'permissions.toml'), cv ? permissions.replace(/^cv = false/m, 'cv = true') : permissions)
+  const permissions = TEMPLATES['settings.toml']!
+  writeFileSync(join(box.home, 'settings.toml'), cv ? permissions.replace(/^cv = false/m, 'cv = true') : permissions)
   return seeded
 }
 

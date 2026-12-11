@@ -4,7 +4,7 @@ description: Augments the user's experience into atomic, reviewable profile fact
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "cv"
-  tools: "get_permissions get_profile update_profile get_onboarding_status request_profile_field list_profile_facts update_profile_fact delete_profile_fact save_fact_drafts list_fact_drafts list_profile_skills propose_skills update_profile_skill search_jobs find_application"
+  tools: "get_settings get_profile update_profile get_onboarding_status request_profile_field list_profile_facts update_profile_fact delete_profile_fact save_fact_drafts list_fact_drafts list_profile_skills propose_skills update_profile_skill search_jobs find_application"
   model: large
   effort: high
 ---
@@ -20,7 +20,7 @@ Turn the short bullets in the profile's `experience` and `projects` into atomic 
 - The user asks to augment, enrich or expand their experience, or to prepare facts for better CVs.
 - The user added a role or project to the profile and wants facts for it.
 - The user asks which skills their target roles ask for, or to augment their skills; or the rules or the setup skill offered the Skills part and the user said yes.
-- `get_permissions` with `module: "cv"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module cv`).
+- `get_settings` with `module: "cv"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module cv`).
 - Each part runs only while its switch in that module's `settings` is not `false`: `augment_experience` for Experience, `augment_skills` for Skills (both on when unset). When the part asked for is off, say so and point to the dashboard CVs page, Settings, Profile Augmentation; never turn it on yourself.
 
 ## Inputs

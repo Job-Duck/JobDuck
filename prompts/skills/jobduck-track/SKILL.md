@@ -4,7 +4,7 @@ description: Shows and updates the user's tracked job applications in the local 
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "track"
-  tools: "get_permissions find_application record_application resolve_posting update_status list_applications get_application list_follow_ups_due resolve_pending"
+  tools: "get_settings find_application record_application resolve_posting update_status list_applications get_application list_follow_ups_due resolve_pending"
   model: small
 ---
 
@@ -16,7 +16,7 @@ Read the local application store, log the applications the user made themselves,
 
 - The user asks about their applications or reports news on one.
 - The user applied somewhere on their own and wants it tracked: "I applied to <url>", "log an application", "import my applications from <file or tracker>".
-- `get_permissions` with `module: "track"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module track`).
+- `get_settings` with `module: "track"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module track`).
 
 ## Inputs
 

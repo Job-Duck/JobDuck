@@ -181,7 +181,7 @@ describe('the MCP tools', () => {
   let client: Client
   let tools: ToolCaller
   let db: Db
-  const permissions = () => join(box.home, 'permissions.toml')
+  const permissions = () => join(box.home, 'settings.toml')
 
   beforeEach(async () => {
     jobduck = createServer({

@@ -5,11 +5,11 @@ import { errorMessage, fetchJSON, isConflict, putJSON } from '@/lib/api'
 import { PROFILE_DOC, SETTINGS_DOC } from '@/lib/docs'
 import { MODULES } from '@/lib/forms'
 import { clone } from '@/lib/paths'
-import type { InboxUpload, OnboardingStatus, PermissionsView, ProfileFields, ProfileView } from '@/lib/types'
+import type { InboxUpload, OnboardingStatus, SettingsFileView, ProfileFields, ProfileView } from '@/lib/types'
 import { uploadToInbox } from '@/lib/upload'
 import { DEFAULT_QUIZ, moduleChanges, quizChanges, WIZARD_STEPS, type Quiz } from '@/lib/wizard'
 import {
-  BASICS_CONFLICT_MESSAGE, basicsQuestionnaires, latestRevisions, permissionsChanged, profileChanges, type BasicsRevisions,
+  BASICS_CONFLICT_MESSAGE, basicsQuestionnaires, latestRevisions, settingsChanged, profileChanges, type BasicsRevisions,
   type CountryQuestionnaire,
 } from '@/lib/wizard-basics'
 import {
@@ -117,7 +117,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
     try {
       const [profile, permissions, status] = await Promise.all([
         fetchJSON<ProfileView>(PROFILE_DOC.url),
-        fetchJSON<PermissionsView>(SETTINGS_DOC.url),
+        fetchJSON<SettingsFileView>(SETTINGS_DOC.url),
         fetchJSON<OnboardingStatus>(ONBOARDING_URL),
       ])
       const opened = wizardStart(profile, permissions, status)
@@ -162,7 +162,7 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
 
   const fetchStores = () => Promise.all([
     fetchJSON<ProfileView>(PROFILE_DOC.url),
-    fetchJSON<PermissionsView>(SETTINGS_DOC.url),
+    fetchJSON<SettingsFileView>(SETTINGS_DOC.url),
   ])
 
   const enterCommon = async () => {
@@ -233,10 +233,10 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const saveModules = () => guarded(async () => {
     const changes = start && modules ? moduleChanges(start.modules, modules) : {}
     if (Object.keys(changes).length > 0) {
-      const current = await fetchJSON<PermissionsView>(SETTINGS_DOC.url)
+      const current = await fetchJSON<SettingsFileView>(SETTINGS_DOC.url)
       const permissions = clone(current.permissions)
       permissions.modules = { ...permissions.modules, ...changes }
-      await putJSON<PermissionsView>(SETTINGS_DOC.url, { permissions, revision: current.revision })
+      await putJSON<SettingsFileView>(SETTINGS_DOC.url, { permissions, revision: current.revision })
       onSettingsSaved()
       setStart((prev) => prev && { ...prev, modules: { ...prev.modules, ...changes } })
       setSaved((prev) => ({ ...prev, modules: true }))
@@ -248,9 +248,9 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
 
   const saveCommon = () => guarded(async () => {
     if (!common) return
-    const permissions = await fetchJSON<PermissionsView>(SETTINGS_DOC.url)
+    const permissions = await fetchJSON<SettingsFileView>(SETTINGS_DOC.url)
     if (agreementsChanged(common.answers, permissions.permissions)) {
-      await putJSON<PermissionsView>(SETTINGS_DOC.url, {
+      await putJSON<SettingsFileView>(SETTINGS_DOC.url, {
         permissions: withAgreements(permissions.permissions, common.answers.agreements),
         revision: permissions.revision,
       })
@@ -287,9 +287,9 @@ export function WelcomeView({ active, onProfileSaved, onSettingsSaved }: Welcome
   const saveBasicsOnce = async () => {
     if (!basics) return
     const { questionnaires, initial, current } = basics
-    if (permissionsChanged({ ...initial, permissions: basics.savedPermissions }, current)) {
-      const stored = await putJSON<PermissionsView>(SETTINGS_DOC.url, { permissions: current.permissions, revision: basics.permissionsRevision })
-      setBasics((prev) => prev && { ...prev, savedPermissions: stored.permissions, permissionsRevision: stored.revision })
+    if (settingsChanged({ ...initial, permissions: basics.savedSettings }, current)) {
+      const stored = await putJSON<SettingsFileView>(SETTINGS_DOC.url, { permissions: current.permissions, revision: basics.settingsRevision })
+      setBasics((prev) => prev && { ...prev, savedSettings: stored.permissions, settingsRevision: stored.revision })
       onSettingsSaved()
       setSaved((prev) => ({ ...prev, basics: true }))
     }

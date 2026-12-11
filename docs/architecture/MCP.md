@@ -15,7 +15,7 @@ flowchart LR
 
 ## 1. Tools are the only way in
 
-**An agent never opens the store or `permissions.toml` itself. It asks a tool.**
+**An agent never opens the store or `settings.toml` itself. It asks a tool.**
 
 - **Example 1.** To learn the user's pay floor, the agent calls the profile tool. It does not read a file in the Job Duck home.
 - **Example 2.** To mark an application applied, the agent calls the status tool, which checks the evidence.

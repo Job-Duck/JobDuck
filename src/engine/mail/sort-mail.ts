@@ -59,7 +59,7 @@ export function sortMailPrompt(source: MailSortSource, sortId: number): string {
     `Run the ${SORT_MAIL_SKILL} skill on the user's Inbox now. ${WHY_NOW[source]}`,
     'You run unattended: never wait for input and never ask a question; where the skill would ask, leave that mail untouched.',
     "Use only the host's mail connector tools for mail, never a browser.",
-    "Job Duck already checked that the track module is on, so skip the skill's get_permissions check.",
+    "Job Duck already checked that the track module is on, so skip the skill's get_settings check.",
     "Follow the skill's step 2 before anything else: read the From address of the newest message in the Sent folder, and call check_account with page applications, channel mail and that address as observed.",
     `On any answer but match, search, read and move nothing, and end with exactly this sentence: ${WRONG_ACCOUNT_SENTENCE}`,
     'Pass that address as account to every record_mail_threads call that records a moved thread.',

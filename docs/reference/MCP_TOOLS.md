@@ -28,9 +28,9 @@ Every tool checks its module's switch first and refuses, with the reason, when t
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `get_permissions` | Returns the modules and the gates as they stand | Nothing |
+| `get_settings` | Returns the modules and the gates as they stand | Nothing |
 
-No tool writes `permissions.toml`. The user changes it by hand, in the dashboard, or by answering setup.
+No tool writes `settings.toml`. The user changes it by hand, in the dashboard, or by answering setup.
 
 ## 4. Postings
 
@@ -122,7 +122,7 @@ The pending blockers are one constant, `PENDING_BLOCKERS` in `src/engine/applica
 
 ## 8. Networking
 
-The writing networking tools (`record_contact`, `update_contact`, `set_contact_status`, `log_contact_event`, `mark_network_notice_shown`) need the network module; with it off, each refuses with `network module is disabled in permissions.toml; run the setup skill`; the reading tools (`list_contacts`, `get_contact`, `get_network_status`) work with it off. The agent finds people and drafts intros. In `[network] send_mode` `approve_each` it sends one only after the user's OK on that exact text; in `full_auto` it sends each drafted intro without the per-message OK, still within every limit. Either way it sends at most one intro per person, and the user carries the conversation after it.
+The writing networking tools (`record_contact`, `update_contact`, `set_contact_status`, `log_contact_event`, `mark_network_notice_shown`) need the network module; with it off, each refuses with `network module is disabled in settings.toml; run the setup skill`; the reading tools (`list_contacts`, `get_contact`, `get_network_status`) work with it off. The agent finds people and drafts intros. In `[network] send_mode` `approve_each` it sends one only after the user's OK on that exact text; in `full_auto` it sends each drafted intro without the per-message OK, still within every limit. Either way it sends at most one intro per person, and the user carries the conversation after it.
 
 `record_contact`, `set_contact_status` and `log_contact_event` take `source`: `agent` (default) or `user`, stored on the event and returned by `get_contact` for each event (the dashboard's own edits store `dashboard`). `user` records something the user did themselves and told the agent about; a `user` sent is the user's own message, never one the agent sent, and logging the agent's send as `user` to get around a limit is forbidden. The daily cap and the one-intro rule count only the agent's sends: a `user` sent is never refused and never counts toward `sent_today`, but an agent sent is refused once the contact has any sent, the user's included. The statuses are in [STATUSES.md](STATUSES.md).
 
@@ -175,7 +175,7 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 
 | Never a tool | Why |
 | --- | --- |
-| Write `permissions.toml` | The user holds the gates |
+| Write `settings.toml` | The user holds the gates |
 | Run SQL, or read the store's file | The engine's rules would be skipped |
 | Read mail or open a page | Those are the host's own tools |
 | Delete an application for good | A removed record is hidden, so later mail cannot recreate it |

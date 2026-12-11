@@ -15,7 +15,7 @@ import { getFact, saveFacts, updateFact } from '../src/engine/db/profile-facts'
 import { listSkills, proposeSkills, updateSkill } from '../src/engine/db/profile-skills'
 import { upsertPosting } from '../src/engine/db/postings'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
-import { permissionsPath } from '../src/engine/common/paths'
+import { settingsPath } from '../src/engine/common/paths'
 import { createCv } from '../src/engine/db/cvs'
 import { writeProfileFields } from '../src/engine/db/profile-store'
 import { cvView } from '../src/engine/cv/view'
@@ -553,7 +553,7 @@ test('the print warning reads [cv] page_limit from the settings, falling back to
   }
   const web = join(import.meta.dir, '..', 'web', 'src', 'components', 'resume')
   const printer = readFileSync(join(web, 'print-cv-button.tsx'), 'utf8')
-  expect(printer).toContain("fetchJSON<PermissionsView>('/api/permissions')")
+  expect(printer).toContain("fetchJSON<SettingsFileView>('/api/settings')")
   expect(printer).toContain('count > limit')
   expect(printer).toContain('Print Anyway')
 })
@@ -934,7 +934,7 @@ test('outcomes queue: list, match and dismiss', async () => {
 })
 
 test('an interview outcome: match holds it, confirm needs the dashboard header and records the round', async () => {
-  writeFileSync(permissionsPath(box.home), '[track]\nauto_apply_interview_signals = false\n')
+  writeFileSync(settingsPath(box.home), '[track]\nauto_apply_interview_signals = false\n')
   const signal = insertOutcome(db, {
     message_id: 'i1', kind: 'interview_invite', company: 'Acme', received_at: '2026-10-01T00:00:00.000Z',
     status: 'needs_match', scheduled_at: '2026-10-08',
@@ -988,37 +988,37 @@ test('profile: GET reads the database fields, PUT saves and a stale revision get
 })
 
 test('permissions: PUT saves, rejects unknown keys and stale revisions, and needs the dashboard header', async () => {
-  const first = await get('/api/permissions')
+  const first = await get('/api/settings')
   expect(first.body.permissions.modules.track).toBe(false)
   const next = structuredClone(first.body.permissions)
   next.modules.track = true
 
-  const bare = await fetch(`${dash.url}/api/permissions`, {
+  const bare = await fetch(`${dash.url}/api/settings`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ permissions: next }),
   })
   expect(bare.status).toBe(403)
 
-  const saved = await mutate('PUT', '/api/permissions', { permissions: next, revision: first.body.revision })
+  const saved = await mutate('PUT', '/api/settings', { permissions: next, revision: first.body.revision })
   expect(saved.res.status).toBe(200)
   expect(saved.body.permissions.modules.track).toBe(true)
-  expect((await mutate('PUT', '/api/permissions', { permissions: next, revision: first.body.revision })).res.status).toBe(409)
-  const unknown = await mutate('PUT', '/api/permissions', { permissions: { ...next, modules: { ...next.modules, fly: true } } })
+  expect((await mutate('PUT', '/api/settings', { permissions: next, revision: first.body.revision })).res.status).toBe(409)
+  const unknown = await mutate('PUT', '/api/settings', { permissions: { ...next, modules: { ...next.modules, fly: true } } })
   expect(unknown.res.status).toBe(400)
-  expect((await get('/api/permissions')).body.permissions.modules.track).toBe(true)
+  expect((await get('/api/settings')).body.permissions.modules.track).toBe(true)
 })
 
-test('the Sort Mail Daily switch saves [schedule] sort_mail through PUT /api/permissions', async () => {
-  const first = await get('/api/permissions')
+test('the Sort Mail Daily switch saves [schedule] sort_mail through PUT /api/settings', async () => {
+  const first = await get('/api/settings')
   expect(first.body.permissions.schedule.sort_mail).toBe(false)
   const field = SETTINGS_GROUPS.find((group) => group.title === 'Email Tracking')!.fields.find((each) => each.key === 'schedule.sort_mail')!
   const next = withField(structuredClone(first.body.permissions), field, true)
-  const saved = await mutate('PUT', '/api/permissions', { permissions: next, revision: first.body.revision })
+  const saved = await mutate('PUT', '/api/settings', { permissions: next, revision: first.body.revision })
   expect(saved.res.status).toBe(200)
   expect(saved.body.permissions.schedule.sort_mail).toBe(true)
-  expect(readFileSync(permissionsPath(box.home), 'utf8')).toMatch(/^sort_mail = true/m)
+  expect(readFileSync(settingsPath(box.home), 'utf8')).toMatch(/^sort_mail = true/m)
 })
 
-test('wizard payloads save targets and modules through PUT /api/profile and /api/permissions', () => {
+test('wizard payloads save targets and modules through PUT /api/profile and /api/settings', () => {
   const ctx = { db, home: box.home }
   const call = (method: string, path: string, body?: unknown) =>
     handleApi(ctx, { method, path, query: new URLSearchParams(), body }) as { status: number; body: Json }
@@ -1041,11 +1041,11 @@ test('wizard payloads save targets and modules through PUT /api/profile and /api
     locations: ['Remote'], seniority: ['senior'], pay_floor: 120000,
   })
 
-  const current = call('GET', '/api/permissions').body
+  const current = call('GET', '/api/settings').body
   const permissions = structuredClone(current.permissions)
   permissions.modules = { ...permissions.modules, apply: true, find: true, track: true }
-  expect(call('PUT', '/api/permissions', { permissions, revision: current.revision }).status).toBe(200)
-  expect(call('GET', '/api/permissions').body.permissions.modules).toMatchObject({ apply: true, find: true, track: true, cv: false })
+  expect(call('PUT', '/api/settings', { permissions, revision: current.revision }).status).toBe(200)
+  expect(call('GET', '/api/settings').body.permissions.modules).toMatchObject({ apply: true, find: true, track: true, cv: false })
 })
 
 const upload = (name: string, bytes: Buffer, origin = dash) => fetch(`${origin.url}/api/inbox`, {
@@ -1295,7 +1295,7 @@ test('skills: GET adds years by [apply] skill_years, PATCH and POST take since, 
   expect((await mutate('POST', '/api/skills', { name: 'Rust', since: firstUsed })).body.skill).toMatchObject({ since: firstUsed })
   const yearsOf = async () => (await get('/api/skills')).body.skills.map((skill: Json) => [skill.name, skill.since, skill.years])
   expect(await yearsOf()).toEqual([['PyTorch', firstUsed, 4], ['Kubernetes', null, 11], ['Rust', firstUsed, 4]])
-  writeFileSync(permissionsPath(box.home), '[apply]\nskill_years = "overall"\n')
+  writeFileSync(settingsPath(box.home), '[apply]\nskill_years = "overall"\n')
   expect(await yearsOf()).toEqual([['PyTorch', firstUsed, 11], ['Kubernetes', null, 11], ['Rust', firstUsed, 11]])
   for (const since of ['20', '2020-13', '2020/01']) {
     expect((await mutate('PATCH', `/api/skills/${pytorch!.id}`, { since })).res.status).toBe(400)
@@ -1493,7 +1493,7 @@ describe('Sort Mail API', () => {
   })
 
   async function mailDashboard(runHost: HostRunner, track = true, mailAccount = TEST_MAIL_ACCOUNT) {
-    writeFileSync(permissionsPath(box.home),
+    writeFileSync(settingsPath(box.home),
       `[modules]\ntrack = ${track}\n\n[track]\nmail_account = "${mailAccount}"\n\n[schedule]\nhost = "claude"\n`)
     mail = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined, mailSort: { runHost } })
     return mail

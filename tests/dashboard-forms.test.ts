@@ -9,12 +9,12 @@ import {
 import * as forms from '../web/src/lib/forms'
 import * as wizard from '../web/src/lib/wizard'
 import { changedSettingLabels, currentMode, MODE_CHOICES, modeChoices, withSettingsMode } from '../web/src/lib/settings-modes'
-import { Permissions } from '../src/engine/permissions/permissions'
-import { CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, normalizeJobSiteHost, SETTINGS_MODES } from '../src/engine/permissions/modes'
+import { Settings } from '../src/engine/settings/settings'
+import { CV_SECTIONS, type CvSection, DEFAULT_CV_SECTION_ORDER, normalizeJobSiteHost, SETTINGS_MODES } from '../src/engine/settings/modes'
 import {
   keywordsFromText, keywordsText, moveSection, newOrderRule, ORDER_MODE_CHOICES, orderModeOf, orderRulesOf, PAGE_CHOICES, SECTION_LABELS, sectionOrderOf,
 } from '../web/src/lib/cv-tailoring'
-import { ApplyManifest, SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/engine/permissions/permissions'
+import { ApplyManifest, SELF_ID_CHOICES, SELF_ID_KEYS, type SelfIdKey } from '../src/engine/settings/settings'
 import { EEO_MODES, EEO_OPTIONS, MATCH_STRICTNESS, RELOCATION_CHOICES, PROFILE_FIELDS, FIELD_GROUPS, type FieldSpec } from '../src/engine/profile/profile-fields'
 
 const titleCased = (text: string) =>
@@ -201,7 +201,7 @@ describe('page accounts', () => {
   })
 
   test('a draft with the accounts set is accepted by the settings schema', () => {
-    let draft = Permissions.parse({ modules: { track: true, network: true } }) as unknown as Record<string, unknown>
+    let draft = Settings.parse({ modules: { track: true, network: true } }) as unknown as Record<string, unknown>
     const values: Record<string, string> = {
       'track.mail_account': 'you@example.com', 'network.mail_account': 'you@example.com',
       'network.linkedin_account': 'https://www.linkedin.com/in/your-name', 'network.x_account': '@your_handle',
@@ -209,7 +209,7 @@ describe('page accounts', () => {
     for (const field of SETTINGS_GROUPS.flatMap((group) => group.fields).filter((candidate) => candidate.key in values)) {
       draft = withField(draft, field, values[field.key])
     }
-    const parsed = Permissions.parse(draft)
+    const parsed = Settings.parse(draft)
     expect(parsed.track.mail_account).toBe('you@example.com')
     expect(parsed.network).toMatchObject({ mail_account: 'you@example.com', linkedin_account: 'https://www.linkedin.com/in/your-name', x_account: '@your_handle' })
   })
@@ -237,7 +237,7 @@ describe('settings standard answers', () => {
 
   test('show once apply is on, prefilled with the "No" default', () => {
     expect(visibleSettingsGroups('applications', { modules: { apply: false } }).map(({ title }) => title)).not.toContain('Standard Answers')
-    const draft = Permissions.parse({ modules: { apply: true } }) as unknown as Record<string, unknown>
+    const draft = Settings.parse({ modules: { apply: true } }) as unknown as Record<string, unknown>
     expect(visibleFields(group, draft)).toHaveLength(2)
     expect(draft.apply).toMatchObject({ interview_accommodations: 'No', knows_employee: 'No' })
   })
@@ -270,7 +270,7 @@ describe('settings salary fields', () => {
 })
 
 describe('settings mode picker', () => {
-  const saved = () => Permissions.parse({ modules: { apply: true }, apply: { skip_companies: ['Acme'] } }) as unknown as Record<string, unknown>
+  const saved = () => Settings.parse({ modules: { apply: true }, apply: { skip_companies: ['Acme'] } }) as unknown as Record<string, unknown>
 
   test('offers Full Auto, Balanced and Hands-On with one line each, in Title Case', () => {
     expect(MODE_CHOICES.map((choice) => choice.title)).toEqual(['Full Auto', 'Balanced', 'Hands-On', 'Custom'])
@@ -388,7 +388,7 @@ describe('settings groups', () => {
     expect(group.when!({ modules: { cv: false } })).toBe(false)
     expect(group.when!({ modules: { cv: true } })).toBe(true)
     const keys = group.fields.map((field) => field.key.replace('cv.', ''))
-    expect(Object.keys(Permissions.parse({}).cv)).toEqual(expect.arrayContaining(keys))
+    expect(Object.keys(Settings.parse({}).cv)).toEqual(expect.arrayContaining(keys))
   })
 
   test('Email Tracking holds a Sort Mail Daily switch for [schedule] sort_mail, shown with the group while track is on', () => {
@@ -399,7 +399,7 @@ describe('settings groups', () => {
     expect(field.help).toContain('mail connector')
     expect(group.when!({ modules: { track: false } })).toBe(false)
     expect(group.when!({ modules: { track: true } })).toBe(true)
-    expect(Object.keys(Permissions.parse({}).schedule)).toContain('sort_mail')
+    expect(Object.keys(Settings.parse({}).schedule)).toContain('sort_mail')
     expect(withField({ schedule: { enabled: true } }, field, true)).toEqual({ schedule: { enabled: true, sort_mail: true } })
   })
 
@@ -413,7 +413,7 @@ describe('settings groups', () => {
     ])
     expect(group.when!({ modules: { find: false } })).toBe(false)
     expect(group.when!({ modules: { find: true } })).toBe(true)
-    expect(field!.options?.map(([host]) => host)).toEqual(Permissions.parse({}).find.job_sites)
+    expect(field!.options?.map(([host]) => host)).toEqual(Settings.parse({}).find.job_sites)
   })
 
   test("Job Boards takes the user's own board through the host rule the permissions schema uses", () => {
@@ -421,7 +421,7 @@ describe('settings groups', () => {
     expect([field.allowCustom, field.normalize, field.addLabel]).toEqual([true, normalizeJobSiteHost, 'Add A Job Board'])
     const known = field.options!.map(([host]) => host)
     expect(customCheck('https://www.Wellfound.com/jobs', known, field.normalize!, field.placeholder!)).toEqual({ value: 'wellfound.com' })
-    expect(Permissions.parse({ find: { job_sites: [...known, 'wellfound.com'] } }).find.job_sites).toEqual([...known, 'wellfound.com'])
+    expect(Settings.parse({ find: { job_sites: [...known, 'wellfound.com'] } }).find.job_sites).toEqual([...known, 'wellfound.com'])
   })
 
   test('each page tab lists only the groups visible for the draft, and is labelled like its page', () => {
@@ -521,7 +521,7 @@ describe('CV Tailoring tab', () => {
       augment_experience: false,
       augment_skills: true,
     }
-    expect(Permissions.parse({ cv }).cv).toEqual(cv)
+    expect(Settings.parse({ cv }).cv).toEqual(cv)
   })
 })
 

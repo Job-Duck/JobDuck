@@ -9,7 +9,7 @@ import { isWorkspaceLocal, userHomeOf } from '../../adapters/common/workspace'
 import type { FileChange, HostAdapter, HostContext } from '../../adapters/host-adapter'
 import { adapterById, detectedAdapters } from '../../adapters/registry'
 import {
-  HOME_DIR, INBOX_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, dbPath, discoverHome, ensureHome, findHome, installSkills,
+  HOME_DIR, INBOX_DIR, PACKAGE_VERSION, SETTINGS_FILE, dbPath, discoverHome, ensureHome, findHome, installSkills, legacySettingsPath,
   installedSkillsPath, resolveWorkspace, skillNames, skillsUpToDate, storePath,
 } from '../../engine/common/paths'
 import type { Env } from '../../engine/common/deps'
@@ -103,7 +103,9 @@ function homePlan(home: string, local: boolean, show: (path: string) => string):
   const steps: string[] = []
   if (!existsSync(home)) steps.push(`create ${show(home)} (mode 0700)`)
   if (local && !existsSync(resolve(home, GITIGNORE))) steps.push(`create ${show(resolve(home, GITIGNORE))} so git ignores the home`)
-  const templates = [PERMISSIONS_FILE].filter((file) => !existsSync(resolve(home, file)))
+  const renamesLegacy = !existsSync(resolve(home, SETTINGS_FILE)) && existsSync(legacySettingsPath(home))
+  if (renamesLegacy) steps.push(`rename ${show(legacySettingsPath(home))} to ${SETTINGS_FILE}`)
+  const templates = [SETTINGS_FILE].filter((file) => !renamesLegacy && !existsSync(resolve(home, file)))
   if (templates.length > 0) {
     steps.push(`create ${templates.map((file) => show(resolve(home, file))).join(' and ')} from templates`)
   }

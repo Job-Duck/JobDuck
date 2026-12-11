@@ -22,7 +22,7 @@ export interface PendingGroup {
   answered?: boolean
 }
 
-/** The stores an answer key is looked up in: the profile and the parsed permissions.toml. */
+/** The stores an answer key is looked up in: the profile and the parsed settings.toml. */
 export interface AnswerStores {
   profile: object
   permissions: object
@@ -43,8 +43,8 @@ function keyAnswered(key: string, stores: AnswerStores): boolean {
   const answerKey = key.startsWith(APPLY_ANSWERS_PREFIX) ? key.slice(APPLY_ANSWERS_PREFIX.length) : key
   const answers = fieldValue(stores.permissions, APPLY_ANSWERS_PREFIX.slice(0, -1))
   const fieldStore = PROFILE_FIELDS.find((field) => field.key === key)?.store
-  const inPermissions = fieldStore === PERMISSIONS_STORE || key.startsWith(APPLY_ANSWERS_PREFIX)
-  const fieldAnswer = fieldValue(inPermissions ? stores.permissions : stores.profile, key)
+  const inSettings = fieldStore === PERMISSIONS_STORE || key.startsWith(APPLY_ANSWERS_PREFIX)
+  const fieldAnswer = fieldValue(inSettings ? stores.permissions : stores.profile, key)
   const listedAnswer = answers !== null && typeof answers === 'object' ? (answers as Record<string, unknown>)[answerKey] : undefined
   return isAnswered(fieldAnswer) || isAnswered(listedAnswer)
 }

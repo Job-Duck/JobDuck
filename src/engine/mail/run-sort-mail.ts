@@ -1,12 +1,12 @@
 import { type HostRunOptions, type HostRunResult, type HostRunner, hostRunTrace } from '../schedule/system'
 import { type HostRunTrace, type MailInit, type MailSortPlan, hostDirectory } from '../common/host-directory'
-import { permissionsPath } from '../common/paths'
+import { settingsPath } from '../common/paths'
 import { MS_PER_MINUTE } from '../common/time'
 import { type MailSort, type MailSortResult, finishMailSort, startMailSort } from '../db/mail-sorts'
 import { countThreadsForSort } from '../db/mail-threads'
 import { openMigratedStore } from '../db/migrate'
-import { accountsStatus } from '../permissions/accounts'
-import { readStoredPermissions } from '../permissions/permissions'
+import { accountsStatus } from '../settings/accounts'
+import { readStoredSettings } from '../settings/settings'
 import {
   MAIL_SORT_COUNT_KEYS, type MailSortCounts, type MailSortSource, readSortMailOutcome, sortMailPrompt, sortMailSystemNote,
 } from './sort-mail'
@@ -47,19 +47,19 @@ export const TRACK_MODULE_OFF_ERROR = 'the track module is off: turn it on in Se
 export const MAIL_ACCOUNT_NOT_SET_ERROR =
   'the Applications mail account is not set: set it in Settings, Applications, Mail Account, then sort mail'
 
-/** A permissions.toml that is not TOML reads as the defaults, where every module is off. */
+/** A settings.toml that is not TOML reads as the defaults, where every module is off. */
 function trackModuleOn(home: string): boolean {
   try {
-    return readStoredPermissions(permissionsPath(home)).permissions.modules.track
+    return readStoredSettings(settingsPath(home)).permissions.modules.track
   } catch {
     return false
   }
 }
 
-/** Whether `[track] mail_account` holds an address; a permissions.toml that is not TOML reads as the defaults, where it is blank. */
+/** Whether `[track] mail_account` holds an address; a settings.toml that is not TOML reads as the defaults, where it is blank. */
 export function mailAccountSet(home: string): boolean {
   try {
-    return accountsStatus(readStoredPermissions(permissionsPath(home)).permissions).applications.mail.set
+    return accountsStatus(readStoredSettings(settingsPath(home)).permissions).applications.mail.set
   } catch {
     return false
   }

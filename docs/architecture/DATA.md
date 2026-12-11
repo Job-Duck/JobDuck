@@ -9,7 +9,7 @@ flowchart LR
     subgraph WS["Workspace"]
         subgraph HM["Job Duck home: .jobduck/"]
             ST[("jobduck.db<br/>the store")]
-            PM["permissions.toml<br/>modules and gates"]
+            PM["settings.toml<br/>modules and gates"]
         end
         IN["inbox/<br/>files to import"]
         CO["cv/original/<br/>the user's own CVs"]
@@ -26,11 +26,11 @@ flowchart LR
 | Kind | Examples | Lives in | Written by |
 | --- | --- | --- | --- |
 | **Records** | The profile, preferences, postings, applications, contacts, events, runs | The store | The engine only, through the tool server, the dashboard or the CLI |
-| **Gates** | Which modules are on, how far the agent may go alone | `permissions.toml` | The user, by hand or by answering setup |
+| **Gates** | Which modules are on, how far the agent may go alone | `settings.toml` | The user, by hand or by answering setup |
 | **Documents** | CVs, cover letters, job descriptions, files waiting for import | The workspace's folders | The user, the dashboard for a job description it saves, and the cv skill for generated CVs |
 
 - **Example 1.** "Needs sponsorship: yes" is a record. It is one validated field in the store.
-- **Example 2.** "Never create an account on a job site" is a gate. It is a line in `permissions.toml` that the user can read and change in any editor.
+- **Example 2.** "Never create an account on a job site" is a gate. It is a line in `settings.toml` that the user can read and change in any editor.
 - **Edge case.** Structured data is never kept in markdown. A page of prose with headings cannot be validated, and the code that reads it breaks on a renamed heading.
 
 ## 2. The profile lives in the store
@@ -136,7 +136,7 @@ Every binary opens this one store ([RELEASE.md](../contributing/RELEASE.md) sect
 - **Edge case 2.** A migration widens a CHECK constraint, such as a new status. SQLite can do that only by rebuilding the table, so the migration copies every row into the new table unchanged. An older build that meets a status or kind it does not know shows it as it is and does not change it.
 - **Edge case 3.** A migration fails. It runs in a transaction, so the store is left as it was; the error names the snapshot, and nothing else runs until `jobduck doctor` passes.
 - **Edge case 4.** The user asks for a profile question to be removed everywhere, such as whether a visa can be transferred. A migration deletes that field's stored answers, which are rows, not a column; an older build that still has the field reads it as unanswered.
-- **Edge case 5.** `permissions.toml` is shared too, and released builds read its `[modules]` strictly. A module those builds do not know, such as `network`, is written only when it is on; once the user turns it on, an older build cannot read the file until it is upgraded ([SETTINGS.md](../reference/SETTINGS.md) section 1).
+- **Edge case 5.** `settings.toml` is shared too, and released builds read its `[modules]` strictly. A module those builds do not know, such as `network`, is written only when it is on; once the user turns it on, an older build cannot read the file until it is upgraded ([SETTINGS.md](../reference/SETTINGS.md) section 1).
 
 ## 9. A CV is a fixed list of versioned parts, and every application names its CV
 

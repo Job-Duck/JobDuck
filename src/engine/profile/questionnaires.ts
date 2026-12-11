@@ -56,7 +56,7 @@ const SAMSARA_GREENHOUSE_DEMOGRAPHICS: QuestionSource = {
 }
 
 const profileWrite = (key: string, value: boolean): QuestionWrite => ({ store: 'profile', key, value })
-const permissionsWrite = (key: string, value: string): QuestionWrite => ({ store: 'permissions', key, value })
+const settingsWrite = (key: string, value: string): QuestionWrite => ({ store: 'permissions', key, value })
 
 function yesNo(key: string | readonly string[]): QuestionChoice[] {
   const keys = typeof key === 'string' ? [key] : key
@@ -67,7 +67,7 @@ function yesNo(key: string | readonly string[]): QuestionChoice[] {
 }
 
 export const SELF_ID_DECLINE = 'decline'
-const EEO_FROM_PROFILE = permissionsWrite('apply.eeo', 'from_profile')
+const EEO_FROM_PROFILE = settingsWrite('apply.eeo', 'from_profile')
 
 type ChoiceLabels = readonly (readonly [value: string, label: string])[]
 
@@ -79,7 +79,7 @@ function selfIdQuestion(id: string, label: string, selfIdKey: string, choices: C
     choices: choices.map(([value, choiceLabel]) => ({
       value,
       label: choiceLabel,
-      answer: [permissionsWrite(key, value)],
+      answer: [settingsWrite(key, value)],
       shownWhen: 'all',
       alsoWrites: value === SELF_ID_DECLINE ? undefined : [EEO_FROM_PROFILE],
     })),

@@ -87,7 +87,7 @@ const modulesOf = (permissions: Draft): FieldStores['permissions'] => {
 
 /**
  * The answers the apply agent puts on forms: the profile's eligibility fields it shows (hidden the way the Profile page
- * hides them), then the standard and saved answers in `permissions.toml`.
+ * hides them), then the standard and saved answers in `settings.toml`.
  */
 export function formAnswers(profile: Draft, permissions: Draft): FormAnswer[] {
   const stores: FieldStores = { profile, permissions: modulesOf(permissions) }

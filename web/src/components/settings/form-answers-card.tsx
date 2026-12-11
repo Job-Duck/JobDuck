@@ -37,7 +37,7 @@ function AnswerControl({ answer, store }: { answer: FormAnswer; store: StoreDraf
   )
 }
 
-/** Every answer the apply agent fills into forms, from the profile and from `permissions.toml`, each editable in place. */
+/** Every answer the apply agent fills into forms, from the profile and from `settings.toml`, each editable in place. */
 export function FormAnswersCard({ profile, permissions }: FormAnswersCardProps) {
   const answers = formAnswers(profile.draft, permissions.draft)
   const stores: Record<AnswerStore, StoreDraft> = { profile, permissions }

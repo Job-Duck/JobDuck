@@ -6,7 +6,7 @@ import { useAgentStatus } from '@/hooks/use-agent-status'
 import { SKILLS_CHAT_SCOPE, augmentSkillsBlock } from '@/lib/agent-chat'
 import { fetchJSON } from '@/lib/api'
 import { SETTINGS_DOC } from '@/lib/docs'
-import type { PermissionsView } from '@/lib/types'
+import type { SettingsFileView } from '@/lib/types'
 import { AgentChatCard } from '@/views/facts/agent-chat-card'
 import { AgentRunNote } from '@/views/facts/agent-run-note'
 
@@ -14,15 +14,15 @@ import { AgentRunNote } from '@/views/facts/agent-run-note'
 export function AugmentSkills({ active, onDone }: { active: boolean; onDone: () => void }) {
   const agent = useAgentStatus()
   const { store, state } = useAgentChat(SKILLS_CHAT_SCOPE)
-  const [permissions, setPermissions] = useState<PermissionsView['permissions'] | null>(null)
+  const [permissions, setSettings] = useState<SettingsFileView['permissions'] | null>(null)
   const [chatOpen, setChatOpen] = useState(false)
 
   useEffect(() => {
     if (!active) return
     let live = true
-    fetchJSON<PermissionsView>(SETTINGS_DOC.url)
-      .then((view) => live && setPermissions(view.permissions))
-      .catch(() => live && setPermissions(null))
+    fetchJSON<SettingsFileView>(SETTINGS_DOC.url)
+      .then((view) => live && setSettings(view.permissions))
+      .catch(() => live && setSettings(null))
     return () => {
       live = false
     }

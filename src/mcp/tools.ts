@@ -1,11 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { describeFallback, MODULES, readStoredPermissions } from '../engine/permissions/permissions'
-import { AUGMENT_SKILLS_OFF_MESSAGE } from '../engine/permissions/messages'
+import { describeFallback, MODULES, readStoredSettings } from '../engine/settings/settings'
+import { AUGMENT_SKILLS_OFF_MESSAGE } from '../engine/settings/messages'
 import {
   ACCOUNT_CHANNELS, ACCOUNT_PAGES, type AccountChannel, accountsStatus, checkAccount, normalizeAccount, requireAccount,
-} from '../engine/permissions/accounts'
+} from '../engine/settings/accounts'
 import { missingFields, PROFILE_FIELDS } from '../engine/profile/profile-fields'
 import {
   APPLICATION_STATUSES, countAppliedToday, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
@@ -53,7 +53,7 @@ import {
   ANSWER_BLOCKER, APPLY_ANSWERS_PREFIX, CHECK_SUBMISSION, PENDING_ACTIONS, PENDING_BLOCKERS,
 } from '../engine/applications/pending-reasons'
 import { pendingGroups, RESOLVE_PENDING_TARGET, resolvePending } from '../engine/applications/pending'
-import { permissionsPath } from '../engine/common/paths'
+import { settingsPath } from '../engine/common/paths'
 import { type LookupLike, MAX_BODY_BYTES } from '../engine/posting/fetch'
 import { htmlToText } from '../engine/posting/html'
 import { CV_KINDS, createCv, getCvDetail, saveCvEdit } from '../engine/db/cvs'
@@ -83,7 +83,7 @@ export interface ToolDeps {
 }
 
 export const TOOL_NAMES = [
-  'get_profile', 'update_profile', 'get_permissions', 'search_jobs', 'find_application',
+  'get_profile', 'update_profile', 'get_settings', 'search_jobs', 'find_application',
   'record_application', 'resolve_posting', 'update_status', 'list_applications', 'resolve_pending', 'get_application', 'update_application',
   'record_interview', 'update_interview', 'delete_interview',
   'list_follow_ups_due', 'record_follow_up', 'set_follow_up_wait',
@@ -109,10 +109,10 @@ export const PENDING_RESOLVE_MAX_IDS = 1000
 export const MAX_MAIL_THREADS = 100
 export const MAX_MAIL_ID_LENGTH = 200
 
-export const TRACK_DISABLED = 'track module is disabled in permissions.toml; run the setup skill'
-export const CV_DISABLED = 'cv module is disabled in permissions.toml; run the setup skill'
+export const TRACK_DISABLED = 'track module is disabled in settings.toml; run the setup skill'
+export const CV_DISABLED = 'cv module is disabled in settings.toml; run the setup skill'
 export const AUGMENT_SKILLS_DISABLED = AUGMENT_SKILLS_OFF_MESSAGE
-export const NETWORK_DISABLED = 'network module is disabled in permissions.toml; run the setup skill'
+export const NETWORK_DISABLED = 'network module is disabled in settings.toml; run the setup skill'
 export const MAX_FACTS_PER_SAVE = 100
 
 export const EXTRACTED_KEYS = [
@@ -199,7 +199,7 @@ const Status = z.enum(APPLICATION_STATUSES)
     + 'closed: accepted, deny_by_employer, deny_by_candidate, no_response')
 const PendingReason = PendingReasonSchema
   .describe(`required with status pending, 1 to ${PENDING_REASON_MAX} characters: one sentence naming what the user `
-    + 'must do, e.g. "Solve the CAPTCHA on the Acme form, then tell me to continue.", or the code '
+    + 'must do, e.g. "Solve the CAPTCHA on the Acme form, then Mark Ready on the dashboard.", or the code '
     + `${CHECK_SUBMISSION} when a submit may have gone through without a confirmation, so it is never submitted again blind`)
 const blockerList = Object.entries(PENDING_BLOCKERS).map(([code, { label }]) => `${code} (${label})`).join(', ')
 const PendingBlocker = PendingBlockerSchema
@@ -368,11 +368,11 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   const { db, home, workspace } = deps
   const reportedFallbacks = new Set<string>()
   const permissions = () => {
-    const read = readStoredPermissions(permissionsPath(home))
+    const read = readStoredSettings(settingsPath(home))
     for (const line of read.warnings.map(describeFallback)) {
       if (reportedFallbacks.has(line)) continue
       reportedFallbacks.add(line)
-      process.stderr.write(`[jobduck] permissions.toml: ${line}\n`)
+      process.stderr.write(`[jobduck] settings.toml: ${line}\n`)
     }
     return read.permissions
   }
@@ -465,8 +465,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     return { ...profileView(), fields_written: changedFieldKeys(fields) }
   }))
 
-  server.registerTool('get_permissions', {
-    description: 'Read permissions.toml: every module switch and manifest, or one module with its settings table.',
+  server.registerTool('get_settings', {
+    description: 'Read settings.toml: every module switch and manifest, or one module with its settings table.',
     inputSchema: { module: z.enum(MODULES).optional() },
     annotations: { readOnlyHint: true },
   }, ({ module }) => run(() => {
@@ -1008,7 +1008,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + '(profile, market or user), status, level, market_share, target_title, since (when the user first used the skill, '
       + `${SKILL_SINCE_FORMAT}, or null), years, evidence_fact_ids and revision_id, the id `
       + 'of the current name, category and level, which create_cv takes as a part. years answers an "N+ years of <skill>" '
-      + 'question without reading the CV: whole years as [apply] skill_years in permissions.toml counts them, '
+      + 'question without reading the CV: whole years as [apply] skill_years in settings.toml counts them, '
       + 'since_first_use (the default) from since to today, overall from the profile\'s years_experience; a skill with no '
       + 'since falls back to years_experience, and years is null when both are blank. Filter: status (proposed, accepted, '
       + 'rejected; one or an array). Only accepted skills go on a CV.',

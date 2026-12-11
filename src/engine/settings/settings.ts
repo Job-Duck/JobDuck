@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { TEMPLATES } from '../common/assets'
 import { SCHEDULE_MODES } from '../db/scheduled-runs'
 import { hostDirectory } from '../common/host-directory'
-import { permissionsPath } from '../common/paths'
+import { settingsPath } from '../common/paths'
 import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
 import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
 import { DEFAULT_SKILL_YEARS_MODE, SKILL_YEARS_MODES } from '../profile/profile-skill-schema'
@@ -238,7 +238,7 @@ export const AgentSettings = z.looseObject(
 
 export type AgentSettings = z.infer<typeof AgentSettings>
 
-const PermissionsObject = z.object({
+const SettingsObject = z.object({
   modules: Modules.default(() => Modules.parse({})),
   apply: z.preprocess(migrateLegacyApply, ApplyManifest).default(() => ApplyManifest.parse({})),
   track: TrackSettings.default(() => TrackSettings.parse({})),
@@ -249,9 +249,9 @@ const PermissionsObject = z.object({
   network: NetworkSettings.default(() => NetworkSettings.parse({})),
 })
 
-type PermissionsShape = z.infer<typeof PermissionsObject>
+type SettingsShape = z.infer<typeof SettingsObject>
 
-function checkAgentChoices(permissions: PermissionsShape, context: z.RefinementCtx) {
+function checkAgentChoices(permissions: SettingsShape, context: z.RefinementCtx) {
   const hostId = permissions.schedule.host ?? ''
   const offered = hostDirectory().runChoices(hostId)
   const agent = hostId === '' ? 'the default agent' : hostId
@@ -265,49 +265,49 @@ function checkAgentChoices(permissions: PermissionsShape, context: z.RefinementC
   }
 }
 
-export const Permissions = PermissionsObject.superRefine(checkAgentChoices)
+export const Settings = SettingsObject.superRefine(checkAgentChoices)
 
-export type Permissions = z.infer<typeof Permissions>
+export type Settings = z.infer<typeof Settings>
 
-const PermissionsInput = PermissionsObject.extend({
+const SettingsInput = SettingsObject.extend({
   network: NetworkSettingsInput.default(() => NetworkSettingsInput.parse({})),
 }).superRefine(checkAgentChoices)
 
-export interface PermissionsRead {
-  permissions: Permissions
+export interface SettingsRead {
+  permissions: Settings
   warnings: SettingFallback[]
 }
 
 function readLeniently(text: string) {
-  return lenientParse(Permissions, parse(text) as Record<string, unknown>)
+  return lenientParse(Settings, parse(text) as Record<string, unknown>)
 }
 
 const publicFallback = ({ key, value, default: used }: SettingFallback): SettingFallback => ({ key, value, default: used })
 
 /** Only text that is not TOML fails; a value this version does not accept reads as its default, with a warning. */
-export function readPermissions(text: string): PermissionsRead {
+export function readSettings(text: string): SettingsRead {
   const read = readLeniently(text)
   return { permissions: read.data, warnings: read.fallbacks.map(publicFallback) }
 }
 
-export function parsePermissions(text: string): Permissions {
-  return readPermissions(text).permissions
+export function parseSettings(text: string): Settings {
+  return readSettings(text).permissions
 }
 
-export function readPermissionsFile(path = permissionsPath()): PermissionsRead {
-  return readPermissions(readFileSync(path, 'utf8'))
+export function readSettingsFile(path = settingsPath()): SettingsRead {
+  return readSettings(readFileSync(path, 'utf8'))
 }
 
-export function loadPermissions(path = permissionsPath()): Permissions {
-  return readPermissionsFile(path).permissions
+export function loadSettings(path = settingsPath()): Settings {
+  return readSettingsFile(path).permissions
 }
 
-export function isModuleEnabled(name: ModuleName, path = permissionsPath()): boolean {
-  return loadPermissions(path).modules[name]
+export function isModuleEnabled(name: ModuleName, path = settingsPath()): boolean {
+  return loadSettings(path).modules[name]
 }
 
 const HEADER = [
-  '# Job Duck permissions. Edit them in the dashboard (jobduck dashboard, then Settings) or by hand.',
+  '# Job Duck settings. Edit them in the dashboard (jobduck dashboard, then Settings) or by hand.',
   '# Nothing runs until its module is switched on. CAPTCHAs and SMS codes always stop for you; emailed codes do too unless email_codes = "auto_from_mail".',
 ]
 
@@ -382,7 +382,7 @@ function withoutSettingsAtDefault(permissions: Record<string, unknown>): Record<
   return result
 }
 
-export function serializePermissions(permissions: Record<string, unknown>): string {
+export function serializeSettings(permissions: Record<string, unknown>): string {
   let table = ''
   const lines: string[] = [...HEADER]
   for (const line of stringify(withoutSettingsAtDefault(withoutUnreleasedModulesOff(permissions))).trimEnd().split('\n')) {
@@ -398,21 +398,21 @@ export function serializePermissions(permissions: Record<string, unknown>): stri
   return `${lines.join('\n')}\n`
 }
 
-export interface StoredPermissions extends PermissionsRead {
+export interface StoredSettings extends SettingsRead {
   revision: string
 }
 
-const storedFrom = (text: string): StoredPermissions => ({ ...readPermissions(text), revision: revisionOf(text) })
+const storedFrom = (text: string): StoredSettings => ({ ...readSettings(text), revision: revisionOf(text) })
 
-export function readStoredPermissions(path = permissionsPath()): StoredPermissions {
-  return storedFrom(readOr(path, TEMPLATES['permissions.toml']!))
+export function readStoredSettings(path = settingsPath()): StoredSettings {
+  return storedFrom(readOr(path, TEMPLATES['settings.toml']!))
 }
 
 /**
  * Keeps what the reader did not understand: an ignored unknown key, and the stored value of a key that fell back,
  * unless the caller set that key to something other than the default it was shown.
  */
-function keepUnderstoodOnly(text: string, permissions: Permissions): Record<string, unknown> {
+function keepUnderstoodOnly(text: string, permissions: Settings): Record<string, unknown> {
   const stored = parse(text) as Record<string, unknown>
   const read = readLeniently(text)
   const next = structuredClone({ ...stored, ...permissions }) as Record<string, unknown>
@@ -423,11 +423,11 @@ function keepUnderstoodOnly(text: string, permissions: Permissions): Record<stri
   return next
 }
 
-export function writePermissions(input: unknown, revision?: string, path = permissionsPath()): StoredPermissions {
-  const text = readOr(path, TEMPLATES['permissions.toml']!)
-  checkRevision('permissions.toml', text, revision)
-  const permissions = parseOrExplain(PermissionsInput, input, 'permission')
-  const next = serializePermissions(keepUnderstoodOnly(text, permissions))
+export function writeSettings(input: unknown, revision?: string, path = settingsPath()): StoredSettings {
+  const text = readOr(path, TEMPLATES['settings.toml']!)
+  checkRevision('settings.toml', text, revision)
+  const permissions = parseOrExplain(SettingsInput, input, 'permission')
+  const next = serializeSettings(keepUnderstoodOnly(text, permissions))
   writePrivateFile(path, next)
   return storedFrom(next)
 }

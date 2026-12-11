@@ -1,6 +1,6 @@
 # Answering form questions
 
-Read this in step 5 before filling the first form of a run, and whenever a question's source is unclear. Every answer comes from the profile (`get_profile`), the `[apply]` manifest (`get_permissions`), the accepted skills and facts, or a rule below; skill and experience screeners are derived from the profile (below). A question none of them answers holds the application `pending`, never guessed and never asked, because a guessed answer goes to an employer in the user's name and the run never waits on the user.
+Read this in step 5 before filling the first form of a run, and whenever a question's source is unclear. Every answer comes from the profile (`get_profile`), the `[apply]` manifest (`get_settings`), the accepted skills and facts, or a rule below; skill and experience screeners are derived from the profile (below). A question none of them answers holds the application `pending`, never guessed and never asked, because a guessed answer goes to an employer in the user's name and the run never waits on the user.
 
 ## Where each answer is saved
 
@@ -23,14 +23,14 @@ Find the question's kind, read the store, answer as the row says. A profile fiel
 | Languages | profile `languages` | `get_profile` → `profile.languages` | as stored |
 | Education, degree, school, GPA | profile `education` (each entry with `gpa`), `education_level` | `get_profile` | Middle name and GPA below |
 | Years of a skill, "Do you have experience with X?" | accepted skills; `years` counted from `since` per `[apply] skill_years` | `list_profile_skills` with `status: "accepted"` | Skill and experience screeners below |
-| Salary | `[apply] salary_mode`, `salary_fixed_total`, `salary_fixed_base`; profile `pay_floor`, `currency`; the application's pay and `match_score` | `get_permissions`, `get_profile`, `get_application` | Salary and free text below |
-| Self-identification, EEO | `[apply] eeo`, `[apply.self_id]` (`apply.self_id.gender`, `.race`, `.veteran_status`, `.disability_status`) | `get_permissions` | Self-identification below |
-| Agreements, consents, attestations | `[apply] agreements`, `[apply.consents]` (`arbitration`, `background_check`, `e_signature`, `marketing_opt_in`) | `get_permissions` | Agreements, consents and attestations below |
-| How did you hear about us | `apply.answers.heard_about_us`, else where the posting was found | `get_permissions` | How did you hear about us below |
-| Interview accommodations | `apply.interview_accommodations` | `get_permissions` | Interview accommodations below |
-| Know or related to an employee | `apply.knows_employee` | `get_permissions` | Interview accommodations below |
-| Any other recurring question | `apply.answers.<key>` | `get_permissions` → `[apply.answers]` | as stored |
-| Free text and essays | `[apply] free_text`; profile `summary`, `experience`, `projects`, `writing_style`, `fixed_facts`; accepted facts | `get_permissions`, `get_profile`, `list_profile_facts` with `status: "accepted"` | Salary and free text, Essay drafts below |
+| Salary | `[apply] salary_mode`, `salary_fixed_total`, `salary_fixed_base`; profile `pay_floor`, `currency`; the application's pay and `match_score` | `get_settings`, `get_profile`, `get_application` | Salary and free text below |
+| Self-identification, EEO | `[apply] eeo`, `[apply.self_id]` (`apply.self_id.gender`, `.race`, `.veteran_status`, `.disability_status`) | `get_settings` | Self-identification below |
+| Agreements, consents, attestations | `[apply] agreements`, `[apply.consents]` (`arbitration`, `background_check`, `e_signature`, `marketing_opt_in`) | `get_settings` | Agreements, consents and attestations below |
+| How did you hear about us | `apply.answers.heard_about_us`, else where the posting was found | `get_settings` | How did you hear about us below |
+| Interview accommodations | `apply.interview_accommodations` | `get_settings` | Interview accommodations below |
+| Know or related to an employee | `apply.knows_employee` | `get_settings` | Interview accommodations below |
+| Any other recurring question | `apply.answers.<key>` | `get_settings` → `[apply.answers]` | as stored |
+| Free text and essays | `[apply] free_text`; profile `summary`, `experience`, `projects`, `writing_style`, `fixed_facts`; accepted facts | `get_settings`, `get_profile`, `list_profile_facts` with `status: "accepted"` | Salary and free text, Essay drafts below |
 | A kind with no row, or a blank saved answer (an absent profile field, an empty `[apply.answers]` entry) | nowhere yet | | hold the application `pending` (SKILL.md Stops) with blocker `answer` and `pending_key` the field key (`government_official`), else `apply.answers.<key>`, else a short snake_case slug; never ask |
 
 ## Profile fields

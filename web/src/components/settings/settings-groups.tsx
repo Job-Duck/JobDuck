@@ -10,7 +10,7 @@ import {
   AGENT_GROUP_TITLE, type Draft, type Field, type SettingsGroup, type SettingsTabId, fieldId, visibleFields, visibleSettingsGroups, withField,
 } from '@/lib/forms'
 import { getPath } from '@/lib/paths'
-import type { PermissionsView } from '@/lib/types'
+import type { SettingsFileView } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { CvTailoringCard } from './cv-tailoring-card'
 import { SETTINGS_TWO_COLUMNS } from './layout'
@@ -97,7 +97,7 @@ export function SettingsGroups({ formName, tab, draft, onChange }: SettingsGroup
   ))
 }
 
-/** Saves to /api/permissions at the revision the settings were loaded at; Discard reloads them. */
-export function SettingsSaveBar({ form }: { form: DocForm<PermissionsView> }) {
+/** Saves to /api/settings at the revision the settings were loaded at; Discard reloads them. */
+export function SettingsSaveBar({ form }: { form: DocForm<SettingsFileView> }) {
   return <SaveBar {...form} onSave={() => void form.save()} onDiscard={() => void form.load()} />
 }

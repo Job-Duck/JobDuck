@@ -51,7 +51,7 @@ beforeEach(async () => {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   client = new Client({ name: 'jobduck-test', version: '0.0.0' })
   await Promise.all([jobduck.server.connect(serverTransport), client.connect(clientTransport)])
-  const permissions = join(box.home, 'permissions.toml')
+  const permissions = join(box.home, 'settings.toml')
   writeFileSync(permissions, readFileSync(permissions, 'utf8').replace('track = false', 'track = true'))
 })
 
@@ -235,7 +235,7 @@ describe('fold-ins', () => {
   test('<ws>/..odd resolves inside the workspace', () => {
     const workspace = join(box.root, 'ws')
     mkdirSync(join(workspace, '.jobduck'), { recursive: true })
-    writeFileSync(join(workspace, '.jobduck', 'permissions.toml'), '')
+    writeFileSync(join(workspace, '.jobduck', 'settings.toml'), '')
     const odd = join(workspace, '..odd')
     mkdirSync(odd)
     const previous = process.env.JOBDUCK_HOME

@@ -1,12 +1,12 @@
 # Module settings
 
-Read this for Step 3 of the setup skill, or for `setup --module <name>`. Each section lists one module's settings with its defaults in brackets. A default only describes a setting never saved: when `permissions.toml` or the profile already holds a value, keep it and do not ask it again unless the user wants to change it. The dashboard Settings tab (`jobduck dashboard --view settings`) shows all of them with explanations, so point the user there first.
+Read this for Step 3 of the setup skill, or for `setup --module <name>`. Each section lists one module's settings with its defaults in brackets. A default only describes a setting never saved: when `settings.toml` or the profile already holds a value, keep it and do not ask it again unless the user wants to change it. The dashboard Settings tab (`jobduck dashboard --view settings`) shows all of them with explanations, so point the user there first.
 
-When the user cannot use a browser, ask each chosen module's questions in a single message with the defaults shown, confirm the answers back, then write them: profile keys with `update_profile`, and `[apply]`, `[cv]`, `[track]` and `[network]` in `permissions.toml` with your file tools, keeping it valid TOML. Run the sections in order cv, find, track, apply, interview, network, and only for the modules the user chose: a question for a module they did not pick is noise they have to wade through.
+When the user cannot use a browser, ask each chosen module's questions in a single message with the defaults shown, confirm the answers back, then write them: profile keys with `update_profile`, and `[apply]`, `[cv]`, `[track]` and `[network]` in `settings.toml` with your file tools, keeping it valid TOML. Run the sections in order cv, find, track, apply, interview, network, and only for the modules the user chose: a question for a module they did not pick is noise they have to wade through.
 
 ## Module: cv
 
-The `[cv]` keys live in `permissions.toml`; the user sets them in the dashboard (the CVs page Settings button, or Settings, CVs), so point them there first:
+The `[cv]` keys live in `settings.toml`; the user sets them in the dashboard (the CVs page Settings button, or Settings, CVs), so point them there first:
 
 - `page_limit` [2]: the most pages a CV may have, 1 to 3.
 - `section_order_mode` [`agent`]: `agent` (the cv skill picks the section order per posting and names its reason in the CV's label) or `rules` (the first `order_rules` entry that matches, else `section_order`).
@@ -30,7 +30,7 @@ The required find answers come from `missing_fields` (Missing fields in the setu
 - `match_strictness` [`balanced`]: `strict` only roles the user fully meets, `balanced` a few years or must-haves short is fine, `stretch` reach roles too (thresholds in the find skill's strictness table);
 - `job_sites`, one entry per site searched on every run: an absolute http(s) `url` plus an optional `note` (e.g. "filter to remote").
 
-In `permissions.toml`, `[find]` holds one key, set on the dashboard Settings, Jobs tab:
+In `settings.toml`, `[find]` holds one key, set on the dashboard Settings, Jobs tab:
 
 - `[find] job_sites` [`["boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"]`]: the ATS job board hosts the find skill searches in the browser beside freehire on every run, one checkbox each on the dashboard; clearing one removes it, and an empty list searches none. It is a list of hosts, separate from the profile's `job_sites` above (sites with a `url` and a `note`). A list the user saved is never overwritten by new defaults.
 
@@ -42,11 +42,11 @@ In `permissions.toml`, `[find]` holds one key, set on the dashboard Settings, Jo
 
 ## Module: apply
 
-The `[apply]` manifest in `permissions.toml`.
+The `[apply]` manifest in `settings.toml`.
 
 1. **Autonomy** `autonomy` [`auto`]: `auto` (submit with no approval; CAPTCHAs, SMS codes, sign-ins, false consents, attestations and unanswered eligibility fields still stop), `confirm_each` (approve each submit; the agent moves on to the next form by itself), `confirm_batch` (approve a filled batch by name), `auto_after_approvals` (confirm each until `approvals_before_auto` [10] approvals with no corrections, then submit without asking).
 2. **Consents** `[apply.consents]` [true each]: `arbitration`, `background_check`, `e_signature`, `marketing_opt_in`. False means "ask me each time", not "refuse". **Standard agreements** `agreements` [`accept`], the one setting for the privacy policy, data processing and terms boxes: `accept` (the agent accepts them) or `ask`; the wizard's Common Questions step sets it.
-3. **Demographic questions** `eeo` [`from_profile`] and `self_id` (`[apply.self_id]`, [`decline`] each): almost every application asks these. Say first that answering is voluntary, that the answers stay in `permissions.toml` on this machine, and that "prefer not to disclose" is always fine. Then ask the four in one message, each with its choices:
+3. **Demographic questions** `eeo` [`from_profile`] and `self_id` (`[apply.self_id]`, [`decline`] each): almost every application asks these. Say first that answering is voluntary, that the answers stay in `settings.toml` on this machine, and that "prefer not to disclose" is always fine. Then ask the four in one message, each with its choices:
    - `gender`: `male`, `female`, or `decline`;
    - `race`: `american_indian_or_alaskan_native`, `asian`, `black_or_african_american`, `hispanic_or_latino`, `native_hawaiian_or_other_pacific_islander`, `white`, `two_or_more_races`, or `decline`;
    - `veteran_status`: `veteran`, `not_veteran`, or `decline`;
@@ -74,7 +74,7 @@ State plainly, without asking: CAPTCHAs and SMS verification codes always stop f
 
 ## Module: network
 
-The network skill finds the people behind an application (recruiters, hiring managers, founders), drafts one personal intro per person and sends each from the user's own LinkedIn, X or mail account only after the user's OK on that exact message, then logs the replies. Setup turns the module on and sets its two limits in the `[network]` table of `permissions.toml`:
+The network skill finds the people behind an application (recruiters, hiring managers, founders), drafts one personal intro per person and sends each from the user's own LinkedIn, X or mail account only after the user's OK on that exact message, then logs the replies. Setup turns the module on and sets its two limits in the `[network]` table of `settings.toml`:
 
 1. **Module** `[modules] network = true`.
 2. **Daily send cap** `daily_send_cap` [10], a whole number from 1 to 50: the most connection requests and first messages sent on one local calendar day. A send past it is refused until the next day; suggest a low number, since a burst of messages can get an account restricted.

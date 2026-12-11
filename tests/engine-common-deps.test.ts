@@ -5,7 +5,7 @@ import { type Sandbox, sandbox } from './helpers'
 import { runInit } from '../src/cli/commands/init'
 import { ABANDONED_ERROR } from '../src/engine/db/scheduled-runs'
 import {
-  HOME_DIR, PACKAGE_VERSION, PERMISSIONS_FILE, SKILLS_VERSION_FILE, ensureHome, installSkills, installedSkillsPath,
+  HOME_DIR, PACKAGE_VERSION, SETTINGS_FILE, SKILLS_VERSION_FILE, ensureHome, installSkills, installedSkillsPath,
 } from '../src/engine/common/paths'
 import { TEMPLATES } from '../src/engine/common/assets'
 
@@ -28,15 +28,15 @@ test('ABANDONED_ERROR keeps its text', () => {
 
 test('ensureHome writes the permissions template as a private file', () => {
   const { created } = ensureHome(box.home)
-  const permissions = join(box.home, PERMISSIONS_FILE)
+  const permissions = join(box.home, SETTINGS_FILE)
   expect(created).toContain(permissions)
-  expect(readFileSync(permissions, 'utf8')).toBe(TEMPLATES[PERMISSIONS_FILE]!)
+  expect(readFileSync(permissions, 'utf8')).toBe(TEMPLATES[SETTINGS_FILE]!)
   expect(modeOf(permissions)).toBe(PRIVATE)
 })
 
 test('ensureHome leaves an existing permissions file alone', () => {
   mkdirSync(box.home, { recursive: true })
-  const permissions = join(box.home, PERMISSIONS_FILE)
+  const permissions = join(box.home, SETTINGS_FILE)
   writeFileSync(permissions, 'kept\n')
   expect(ensureHome(box.home).created).not.toContain(permissions)
   expect(readFileSync(permissions, 'utf8')).toBe('kept\n')

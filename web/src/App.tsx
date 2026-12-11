@@ -12,7 +12,7 @@ import { errorMessage, fetchJSON } from '@/lib/api'
 import { PROFILE_DOC, SETTINGS_DOC } from '@/lib/docs'
 import { guideSeen, markGuideSeen, shouldAutoShowGuide } from '@/lib/getting-started'
 import { hashFor, landingRoute, needsWelcome } from '@/lib/routing'
-import type { PermissionsView, ProfileView as ProfileDoc, Statuses } from '@/lib/types'
+import type { SettingsFileView, ProfileView as ProfileDoc, Statuses } from '@/lib/types'
 import { ApplicationsView } from '@/views/applications/applications-view'
 import { CvsTabs } from '@/views/cvs/cvs-tabs'
 import { JobsView } from '@/views/jobs/jobs-view'
@@ -26,7 +26,7 @@ export function App() {
   const { route, replace } = useHashRoute()
   const { view } = route
   const profile = useDocForm<ProfileDoc>(PROFILE_DOC)
-  const settings = useDocForm<PermissionsView>(SETTINGS_DOC)
+  const settings = useDocForm<SettingsFileView>(SETTINGS_DOC)
   const [statuses, setStatuses] = useState<Statuses | null>(null)
   const [routed, setRouted] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)

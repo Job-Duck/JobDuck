@@ -63,6 +63,9 @@ export interface BinaryIdentity {
 const BINARY_NAME = /^jobduck(?:-([A-Za-z0-9][A-Za-z0-9._-]*))?$/
 const CHANNEL_SUFFIXES: Readonly<Record<string, BinaryKind>> = { rc: 'rc', dev: 'dev', [LOCAL_SUFFIX]: 'local' }
 
+/** The names a stable, rc, dev or local build installs as, side by side. */
+export const CHANNEL_BINARIES: readonly string[] = [STABLE_BINARY, ...Object.keys(CHANNEL_SUFFIXES).map((suffix) => `${STABLE_BINARY}-${suffix}`)]
+
 function identityOf(name: string): BinaryIdentity | undefined {
   const match = BINARY_NAME.exec(name)
   if (!match) return undefined

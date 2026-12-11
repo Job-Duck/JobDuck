@@ -4,7 +4,7 @@ description: Finds job postings that fit the user. Searches freehire.me with sea
 compatibility: "Needs the Job Duck MCP server (jobduck mcp) and a Job Duck home; works in any agent host."
 metadata:
   modules: "find"
-  tools: "get_profile update_profile get_permissions search_jobs find_application record_application resolve_posting list_applications update_application mark_imported"
+  tools: "get_profile update_profile get_settings search_jobs find_application record_application resolve_posting list_applications update_application mark_imported"
   model: medium
 ---
 
@@ -16,12 +16,12 @@ Search, filter hard, score what is left, and hand back a short table. This skill
 
 - The user asks for postings, or the apply skill needs a shortlist.
 - A scheduled run: the prompt starts `Job Duck scheduled run, mode: find_only` (or `mode: apply`, through the apply skill). Nobody is watching: never wait for input or ask a question; `posted_within_days` is the value the prompt gives, the days since the last scheduled run (at least 1, at most 7, the default window). Like every run, it saves the shortlist in step 6 with `record_application` (`status: "saved"`).
-- `get_permissions` with `module: "find"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module find`).
+- `get_settings` with `module: "find"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module find`).
 
 ## Inputs
 
 - `get_profile` (`{ profile, revision, missing_fields }`, from the local Job Duck database): the fields `target_titles`, `seniority`, `countries`, `locations`, `work_modes`, `pay_floor`, `currency`, `sponsorship_required`, `sponsorship_required_future`, `citizenship`, `us_person`, `work_authorization`, `company_stages`, `deal_breakers`, `skip_companies`, `years_experience`, `match_strictness`; `summary`, `career_dna`, `experience`, `projects` and `skills` for fit. A field absent from `profile` is unknown, never `false` or 0.
-- `get_permissions` (`module: "apply"`): `skip_companies` there is merged with the profile's. `get_permissions` (`module: "find"`): `settings.job_sites`, the `[find] job_sites` board hosts (by default `boards.greenhouse.io`, `jobs.lever.co` and `jobs.ashbyhq.com`) searched in step 2; an empty list searches none.
+- `get_settings` (`module: "apply"`): `skip_companies` there is merged with the profile's. `get_settings` (`module: "find"`): `settings.job_sites`, the `[find] job_sites` board hosts (by default `boards.greenhouse.io`, `jobs.lever.co` and `jobs.ashbyhq.com`) searched in step 2; an empty list searches none.
 - `list_applications` (`since` 30 days ago): the recent applications with a `poor_fit_reason`, postings the cv skill found too few accepted facts to fit.
 - Optional from the user: extra keywords, a company, a time window, a count.
 - The profile's `job_sites` (each a `url` and a `note`) and the host's browser tool to browse them (step 2). The host's web search tool for a board host with no search page of its own.
@@ -29,7 +29,7 @@ Search, filter hard, score what is left, and hand back a short table. This skill
 
 ## Steps
 
-1. **Load.** Call `get_profile` and `get_permissions`. If `target_titles` is empty, stop and offer `setup --module find`. When `missing_fields` lists entries whose `skills` include `find`, tell the user their labels in one line before searching, and that the setup skill or the dashboard Profile tab (`jobduck dashboard --view profile`) fills them; then search with them unknown, never guessed. In a scheduled run, name them under the output instead.
+1. **Load.** Call `get_profile` and `get_settings`. If `target_titles` is empty, stop and offer `setup --module find`. When `missing_fields` lists entries whose `skills` include `find`, tell the user their labels in one line before searching, and that the setup skill or the dashboard Profile tab (`jobduck dashboard --view profile`) fills them; then search with them unknown, never guessed. In a scheduled run, name them under the output instead.
    **Learn from poor fits.** Call `list_applications` with `since` 30 days ago and keep those with a `poor_fit_reason`. For each, name to the user the setting that let it through: the `target_titles` entry or adjacent title its query came from (the closest to its title), or the filter that failed to drop it (`seniority`, `deal_breakers`, `match_strictness`, `years_experience`), with its `poor_fit_reason`, e.g. `Clinical Research Scientist at Acme came in through the target title "Research Scientist" and was a poor fit: Asks for trial design and SAS.` Suggest the change (narrow or drop that title, add a deal-breaker, tighten `match_strictness`), made by the user with the setup skill or the dashboard. Never change a setting yourself. In a scheduled run, put these lines under the output instead.
 2. **Search.** Queries are each `target_titles` entry plus up to 3 adjacent titles the profile's `experience`, `projects` and `skills` clearly support (for example an ML profile adds "Applied Scientist"); name the added titles to the user. Call `search_jobs` once per query:
    - `q`: the query (plus the user's extra keywords);
