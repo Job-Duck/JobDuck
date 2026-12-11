@@ -62,12 +62,14 @@ The same key for the same question across postings is what lets the user answer 
 In a scheduled run nobody is watching:
 - Never pause for input or ask a question. Missing apply fields at step 0's batch check hold the whole batch. Every stop (a CAPTCHA, an SMS code, an emailed code step 5 does not fill, a near-duplicate, a question the profile and manifest cannot answer, a consent whose key is false, a login wall, a free-text or essay draft awaiting approval under `free_text = "draft_for_approval"`, a gap proposal) is recorded as `pending` per Stops with its `pending_reason`; then move on. Save no new `[apply.answers]` entry.
 - Submit only when `autonomy` is `auto`, or `auto_after_approvals` and step 6's count already meets `approvals_before_auto` (with no `corrected` among the latest); record those per step 7 with `approval` `auto: auto`. Otherwise do not open the form: save the application as `pending` with blocker `review` and `pending_reason` `Scheduled run: review this posting, then tell me to apply.`
-- Respect `max_per_run`. CAPTCHAs and SMS codes always stop, in every mode.
+- Respect `max_per_run`. CAPTCHAs and SMS codes always stop that application, in every mode, never the run.
 - When the prompt lists application ids, work on those only (When); otherwise discover with the find skill using the prompt's `posted_within_days`. End with step 8's report.
 
 ### 1. Discover
 
-Given URLs: use them. Otherwise run the find skill and take its shortlist. Prefer the employer's own ATS posting URL over an aggregator URL; it is the URL you apply on and record. When no employer ATS URL can be found, record the aggregator URL and say so in the note. Stop the run after `max_per_run` submissions.
+Given URLs: use them. Otherwise run the find skill and take its shortlist. Prefer the employer's own ATS posting URL over an aggregator URL; it is the URL you apply on and record. When no employer ATS URL can be found, record the aggregator URL and say so in the note.
+
+**The target.** The run's target is the number of submissions the user asked for ("apply to 100 jobs" → 100), else `max_per_run`. Given URLs or listed application ids are their own target: work on those only. A blocked posting is held `pending` per Stops and does not count; the next posting takes its place.
 
 ### 2. Fit filter
 
@@ -130,7 +132,7 @@ Only after the employer's confirmation page or email, the portal's status showin
 1. `update_application` with step 3's `id`, step 4's `cv_id` and the submission fields: `applied_via` (the ATS, e.g. `greenhouse`, or `email`), `approval` (`<autonomy>: <as filled | corrected | auto | already submitted>`, e.g. `confirm_each: as filled`), `approved_at` (the date of the approval or the auto submit), `confirmation_url` (the confirmation page URL, whenever the browser lands on one) and `confirmation_ref` (a reference number the page or email shows).
 2. `update_status` with the same `id`, `status: "applied"` and `source: "agent"`. Pass a `note` only for something the user should double-check; never the ATS, CV, approval or confirmation, which live in their fields.
 If `marker = true`, no marker was pasted before submitting, and the submitted application still has an editable field (a candidate portal), paste step 3's `marker` line there. A failed submission is reported, never recorded as applied.
-Once a form is done (recorded `applied`, already submitted, declined, or left `pending`), open and fill the next item without waiting for the user: step 0's resumable `saved` and cleared `pending` applications first, then the shortlist. Stop after `max_per_run` submissions or when none are left, then report.
+Once a form is done (recorded `applied`, already submitted, declined, or left `pending`), open and fill the next item without waiting for the user: step 0's resumable `saved` and cleared `pending` applications first, then the shortlist. When the queue runs out before the target, refill it without asking: run the find skill again, widening one step each round (more results for the same queries, then every target title in the profile, then every host in `[find] job_sites` and the profile's job sites, then double `posted_within_days`, up to 90), and skip every posting already tracked. Never relax the hard filters or `match_strictness` to fill the count. Stop after `max_per_run` submissions or when none are left after a fully widened round (a target the user named replaces `max_per_run`), then report how far short it fell and why.
 
 ### 8. Report
 
@@ -143,6 +145,8 @@ First the submitted count: call `list_applications` and report its `applied_toda
 **"Work through my shortlist" under `confirm_batch`.** Step 0 lists one `pending` application whose code the user has since entered; resume it first. Fill up to five forms in separate tabs, present them together, and submit only the ones the user approves by name. One posting requires US-person status and `us_person` is unanswered: hold it `saved` with `Not submitted:` and move on.
 
 **Scheduled run, `mode: apply`, under `confirm_each`.** Nobody is watching and autonomy is neither `auto` nor `auto_after_approvals`, so open no form: save each new posting as `pending` with blocker `review` and `Scheduled run: review this posting, then tell me to apply.`, and end with the report, where the held postings show as one `review` group, not one line each.
+
+**"Submit 100 applications" under `auto`.** The target is 100. The first shortlist has 20 postings; 14 are held `pending` (essays under `draft_for_approval`, a citizenship question, two sign-in walls) and 6 submitted. The queue is empty, so run find again with more results, then with every target title, then every job board, then a 14-day window, submitting as postings come in. At 100 submissions, report; never ask between rounds whether to keep searching.
 
 ## Gotchas
 
@@ -159,6 +163,7 @@ First the submitted count: call `list_applications` and report its `applied_toda
 
 ## Never
 
+- End a run, or pause it, with a question about whether to continue, search wider or try other boards before the target is met: refill per step 7 and keep going.
 - Invent a fact, or answer a question the profile and manifest do not cover without asking. Skill and experience screeners are derived from the profile, not asked.
 - Submit without passing the approval gate for the current `autonomy`, or tick a consent whose key is not true.
 - Solve a CAPTCHA or tick a human check, set a password, or fetch a verification code other than an emailed one under `email_codes = "auto_from_mail"` (step 5).
