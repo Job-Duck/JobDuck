@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useRef, useState } from 'react'
 import { AlertCircleIcon, LockIcon, PlusIcon, SearchIcon, UsersIcon, XCircleIcon } from 'lucide-react'
 import { Pager } from '@/components/pager'
+import { PageTour } from '@/components/page-tour'
 import { PageSettingsButton } from '@/components/settings/page-settings-button'
 import { ContactStatusBadge } from '@/components/status-badge'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -169,7 +170,7 @@ export function NetworkView({ active, section }: NetworkViewProps) {
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead>Name</TableHead>
+                <TableHead data-tour="network-name-column">Name</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead>Warmth</TableHead>
                 <TableHead>Company</TableHead>
@@ -223,15 +224,15 @@ export function NetworkView({ active, section }: NetworkViewProps) {
           Recruiters, hiring managers and founders your agent found or you added, with every message and reply, and how warm each one is.
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <PageSettingsButton tab="network" />
-          <Button type="button" onClick={() => setAdding(true)} disabled={!data}>
+          <div data-tour="network-settings"><PageSettingsButton tab="network" /></div>
+          <Button type="button" data-tour="network-add" onClick={() => setAdding(true)} disabled={!data}>
             <PlusIcon data-icon="inline-start" aria-hidden />
             Add Contact
           </Button>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div data-tour="network-filters" className="flex flex-wrap items-center gap-3">
         <FilterSelect label="Status" items={statusItems} value={status} onChange={filterBy(setStatus)} />
         <FilterSelect label="Channel" items={channelItems} value={channel} onChange={filterBy(setChannel)} />
         <FilterSelect label="Role" items={roleItems} value={role} onChange={filterBy(setRole)} />
@@ -297,6 +298,7 @@ export function NetworkView({ active, section }: NetworkViewProps) {
         onAdded={added}
         onOpenExisting={openExisting}
       />
+      <PageTour page="network" active={active} ready={contacts.length > 0} />
     </div>
   )
 }

@@ -39,7 +39,7 @@ export function AugmentSkills({ active, onDone }: { active: boolean; onDone: () 
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
+      <div data-tour="skills-augment" className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" disabled={reason !== null} onClick={start}>
           <SparklesIcon data-icon="inline-start" aria-hidden="true" />
           Augment Skills

@@ -31,7 +31,7 @@ export function CvsTabs({ active, section, query, experience, onProfileSaved }: 
   return (
     <Tabs value={tab} onValueChange={(next) => { window.location.hash = cvsTabHref(next as CvsTab) }}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <TabsList variant="line" aria-label="CVs page sections" className="max-w-full justify-start overflow-x-auto">
+        <TabsList variant="line" aria-label="CVs page sections" data-tour="cvs-tabs" className="max-w-full justify-start overflow-x-auto">
           {CVS_TABS.map(({ id, label }) => (
             <TabsTrigger key={id} value={id}>
               {label}

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { go } from '@/hooks/use-hash-route'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
+import { PageTour } from '@/components/page-tour'
 import { ModeCard } from '@/components/settings/mode-card'
 import { SettingsGroups, SettingsSaveBar } from '@/components/settings/settings-groups'
 import { Separator } from '@/components/ui/separator'
@@ -30,20 +31,21 @@ export function SettingsView({ form, active, section }: { form: DocForm<Permissi
       {!view || !draft ? (!loadError && <LoadSkeleton />) : (
         <div key={version} className="space-y-6">
           <Tabs value={settingsTab(section, draft)} onValueChange={(tab) => go('settings', String(tab))}>
-            <TabsList variant="line" aria-label="Settings sections" className="max-w-full justify-start overflow-x-auto">
+            <TabsList variant="line" aria-label="Settings sections" data-tour="settings-tabs" className="max-w-full justify-start overflow-x-auto">
               {visibleSettingsTabs(draft).map(([id, label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}
             </TabsList>
             {visibleSettingsTabs(draft).map(([id]) => (
               <TabsContent key={id} value={id} className="flex flex-col gap-6 pt-4">
-                {id === MODE_TAB && original && <ModeCard draft={draft} original={original} onChange={setDraft} />}
+                {id === MODE_TAB && original && <div data-tour="settings-mode"><ModeCard draft={draft} original={original} onChange={setDraft} /></div>}
                 <SettingsGroups formName="settings" tab={id} draft={draft} onChange={setDraft} />
               </TabsContent>
             ))}
           </Tabs>
-          <SettingsSaveBar form={form} />
-          <p className="text-xs text-muted-foreground">Stored in {view.path}</p>
+          <div data-tour="settings-save"><SettingsSaveBar form={form} /></div>
+          <p data-tour="settings-path" className="text-xs text-muted-foreground">Stored in {view.path}</p>
         </div>
       )}
+      <PageTour page="settings" active={active} ready={Boolean(view && draft)} />
     </div>
   )
 }

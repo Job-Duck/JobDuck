@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
 import { OnboardingBanner } from '@/components/onboarding-banner'
+import { PageTour } from '@/components/page-tour'
 import { PageSettingsButton } from '@/components/settings/page-settings-button'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -368,8 +369,8 @@ export function ApplicationsView({ active, statuses, terminal, onAnswered }: App
               Applied Today: <span className="font-medium text-foreground tabular-nums">{summary.applied_today}</span>
             </p>
           )}
-          <SortMailButton state={mailSort} />
-          <PageSettingsButton tab="applications" />
+          <div data-tour="applications-sort-mail"><SortMailButton state={mailSort} /></div>
+          <div data-tour="applications-settings"><PageSettingsButton tab="applications" /></div>
         </div>
       </div>
       <SortMailStatus view={mailSort.view} />
@@ -380,7 +381,7 @@ export function ApplicationsView({ active, statuses, terminal, onAnswered }: App
 
       <div className="flex flex-wrap items-center gap-3">
         <Select items={items} value={filter} onValueChange={(value: string | null) => changeFilter(value ?? '')}>
-          <SelectTrigger aria-label="Status">
+          <SelectTrigger aria-label="Status" data-tour="applications-filters">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -461,6 +462,7 @@ export function ApplicationsView({ active, statuses, terminal, onAnswered }: App
           value={[view]}
           onValueChange={chooseView}
           aria-label="View"
+          data-tour="applications-layout"
           className={view === 'board' ? undefined : 'sm:ml-auto'}
         >
           <ToggleGroupItem value="board" aria-label="Board view">
@@ -472,7 +474,7 @@ export function ApplicationsView({ active, statuses, terminal, onAnswered }: App
             List
           </ToggleGroupItem>
         </ToggleGroup>
-        <Button type="button" size="sm" onClick={() => setAdding(true)}>
+        <Button type="button" size="sm" data-tour="applications-add" onClick={() => setAdding(true)}>
           <PlusIcon data-icon="inline-start" aria-hidden />
           Add Application
         </Button>
@@ -532,6 +534,8 @@ export function ApplicationsView({ active, statuses, terminal, onAnswered }: App
       <AddApplicationDialog open={adding} onClose={() => setAdding(false)} onAdded={added} onOpenExisting={openExisting} />
 
       <ApplicationSheet id={selected} terminal={terminal} onClose={close} onChanged={refresh} />
+
+      <PageTour page="applications" active={active} ready={loaded && rows.length > 0} />
     </div>
   )
 }

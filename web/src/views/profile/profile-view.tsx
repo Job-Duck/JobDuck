@@ -3,6 +3,7 @@ import type { MissingField } from '../../../../src/engine/profile/profile-fields
 import { FieldControl } from '@/components/fields/field-control'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { OnboardingBanner, PROFILE_FORM_ID } from '@/components/onboarding-banner'
+import { PageTour } from '@/components/page-tour'
 import { PendingImportModal } from '@/components/pending-import-modal'
 import { SaveBar } from '@/components/save-bar'
 import type { DocForm } from '@/hooks/use-doc-form'
@@ -60,7 +61,7 @@ function SectionLink({ item, active, dirty, className, dotClassName }: {
 
 function SectionNav({ groups, active, dirty }: NavProps) {
   return (
-    <nav aria-label="Profile sections" className="hidden lg:block w-48 shrink-0 space-y-4 lg:sticky lg:top-6 lg:self-start">
+    <nav aria-label="Profile sections" data-tour="profile-sections" className="hidden lg:block w-48 shrink-0 space-y-4 lg:sticky lg:top-6 lg:self-start">
       {groups.map((group) => (
         <div key={group.label}>
           <p className="mb-1.5 px-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground/50">{group.label}</p>
@@ -85,7 +86,7 @@ function SectionNav({ groups, active, dirty }: NavProps) {
 
 function SectionPills({ groups, active, dirty }: NavProps) {
   return (
-    <nav aria-label="Profile sections" className="relative overflow-x-auto lg:hidden">
+    <nav aria-label="Profile sections" data-tour="profile-sections" className="relative overflow-x-auto lg:hidden">
       <div className="flex min-w-max items-center gap-1 pb-2">
         {groups.map((group, index) => (
           <Fragment key={group.label}>
@@ -110,7 +111,7 @@ function SectionPills({ groups, active, dirty }: NavProps) {
 function Section({ title, help, children }: { title: ReactNode; help?: ReactNode; children: ReactNode }) {
   return (
     <section className="space-y-2">
-      <h2 className="text-sm font-medium">{title}</h2>
+      <h2 data-tour="profile-fields" className="text-sm font-medium">{title}</h2>
       {help && <p className="text-xs text-muted-foreground">{help}</p>}
       {children}
     </section>
@@ -150,7 +151,7 @@ function focusField(id: string) {
 function StillNeeded({ missing, onPick }: { missing: readonly MissingField[]; onPick: (link: NeededLink) => void }) {
   if (missing.length === 0) return null
   return (
-    <section aria-labelledby="profile-still-needed" className="space-y-2 rounded-lg border border-dashed p-3">
+    <section aria-labelledby="profile-still-needed" data-tour="profile-still-needed" className="space-y-2 rounded-lg border border-dashed p-3">
       <h2 id="profile-still-needed" className="text-sm font-medium">{STILL_NEEDED}</h2>
       <p className="text-xs text-muted-foreground">Job Duck needs these before it can find or apply for you.</p>
       <ul className="flex flex-wrap gap-x-3 gap-y-1">
@@ -220,11 +221,14 @@ export function ProfileView({ form, active, section }: ProfileViewProps) {
             <SectionPills groups={PROFILE_SECTIONS} active={current} dirty={dirty} />
             <div id={PROFILE_FORM_ID} className="min-w-0 flex-1 space-y-4">
               <FieldsSection key={version} group={item.group} draft={draft} onChange={setDraft} />
-              <SaveBar {...form} onSave={() => void form.save()} onDiscard={() => void load()} />
+              <div data-tour="profile-save">
+                <SaveBar {...form} onSave={() => void form.save()} onDiscard={() => void load()} />
+              </div>
             </div>
           </div>
         </div>
       )}
+      <PageTour page="profile" active={active} ready={Boolean(view && draft)} />
     </div>
     </>
   )

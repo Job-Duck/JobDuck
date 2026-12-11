@@ -1,6 +1,7 @@
 import { useCallback, useState, type FormEvent, type ReactNode } from 'react'
 import { CheckIcon, ChevronRightIcon, PlusIcon, RotateCcwIcon, XIcon } from 'lucide-react'
 import { SectionCard } from '@/components/composed/section-card'
+import { PageTour } from '@/components/page-tour'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -123,7 +124,7 @@ function AddSkillForm({ onAdd }: { onAdd: (edit: SkillEdit) => Promise<boolean> 
     if (await onAdd({ ...edit, name: edit.name.trim() })) setEdit(empty)
   }
   return (
-    <form onSubmit={(event) => void submit(event)} aria-label="Add A Skill" className="flex flex-wrap items-end gap-3 rounded-lg border border-dashed px-3 py-2">
+    <form onSubmit={(event) => void submit(event)} aria-label="Add A Skill" data-tour="skills-add" className="flex flex-wrap items-end gap-3 rounded-lg border border-dashed px-3 py-2">
       <div className="min-w-40 flex-1 space-y-1">
         <Label htmlFor="skill-new-name" className="text-xs text-muted-foreground">Skill</Label>
         <Input id="skill-new-name" placeholder="e.g. PostgreSQL" value={edit.name} onChange={(event) => setEdit({ ...edit, name: event.target.value })} />
@@ -187,7 +188,7 @@ export function SkillsView({ skills, loaded, mutate, refresh, active }: ProfileS
       <AugmentSkills active={active} onDone={refreshSkills} />
 
       <SectionCard
-        title={<h2>Proposed Skills <span className="text-muted-foreground tabular-nums">{countSkills(skills, 'proposed')}</span></h2>}
+        title={<h2 data-tour="skills-proposed">Proposed Skills <span className="text-muted-foreground tabular-nums">{countSkills(skills, 'proposed')}</span></h2>}
         description="Mark each one you have, with a level if you like. Nothing here reaches a CV until you say I Have This."
       >
         {loaded && proposed.length === 0
@@ -201,7 +202,7 @@ export function SkillsView({ skills, loaded, mutate, refresh, active }: ProfileS
       </SectionCard>
 
       <SectionCard
-        title={<h2>Your Skills <span className="text-muted-foreground tabular-nums">{countSkills(skills, 'accepted')}</span></h2>}
+        title={<h2 data-tour="skills-yours">Your Skills <span className="text-muted-foreground tabular-nums">{countSkills(skills, 'accepted')}</span></h2>}
         description="Fix a name, move a skill to another category or set its level, then Save. Add any skill the research missed."
       >
         <div className="space-y-4">
@@ -213,6 +214,8 @@ export function SkillsView({ skills, loaded, mutate, refresh, active }: ProfileS
           <RejectedSkills skills={rejected} onRestore={restore} />
         </div>
       </SectionCard>
+
+      <PageTour page="skills" active={active} ready={loaded} />
     </div>
   )
 }

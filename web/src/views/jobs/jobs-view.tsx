@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { SearchIcon } from 'lucide-react'
 import { LoadError, LoadSkeleton } from '@/components/load-states'
 import { Pager } from '@/components/pager'
+import { PageTour } from '@/components/page-tour'
 import { PageSettingsButton } from '@/components/settings/page-settings-button'
 import { AgentWillReadBadge } from '@/components/agent-will-read-badge'
 import { StatusBadge } from '@/components/status-badge'
@@ -58,7 +59,7 @@ function JobsTable({ rows }: { rows: PostingRow[] }) {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Job</TableHead>
+            <TableHead data-tour="jobs-job-column">Job</TableHead>
             <TableHead>Company</TableHead>
             <TableHead>Location</TableHead>
             <TableHead>Posted</TableHead>
@@ -144,11 +145,11 @@ export function JobsView({ active, statuses }: JobsViewProps) {
     <div className="flex flex-col gap-6 animate-in fade-in duration-500">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">Every job your agent fetched or saved, and whether you applied, newest first.</p>
-        <PageSettingsButton tab="jobs" />
+        <div data-tour="jobs-settings"><PageSettingsButton tab="jobs" /></div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Select items={items} value={filter} onValueChange={(value: string | null) => changeFilter(value ?? ALL_JOBS)}>
-          <SelectTrigger aria-label="Status">
+          <SelectTrigger aria-label="Status" data-tour="jobs-status-filter">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -160,6 +161,7 @@ export function JobsView({ active, statuses }: JobsViewProps) {
       </div>
       {error && <LoadError message={error} onRetry={() => void refresh()} />}
       {content()}
+      <PageTour page="jobs" active={active} ready={loaded && rows.length > 0} />
     </div>
   )
 }

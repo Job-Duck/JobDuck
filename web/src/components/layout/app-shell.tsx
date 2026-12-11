@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { BriefcaseIcon, CircleHelpIcon, FileTextIcon, type LucideIcon, SearchIcon, UsersIcon } from 'lucide-react'
 import { NavUser } from '@/components/layout/nav-user'
+import { PageGuideButton, PageTourProvider } from '@/components/page-tour'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -96,9 +97,10 @@ function Header({ title, onOpenGuide }: { title: string; onOpenGuide: () => void
         <SidebarTrigger variant="outline" className="max-md:scale-125" />
         <Separator orientation="vertical" className="h-6" />
         <h1 className="truncate text-sm font-medium text-muted-foreground">{title}</h1>
+        <PageGuideButton />
         <Tooltip>
           <TooltipTrigger
-            render={<Button variant="ghost" size="icon" className="ms-auto" aria-label="Open Getting Started Guide" onClick={onOpenGuide} />}
+            render={<Button variant="ghost" size="icon" aria-label="Open Getting Started Guide" onClick={onOpenGuide} />}
           >
             <CircleHelpIcon aria-hidden="true" />
           </TooltipTrigger>
@@ -119,25 +121,27 @@ interface AppShellProps {
 export function AppShell({ view, profile, onOpenGuide, children }: AppShellProps) {
   return (
     <TooltipProvider>
-      <SidebarProvider>
-        <Sidebar collapsible="icon">
-          <SidebarHeader>
-            <Brand />
-          </SidebarHeader>
-          <SidebarContent>
-            <NavGroup view={view} />
-          </SidebarContent>
-          <SidebarFooter>
-            <div className="mx-3 border-t border-sidebar-border" />
-            <NavUser profile={profile} />
-          </SidebarFooter>
-          <SidebarRail />
-        </Sidebar>
-        <SidebarInset className="@container/content h-svh min-w-0 overflow-auto">
-          <Header title={TITLES[view]} onOpenGuide={onOpenGuide} />
-          {children}
-        </SidebarInset>
-      </SidebarProvider>
+      <PageTourProvider>
+        <SidebarProvider>
+          <Sidebar collapsible="icon">
+            <SidebarHeader>
+              <Brand />
+            </SidebarHeader>
+            <SidebarContent>
+              <NavGroup view={view} />
+            </SidebarContent>
+            <SidebarFooter>
+              <div className="mx-3 border-t border-sidebar-border" />
+              <NavUser profile={profile} />
+            </SidebarFooter>
+            <SidebarRail />
+          </Sidebar>
+          <SidebarInset className="@container/content h-svh min-w-0 overflow-auto">
+            <Header title={TITLES[view]} onOpenGuide={onOpenGuide} />
+            {children}
+          </SidebarInset>
+        </SidebarProvider>
+      </PageTourProvider>
     </TooltipProvider>
   )
 }
