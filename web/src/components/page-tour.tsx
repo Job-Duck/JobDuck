@@ -99,12 +99,12 @@ export function PageTour({ page, active, ready }: PageTourProps) {
 
   useEffect(() => {
     if (!wantsStart) return
-    const frame = requestAnimationFrame(() => {
+    const timer = setTimeout(() => {
       setHandledReplay(replayCount)
       setMoved(false)
       setStepIndex(nextPresentStep(steps, 0, isAnchorPresent))
     })
-    return () => cancelAnimationFrame(frame)
+    return () => clearTimeout(timer)
   }, [wantsStart, replayCount, steps])
 
   if (!active && replayCount !== handledReplay) setHandledReplay(replayCount)
@@ -158,7 +158,7 @@ export function PageTour({ page, active, ready }: PageTourProps) {
             finalFocus={false}
             aria-live="polite"
             data-testid="page-tour"
-            className="z-50 flex w-80 max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col gap-3 overflow-hidden rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-hidden duration-200 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-90 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:animate-none"
+            className="z-50 flex w-80 max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col gap-3 overflow-hidden rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-hidden duration-200 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-90 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
           >
             <div
               key={stepIndex}

@@ -25,7 +25,7 @@ export function PageSettingsButton({ tab }: { tab: SettingsTabId }) {
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(true)}>
+      <Button type="button" variant="outline" size="sm" data-tour={`${tab}-settings`} onClick={() => onOpenChange(true)}>
         <SettingsIcon data-icon="inline-start" aria-hidden />
         Settings
       </Button>

@@ -369,8 +369,8 @@ export function ApplicationsView({ active, statuses, terminal, onAnswered }: App
               Applied Today: <span className="font-medium text-foreground tabular-nums">{summary.applied_today}</span>
             </p>
           )}
-          <div data-tour="applications-sort-mail"><SortMailButton state={mailSort} /></div>
-          <div data-tour="applications-settings"><PageSettingsButton tab="applications" /></div>
+          <SortMailButton state={mailSort} />
+          <PageSettingsButton tab="applications" />
         </div>
       </div>
       <SortMailStatus view={mailSort.view} />

@@ -224,7 +224,7 @@ export function NetworkView({ active, section }: NetworkViewProps) {
           Recruiters, hiring managers and founders your agent found or you added, with every message and reply, and how warm each one is.
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <div data-tour="network-settings"><PageSettingsButton tab="network" /></div>
+          <PageSettingsButton tab="network" />
           <Button type="button" data-tour="network-add" onClick={() => setAdding(true)} disabled={!data}>
             <PlusIcon data-icon="inline-start" aria-hidden />
             Add Contact

@@ -9,13 +9,17 @@ export interface PageTourDefinition {
   steps: readonly TourStep[]
 }
 
-export type TourStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+export interface TourStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+}
 
 export const pageTourStorageKey = (page: string, version: number): string => `jobduck:tour:${page}:${version}`
 
 export function getTourStorage(): TourStorage | null {
   try {
-    return window.localStorage
+    return (globalThis as { localStorage?: TourStorage }).localStorage ?? null
   } catch {
     return null
   }

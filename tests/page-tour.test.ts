@@ -124,12 +124,18 @@ test('every anchor is a data-tour attribute in its page view, and the help butto
   expect(appShell).toContain('data-tour={PAGE_GUIDE_ANCHOR}')
   expect(appShell).toContain('onClick={openPageGuide}')
   expect(appShell).not.toContain('PageGuideButton')
+  const settingsButton = readFileSync(join(web, 'components', 'settings', 'page-settings-button.tsx'), 'utf8')
+  expect(settingsButton).toContain('data-tour={`${tab}-settings`}')
+  const anchored = (source: string, anchor: string) =>
+    source.includes(`data-tour="${anchor}"`)
+    || source.includes(`'${anchor}'`)
+    || (anchor.endsWith('-settings') && source.includes(`<PageSettingsButton tab="${anchor.slice(0, -'-settings'.length)}"`))
   for (const page of TOUR_PAGES) {
     const source = viewSource(page)
     expect(source).toContain(`<PageTour page="${page}"`)
     for (const { anchor } of PAGE_TOURS[page].steps) {
       if (anchor === PAGE_GUIDE_ANCHOR) continue
-      expect({ page, anchor, found: source.includes(`data-tour="${anchor}"`) }).toEqual({ page, anchor, found: true })
+      expect({ page, anchor, found: anchored(source, anchor) }).toEqual({ page, anchor, found: true })
     }
   }
 })
@@ -139,7 +145,7 @@ test('agent phrases quote the Getting Started prompts and refuse an unknown skil
   expect(() => agentPhrase('no-such-skill')).toThrow('no-such-skill')
   expect(() => agentPhrase('find', 99)).toThrow()
   const prompts = GUIDE_SKILLS.flatMap((entry) => entry.prompts)
-  const quoted = TOUR_PAGES.flatMap((page) => PAGE_TOURS[page].steps).flatMap((step) => [...step.body.matchAll(/"([^"]+)"/g)].map((match) => match[1]))
+  const quoted = TOUR_PAGES.flatMap((page) => PAGE_TOURS[page].steps).flatMap((step) => [...step.body.matchAll(/"([^"]+)"/g)].map((match) => match[1] ?? ''))
   expect(quoted.length).toBeGreaterThan(0)
   for (const phrase of quoted) expect(prompts).toContain(phrase)
 })

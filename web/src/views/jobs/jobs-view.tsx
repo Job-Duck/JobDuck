@@ -145,7 +145,7 @@ export function JobsView({ active, statuses }: JobsViewProps) {
     <div className="flex flex-col gap-6 animate-in fade-in duration-500">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">Every job your agent fetched or saved, and whether you applied, newest first.</p>
-        <div data-tour="jobs-settings"><PageSettingsButton tab="jobs" /></div>
+        <PageSettingsButton tab="jobs" />
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Select items={items} value={filter} onValueChange={(value: string | null) => changeFilter(value ?? ALL_JOBS)}>

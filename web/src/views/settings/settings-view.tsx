@@ -35,8 +35,8 @@ export function SettingsView({ form, active, section }: { form: DocForm<Permissi
               {visibleSettingsTabs(draft).map(([id, label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}
             </TabsList>
             {visibleSettingsTabs(draft).map(([id]) => (
-              <TabsContent key={id} value={id} className="flex flex-col gap-6 pt-4">
-                {id === MODE_TAB && original && <div data-tour="settings-mode"><ModeCard draft={draft} original={original} onChange={setDraft} /></div>}
+              <TabsContent key={id} value={id} data-tour={id === MODE_TAB ? 'settings-mode' : undefined} className="flex flex-col gap-6 pt-4">
+                {id === MODE_TAB && original && <ModeCard draft={draft} original={original} onChange={setDraft} />}
                 <SettingsGroups formName="settings" tab={id} draft={draft} onChange={setDraft} />
               </TabsContent>
             ))}
