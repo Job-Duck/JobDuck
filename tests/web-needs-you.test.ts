@@ -6,7 +6,7 @@ import {
   NEEDS_YOU_MAIL_TITLE, TO_CONFIRM, gmailThreadUrl, groupHeading, groupNeedsYou, needsRoundConfirm, roundText, threadCount, threadHeading,
 } from '../web/src/lib/needs-you'
 import type { NeedsYouThread, UpcomingInterview } from '../web/src/lib/types'
-import { UPCOMING_INTERVIEWS_TITLE, WHEN_BADGES, interviewTime, interviewTimeText, isSoon, upcomingSummary } from '../web/src/lib/upcoming-interviews'
+import { UPCOMING_INTERVIEWS_TITLE, WHEN_BADGES, interviewTime, interviewTimeText, isSoon, upcomingSummary, upcomingTitle } from '../web/src/lib/upcoming-interviews'
 
 const LOCALE = 'en-US'
 const UTC = 'UTC'
@@ -125,10 +125,11 @@ describe('Upcoming Interviews', () => {
     expect(WHEN_BADGES).toEqual({ today: 'Today', tomorrow: 'Tomorrow' })
   })
 
-  test('summarise the count over 14 days and how many are soon, in Title Case', () => {
+  test('title the card with the count and summarise how many are today or tomorrow, in Title Case', () => {
     expect(UPCOMING_INTERVIEWS_TITLE).toBe('Upcoming Interviews')
-    expect(upcomingSummary([interview('today', 1), interview('tomorrow', 2), interview('later', 3)])).toBe('3 In The Next 14 Days · 2 Soon')
-    expect(upcomingSummary([interview('later')])).toBe('1 In The Next 14 Days')
+    expect(upcomingTitle(3)).toBe('Upcoming Interviews (3)')
+    expect(upcomingSummary([interview('today', 1), interview('tomorrow', 2), interview('later', 3)])).toBe('Next 14 Days · 2 Today Or Tomorrow')
+    expect(upcomingSummary([interview('later')])).toBe('Next 14 Days')
   })
 
   test('both cards fold under their own keys', () => {

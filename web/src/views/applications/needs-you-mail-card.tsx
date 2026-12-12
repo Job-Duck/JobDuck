@@ -87,7 +87,7 @@ export function NeedsYouMailCard({ threads, onOpen, onChanged }: NeedsYouMailCar
         <p className="text-sm text-muted-foreground">Mail Sort Kept These In Your Inbox. Reply In Gmail, Then Mark Each One Done.</p>
         {groupNeedsYou(threads).map((group) => (
           <section key={group.kind} className="flex flex-col gap-2" aria-label={group.label}>
-            <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{groupHeading(group)}</h3>
+            <h3 className="text-xs font-medium text-muted-foreground">{groupHeading(group)}</h3>
             <ul className="flex flex-col divide-y divide-border">
               {group.threads.map((thread) => (
                 <ThreadRow

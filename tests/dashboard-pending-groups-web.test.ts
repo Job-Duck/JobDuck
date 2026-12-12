@@ -156,7 +156,7 @@ describe('card folds', () => {
     expect(readCardOpen(CARD_FOLD_KEYS.schedule, storage)).toBe(false)
     saveCardOpen(CARD_FOLD_KEYS.waitingOnYou, false, storage)
     expect(readCardOpen(CARD_FOLD_KEYS.waitingOnYou, storage)).toBe(false)
-    expect(new Set(Object.values(CARD_FOLD_KEYS)).size).toBe(3)
+    expect(new Set(Object.values(CARD_FOLD_KEYS)).size).toBe(Object.keys(CARD_FOLD_KEYS).length)
   })
 
   test('a storage that throws reads as folded and saving does not throw', () => {

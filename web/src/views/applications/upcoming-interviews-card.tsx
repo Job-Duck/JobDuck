@@ -4,7 +4,7 @@ import { CARD_FOLD_KEYS } from '@/lib/card-folds'
 import { bareName, nameLine } from '@/lib/display-name'
 import { stageTypeLabel } from '@/lib/stages'
 import type { UpcomingInterview } from '@/lib/types'
-import { UPCOMING_INTERVIEWS_TITLE, WHEN_BADGES, interviewTime, isSoon, upcomingSummary } from '@/lib/upcoming-interviews'
+import { WHEN_BADGES, interviewTime, isSoon, upcomingSummary, upcomingTitle } from '@/lib/upcoming-interviews'
 import { cn } from '@/lib/utils'
 import { FoldableCard } from '@/views/applications/foldable-card'
 
@@ -49,7 +49,7 @@ export function UpcomingInterviewsCard({ interviews, onOpen }: UpcomingInterview
     <FoldableCard
       foldKey={CARD_FOLD_KEYS.upcomingInterviews}
       icon={CalendarClockIcon}
-      title={`${UPCOMING_INTERVIEWS_TITLE} (${interviews.length})`}
+      title={upcomingTitle(interviews.length)}
       summary={upcomingSummary(interviews)}
     >
       <ul className="flex flex-col gap-1">

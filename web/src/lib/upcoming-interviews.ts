@@ -8,10 +8,12 @@ export const WHEN_BADGES: Record<Exclude<UpcomingWhen, 'later'>, string> = { tod
 
 export const isSoon = (interview: Pick<UpcomingInterview, 'when'>) => interview.when !== 'later'
 
+export const upcomingTitle = (count: number) => `${UPCOMING_INTERVIEWS_TITLE} (${count})`
+
 export const upcomingSummary = (interviews: readonly Pick<UpcomingInterview, 'when'>[]) => {
   const soon = interviews.filter(isSoon).length
-  const total = `${interviews.length} In The Next ${UPCOMING_DAYS} Days`
-  return soon > 0 ? `${total} · ${soon} Soon` : total
+  const window = `Next ${UPCOMING_DAYS} Days`
+  return soon > 0 ? `${window} · ${soon} Today Or Tomorrow` : window
 }
 
 const BARE_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
