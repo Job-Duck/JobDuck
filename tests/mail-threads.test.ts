@@ -245,6 +245,20 @@ test('a kept thread stays on Needs You when a newer message is left untouched fo
     .toEqual([{ thread_id: 't-1', latest_message_id: 'm-3', previous_result: 'interviews' }])
 })
 
+test('an untouched advance on a kept thread keeps its account unless the verdict names a new one', () => {
+  recordMailThreads(db, null, [kept('t-1', 'interviews')], new Date('2026-12-01T00:00:00Z'), 'you@example.com')
+  const accountOf = () => listNeedsYou(db)[0]!.account
+
+  recordMailThreads(db, null, [untouched('t-1', 'm-2', 'not_certain')], new Date('2026-12-02T00:00:00Z'))
+  expect(accountOf()).toBe('you@example.com')
+
+  recordMailThreads(db, null, [untouched('t-1', 'm-3', 'not_certain')], new Date('2026-12-03T00:00:00Z'), '  ')
+  expect(accountOf()).toBe('you@example.com')
+
+  recordMailThreads(db, null, [untouched('t-1', 'm-4', 'not_certain')], new Date('2026-12-04T00:00:00Z'), 'work@example.com')
+  expect(accountOf()).toBe('work@example.com')
+})
+
 test('a handled kept thread stays handled when a newer message is left untouched as not job mail', () => {
   recordMailThreads(db, null, [kept('t-1', 'offers')])
   markNeedsYouHandled(db, 't-1', new Date('2026-12-03T00:00:00Z'))
