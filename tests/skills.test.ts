@@ -870,6 +870,9 @@ test('sort-mail names every label Job Duck stores, files only applications and r
   }
   const file = steps.slice(steps.indexOf('10. **File applications and rejections.**'), steps.indexOf('11. **'))
   expect(file).toContain('remove the thread from the Inbox')
+  expect(file).toContain("When the thread's `previous_result` from step 4 is a kept result")
+  for (const kind of KEPT_MAIL_KINDS) expect(file).toContain(`\`${kind}\``)
+  expect(file).toContain('so a filed thread carries no kept label')
   const keep = steps.slice(steps.indexOf('11. **Label the threads that wait on the user.**'), steps.indexOf('12. **'))
   for (const kind of KEPT_MAIL_KINDS) expect(keep).toContain(`\`${MAIL_THREAD_KINDS[kind].label}\``)
   expect(keep).toContain('the thread stays in the Inbox, is never marked read, and is never answered')
