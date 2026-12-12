@@ -114,7 +114,9 @@ function linkProblem(db: Db, row: MailThreadVerdict): string | null {
 
 /**
  * Upserts each thread's latest verdict with the normalized mail account the run acted from. A kept thread keeps its
- * handled_at only while its newest message is unchanged. Nothing is written when any row is invalid.
+ * handled_at only while its newest message is unchanged; a non-kept result clears application_id, event_id, company and
+ * handled_at, which no CHECK enforces so that an older build's upsert still succeeds. Nothing is written when any row is
+ * invalid.
  */
 export function recordMailThreads(
   db: Db, sortId: number | null, rows: MailThreadVerdict[], now = new Date(), account: string | null = null,
@@ -143,9 +145,10 @@ export function recordMailThreads(
           sort_id = excluded.sort_id, checked_at = excluded.checked_at, account = excluded.account,
           application_id = excluded.application_id, event_id = excluded.event_id, company = excluded.company`)
     for (const row of rows) {
+      const kept = isKeptKind(row.result)
       upsert.run(row.thread_id, row.latest_message_id, row.result, row.reason ?? null, row.body_read ? 1 : 0, sortId, checkedAt,
-        account?.trim() || null, row.application_id ?? null, row.event_id ?? null, row.company?.trim() || null,
-        isKeptKind(row.result) ? 1 : 0)
+        account?.trim() || null, kept ? row.application_id ?? null : null, kept ? row.event_id ?? null : null,
+        kept ? row.company?.trim() || null : null, kept ? 1 : 0)
     }
     return rows.length
   })

@@ -49,7 +49,6 @@ test('migration 032 holds the exported reason, result and kept sets and no colum
   const sql = migration('032_needs_you_mail.sql')
   expect(listIn(sql, 'reason')).toEqual([...MAIL_THREAD_REASONS])
   expect(listIn(sql, 'result')).toEqual([...MAIL_THREAD_RESULTS])
-  expect(listIn(sql, '\\n  CHECK \\(result')).toEqual([...KEPT_MAIL_KINDS])
   const columns = (db.prepare('PRAGMA table_info(mail_threads)').all() as { name: string }[]).map((row) => row.name)
   expect(columns).toEqual([
     'thread_id', 'latest_message_id', 'result', 'reason', 'body_read', 'sort_id', 'checked_at', 'account',
@@ -63,21 +62,29 @@ test('every result but untouched has a Job Duck label, and exactly interviews, a
   for (const kind of Object.values(MAIL_THREAD_KINDS)) expect(kind.label).toStartWith('Job Duck/')
 })
 
-test('migration 032 keeps the threads recorded before it', () => {
+test('migration 032 keeps the applications and rejections threads recorded before it and drops the untouched ones', () => {
   const fresh = sandbox()
   try {
     mkdirSync(fresh.home, { recursive: true })
     const old = openDb(dbPath(fresh.home))
     migrate(old, loadMigrations().filter((m) => m.version <= 31))
-    old.prepare(`INSERT INTO mail_threads (thread_id, latest_message_id, result, reason, body_read, checked_at, account)
-        VALUES ('t-old', 'm-1', 'rejections', NULL, 1, '2026-12-01T00:00:00.000Z', 'you@example.com')`).run()
+    const insert = old.prepare(`INSERT INTO mail_threads (thread_id, latest_message_id, result, reason, body_read, checked_at, account)
+        VALUES (?, 'm-1', ?, ?, 1, '2026-12-01T00:00:00.000Z', 'you@example.com')`)
+    insert.run('t-applied', 'applications', null)
+    insert.run('t-rejected', 'rejections', null)
+    insert.run('t-invite', 'untouched', 'not_certain')
+    insert.run('t-alert', 'untouched', 'not_job_mail')
     old.close()
     const upgraded = migratedDb(fresh.home)
-    expect(upgraded.prepare('SELECT * FROM mail_threads').all()).toEqual([{
-      thread_id: 't-old', latest_message_id: 'm-1', result: 'rejections', reason: null, body_read: 1, sort_id: null,
+    const row = (thread_id: string, result: string) => ({
+      thread_id, latest_message_id: 'm-1', result, reason: null, body_read: 1, sort_id: null,
       checked_at: '2026-12-01T00:00:00.000Z', account: 'you@example.com', application_id: null, event_id: null, company: null,
       handled_at: null,
-    }])
+    })
+    expect(upgraded.prepare('SELECT * FROM mail_threads ORDER BY thread_id').all())
+      .toEqual([row('t-applied', 'applications'), row('t-rejected', 'rejections')])
+    expect(threadsToRead(upgraded, [{ thread_id: 't-invite', latest_message_id: 'm-1' }]))
+      .toEqual([{ thread_id: 't-invite', latest_message_id: 'm-1' }])
     upgraded.close()
   } finally {
     fresh.cleanup()
@@ -236,4 +243,33 @@ test('deleting the matched round keeps the thread, unlinked from the round', () 
   db.prepare('DELETE FROM application_events WHERE id = ?').run(round.id)
   expect(listNeedsYou(db)[0]).toMatchObject({ thread_id: 't-1', application: { id: acme.id }, round: null })
   expect(db.prepare('SELECT event_id FROM mail_threads').get()).toEqual({ event_id: null })
+})
+
+test("an older build's upsert, which never clears the new columns, succeeds on a 032 store holding a kept row", () => {
+  const acme = seedApplication(1)
+  recordMailThreads(db, null, [kept('t-1', 'interviews', { application_id: acme.id, company: 'Acme' })])
+  markNeedsYouHandled(db, 't-1', new Date('2026-12-03T00:00:00Z'))
+  const olderUpsert = db.prepare(`INSERT INTO mail_threads
+      (thread_id, latest_message_id, result, reason, body_read, sort_id, checked_at, account)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (thread_id) DO UPDATE SET latest_message_id = excluded.latest_message_id,
+        result = excluded.result, reason = excluded.reason, body_read = excluded.body_read,
+        sort_id = excluded.sort_id, checked_at = excluded.checked_at, account = excluded.account`)
+  for (const [result, reason] of [['applications', null], ['rejections', null], ['untouched', 'not_certain']] as const) {
+    expect(() => olderUpsert.run('t-1', `m-${result}`, result, reason, 1, null, '2026-12-04T00:00:00.000Z', null)).not.toThrow()
+    expect(db.prepare('SELECT result FROM mail_threads WHERE thread_id = ?').get('t-1')).toEqual({ result })
+  }
+  expect(listNeedsYou(db)).toEqual([])
+})
+
+test('recordMailThreads clears application_id, event_id, company and handled_at when it writes a non-kept result', () => {
+  const acme = seedApplication(1)
+  const round = addStage(db, acme.id, { kind: 'interviewing', stageType: 'technical' }).stage
+  for (const verdict of [kept('t-1', 'rejections', { latest_message_id: 'm-2' }), untouched('t-1', 'm-3', 'user_last')]) {
+    recordMailThreads(db, null, [kept('t-1', 'interviews', { application_id: acme.id, event_id: round.id, company: 'Acme' })])
+    markNeedsYouHandled(db, 't-1', new Date('2026-12-03T00:00:00Z'))
+    recordMailThreads(db, null, [verdict])
+    expect(db.prepare('SELECT result, application_id, event_id, company, handled_at FROM mail_threads').get())
+      .toEqual({ result: verdict.result, application_id: null, event_id: null, company: null, handled_at: null })
+  }
 })

@@ -17,14 +17,13 @@ CREATE TABLE mail_threads_new (
   company TEXT,
   handled_at TEXT,
   CHECK (result = 'untouched' OR (body_read = 1 AND reason IS NULL)),
-  CHECK (result <> 'untouched' OR reason IS NOT NULL),
-  CHECK (result IN ('interviews', 'assessments', 'offers', 'recruiters')
-    OR (application_id IS NULL AND event_id IS NULL AND company IS NULL AND handled_at IS NULL))
+  CHECK (result <> 'untouched' OR reason IS NOT NULL)
 );
 
 INSERT INTO mail_threads_new (thread_id, latest_message_id, result, reason, body_read, sort_id, checked_at, account)
 SELECT thread_id, latest_message_id, result, reason, body_read, sort_id, checked_at, account
-FROM mail_threads;
+FROM mail_threads
+WHERE result <> 'untouched';
 
 DROP TABLE mail_threads;
 ALTER TABLE mail_threads_new RENAME TO mail_threads;
