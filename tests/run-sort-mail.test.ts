@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, recordReportedThreads, sandbox } from './helpers'
+import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, recordReportedThreads, sandbox, sortCounts } from './helpers'
 import {
   CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_MAIL_JOBDUCK_TOOLS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SIGN_IN_FIX, CLAUDE_SUBAGENT_TOOLS,
 } from '../src/adapters/claude-code'
@@ -196,13 +196,14 @@ describe('main run', () => {
   })
 
   test('a sorted run that recorded fewer threads than it counted fails with both sets of numbers', async () => {
-    const host = fakeHost([connected, { stdout: resultLine(SORTED), recorded: { applications: 2, rejections: 1, untouched: 5 } }])
+    const host = fakeHost([connected, { stdout: resultLine(SORTED), recorded: sortCounts({ applications: 2, rejections: 1, untouched: 5 }) }])
     const run = finished((await sortMail('claude', host)).result)
     expect(run.sort).toMatchObject({
       outcome: 'failed', applications: null,
-      error: 'the agent reported 3 applications, 1 rejections, 12 untouched but recorded 2/1/5 threads',
+      error: 'the agent reported 3 applications, 1 rejections, 0 interviews, 0 assessments, 0 offers, 0 recruiters, 12 untouched '
+        + 'but recorded 2 applications, 1 rejections, 0 interviews, 0 assessments, 0 offers, 0 recruiters, 5 untouched',
     })
-    expect(describeMailSort(run.sort)).toContain('recorded 2/1/5 threads')
+    expect(describeMailSort(run.sort)).toContain('but recorded 2 applications, 1 rejections')
   })
 
   test('a thread recorded twice in one sort does not fail the run and the stored counts are the ledger\'s', async () => {
@@ -223,13 +224,13 @@ describe('main run', () => {
     const earlier = startMailSort(db, { source: 'dashboard', host: 'claude', now: new Date('2026-01-01T00:00:00Z') })
     if (!('started' in earlier)) throw new Error('expected a started sort')
     recordReportedThreads(box.home, resultLine(SORTED))
-    expect(countThreadsForSort(db, earlier.started.id)).toEqual({ applications: 3, rejections: 1, untouched: 12 })
-    finishMailSort(db, earlier.started.id, { finishedAt: '2026-01-01T00:01:00Z', outcome: { outcome: 'sorted', applications: 3, rejections: 1, untouched: 12 } })
+    expect(countThreadsForSort(db, earlier.started.id)).toEqual(sortCounts({ applications: 3, rejections: 1, untouched: 12 }))
+    finishMailSort(db, earlier.started.id, { finishedAt: '2026-01-01T00:01:00Z', outcome: { outcome: 'sorted', ...sortCounts(sortCounts({ applications: 3, rejections: 1, untouched: 12 })) } })
     db.close()
-    const host = fakeHost([connected, { stdout: resultLine(SORTED), recorded: { applications: 0, rejections: 0, untouched: 0 } }])
+    const host = fakeHost([connected, { stdout: resultLine(SORTED), recorded: sortCounts({ applications: 0, rejections: 0, untouched: 0 }) }])
     const run = finished((await sortMail('claude', host)).result)
     expect(run.sort.outcome).toBe('failed')
-    expect(run.sort.error).toContain('recorded 0/0/0 threads')
+    expect(run.sort.error).toContain('but recorded 0 applications, 0 rejections, 0 interviews, 0 assessments, 0 offers, 0 recruiters, 0 untouched')
   })
 
   test('a signed-out main run records signed_out', async () => {
@@ -286,7 +287,7 @@ describe('main run', () => {
   })
 
   test('a timed-out run names how many threads it recorded for this sort before it was stopped', async () => {
-    const host = fakeHost([connected, { stdout: 'partial work', timedOut: true, exitCode: null, recorded: { applications: 5, rejections: 2, untouched: 113 } }])
+    const host = fakeHost([connected, { stdout: 'partial work', timedOut: true, exitCode: null, recorded: sortCounts({ applications: 5, rejections: 2, untouched: 113 }) }])
     const run = finished((await sortMail('claude', host)).result)
     expect(run.sort).toMatchObject({ outcome: 'failed', applications: null, error: sortTimedOutError(SORT_MAIL_TIMEOUT_MS, 120) })
     expect(run.sort.error).toBe('the sort-mail run timed out after 27 min and was stopped; it recorded 120 threads, and the next sort continues from there')
@@ -425,7 +426,7 @@ describe('a run on the wrong mail account', () => {
   test('the wrong-account sentence records wrong_account with nothing moved and no agent text', async () => {
     const host = fakeHost([
       { stdout: initLine('connected') },
-      { stdout: resultLine(`${EMAIL_TEXT}\n${WRONG_ACCOUNT_SENTENCE}`), recorded: { applications: 0, rejections: 0, untouched: 0 } },
+      { stdout: resultLine(`${EMAIL_TEXT}\n${WRONG_ACCOUNT_SENTENCE}`), recorded: sortCounts({ applications: 0, rejections: 0, untouched: 0 }) },
     ])
     const run = finished(await runSortMail({
       home: box.home, workspace: box.workspace, source: 'dashboard', host: 'claude', runHost: host, env: PARENT_ENV,
@@ -491,9 +492,12 @@ describe('the sort-mail time budget', () => {
 test('describeMailSort reads only the row', () => {
   const row = (patch: Partial<MailSort>): MailSort => ({
     id: 1, started_at: '2026-12-10T08:00:00.000Z', finished_at: '2026-12-10T08:05:00.000Z', source: 'schedule', host: 'claude',
-    outcome: 'sorted', applications: 3, rejections: 1, untouched: 12, detail: null, error: null, ...patch,
+    outcome: 'sorted', applications: 3, rejections: 1, untouched: 12, interviews: null, assessments: null, offers: null, recruiters: null,
+    detail: null, error: null, ...patch,
   })
   expect(describeMailSort(row({}))).toBe('sorted 3 applications, 1 rejection, 12 untouched')
+  expect(describeMailSort(row({ interviews: 1, offers: 1, recruiters: 0 })))
+    .toBe('sorted 3 applications, 1 rejection, 2 kept in the Inbox for you, 12 untouched')
   expect(describeMailSort(row({ outcome: 'no_mail_tool', detail: 'claude.ai Gmail: needs-auth' }))).toBe('no_mail_tool: claude.ai Gmail: needs-auth')
   expect(describeMailSort(row({ outcome: 'failed', error: 'boom' }))).toBe('failed: boom')
   expect(describeMailSort(row({ outcome: 'signed_out' }))).toBe('signed_out')

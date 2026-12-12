@@ -11,7 +11,7 @@ import {
   readSortMailOutcome, sortMailPrompt, sortMailSystemNote,
 } from '../src/engine/mail/sort-mail'
 import { MAIL_PRECHECK_TIMEOUT_MS, MAX_THREADS_PER_SORT, SORT_MAIL_TIMEOUT_MS } from '../src/engine/mail/sort-mail-budget'
-import { type Sandbox, migratedDb, sandbox } from './helpers'
+import { type Sandbox, migratedDb, sandbox, sortCounts } from './helpers'
 
 const HOST = 'claude'
 const T0 = new Date('2026-01-05T08:00:00.000Z')
@@ -28,17 +28,27 @@ describe('readSortMailOutcome', () => {
       `${RESULT_MARKER} {"applications":-1,"rejections":2,"untouched":7}`,
       `${RESULT_MARKER} not json`,
     ].join('\n')
-    expect(readSortMailOutcome(text)).toEqual({ outcome: 'sorted', applications: 3, rejections: 2, untouched: 7, more: false })
+    expect(readSortMailOutcome(text)).toEqual({ outcome: 'sorted', ...sortCounts(sortCounts({ applications: 3, rejections: 2, untouched: 7 })), more: false })
+  })
+
+  test('reads the kept counts, and an older line without them as 0', () => {
+    expect(readSortMailOutcome(`${RESULT_MARKER} {"applications":1,"rejections":0,"interviews":2,"assessments":1,`
+      + '"offers":1,"recruiters":3,"untouched":4,"more":false}'))
+      .toEqual({ outcome: 'sorted', ...sortCounts({ applications: 1, interviews: 2, assessments: 1, offers: 1, recruiters: 3, untouched: 4 }), more: false })
+    expect(readSortMailOutcome(`${RESULT_MARKER} {"applications":2,"rejections":1,"untouched":5}`))
+      .toEqual({ outcome: 'sorted', ...sortCounts({ applications: 2, rejections: 1, untouched: 5 }), more: false })
+    expect(readSortMailOutcome(`${RESULT_MARKER} {"applications":2,"rejections":1,"untouched":5,"offers":-1}`).outcome).toBe('failed')
+    expect(readSortMailOutcome(`${RESULT_MARKER} {"applications":2,"interviews":1,"untouched":5}`).outcome).toBe('failed')
   })
 
   test('accepts zero counts and ignores extra keys', () => {
     expect(readSortMailOutcome(`${RESULT_MARKER} {"applications":0,"rejections":0,"untouched":0,"note":"x"}`))
-      .toEqual({ outcome: 'sorted', applications: 0, rejections: 0, untouched: 0, more: false })
+      .toEqual({ outcome: 'sorted', ...sortCounts(sortCounts({ applications: 0, rejections: 0, untouched: 0 })), more: false })
   })
 
   test('reads "more" leniently: only true is true, and missing or anything else is false', () => {
     const line = (more: string) => `${RESULT_MARKER} {"applications":1,"rejections":0,"untouched":249${more}}`
-    expect(readSortMailOutcome(line(',"more":true'))).toEqual({ outcome: 'sorted', applications: 1, rejections: 0, untouched: 249, more: true })
+    expect(readSortMailOutcome(line(',"more":true'))).toEqual({ outcome: 'sorted', ...sortCounts(sortCounts({ applications: 1, rejections: 0, untouched: 249 })), more: true })
     for (const more of ['', ',"more":false', ',"more":"true"', ',"more":1', ',"more":null']) {
       expect(readSortMailOutcome(line(more))).toMatchObject({ outcome: 'sorted', more: false })
     }
@@ -76,7 +86,8 @@ describe('the sort-mail prompt and skill', () => {
     for (const source of ['dashboard', 'schedule'] as const) {
       const prompt = sortMailPrompt(source, 7)
       expect(prompt).toContain(SORT_MAIL_SKILL)
-      expect(prompt).toContain(`${RESULT_MARKER} {"applications":<n>,"rejections":<n>,"untouched":<n>,"more":true|false}`)
+      expect(prompt).toContain(`${RESULT_MARKER} {"applications":<n>,"rejections":<n>,"interviews":<n>,"assessments":<n>,`
+        + '"offers":<n>,"recruiters":<n>,"untouched":<n>,"more":true|false}')
       expect(prompt).toContain(NO_MAIL_TOOL_SENTENCE)
       expect(prompt).toContain('never a browser')
       expect(prompt).toContain('never ask a question')
@@ -168,7 +179,7 @@ describe('mail_sorts store', () => {
     expect(started).toMatchObject({ source: 'schedule', host: HOST, outcome: null, finished_at: null })
     const finished = finishMailSort(db, started.id, {
       finishedAt: later(MS_PER_SECOND).toISOString(),
-      outcome: { outcome: 'sorted', applications: 4, rejections: 2, untouched: 9 },
+      outcome: { outcome: 'sorted', ...sortCounts(sortCounts({ applications: 4, rejections: 2, untouched: 9 })) },
     })
     expect(finished).toMatchObject({
       source: 'schedule', host: HOST, outcome: 'sorted', applications: 4, rejections: 2, untouched: 9, error: null,
@@ -177,16 +188,24 @@ describe('mail_sorts store', () => {
     expect(lastSuccessfulMailSort(db)).toEqual(finished)
   })
 
+  test('a finished sort stores the kept counts', () => {
+    const finished = finishMailSort(db, start(T0).id, {
+      finishedAt: later(MS_PER_SECOND).toISOString(),
+      outcome: { outcome: 'sorted', ...sortCounts({ applications: 1, interviews: 2, assessments: 1, offers: 1, recruiters: 3 }) },
+    })
+    expect(finished).toMatchObject({ applications: 1, rejections: 0, interviews: 2, assessments: 1, offers: 1, recruiters: 3, untouched: 0 })
+  })
+
   test('a sort that left more mail keeps MORE_MAIL_LEFT as its detail; one that did not keeps none', () => {
     const more = finishMailSort(db, start(T0).id, {
       finishedAt: later(MS_PER_SECOND).toISOString(),
-      outcome: { outcome: 'sorted', applications: 1, rejections: 0, untouched: 249, more: true },
+      outcome: { outcome: 'sorted', ...sortCounts(sortCounts({ applications: 1, rejections: 0, untouched: 249 })), more: true },
     })
     expect(more).toMatchObject({ outcome: 'sorted', untouched: 249, detail: MORE_MAIL_LEFT, error: null })
     expect(MORE_MAIL_LEFT).toBe('More mail left: sort again to continue')
     const done = finishMailSort(db, start(later(2 * MS_PER_SECOND)).id, {
       finishedAt: later(3 * MS_PER_SECOND).toISOString(),
-      outcome: { outcome: 'sorted', applications: 0, rejections: 0, untouched: 4, more: false },
+      outcome: { outcome: 'sorted', ...sortCounts(sortCounts({ applications: 0, rejections: 0, untouched: 4 })), more: false },
     })
     expect(done.detail).toBeNull()
   })
@@ -234,7 +253,7 @@ describe('mail_sorts store', () => {
 
     const sorted = start(later(4 * MS_PER_SECOND))
     finishMailSort(db, sorted.id, {
-      finishedAt: later(5 * MS_PER_SECOND).toISOString(), outcome: { outcome: 'sorted', applications: 0, rejections: 0, untouched: 1 },
+      finishedAt: later(5 * MS_PER_SECOND).toISOString(), outcome: { outcome: 'sorted', ...sortCounts(sortCounts({ applications: 0, rejections: 0, untouched: 1 })) },
     })
     expect(mailSortStatus(db)).toMatchObject({ last: { id: sorted.id, outcome: 'sorted' }, connected: true })
 

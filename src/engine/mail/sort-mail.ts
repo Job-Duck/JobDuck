@@ -1,5 +1,6 @@
 import { SKILL_FILE, SKILLS } from '../common/assets'
 import { FRONT_MATTER } from '../common/skill-front-matter'
+import { KEPT_MAIL_KINDS, MAIL_THREAD_RESULTS } from '../db/mail-threads'
 import { MAX_THREADS_PER_SORT } from './sort-mail-budget'
 
 export const SORT_MAIL_SKILL = 'jobduck-sort-mail'
@@ -18,8 +19,11 @@ export type MailSortOutcomeKind = (typeof MAIL_SORT_OUTCOMES)[number]
 export const MAIL_SORT_SOURCES = ['dashboard', 'schedule'] as const
 export type MailSortSource = (typeof MAIL_SORT_SOURCES)[number]
 
-export const MAIL_SORT_COUNT_KEYS = ['applications', 'rejections', 'untouched'] as const
+export const MAIL_SORT_COUNT_KEYS = MAIL_THREAD_RESULTS
 export type MailSortCounts = Record<(typeof MAIL_SORT_COUNT_KEYS)[number], number>
+
+/** Counts an older sort-mail skill never reported; a result line without them reads them as 0. */
+const OPTIONAL_COUNT_KEYS: readonly string[] = KEPT_MAIL_KINDS
 
 /** Whether threads were left unread when the agent stopped at the thread limit. */
 export const MORE_MAIL_KEY = 'more'
@@ -51,7 +55,7 @@ const WHY_NOW: Record<MailSortSource, string> = {
 
 /** Job Duck's own MCP tools a sort-mail run calls, so a host that lists allowed tools must allow them. */
 export const SORT_MAIL_JOBDUCK_TOOLS = [
-  'check_account', 'check_mail_threads', 'record_mail_threads', 'check_mail_evidence',
+  'check_account', 'check_mail_threads', 'record_mail_threads', 'check_mail_evidence', 'find_application', 'record_interview',
 ] as const
 
 export function sortMailPrompt(source: MailSortSource, sortId: number): string {
@@ -68,7 +72,7 @@ export function sortMailPrompt(source: MailSortSource, sortId: number): string {
     'Read every thread body with the get_thread tool in PLAIN_TEXT before classifying it; the subject and snippet never decide a label, and a thread whose body you could not read stays untouched with reason body_not_read.',
     'Record every thread you read with record_mail_threads, moved or untouched.',
     `The thread limit for this run is ${MAX_THREADS_PER_SORT}: once you have read ${MAX_THREADS_PER_SORT} threads, read no new ones and end as below; the next sort continues with the rest.`,
-    `End your answer with exactly one last line: ${RESULT_LINE_TEMPLATE}, counting only the threads you read this run: labelled as applications, labelled as rejections and left untouched; "${MORE_MAIL_KEY}" is true when threads check_mail_threads returned were left unread at the limit, else false.`,
+    `End your answer with exactly one last line: ${RESULT_LINE_TEMPLATE}, counting only the threads you read this run by the result you recorded for each (${MAIL_SORT_COUNT_KEYS.join(', ')}); "${MORE_MAIL_KEY}" is true when threads check_mail_threads returned were left unread at the limit, else false.`,
     `When step 1 of the skill stops, end with its sentence instead: ${NO_MAIL_TOOL_SENTENCE}`,
   ].join('\n')
 }
@@ -99,8 +103,9 @@ function parseSorted(json: string): SortedMail | null {
   }
   if (typeof parsed !== 'object' || parsed === null) return null
   const record = parsed as Record<string, unknown>
-  if (!MAIL_SORT_COUNT_KEYS.every((key) => isCount(record[key]))) return null
-  const counts = Object.fromEntries(MAIL_SORT_COUNT_KEYS.map((key) => [key, record[key]])) as MailSortCounts
+  const countOf = (key: string) => (record[key] === undefined && OPTIONAL_COUNT_KEYS.includes(key) ? 0 : record[key])
+  if (!MAIL_SORT_COUNT_KEYS.every((key) => isCount(countOf(key)))) return null
+  const counts = Object.fromEntries(MAIL_SORT_COUNT_KEYS.map((key) => [key, countOf(key)])) as MailSortCounts
   return { ...counts, more: record[MORE_MAIL_KEY] === true }
 }
 

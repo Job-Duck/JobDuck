@@ -5,7 +5,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Json, type Sandbox, sandbox } from './helpers'
 import { type Db, openDb } from '../src/engine/db/client'
-import { listEvents } from '../src/engine/db/applications'
+import { createApplication, listEvents } from '../src/engine/db/applications'
+import { addStage } from '../src/engine/db/interviews'
 import { upsertPosting } from '../src/engine/db/postings'
 import { type FetchLike, FREEHIRE_JOB_URL, FREEHIRE_SEARCH_URL } from '../src/engine/sources/freehire/client'
 import { createServer, type JobduckServer } from '../src/mcp/server'
@@ -1037,6 +1038,52 @@ test('record_mail_threads with a moved thread refuses and records nothing unless
 
   expect(await data('record_mail_threads', { account: ' You@Example.com ', threads: moved })).toEqual({ recorded: 1 })
   inspect((db) => expect(db.prepare('SELECT thread_id, account FROM mail_threads').all()).toEqual([{ thread_id: 't-1', account: 'you@example.com' }]))
+})
+
+test('record_mail_threads keeps interviews, assessments, offers and recruiters with their application, round and company', async () => {
+  enableTrack()
+  setTrackMailAccount()
+  const ids = { app: 0, other: 0, round: 0 }
+  inspect((db) => {
+    const posting = (n: number) => upsertPosting(db, { source: 'manual', url: `https://jobs.example.com/${n}`, title: 'Engineer', company: 'Acme' })
+    ids.app = createApplication(db, { postingId: posting(1).id, status: 'applied' }).id
+    ids.other = createApplication(db, { postingId: posting(2).id, status: 'applied' }).id
+    ids.round = addStage(db, ids.app, { kind: 'interviewing', stageType: 'phone_screen', scheduledAt: '2026-12-16' }).stage.id
+  })
+  const thread = (n: number, result: string, extra: Record<string, unknown> = {}) =>
+    ({ thread_id: `t-${n}`, latest_message_id: 'm-1', result, body_read: true, ...extra })
+  expect(await data('record_mail_threads', {
+    account: MAIL_ACCOUNT,
+    threads: [
+      thread(1, 'interviews', { application_id: ids.app, event_id: ids.round }),
+      thread(2, 'assessments', { application_id: ids.app }),
+      thread(3, 'offers'),
+      thread(4, 'recruiters', { company: 'Globex' }),
+    ],
+  })).toEqual({ recorded: 4 })
+  inspect((db) => expect(db.prepare('SELECT thread_id, result, application_id, event_id, company FROM mail_threads ORDER BY thread_id').all())
+    .toEqual([
+      { thread_id: 't-1', result: 'interviews', application_id: ids.app, event_id: ids.round, company: null },
+      { thread_id: 't-2', result: 'assessments', application_id: ids.app, event_id: null, company: null },
+      { thread_id: 't-3', result: 'offers', application_id: null, event_id: null, company: null },
+      { thread_id: 't-4', result: 'recruiters', application_id: null, event_id: null, company: 'Globex' },
+    ]))
+
+  const refusals: [Record<string, unknown>, string][] = [
+    [thread(5, 'applications', { application_id: ids.app }), 'only for interviews, assessments, offers, recruiters, not applications'],
+    [thread(5, 'rejections', { company: 'Acme' }), 'not rejections'],
+    [{ ...thread(5, 'untouched', { event_id: ids.round }), reason: 'not_certain' }, 'not untouched'],
+    [thread(5, 'interviews', { application_id: 9999 }), 'application 9999 not found'],
+    [thread(5, 'interviews', { application_id: ids.app, event_id: 9999 }), 'event 9999 not found'],
+    [thread(5, 'interviews', { application_id: ids.other, event_id: ids.round }), `event ${ids.round} does not belong to application ${ids.other}`],
+    [thread(5, 'interviews', { event_id: ids.round }), 'event_id needs the application_id'],
+  ]
+  for (const [row, message] of refusals) {
+    const refused = await call('record_mail_threads', { account: MAIL_ACCOUNT, threads: [thread(6, 'offers'), row] })
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0]?.text).toContain(message)
+  }
+  inspect((db) => expect(db.prepare("SELECT COUNT(*) AS n FROM mail_threads WHERE thread_id IN ('t-5', 't-6')").get()).toEqual({ n: 0 }))
 })
 
 test('record_mail_threads with only untouched threads needs no account', async () => {

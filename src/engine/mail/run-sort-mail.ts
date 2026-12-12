@@ -3,7 +3,7 @@ import { type HostRunTrace, type MailInit, type MailSortPlan, hostDirectory } fr
 import { settingsPath } from '../common/paths'
 import { MS_PER_MINUTE } from '../common/time'
 import { type MailSort, type MailSortResult, finishMailSort, startMailSort } from '../db/mail-sorts'
-import { countThreadsForSort } from '../db/mail-threads'
+import { countThreadsForSort, KEPT_MAIL_KINDS } from '../db/mail-threads'
 import { openMigratedStore } from '../db/migrate'
 import { accountsStatus } from '../settings/accounts'
 import { readStoredSettings } from '../settings/settings'
@@ -133,9 +133,10 @@ interface Sorting {
 
 const failed = (error: string, traces: HostRunTrace[]): Sorting => ({ outcome: { outcome: 'failed', error }, traces })
 
+const listCounts = (counts: MailSortCounts) => MAIL_SORT_COUNT_KEYS.map((key) => `${counts[key]} ${key}`).join(', ')
+
 export function countsMismatchError(reported: MailSortCounts, recorded: MailSortCounts): string {
-  return `the agent reported ${reported.applications} applications, ${reported.rejections} rejections, `
-    + `${reported.untouched} untouched but recorded ${MAIL_SORT_COUNT_KEYS.map((key) => recorded[key]).join('/')} threads`
+  return `the agent reported ${listCounts(reported)} but recorded ${listCounts(recorded)}`
 }
 
 const totalOf = (counts: MailSortCounts) => MAIL_SORT_COUNT_KEYS.reduce((sum, key) => sum + counts[key], 0)
@@ -255,8 +256,10 @@ const counted = (count: number | null, one: string, many: string) => `${count ??
 export function describeMailSort(sort: MailSort): string {
   if (sort.finished_at === null) return 'still running'
   if (sort.outcome === 'sorted') {
+    const kept = KEPT_MAIL_KINDS.reduce((sum, kind) => sum + (sort[kind] ?? 0), 0)
     const counts = `sorted ${counted(sort.applications, 'application', 'applications')}, `
-      + `${counted(sort.rejections, 'rejection', 'rejections')}, ${sort.untouched ?? 0} untouched`
+      + `${counted(sort.rejections, 'rejection', 'rejections')}, `
+      + `${kept > 0 ? `${kept} kept in the Inbox for you, ` : ''}${sort.untouched ?? 0} untouched`
     return sort.detail ? `${counts}. ${sort.detail}` : counts
   }
   const why = sort.detail ?? sort.error

@@ -98,6 +98,10 @@ function reportedText(stdout: string): string {
   }).join('\n')
 }
 
+/** A full set of sort counts: the ones given, and 0 for every other result. */
+export const sortCounts = (counts: Partial<MailSortCounts>): MailSortCounts =>
+  ({ ...Object.fromEntries(MAIL_SORT_COUNT_KEYS.map((key) => [key, 0])), ...counts }) as MailSortCounts
+
 /**
  * Plays a faithful sort-mail agent: records one thread per counted result for the sort in flight, so the run's
  * cross-check against the reported counts holds. `counts` overrides what is recorded.

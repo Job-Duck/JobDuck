@@ -1,12 +1,13 @@
 import { z } from 'zod'
 import { isPlainObject } from '../common/guards'
 import { parseJsonOr } from '../common/json'
+import { MS_PER_DAY, localDate } from '../common/time'
 import { formatIssues } from '../common/zod'
 import {
-  type Application, type ApplicationEvent, type EventSource, getApplication, revertRemovedEvent, STATUS_RANK,
+  type Application, type ApplicationEvent, type EventSource, getApplication, revertRemovedEvent, STATUS_RANK, TERMINAL_STATUSES,
 } from './applications'
 import { type Db, nowIso, one, transaction } from './client'
-import { checkEventDate, EVENT_DATE, eventDateMessage } from './dates'
+import { checkEventDate, EVENT_DATE, eventDateMessage, ISO_DATE_LENGTH } from './dates'
 
 export const INTERVIEW_STAGES = [
   'information', 'phone_screen', 'online_assessment', 'hiring_manager', 'technical',
@@ -218,4 +219,72 @@ export function deleteStage(db: Db, eventId: number): Stage {
     revertRemovedEvent(db, event)
     return toStage(event)
   })
+}
+
+/** How many days after today the dashboard lists upcoming interview rounds for. */
+export const UPCOMING_INTERVIEW_DAYS = 14
+
+export type UpcomingWhen = 'today' | 'tomorrow' | 'later'
+
+export interface UpcomingInterview {
+  id: number
+  application: { id: number; company: string; title: string }
+  stage_type: InterviewStage
+  scheduled_at: string
+  when: UpcomingWhen
+}
+
+interface UpcomingRow {
+  id: number
+  application_id: number
+  company: string
+  title: string
+  stage_type: InterviewStage
+  scheduled_at: string
+}
+
+const isBareDate = (value: string) => value.length === ISO_DATE_LENGTH
+
+/** A bare date is that day's local midnight; a timestamp without a zone is read in this computer's time zone. */
+function localInstant(value: string): number {
+  if (!isBareDate(value)) return new Date(value).getTime()
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(year!, month! - 1, day).getTime()
+}
+
+const localDay = (value: string) => (isBareDate(value) ? value : localDate(new Date(value)))
+
+const daysAfter = (now: Date, days: number) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days))
+
+const roundPlaceholders = INTERVIEW_STAGES.map(() => '?').join(', ')
+const closedPlaceholders = TERMINAL_STATUSES.map(() => '?').join(', ')
+
+/**
+ * Interview rounds of open applications scheduled from the start of `now`'s local day through the end of the day
+ * UPCOMING_INTERVIEW_DAYS later, soonest first.
+ */
+export function listUpcomingInterviews(db: Db, now: Date = new Date()): UpcomingInterview[] {
+  const today = localDate(now)
+  const tomorrow = daysAfter(now, 1)
+  const last = daysAfter(now, UPCOMING_INTERVIEW_DAYS)
+  const floor = new Date(now.getTime() - 2 * MS_PER_DAY).toISOString().slice(0, ISO_DATE_LENGTH)
+  const rows = db.prepare(`SELECT e.id, e.application_id, e.stage_type, e.scheduled_at,
+      COALESCE(a.company_override, p.company) AS company, COALESCE(a.title_override, p.title) AS title
+    FROM application_events e
+    JOIN applications a ON a.id = e.application_id
+    JOIN postings p ON p.id = a.posting_id
+    WHERE e.kind IS NULL AND e.to_status = 'interviewing' AND e.stage_type IN (${roundPlaceholders})
+      AND e.scheduled_at >= ? AND a.deleted_at IS NULL AND a.status NOT IN (${closedPlaceholders})`)
+    .all(...INTERVIEW_STAGES, floor, ...TERMINAL_STATUSES) as UpcomingRow[]
+  return rows
+    .map((row) => ({ row, day: localDay(row.scheduled_at), at: localInstant(row.scheduled_at) }))
+    .filter(({ day, at }) => !Number.isNaN(at) && day >= today && day <= last)
+    .sort((a, b) => a.at - b.at || a.row.id - b.row.id)
+    .map(({ row, day }) => ({
+      id: row.id,
+      application: { id: row.application_id, company: row.company, title: row.title },
+      stage_type: row.stage_type,
+      scheduled_at: row.scheduled_at,
+      when: day === today ? 'today' : day === tomorrow ? 'tomorrow' : 'later',
+    }))
 }

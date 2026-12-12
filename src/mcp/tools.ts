@@ -67,7 +67,7 @@ import { workspaceCvFile } from '../engine/cv/file'
 import { approvalRequired, baseCvView, cvSummary, cvView, listCvSummaries } from '../engine/cv/view'
 import { PROFILE_BLOCKS } from '../engine/profile/profile-blocks'
 import {
-  MAIL_THREAD_REASONS, MAIL_THREAD_RESULTS, recordMailThreads, threadsToRead,
+  KEPT_MAIL_KINDS, MAIL_THREAD_KINDS, MAIL_THREAD_REASONS, MAIL_THREAD_RESULTS, recordMailThreads, threadsToRead,
 } from '../engine/db/mail-threads'
 import { MIN_EVIDENCE_LENGTH, evidenceInBody } from '../engine/mail/evidence'
 import { resolutionView, resolveForPosting, withFullDescription } from './resolution'
@@ -113,6 +113,7 @@ export const PENDING_RESOLVE_MAX_IDS = 1000
 /** One page of the mail connector's thread search. */
 export const MAX_MAIL_THREADS = 100
 export const MAX_MAIL_ID_LENGTH = 200
+export const MAX_MAIL_COMPANY_LENGTH = 200
 
 export const TRACK_DISABLED = 'track module is disabled in settings.toml; run the setup skill'
 export const CV_DISABLED = 'cv module is disabled in settings.toml; run the setup skill'
@@ -1350,21 +1351,29 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   server.registerTool('record_mail_threads', {
     description: 'Record each checked thread\'s verdict, replacing its earlier one (requires the track module). '
-      + 'result is applications or rejections for a thread moved there, else untouched. A moved thread needs '
+      + 'result is applications or rejections for a thread moved there; '
+      + `${KEPT_MAIL_KINDS.map((kind) => `${kind} (${MAIL_THREAD_KINDS[kind].label})`).join(', ')} for a thread that waits on `
+      + 'the user, labelled and kept in the Inbox, unread; else untouched. A labelled thread needs '
       + 'body_read true and no reason; a thread whose body was not read stays untouched with reason body_not_read. '
+      + `Only ${KEPT_MAIL_KINDS.join(', ')} take application_id (the tracked application the thread is about, from `
+      + 'find_application), event_id (the interview round record_interview recorded from it, on that application) and '
+      + 'company (the company the thread is from, for a thread matched to no application). '
       + `An untouched thread needs a reason: ${MAIL_THREAD_REASONS.join(', ')}. sort_id is the mail sort this run `
       + `records, omitted in a chat run. Nothing is recorded when any thread is invalid. ${NO_MAIL_TEXT} `
-      + 'account: the mail address you moved the threads in (the From address of your newest Sent message). It is '
-      + 'required when any thread is moved to applications or rejections and must match the Applications mail account '
+      + 'account: the mail address you labelled the threads in (the From address of your newest Sent message). It is '
+      + 'required when any thread is not untouched and must match the Applications mail account '
       + '([track] mail_account; check it first with check_account page applications); otherwise nothing is recorded.',
     inputSchema: {
       sort_id: Id.optional(),
-      account: ObservedAccount.optional().describe('the mail address the threads were moved in'),
+      account: ObservedAccount.optional().describe('the mail address the threads were labelled in'),
       threads: z.array(z.object({
         ...mailThreadRef,
         result: z.enum(MAIL_THREAD_RESULTS),
         reason: z.enum(MAIL_THREAD_REASONS).optional(),
         body_read: z.boolean(),
+        application_id: Id.optional(),
+        event_id: Id.optional(),
+        company: z.string().trim().min(1).max(MAX_MAIL_COMPANY_LENGTH).optional(),
       })).min(1).max(MAX_MAIL_THREADS),
     },
     annotations: { idempotentHint: true },
