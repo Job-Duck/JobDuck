@@ -55,7 +55,8 @@ const WHY_NOW: Record<MailSortSource, string> = {
 
 /** Job Duck's own MCP tools a sort-mail run calls, so a host that lists allowed tools must allow them. */
 export const SORT_MAIL_JOBDUCK_TOOLS = [
-  'check_account', 'check_mail_threads', 'record_mail_threads', 'check_mail_evidence', 'find_application', 'record_interview',
+  'check_account', 'check_mail_threads', 'record_mail_threads', 'check_mail_evidence', 'find_application', 'get_application',
+  'record_interview',
 ] as const
 
 export function sortMailPrompt(source: MailSortSource, sortId: number): string {
@@ -66,11 +67,11 @@ export function sortMailPrompt(source: MailSortSource, sortId: number): string {
     "Job Duck already checked that the track module is on, so skip the skill's get_settings check.",
     "Follow the skill's step 2 before anything else: read the From address of the newest message in the Sent folder, and call check_account with page applications, channel mail and that address as observed.",
     `On any answer but match, search, read and move nothing, and end with exactly this sentence: ${WRONG_ACCOUNT_SENTENCE}`,
-    'Pass that address as account to every record_mail_threads call that records a moved thread.',
+    'Pass that address as account to every record_mail_threads call that records a labelled thread.',
     `This run's sort_id is ${sortId}: pass it to every record_mail_threads call.`,
     'Search the whole Inbox page by page, with no date window, and call check_mail_threads on each page; read only the threads it returns.',
     'Read every thread body with the get_thread tool in PLAIN_TEXT before classifying it; the subject and snippet never decide a label, and a thread whose body you could not read stays untouched with reason body_not_read.',
-    'Record every thread you read with record_mail_threads, moved or untouched.',
+    'Record every thread you read with record_mail_threads, labelled or untouched.',
     `The thread limit for this run is ${MAX_THREADS_PER_SORT}: once you have read ${MAX_THREADS_PER_SORT} threads, read no new ones and end as below; the next sort continues with the rest.`,
     `End your answer with exactly one last line: ${RESULT_LINE_TEMPLATE}, counting only the threads you read this run by the result you recorded for each (${MAIL_SORT_COUNT_KEYS.join(', ')}); "${MORE_MAIL_KEY}" is true when threads check_mail_threads returned were left unread at the limit, else false.`,
     `When step 1 of the skill stops, end with its sentence instead: ${NO_MAIL_TOOL_SENTENCE}`,
