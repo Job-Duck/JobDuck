@@ -2,7 +2,7 @@
 
 From submitted applications to their outcomes: mail sorted, statuses kept true, interviews prepared and followed up.
 
-Planned (issue: Define the job hunting workflow): matching mail to applications through the host's mail connector, as this page describes. Today the sort-mail skill labels mail, and a status changes by the user's word. A thread that waits on the user, an interview invite or scheduling ask, an assessment, an offer or a recruiter's question, is labelled `Job Duck/Interviews`, `Job Duck/Assessments`, `Job Duck/Offers` or `Job Duck/Recruiters` and kept in the Inbox, unread; the dashboard lists it under Needs You until the user marks it handled or replies, beside the interview rounds of the next 14 days.
+Planned (issue: Define the job hunting workflow): matching mail to applications through the host's mail connector, as this page describes. Today the sort-mail skill labels mail, and a status changes by the user's word. A thread that waits on the user, an interview invite or scheduling ask, an assessment, an offer or a recruiter's question, is labelled `Job Duck/Interviews`, `Job Duck/Assessments`, `Job Duck/Offers` or `Job Duck/Recruiters` and kept in the Inbox, unread; the dashboard lists it under Needs You until the user marks it handled or replies, beside the interview rounds of the next 14 days. A kept thread stays in the sort's search, so when a new message arrives it is judged again and returns to Needs You. Upgrading to migration 032 forgets every thread an earlier sort left untouched under the old applications-and-rejections rubric, so the next sort judges that mail, interview invites included, under the new one; filed applications and rejections stay recorded.
 
 ```mermaid
 flowchart LR

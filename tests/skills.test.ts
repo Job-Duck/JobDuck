@@ -837,8 +837,10 @@ test('sort-mail searches the whole Inbox, checks each page and reads every body 
   const text = read('sort-mail')
   const hosts = EMBEDDED['jobduck-sort-mail']!['references/mail-hosts.md']!
   for (const doc of [text, hosts]) expect(doc).not.toMatch(/newer_than:|7 days|search window/)
-  const labels = Object.values(MAIL_THREAD_KINDS).map((kind) => kind.label)
-  expect(hosts).toContain(`\`in:inbox ${labels.map((label) => `-label:"${label}"`).join(' ')}\``)
+  const filed = Object.values(MAIL_THREAD_KINDS).filter((kind) => !kind.kept).map((kind) => kind.label)
+  const query = hosts.match(/`in:inbox [^`]*`/)![0]
+  expect(query).toBe(`\`in:inbox ${filed.map((label) => `-label:"${label}"`).join(' ')}\``)
+  for (const kind of KEPT_MAIL_KINDS) expect(query).not.toContain(MAIL_THREAD_KINDS[kind].label)
   expect(hosts).toContain('view: "THREAD_VIEW_SUMMARY"')
   expect(hosts).toContain('page size of 100')
   expect(hosts).toContain('messageFormat: PLAIN_TEXT')
