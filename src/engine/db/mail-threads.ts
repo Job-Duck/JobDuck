@@ -112,7 +112,9 @@ export function threadsToRead(db: Db, threads: MailThreadRef[]): MailThreadToRea
 
 /**
  * How an untouched verdict lands on a thread stored as kept: the thread still waits on the user unless they replied, so
- * the kept row stays and only its newest message advances; a retryable reason leaves the row as it is, to be read again.
+ * the kept row stays and only its newest message, check time and account advance; a retryable reason leaves the row as
+ * it is, to be read again. Either way the row is marked untouched in this sort (untouched_sort_id), so the sort's counts
+ * match what the agent reported.
  */
 function untouchedOnKept(db: Db, row: MailThreadVerdict): 'replace' | 'advance' | 'keep' {
   if (row.result !== 'untouched' || row.reason === 'user_last') return 'replace'
@@ -164,13 +166,19 @@ export function recordMailThreads(
           latest_message_id = excluded.latest_message_id,
           result = excluded.result, reason = excluded.reason, body_read = excluded.body_read,
           sort_id = excluded.sort_id, checked_at = excluded.checked_at, account = excluded.account,
-          application_id = excluded.application_id, event_id = excluded.event_id, company = excluded.company`)
-    const advance = db.prepare('UPDATE mail_threads SET latest_message_id = ? WHERE thread_id = ?')
+          application_id = excluded.application_id, event_id = excluded.event_id, company = excluded.company,
+          untouched_sort_id = NULL`)
+    const advance = db.prepare(`UPDATE mail_threads SET latest_message_id = ?, checked_at = ?, account = ?, untouched_sort_id = ?
+        WHERE thread_id = ?`)
+    const keep = db.prepare('UPDATE mail_threads SET untouched_sort_id = ? WHERE thread_id = ?')
     for (const row of rows) {
       const onKept = untouchedOnKept(db, row)
-      if (onKept === 'keep') continue
+      if (onKept === 'keep') {
+        keep.run(sortId, row.thread_id)
+        continue
+      }
       if (onKept === 'advance') {
-        advance.run(row.latest_message_id, row.thread_id)
+        advance.run(row.latest_message_id, checkedAt, account?.trim() || null, sortId, row.thread_id)
         continue
       }
       const kept = isKeptKind(row.result)
@@ -182,11 +190,16 @@ export function recordMailThreads(
   })
 }
 
+/**
+ * Each thread counted once by the verdict this sort recorded last: a kept row this sort left untouched (untouched_sort_id)
+ * counts as untouched, though it keeps its kept result.
+ */
 export function countThreadsForSort(db: Db, sortId: number): MailThreadCounts {
   const counts = Object.fromEntries(MAIL_THREAD_RESULTS.map((result) => [result, 0])) as MailThreadCounts
-  const rows = db.prepare('SELECT result, COUNT(*) AS n FROM mail_threads WHERE sort_id = ? GROUP BY result')
-    .all(sortId) as { result: MailThreadResult; n: number }[]
-  for (const row of rows) counts[row.result] = row.n
+  const rows = db.prepare(`SELECT CASE WHEN untouched_sort_id IS ? THEN 'untouched' ELSE result END AS verdict, COUNT(*) AS n
+      FROM mail_threads WHERE sort_id = ? OR untouched_sort_id = ? GROUP BY verdict`)
+    .all(sortId, sortId, sortId) as { verdict: MailThreadResult; n: number }[]
+  for (const row of rows) counts[row.verdict] = row.n
   return counts
 }
 

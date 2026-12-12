@@ -13,7 +13,7 @@ import {
 } from '../src/engine/mail/sort-mail-budget'
 import { DEFAULT_TIMEOUT_MS } from '../src/engine/schedule/run'
 import { type MailSort, finishMailSort, startMailSort } from '../src/engine/db/mail-sorts'
-import { countThreadsForSort, recordMailThreads } from '../src/engine/db/mail-threads'
+import { countThreadsForSort, listNeedsYou, recordMailThreads } from '../src/engine/db/mail-threads'
 import {
   MAIL_ACCOUNT_NOT_SET_ERROR, MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, sortTimedOutError, SORT_MAIL_STOPPED_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError,
   describeMailSort, runSortMail,
@@ -218,6 +218,25 @@ describe('main run', () => {
     const run = finished((await sortMail('claude', fakeHost([connected, { stdout: resultLine(reported), record }]))).result)
     expect(run.sort).toMatchObject({ outcome: 'sorted', applications: 0, rejections: 1, untouched: 1, error: null })
   })
+
+  for (const [reason, bodyRead] of [['not_certain', true], ['body_not_read', false]] as const) {
+    test(`a kept thread's newer message left untouched with ${reason} counts as untouched and stays on Needs You`, async () => {
+      const db = migratedDb(box.home)
+      recordMailThreads(db, null, [{ thread_id: 't', latest_message_id: 'm1', result: 'interviews', body_read: true }],
+        new Date('2026-12-01T00:00:00Z'))
+      db.close()
+      const reported = `${EMAIL_TEXT}\n${RESULT_MARKER} {"applications":0,"rejections":0,"untouched":1}`
+      const record = (store: ReturnType<typeof migratedDb>, sortId: number) => {
+        recordMailThreads(store, sortId, [{ thread_id: 't', latest_message_id: 'm2', result: 'untouched', reason, body_read: bodyRead }])
+      }
+      const run = finished((await sortMail('claude', fakeHost([connected, { stdout: resultLine(reported), record }]))).result)
+      expect(run.sort).toMatchObject({ outcome: 'sorted', applications: 0, rejections: 0, interviews: 0, untouched: 1, error: null })
+      const after = migratedDb(box.home)
+      expect(countThreadsForSort(after, run.sort.id)).toEqual(sortCounts({ untouched: 1 }))
+      expect(listNeedsYou(after).map((thread) => [thread.thread_id, thread.kind])).toEqual([['t', 'interviews']])
+      after.close()
+    })
+  }
 
   test('threads recorded for another sort do not count toward this one', async () => {
     const db = migratedDb(box.home)

@@ -5,7 +5,7 @@ import { MIGRATIONS } from '../src/engine/common/assets'
 import { dbPath } from '../src/engine/common/paths'
 import { type Db, openDb } from '../src/engine/db/client'
 import { loadMigrations, migrate } from '../src/engine/db/migrate'
-import { startMailSort } from '../src/engine/db/mail-sorts'
+import { finishMailSort, startMailSort } from '../src/engine/db/mail-sorts'
 import {
   countThreadsForSort, KEPT_MAIL_KINDS, listNeedsYou, MAIL_THREAD_KINDS, MAIL_THREAD_REASONS, MAIL_THREAD_RESULTS, markNeedsYouHandled,
   type MailThreadVerdict, recordMailThreads, RETRY_REASONS, threadsToRead,
@@ -45,14 +45,14 @@ const listIn = (sql: string, pattern: string) => {
   return [...match![1]!.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
 }
 
-test('migration 032 holds the exported reason, result and kept sets and no column for email text', () => {
+test('migrations 032 and 033 hold the exported reason, result and kept sets and no column for email text', () => {
   const sql = migration('032_needs_you_mail.sql')
   expect(listIn(sql, 'reason')).toEqual([...MAIL_THREAD_REASONS])
   expect(listIn(sql, 'result')).toEqual([...MAIL_THREAD_RESULTS])
   const columns = (db.prepare('PRAGMA table_info(mail_threads)').all() as { name: string }[]).map((row) => row.name)
   expect(columns).toEqual([
     'thread_id', 'latest_message_id', 'result', 'reason', 'body_read', 'sort_id', 'checked_at', 'account',
-    'application_id', 'event_id', 'company', 'handled_at',
+    'application_id', 'event_id', 'company', 'handled_at', 'untouched_sort_id',
   ])
 })
 
@@ -79,7 +79,7 @@ test('migration 032 keeps the applications and rejections threads recorded befor
     const row = (thread_id: string, result: string) => ({
       thread_id, latest_message_id: 'm-1', result, reason: null, body_read: 1, sort_id: null,
       checked_at: '2026-12-01T00:00:00.000Z', account: 'you@example.com', application_id: null, event_id: null, company: null,
-      handled_at: null,
+      handled_at: null, untouched_sort_id: null,
     })
     expect(upgraded.prepare('SELECT * FROM mail_threads ORDER BY thread_id').all())
       .toEqual([row('t-applied', 'applications'), row('t-rejected', 'rejections')])
@@ -139,7 +139,7 @@ test('recordMailThreads upserts the latest verdict in place', () => {
   expect(stored()).toEqual([{
     thread_id: 't-1', latest_message_id: 'm-2', result: 'rejections', reason: null, body_read: 1, sort_id: null,
     checked_at: '2026-12-02T00:00:00.000Z', account: 'you@example.com', application_id: null, event_id: null, company: null,
-    handled_at: null,
+    handled_at: null, untouched_sort_id: null,
   }])
 })
 
@@ -238,8 +238,8 @@ test('a kept thread stays on Needs You when a newer message is left untouched fo
   recordMailThreads(db, null, [kept('t-1', 'interviews', { application_id: acme.id, company: 'Acme' })],
     new Date('2026-12-01T00:00:00Z'), 'you@example.com')
   const before = listNeedsYou(db)
-  recordMailThreads(db, null, [untouched('t-1', 'm-2', 'not_certain')], new Date('2026-12-02T00:00:00Z'))
-  expect(listNeedsYou(db)).toEqual(before)
+  recordMailThreads(db, null, [untouched('t-1', 'm-2', 'not_certain')], new Date('2026-12-02T00:00:00Z'), 'work@example.com')
+  expect(listNeedsYou(db)).toEqual([{ ...before[0]!, checked_at: '2026-12-02T00:00:00.000Z', account: 'work@example.com' }])
   expect(threadsToRead(db, [{ thread_id: 't-1', latest_message_id: 'm-2' }])).toEqual([])
   expect(threadsToRead(db, [{ thread_id: 't-1', latest_message_id: 'm-3' }]))
     .toEqual([{ thread_id: 't-1', latest_message_id: 'm-3', previous_result: 'interviews' }])
@@ -312,4 +312,18 @@ test('recordMailThreads clears application_id, event_id, company and handled_at 
     expect(db.prepare('SELECT result, application_id, event_id, company, handled_at FROM mail_threads').get())
       .toEqual({ result: verdict.result, application_id: null, event_id: null, company: null, handled_at: null })
   }
+})
+
+test('a sort counts each thread once by the verdict it recorded last, a kept row it left untouched as untouched', () => {
+  const earlier = newSort()
+  recordMailThreads(db, earlier, [kept('t-1', 'offers')])
+  finishMailSort(db, earlier, { finishedAt: new Date().toISOString(), outcome: { outcome: 'sorted', ...sortCounts({ offers: 1 }) } })
+  const sort = newSort()
+  recordMailThreads(db, sort, [kept('t-2', 'recruiters'), untouched('t-1', 'm-2', 'not_certain')])
+  recordMailThreads(db, sort, [untouched('t-2', 'm-3', 'not_certain')])
+  expect(countThreadsForSort(db, sort)).toEqual(sortCounts({ untouched: 2 }))
+  expect(countThreadsForSort(db, earlier)).toEqual(sortCounts({ offers: 1 }))
+  recordMailThreads(db, sort, [kept('t-2', 'interviews', { latest_message_id: 'm-4' })])
+  expect(countThreadsForSort(db, sort)).toEqual(sortCounts({ interviews: 1, untouched: 1 }))
+  expect(listNeedsYou(db).map((thread) => thread.kind).sort()).toEqual(['interviews', 'offers'])
 })
