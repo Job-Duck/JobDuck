@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
-import { seedPosting, seedPostings } from './fixtures/seed'
+import { seedApplication, seedPosting, seedPostings } from './fixtures/seed'
 import type { Db } from '../src/engine/db/client'
 import {
-  type ApplicationStatus, checkPostingApplication, countAppliedToday, createApplication, getApplication, getLiveApplicationForPosting,
+  type ApplicationStatus, checkPostingApplication, countAppliedToday, countOpenApplicationsByCompanyTitle, createApplication, getApplication, getLiveApplicationForPosting,
   listApplications, listEvents, listPostingsPage, listPostingsWithApplications, REOPENING_STATUSES, reapplyState,
-  reopenApplication, setStatus, updateApplicationFields,
+  reopenApplication, setStatus, softDeleteApplication, updateApplicationFields,
 } from '../src/engine/db/applications'
 import { createCv } from '../src/engine/db/cvs'
 import { resolvePending } from '../src/engine/applications/pending'
@@ -355,4 +355,26 @@ test('a move that means submitted still stamps applied_at, and a later close kee
     status: 'applied', appliedAt: '2026-01-02',
   })
   expect(setStatus(db, fromApplied.id, 'deny_by_candidate').applied_at).toBe('2026-01-02')
+})
+
+test('countOpenApplicationsByCompanyTitle counts live open matches by company and/or title, case-insensitively', () => {
+  expect(countOpenApplicationsByCompanyTitle(db, { company: 'Acme' })).toBe(0)
+  seedApplication(db, { url: 'https://acme.example.com/1', title: 'Engineer' })
+  expect(countOpenApplicationsByCompanyTitle(db, { company: 'ACME ' })).toBe(1)
+  expect(countOpenApplicationsByCompanyTitle(db, { company: 'Acme', title: 'engineer' })).toBe(1)
+  seedApplication(db, { url: 'https://acme.example.com/2', title: 'Designer' })
+  expect(countOpenApplicationsByCompanyTitle(db, { company: 'Acme' })).toBe(2)
+  expect(countOpenApplicationsByCompanyTitle(db, { title: 'Designer' })).toBe(1)
+  expect(countOpenApplicationsByCompanyTitle(db, { company: 'Example Corp' })).toBe(0)
+})
+
+test('countOpenApplicationsByCompanyTitle leaves out closed and deleted applications', () => {
+  const open = seedApplication(db, { url: 'https://acme.example.com/1' })
+  const closed = seedApplication(db, { url: 'https://acme.example.com/2' })
+  const deleted = seedApplication(db, { url: 'https://acme.example.com/3' })
+  setStatus(db, closed.id, 'deny_by_employer')
+  softDeleteApplication(db, deleted.id)
+  expect(countOpenApplicationsByCompanyTitle(db, { company: 'Acme' })).toBe(1)
+  setStatus(db, open.id, 'accepted')
+  expect(countOpenApplicationsByCompanyTitle(db, { company: 'Acme' })).toBe(0)
 })

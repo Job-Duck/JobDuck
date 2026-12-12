@@ -468,17 +468,33 @@ test('search_jobs pages through 120 matches with offset and next_offset', async 
 })
 
 test('find_application by url and by company/title', async () => {
-  expect(await data('find_application', { url: application.url })).toEqual({ found: false })
+  expect(await data('find_application', { url: application.url })).toEqual({ found: false, match_count: 0 })
   enableTrack()
   const { application: created } = await data('record_application', application)
   const byUrl = await data('find_application', { url: 'https://jobs.lever.co/acme/abc-123' })
   expect(byUrl.found).toBe(true)
+  expect(byUrl.match_count).toBe(1)
   expect(byUrl.application.id).toBe(created.id)
   expect(byUrl.posting.company).toBe('Acme')
   const byName = await data('find_application', { company: 'ACME', title: 'staff engineer' })
   expect(byName.application.id).toBe(created.id)
   expect((await data('find_application', { company: 'Acme', title: 'Designer' })).found).toBe(false)
   expect((await call('find_application', {})).isError).toBe(true)
+})
+
+test('find_application counts the live open applications a company or title matches in match_count', async () => {
+  enableTrack()
+  expect(await data('find_application', { company: 'Acme' })).toEqual({ found: false, match_count: 0 })
+  const { application: first } = await data('record_application', application)
+  const one = await data('find_application', { company: 'acme' })
+  expect(one).toMatchObject({ found: true, match_count: 1, application: { id: first.id } })
+  const { application: second } = await data('record_application', { ...application, url: 'https://jobs.lever.co/acme/def-456', title: 'Designer' })
+  expect(await data('find_application', { company: 'Acme' })).toMatchObject({ found: true, match_count: 2 })
+  expect(await data('find_application', { company: 'Acme', title: 'Designer' })).toMatchObject({ match_count: 1, application: { id: second.id } })
+  await data('update_status', { id: first.id, status: 'deny_by_employer' })
+  expect(await data('find_application', { company: 'Acme' })).toMatchObject({ found: true, match_count: 1 })
+  const closedOnly = await data('find_application', { company: 'Acme', title: application.title })
+  expect(closedOnly).toMatchObject({ found: true, match_count: 0, application: { id: first.id } })
 })
 
 test('find_application returns a compact posting by default and plain text with with_text', async () => {

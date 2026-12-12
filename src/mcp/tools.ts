@@ -8,7 +8,7 @@ import {
 } from '../engine/settings/accounts'
 import { missingFields, PROFILE_FIELDS } from '../engine/profile/profile-fields'
 import {
-  APPLICATION_STATUSES, countAppliedToday, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
+  APPLICATION_STATUSES, countAppliedToday, countOpenApplicationsByCompanyTitle, createApplication, EVENT_SOURCES, findApplicationsByCompanyTitle, getApplicationWithPosting,
   APPLICATIONS_LIST_DEFAULT_LIMIT, APPLICATIONS_LIST_MAX_LIMIT, type Application, checkPostingApplication,
   getLiveApplicationForPosting, getPostingDescription, listApplicationsWithPostings, reapplyFrozenMessage, reapplyState,
   reopenApplication, MATCH_SCORE_MAX, PAY_FIELDS, PENDING_BLOCKER_REQUIRED, PENDING_KEY_REQUIRED, PENDING_REASON_MAX,
@@ -558,7 +558,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
 
   server.registerTool('find_application', {
     description: 'Find the newest application (open or closed) by posting URL, or by exact (case-insensitive) company and/or title. '
-      + 'Returns { found, application?, posting? }; application carries can_reapply (true when a new application on the '
+      + 'Returns { found, match_count, application?, posting? }; match_count is how many live, open applications (not deleted, '
+      + 'status not accepted, deny_by_employer, deny_by_candidate or no_response) match the company and/or title the same way, '
+      + 'or with a url 1 when an application is found and 0 when not. application carries can_reapply (true when a new application on the '
       + 'posting is allowed now) and, once it is closed, reapply_after (the date the role opens again while it is inside '
       + 'the [apply] reapply_after_days window, else null; absent while it is open), and cv_id (the CV submitted), match_score, '
       + 'salary_asked, salary_asked_currency and poor_fit_reason (null when not recorded) and the submission fields. By default posting is compact: every posting column '
@@ -581,14 +583,16 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       const posting = postingView(found, withText)
       const application = found ? getLiveApplicationForPosting(db, found.id) : undefined
       return application
-        ? { found: true, application: withReapply(application), posting, documents: applicationDocuments(db, workspace, application.id) }
-        : { found: false, ...(posting ? { posting } : {}) }
+        ? { found: true, match_count: 1, application: withReapply(application), posting, documents: applicationDocuments(db, workspace, application.id) }
+        : { found: false, match_count: 0, ...(posting ? { posting } : {}) }
     }
     if (company === undefined && title === undefined) throw new Error('find_application needs url, company or title')
     const application = findApplicationsByCompanyTitle(db, { company, title })[0]
-    if (!application) return { found: false }
+    const matchCount = countOpenApplicationsByCompanyTitle(db, { company, title })
+    if (!application) return { found: false, match_count: matchCount }
     return {
       found: true,
+      match_count: matchCount,
       application: withReapply(application),
       posting: postingView(await full(getPosting(db, application.posting_id)), withText),
       documents: applicationDocuments(db, workspace, application.id),
