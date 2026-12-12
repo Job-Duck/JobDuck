@@ -51,6 +51,9 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+      - name: Install the dashboard's dependencies for typecheck and tests
+        run: bun install --frozen-lockfile
+        working-directory: web
       - name: Rebuild the dashboard and require the committed output
         if: needs.changes.outputs.web == 'true'
         run: |
