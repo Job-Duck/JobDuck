@@ -10,10 +10,11 @@ import { runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatu
 import { CHANNELS, type Channel, runUpgrade } from './commands/upgrade'
 import { runUninstall } from './commands/uninstall'
 import { SCHEDULE_MODES } from '../engine/db/scheduled-runs'
-import { FALLBACK_HOST_ID, HOST_DIRECTORY, HOST_IDS } from '../adapters/registry'
+import { FALLBACK_HOST_ID, HOST_DIRECTORY, HOST_IDS, allAdapters } from '../adapters/registry'
+import { refreshInstalledFiles } from '../adapters/common/managed'
 import { errorMessage } from '../engine/common/errors'
 import { provideHostDirectory } from '../engine/common/host-directory'
-import { PACKAGE_VERSION, jobduckHome, refreshStaleSkills } from '../engine/common/paths'
+import { PACKAGE_VERSION, jobduckHome } from '../engine/common/paths'
 import { DEFAULT_TIMEOUT_MINUTES } from '../engine/schedule/run'
 import { MS_PER_MINUTE } from '../engine/common/time'
 
@@ -28,7 +29,7 @@ const program = new Command()
   .hook('preAction', (_program, command) => {
     if (command.name() === 'upgrade' || command.name() === 'init') return
     try {
-      refreshStaleSkills(jobduckHome(command.opts().workspace))
+      refreshInstalledFiles(jobduckHome(command.opts().workspace), allAdapters())
     } catch {
       return
     }

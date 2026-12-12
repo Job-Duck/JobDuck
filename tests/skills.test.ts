@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
 import { ApplyManifest, CONSENT_KEYS, MODULES, SELF_ID_KEYS } from '../src/engine/settings/settings'
 import { skillFrontMatter } from '../src/adapters/common/skills'
 import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
-import { PACKAGE_VERSION, installSkills, skillNames, skillsUpToDate } from '../src/engine/common/paths'
+import {
+  PACKAGE_VERSION, editedLegacySkillFiles, installHomeSkills, installSkills, skillNames, skillsUpToDate,
+} from '../src/engine/common/paths'
+import { pendingMerges } from '../src/engine/common/managed'
 import { HELD_NOTE_MARKER, PROMPT_PREFIX, applyPrompt, schedulePrompt } from '../src/engine/schedule/run'
 import { SKILLS as EMBEDDED, TEMPLATES } from '../src/engine/common/assets'
 import { DOCUMENT_KINDS } from '../src/engine/db/application-documents'
@@ -544,20 +547,37 @@ test('installSkills copies the skill folders privately and stamps the version', 
 
   writeFileSync(join(dir, 'jobduck-apply', 'SKILL.md'), 'edited\n')
   expect(skillsUpToDate(box.home)).toBe(false)
-  installSkills(box.home)
-  expect(readFileSync(join(dir, 'jobduck-apply', 'SKILL.md'), 'utf8')).toBe(read('apply'))
+  expect(installSkills(box.home)).not.toContain(join(dir, 'jobduck-apply', 'SKILL.md'))
+  expect(readFileSync(join(dir, 'jobduck-apply', 'SKILL.md'), 'utf8')).toBe('edited\n')
+  expect(pendingMerges(box.home).map((merge) => merge.path)).toEqual([join(dir, 'jobduck-apply', 'SKILL.md')])
 })
 
-test('installSkills removes the old flat skill files and is stale while one is left', () => {
+const OLDER_FLAT_SKILLS = join(import.meta.dir, 'fixtures', 'build-5bbdae1', 'home', 'skills')
+
+test('installSkills removes the flat skill files an older build shipped, keeps an edited one, and is stale while a shipped one is left', () => {
   const dir = join(box.home, 'skills')
   installSkills(box.home)
-  for (const name of SKILLS) writeFileSync(join(dir, `${name}.md`), 'old flat skill\n')
+  copyFileSync(join(OLDER_FLAT_SKILLS, 'cv.md'), join(dir, 'cv.md'))
+  writeFileSync(join(dir, 'find.md'), 'old flat skill I edited\n')
   writeFileSync(join(dir, 'notes.md'), 'not a skill\n')
   expect(skillsUpToDate(box.home)).toBe(false)
   installSkills(box.home)
-  for (const name of SKILLS) expect(existsSync(join(dir, `${name}.md`))).toBe(false)
+  expect(existsSync(join(dir, 'cv.md'))).toBe(false)
+  expect(readFileSync(join(dir, 'find.md'), 'utf8')).toBe('old flat skill I edited\n')
   expect(existsSync(join(dir, 'notes.md'))).toBe(true)
+  expect(editedLegacySkillFiles(box.home)).toEqual([join(dir, 'find.md')])
+  expect(pendingMerges(box.home)).toEqual([])
   expect(skillsUpToDate(box.home)).toBe(true)
+})
+
+test('installHomeSkills says which files it wrote and which it kept for the agent to merge', () => {
+  const dir = join(box.home, 'skills')
+  const first = installHomeSkills(box.home)
+  expect(first.written).toEqual(first.current)
+  expect(first.kept).toEqual([])
+  const edited = join(dir, 'jobduck-apply', 'SKILL.md')
+  writeFileSync(edited, 'edited\n')
+  expect(installHomeSkills(box.home)).toEqual({ current: first.current.filter((path) => path !== edited), written: [], kept: [edited] })
 })
 
 test('installSkills installs every reference file beside SKILL.md but never evals/, and compares each file', () => {

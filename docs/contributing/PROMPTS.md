@@ -72,3 +72,10 @@ flowchart LR
 
 - **Example.** "Find saves its shortlist with URLs" is a case that checks the store after a find run.
 - **Edge case.** A wording change with no change in behaviour needs no new case; the existing ones still pass.
+
+## 10. A changed prompt is recorded as shipped
+
+**Every text Job Duck installs is listed by its SHA-256 in `src/engine/common/shipped-texts.json`, so an upgrade knows a copy the user never edited from one they changed.**
+
+- **Example.** A skill's wording changes. `bun run shipped-texts` adds the new text's hash, and the commit carries the updated file.
+- **Edge case.** The hash is missing. `tests/managed.test.ts` fails, and a workspace holding that text would see it queued for the agent merge after the next upgrade.

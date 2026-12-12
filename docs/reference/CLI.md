@@ -72,7 +72,7 @@ Planned (issue: Most actions should be MCP, ours or external, instead of pure sk
 
 ## 4. doctor
 
-**`jobduck doctor` checks the binary, the store and its migrations, `settings.toml`, the installed skills, the tool server's registration, the profile's unset required fields and the schedule.**
+**`jobduck doctor` checks the binary, the store and its migrations, `settings.toml`, the installed skills and the merges of customized skills still waiting for the agent, the tool server's registration, the profile's unset required fields and the schedule.**
 
 - **Example.** "settings.toml: unknown key `apply.autonomy_level`; did you mean `apply.autonomy`?"
 - **Edge case.** A problem only the user can fix, such as signing in to the host. It is listed under "For you to do", apart from the failures.

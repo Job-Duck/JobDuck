@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
+import { parse as parseToml } from 'smol-toml'
 import { describeFallback, readSettingsFile } from '../../engine/settings/settings'
 import { openDb } from '../../engine/db/client'
 import { currentVersion, loadMigrations, migrate, pendingMigrations } from '../../engine/db/migrate'
@@ -10,14 +11,32 @@ import type { HostContext } from '../../adapters/host-adapter'
 import { allAdapters } from '../../adapters/registry'
 import {
   HOME_DIR, LEGACY_SETTINGS_FILE, NoHomeError, PACKAGE_VERSION, PRIVATE_DIR_MODE, SETTINGS_FILE, SKILLS_VERSION_FILE, dbPath, discoverHome, ensureHome,
-  installedSkillsPath, legacySettingsPath, resolveWorkspace, settingsPath, skillNames,
+  editedLegacySkillFiles, homeSkillTexts, installedSkillsPath, legacySettingsPath, resolveWorkspace, settingsPath, settingsTextOfCopy, skillNames,
 } from '../../engine/common/paths'
 import { SKILL_FILE } from '../../engine/common/assets'
-import { type BinaryIdentity, CHANNEL_BINARIES, binaryIdentity } from '../../engine/common/binary'
+import { type BinaryIdentity, CHANNEL_BINARIES, FIRST_SETTINGS_TOML_VERSION, binaryIdentity } from '../../engine/common/binary'
 import { compareVersions, parseVersion } from '../../engine/release/version'
 import type { Env } from '../../engine/common/deps'
 import { errorMessage } from '../../engine/common/errors'
 import { workspaceLine } from './init'
+import { type ManagedMerge, pendingMerges } from '../../engine/common/managed'
+
+const LEGACY_SKILLS_HINT = 'Job Duck no longer reads them: move your changes into the skill folder of the same name, then delete them'
+const INIT_UPDATES_HINT = 'run jobduck init to update the files you did not edit; it keeps edited ones and queues them for your agent to merge'
+
+/** What keeps the installed skills from matching this build: home copies with other text, and edited files waiting for the agent merge. */
+function staleSkillDetail(home: string, merges: readonly ManagedMerge[]): string | undefined {
+  const queued = new Set(merges.map((merge) => resolve(merge.path)))
+  const differing = homeSkillTexts(home).filter((file) => existsSync(file.path) && readFileSync(file.path, 'utf8') !== file.text)
+  const notQueued = differing.filter((file) => !queued.has(resolve(file.path))).length
+  const legacy = editedLegacySkillFiles(home)
+  const parts = [
+    ...(notQueued > 0 ? [`${notQueued} home skill file(s) differ from this build; ${INIT_UPDATES_HINT}`] : []),
+    ...(merges.length > 0 ? [`${merges.length} edited file(s) wait for your agent to merge this build's changes`] : []),
+    ...(legacy.length > 0 ? [`${legacy.length} old flat skill file(s) kept because you edited them: ${legacy.join(', ')}; ${LEGACY_SKILLS_HINT}`] : []),
+  ]
+  return parts.length > 0 ? parts.join('; ') : undefined
+}
 
 export interface Check {
   name: string
@@ -64,12 +83,15 @@ const readBinaryVersion: BinaryVersionReader = (path) => {
   }
 }
 
-function isOlder(version: string | undefined): version is string {
-  if (version === undefined || parseVersion(version) === undefined) return false
-  return compareVersions(version, PACKAGE_VERSION) < 0
+const releaseBase = (version: string): string | undefined => parseVersion(version)?.core.join('.')
+
+/** Only the release base decides, so a prerelease of the first settings.toml version is never older than another prerelease of it. */
+export function isOlder(version: string | undefined): version is string {
+  const base = version === undefined ? undefined : releaseBase(version)
+  return base !== undefined && compareVersions(base, FIRST_SETTINGS_TOML_VERSION) < 0
 }
 
-/** Older builds read only the legacy settings file, so after the rename they would run on default settings. */
+/** Older builds read only the compatibility copy of the settings file, and a change they make there is not kept. */
 function olderChannelBinariesCheck(current: string, pathEnv: string, versionOf: BinaryVersionReader): Check | undefined {
   const older = CHANNEL_BINARIES.filter((name) => name !== current).flatMap((name) => {
     const path = findOnPath(pathEnv, name)
@@ -81,7 +103,8 @@ function olderChannelBinariesCheck(current: string, pathEnv: string, versionOf: 
     name: 'other binaries',
     ok: true,
     warn: true,
-    detail: `older than ${PACKAGE_VERSION}, they read only ${LEGACY_SETTINGS_FILE}, not ${SETTINGS_FILE}, and would run on default settings: ${older.join('; ')}`,
+    detail: `older than ${FIRST_SETTINGS_TOML_VERSION}, they read only the compatibility copy ${LEGACY_SETTINGS_FILE}, not ${SETTINGS_FILE}, `
+      + `and settings they change are not kept: ${older.join('; ')}`,
   }
 }
 
@@ -171,6 +194,33 @@ export function newerStoreMessage(version: number, latest: number): string {
     + 'run jobduck upgrade to use its newer features'
 }
 
+function sameSettings(copyText: string, settingsText: string): boolean {
+  const copied = settingsTextOfCopy(copyText)
+  if (copied === settingsText) return true
+  try {
+    return Bun.deepEquals(parseToml(copied), parseToml(settingsText))
+  } catch {
+    return false
+  }
+}
+
+/** The copy older binaries read: fine while it matches the settings file; a change an older binary or a hand edit made there is ignored. */
+function compatibilityCopyCheck(home: string): Check | undefined {
+  const copy = legacySettingsPath(home)
+  const settings = settingsPath(home)
+  if (!existsSync(copy) || !existsSync(settings)) return undefined
+  if (sameSettings(readFileSync(copy, 'utf8'), readFileSync(settings, 'utf8'))) {
+    return { name: LEGACY_SETTINGS_FILE, ok: true, detail: `read-only copy of ${SETTINGS_FILE} for older jobduck binaries, up to date` }
+  }
+  return {
+    name: LEGACY_SETTINGS_FILE,
+    ok: true,
+    warn: true,
+    detail: `${copy} differs from ${SETTINGS_FILE}: an older jobduck or a hand edit changed it, and those changes are ignored; `
+      + `make them in ${SETTINGS_FILE}, and the next settings save rewrites the copy`,
+  }
+}
+
 function homeChecks(home: string): Check[] {
   const checks: Check[] = []
   checks.push(attempt('home', () => {
@@ -211,15 +261,8 @@ function homeChecks(home: string): Check[] {
     return [`parses; modules enabled: ${enabled.length > 0 ? enabled.join(', ') : 'none'}`, ...warnings.map(describeFallback)].join('; ')
   }))
   if (settingFallbacks) checks.at(-1)!.warn = true
-  if (existsSync(legacySettingsPath(home))) {
-    checks.push({
-      name: LEGACY_SETTINGS_FILE,
-      ok: true,
-      warn: true,
-      detail: `${legacySettingsPath(home)} is left from an older jobduck and is ignored, because ${SETTINGS_FILE} wins; `
-        + `check that ${SETTINGS_FILE} holds what you want, then delete ${LEGACY_SETTINGS_FILE}`,
-    })
-  }
+  const copyCheck = compatibilityCopyCheck(home)
+  if (copyCheck !== undefined) checks.push(copyCheck)
 
   checks.push(attempt('profile', () => {
     const db = openDb(dbPath(home))
@@ -249,9 +292,22 @@ function homeChecks(home: string): Check[] {
   const skills = checks.at(-1)!
   const stamped = join(installedSkillsPath(home), SKILLS_VERSION_FILE)
   const installedVersion = existsSync(stamped) ? readFileSync(stamped, 'utf8').trim() : null
-  if (skills.ok && installedVersion !== null && installedVersion !== PACKAGE_VERSION) {
+  const merges = pendingMerges(home)
+  const stale = staleSkillDetail(home, merges)
+  if (skills.ok && stale !== undefined) {
     skills.warn = true
-    skills.detail = `version ${installedVersion} installed, jobduck is ${PACKAGE_VERSION}; run jobduck init to refresh them`
+    skills.detail = `${skills.detail}; ${stale}`
+  } else if (skills.ok && installedVersion !== null && installedVersion !== PACKAGE_VERSION) {
+    skills.warn = true
+    skills.detail = `version ${installedVersion} installed, jobduck is ${PACKAGE_VERSION}; ${INIT_UPDATES_HINT}`
+  }
+  if (merges.length > 0) {
+    checks.push({
+      name: 'skill merges',
+      ok: true,
+      warn: true,
+      detail: `${merges.length} waiting for your agent: ${merges.map((merge) => merge.path).join(', ')}; it merges this build's changes into your edits at its next session start`,
+    })
   }
   return checks
 }

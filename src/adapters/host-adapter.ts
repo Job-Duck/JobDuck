@@ -1,6 +1,7 @@
 import type { BinaryIdentity } from '../engine/common/binary'
 import type { MailSortPlan } from '../engine/common/host-directory'
 import type { Env } from '../engine/common/deps'
+import type { ManagedText } from '../engine/common/managed'
 import type { McpServerEntry } from './common/tool-server'
 
 export interface HostContext extends Pick<Env, 'userHome' | 'pathEnv'> {
@@ -15,6 +16,8 @@ export interface FileChange {
   before: string | null
   after: string
   diff: string
+  /** The user changed this managed file: it is kept, and the new text waits for the agent to merge it. */
+  pendingMerge?: boolean
 }
 
 export type ModelTier = 'small' | 'medium' | 'large'
@@ -131,6 +134,8 @@ export interface HostInstall {
   configPath(ctx: HostContext): string
   isRegistered(ctx: HostContext): boolean
   register(ctx: HostContext): FileChange[]
+  /** The files register installs that Job Duck keeps up to date: skill copies and the AGENTS.md block. */
+  managedFiles(ctx: HostContext): ManagedText[]
   /** Removes only the tool-server entry named for ctx's binary; every other entry stays. */
   unregister(ctx: HostContext): FileChange[]
 }

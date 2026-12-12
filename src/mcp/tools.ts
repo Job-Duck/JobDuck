@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { describeFallback, MODULES, readStoredSettings } from '../engine/settings/settings'
+import { describeFallback, MODULES, type ModuleName, readStoredSettings } from '../engine/settings/settings'
 import { AUGMENT_SKILLS_OFF_MESSAGE } from '../engine/settings/messages'
 import {
   ACCOUNT_CHANNELS, ACCOUNT_PAGES, type AccountChannel, accountsStatus, checkAccount, normalizeAccount, requireAccount,
@@ -54,6 +54,7 @@ import {
 } from '../engine/applications/pending-reasons'
 import { pendingGroups, RESOLVE_PENDING_TARGET, resolvePending } from '../engine/applications/pending'
 import { settingsPath } from '../engine/common/paths'
+import { markMerged, pendingMerges } from '../engine/common/managed'
 import { type LookupLike, MAX_BODY_BYTES } from '../engine/posting/fetch'
 import { htmlToText } from '../engine/posting/html'
 import { CV_KINDS, createCv, getCvDetail, saveCvEdit } from '../engine/db/cvs'
@@ -82,8 +83,12 @@ export interface ToolDeps {
   now?: () => Date
 }
 
+/** The name `get_settings` had before the settings file was renamed; registered as a deprecated alias for older skills. */
+export const LEGACY_SETTINGS_TOOL = 'get_permissions'
+export const SETTINGS_TOOL_RENAMED_NOTE = `${LEGACY_SETTINGS_TOOL} was renamed to get_settings; call get_settings instead`
+
 export const TOOL_NAMES = [
-  'get_profile', 'update_profile', 'get_settings', 'search_jobs', 'find_application',
+  'get_profile', 'update_profile', 'get_settings', LEGACY_SETTINGS_TOOL, 'search_jobs', 'find_application',
   'record_application', 'resolve_posting', 'update_status', 'list_applications', 'resolve_pending', 'get_application', 'update_application',
   'record_interview', 'update_interview', 'delete_interview',
   'list_follow_ups_due', 'record_follow_up', 'set_follow_up_wait',
@@ -91,7 +96,7 @@ export const TOOL_NAMES = [
   'save_fact_drafts', 'list_fact_drafts', 'request_profile_field',
   'list_profile_skills', 'propose_skills', 'update_profile_skill',
   'create_cv', 'edit_cv', 'get_cv', 'get_base_cv', 'list_cvs',
-  'get_onboarding_status', 'mark_imported',
+  'get_onboarding_status', 'mark_imported', 'mark_skill_merged',
   'record_contact', 'update_contact', 'set_contact_status', 'log_contact_event', 'list_contacts', 'get_contact',
   'get_network_status', 'mark_network_notice_shown',
   'check_mail_threads', 'record_mail_threads', 'check_mail_evidence',
@@ -421,7 +426,12 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       + 'roles_without_facts: experience entries ({ company, title, start, end }) no accepted fact is placed under, '
       + 'matched by company and by role when the fact names one; a CV shows them with their profile bullets, or none '
       + 'when the profile has none. When [cv] augment_experience is on or unset, offer once to augment only those roles '
-      + 'with the augment skill.',
+      + 'with the augment skill. '
+      + 'skill_merges: installed files (skill copies, or the Job Duck block of AGENTS.md when region is agents-block) the '
+      + 'user edited and a new build changed, each with path, region, base (the text Job Duck last installed, null when '
+      + 'unknown), current (the file as it is now) and new (this build\'s text). Start from new, re-apply each user change '
+      + '(base to current) still compatible with it, tell the user about one you dropped, write the file, then call '
+      + 'mark_skill_merged.',
   }, () => run(() => {
     const status = onboardingStatus(db, home, workspace)
     takeProfileMigrationReport(db)
@@ -435,6 +445,14 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     inputSchema: { files: z.array(z.string().min(1)).min(1).max(MAX_MARK_FILES) },
     annotations: { idempotentHint: true },
   }, ({ files }) => run(() => ({ ...markImported(home, workspace, files) })))
+
+  server.registerTool('mark_skill_merged', {
+    description: 'Record an installed file from skill_merges as merged, after you wrote the merged text to its path. '
+      + 'The file is hashed as it is now and this build\'s text becomes its base, so updates neither overwrite it nor '
+      + 'queue it again until a later build changes it. Refuses a path with no pending merge.',
+    inputSchema: { path: z.string().min(1).describe('the path exactly as skill_merges lists it') },
+    annotations: { idempotentHint: false },
+  }, ({ path }) => run(() => ({ ...markMerged(home, path), skill_merges: pendingMerges(home) })))
 
   const profileView = () => {
     const stored = readProfile(db)
@@ -465,16 +483,24 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     return { ...profileView(), fields_written: changedFieldKeys(fields) }
   }))
 
-  server.registerTool('get_settings', {
-    description: 'Read settings.toml: every module switch and manifest, or one module with its settings table.',
-    inputSchema: { module: z.enum(MODULES).optional() },
-    annotations: { readOnlyHint: true },
-  }, ({ module }) => run(() => {
+  const settingsView = (module: ModuleName | undefined) => {
     const parsed = currentSettings()
     if (module === undefined) return parsed
     const settings = (parsed as Record<string, unknown>)[module]
     return { module, enabled: parsed.modules[module], settings: isPlainObject(settings) ? settings : {} }
-  }))
+  }
+
+  server.registerTool('get_settings', {
+    description: 'Read settings.toml: every module switch and manifest, or one module with its settings table.',
+    inputSchema: { module: z.enum(MODULES).optional() },
+    annotations: { readOnlyHint: true },
+  }, ({ module }) => run(() => settingsView(module)))
+
+  server.registerTool(LEGACY_SETTINGS_TOOL, {
+    description: 'Deprecated: renamed to get_settings, which returns the same settings; this adds a note saying so.',
+    inputSchema: { module: z.enum(MODULES).optional() },
+    annotations: { readOnlyHint: true },
+  }, ({ module }) => run(() => ({ ...settingsView(module), note: SETTINGS_TOOL_RENAMED_NOTE })))
 
   server.registerTool('search_jobs', {
     description: 'Search freehire.me job postings (relevance order by default), save them locally, and report which are '

@@ -1,4 +1,4 @@
-<!-- jobduck:start (written by jobduck init; edit outside this block, it is replaced on upgrade) -->
+<!-- jobduck:start (written by jobduck init; Job Duck updates this block on upgrade and keeps your edits to it through an agent merge) -->
 # Job Duck workspace
 
 This folder is a dedicated Job Duck workspace: one place for the user's job search, run by you, the agent. Stay in it for Job Duck work.
@@ -10,7 +10,7 @@ This folder is a dedicated Job Duck workspace: one place for the user's job sear
 | Profile | `{{home}}/jobduck.db` (SQLite), read with `get_profile` | `update_profile`, or the user edits it in the dashboard (`jobduck dashboard --view profile`); `jobduck profile export` / `jobduck profile import <file>` back it up or load it as JSON |
 | Modules and settings | `{{home}}/settings.toml` | the user edits them in the dashboard: `jobduck dashboard --view settings` |
 | Postings and applications | `{{home}}/jobduck.db` (SQLite) | only through the Job Duck MCP tools |
-| Skills | `{{home}}/skills/jobduck-*/SKILL.md` | `jobduck init` reinstalls them; never edit |
+| Skills | `{{home}}/skills/jobduck-*/SKILL.md` and the host's own skills folder | the user may customize them; Job Duck updates them on upgrade and keeps the customizations through the skill merge below |
 | Resumes, LinkedIn PDFs and exports to import | `inbox/` | the user drops files here |
 | Generated CVs | `cv/` | the cv skill |
 | Cover letters | `cover-letters/` | the apply skill |
@@ -22,6 +22,7 @@ This folder is a dedicated Job Duck workspace: one place for the user's job sear
 ## Rules
 
 - At session start, call `get_onboarding_status` and act on it: import every file in `pending_imports` right away, without asking, with Step 2 of the setup skill, then call `mark_imported` with their paths and tell the user what changed; when `profile_empty` is true and nothing is pending, point the user to `dashboard_hint` or to drop a resume in `inbox/`. For each posting in `postings_to_read` (applications the user added in the dashboard that no agent has read yet), read the posting, its `job_description_path` with your file tools or its `url` in the browser, and call `resolve_posting` with its `application_id` and the text you read, proposing an empty company or title as `fields` with their quote.
+- When `get_onboarding_status` lists `skill_merges` (installed files the user customized that a new build changed: a skill file, or this Job Duck block when `region` is `agents-block`), merge each one at session start: read its `base` (what Job Duck last installed; `null` when unknown, then treat every difference between `current` and `new` as a possible user change), `current` (the file now) and `new` (this build's text). Start from `new` and re-apply each user change from `base` to `current` that is still compatible with the new behaviour, such as an added edge case; drop a change that contradicts the new behaviour and tell the user which one and why. Write the merged text to `path` with your file tools (for `agents-block`, only between the markers; text outside the block stays as it is), then call `mark_skill_merged` with the `path`.
 - Only use a module when it is enabled under `[modules]` in `settings.toml`. If it is off, run the setup skill.
 - When `get_onboarding_status` reports `profile_migration`, tell the user once what was imported from their old profile and ask them to review it.
 - When `get_onboarding_status` reports `roles_without_facts` (experience entries no accepted fact covers, so a CV shows them without bullets) and `[cv] augment_experience` in `settings.toml` is on or unset, offer once to augment only those roles with the augment skill, naming each by company and title. If the user declines, do not offer again this session.

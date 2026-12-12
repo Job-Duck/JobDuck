@@ -276,13 +276,20 @@ test('AGENTS.md written by jobduck 0.1.x is replaced by the block', () => {
   expect(mergeAgentsMd(`${legacy}edited\n`, LABEL)).toBe(`${legacy}edited\n\n${block()}`)
 })
 
+test('AGENTS.md written by jobduck 0.1.x is replaced by the block when the home is labelled ~/.jobduck, the label it hardcoded', () => {
+  const legacy = readFileSync(join(import.meta.dir, 'fixtures', 'agents-0.1.md'), 'utf8')
+  const label = '~/.jobduck'
+  expect(mergeAgentsMd(legacy, label)).toBe(mergeAgentsMd(null, label))
+  expect(mergeAgentsMd(`${legacy}edited\n`, label)).toBe(`${legacy}edited\n\n${mergeAgentsMd(null, label)}`)
+})
+
 test('Codex gets the AGENTS.md block, since Codex reads AGENTS.md itself', () => {
   codex.install.register({ ...ctx, dryRun: false })
   expect(readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')).toBe(block())
 })
 
 const ALL_CAPABILITIES: Capability[] = ['browse', 'mail', 'headless', 'ask']
-const INSTALL_PARTS = ['configPath', 'isRegistered', 'register', 'unregister']
+const INSTALL_PARTS = ['configPath', 'isRegistered', 'managedFiles', 'register', 'unregister']
 
 test('every adapter provides the six parts of the contract', () => {
   for (const adapter of allAdapters()) {

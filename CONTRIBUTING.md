@@ -16,6 +16,8 @@ bun run test:ci
 
 `bun run test:ci` runs the tests on CI's Bun: the version in `.bun-version`, which every `setup-bun` step in `.github/workflows/` reads too.
 
+After any change under `prompts/skills/` or to `prompts/rules/AGENTS.md`, run `bun run shipped-texts` and commit `src/engine/common/shipped-texts.json`. It records the SHA-256 of every text Job Duck has installed, so an upgrade replaces a copy the user never edited instead of queuing it for a merge; `tests/managed.test.ts` fails while this build's texts are missing from it. The script reads the git history, so it needs a full clone.
+
 ## Branches
 
 - Branch from `dev`, open a pull request into `dev`, and merge once the required `ci` check passes.

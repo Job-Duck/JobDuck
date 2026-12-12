@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { agentsPointer } from '../common/agents-file'
-import { applyChanges, planChange } from '../common/files'
+import { agentsBlockText } from '../common/agents-file'
+import { planChange } from '../common/files'
+import { applyInstall } from '../common/managed'
 import { promptOnlyMailSort } from '../common/mail-sort'
 import { hasJsonMcpServer, mergeMcpServersJson, unregisterJsonMcpServer } from '../common/json-tool-server'
 import { onPath } from '../common/path-lookup'
@@ -36,11 +37,12 @@ export const gemini: HostAdapter<'gemini'> = {
     configPath: settingsJson,
     isRegistered: (ctx) => hasJsonMcpServer(settingsJson(ctx), toolServerName(contextBinary(ctx))),
     register: (ctx) =>
-      applyChanges([
+      applyInstall(ctx, [
         planChange(settingsJson(ctx), mergeMcpServersJson(settingsJson(ctx), toolServerName(contextBinary(ctx)), mcpServer(ctx))),
-        agentsPointer(ctx),
+        agentsBlockText(ctx),
         geminiMdPointer(ctx),
-      ], ctx.dryRun),
+      ]),
+    managedFiles: (ctx) => [agentsBlockText(ctx)],
     unregister: (ctx) => unregisterJsonMcpServer(settingsJson(ctx), toolServerName(contextBinary(ctx)), ctx.dryRun),
   },
   models: null,

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, closeWithoutWalFiles, sandbox, snapshot } from './helpers'
 import { openDb } from '../src/engine/db/client'
@@ -8,11 +8,13 @@ import { writeProfileFields } from '../src/engine/db/profile-store'
 import { BROWSER_SITE_PERMISSION_STEP, claudeCode } from '../src/adapters/claude-code'
 import { CODEX_TRUST_NOTE, codex } from '../src/adapters/codex'
 import { gemini } from '../src/adapters/gemini'
+import { mergeAgentsMd } from '../src/adapters/common/agents-file'
 import { allAdapters } from '../src/adapters/registry'
 import { TODO_HEADING, runDoctor } from '../src/cli/commands/doctor'
-import { runInit } from '../src/cli/commands/init'
+import { runInit, skillInstallLines } from '../src/cli/commands/init'
 import { DASHBOARD_VIEWS } from '../src/dashboard/server'
-import { PACKAGE_VERSION, dbPath, installSkills, settingsPath } from '../src/engine/common/paths'
+import { LEGACY_SETTINGS_FILE, PACKAGE_VERSION, dbPath, homeSkillTexts, installSkills, settingsPath } from '../src/engine/common/paths'
+import { type ManagedText, pendingMerges, syncManaged } from '../src/engine/common/managed'
 
 const SKILLS = ['apply', 'augment', 'cv', 'find', 'follow-up', 'interview', 'interview-mail', 'network', 'setup', 'sort-mail', 'track']
 
@@ -138,7 +140,7 @@ test('init --yes creates the home, migrates, and registers hosts; doctor then pa
   expect(lines.some((line) => line.startsWith('FAIL skills: missing jobduck-apply'))).toBe(true)
 })
 
-test('a re-run of init replaces the old one-line pointers in place and removes the old flat skill files', async () => {
+test('a re-run of init keeps an edited old one-line pointer for the agent merge, removes the shipped old flat skill files and keeps edited ones', async () => {
   fixtures()
   const claudeSkill = join(box.workspace, '.claude', 'skills', 'jobduck-cv', 'SKILL.md')
   const codexSkill = join(box.workspace, '.agents', 'skills', 'jobduck-cv', 'SKILL.md')
@@ -149,19 +151,70 @@ test('a re-run of init replaces the old one-line pointers in place and removes t
   }
   mkdirSync(join(box.home, 'skills'), { recursive: true })
   for (const name of SKILLS) writeFileSync(join(box.home, 'skills', `${name}.md`), 'old flat skill\n')
+  copyFileSync(join(import.meta.dir, 'fixtures', 'build-5bbdae1', 'home', 'skills', 'cv.md'), join(box.home, 'skills', 'cv.md'))
 
   expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
+  for (const path of [claudeSkill, codexSkill]) expect(readFileSync(path, 'utf8')).toBe(oldPointer)
+  const merges = pendingMerges(box.home)
+  expect(merges.map((merge) => merge.path).sort()).toEqual([codexSkill, claudeSkill].sort())
+  expect(merges.every((merge) => merge.base === null)).toBe(true)
   const shipped = readFileSync(join(import.meta.dir, '..', 'prompts', 'skills', 'jobduck-cv', 'SKILL.md'), 'utf8')
-  expect(readFileSync(codexSkill, 'utf8')).toBe(shipped)
-  const claude = readFileSync(claudeSkill, 'utf8')
-  expect(claude).not.toContain('Read and follow')
+  expect(readFileSync(merges.find((merge) => merge.path === codexSkill)!.new, 'utf8')).toBe(shipped)
+  const claude = readFileSync(merges.find((merge) => merge.path === claudeSkill)!.new, 'utf8')
   expect(claude).toContain('model: opus\neffort: high\n---\n')
   expect(claude).toEndWith(shipped.slice(shipped.indexOf('\n---\n')))
+  expect(lines).toContain('kept your edits to 2 installed files; your agent merges this build\'s changes into them at its next session start')
   for (const name of SKILLS) {
-    expect(existsSync(join(box.home, 'skills', `${name}.md`))).toBe(false)
+    expect([name, existsSync(join(box.home, 'skills', `${name}.md`))]).toEqual([name, name !== 'cv'])
     expect(readFileSync(join(box.home, 'skills', `jobduck-${name}`, 'SKILL.md'), 'utf8'))
       .toBe(readFileSync(join(import.meta.dir, '..', 'prompts', 'skills', `jobduck-${name}`, 'SKILL.md'), 'utf8'))
   }
+})
+
+test('init with JOBDUCK_HOME at ~/.jobduck replaces every unedited v0.1.x pointer with no merge and keeps an edited one queued', async () => {
+  fixtures()
+  const fixture = join(import.meta.dir, 'fixtures', 'build-0.1.1')
+  const home = join(box.userHome, '.jobduck')
+  process.env.JOBDUCK_HOME = home
+  cpSync(join(fixture, 'home'), home, { recursive: true })
+  for (const dir of ['claude', 'agents']) cpSync(join(fixture, dir), join(box.workspace, `.${dir}`), { recursive: true })
+  const pointers = ['cv', 'setup'].flatMap((skill) => ['.claude', '.agents'].map((dir) => join(box.workspace, dir, 'skills', `jobduck-${skill}`, 'SKILL.md')))
+  const edited = pointers[0]!
+  const mine = `${readFileSync(edited, 'utf8')}\nMy own rule.\n`
+  writeFileSync(edited, mine)
+
+  expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
+  expect(readFileSync(edited, 'utf8')).toBe(mine)
+  expect(pendingMerges(home).map((merge) => [merge.path, merge.base])).toEqual([[edited, null]])
+  for (const pointer of pointers.slice(1)) expect(readFileSync(pointer, 'utf8')).not.toContain('~/.jobduck/skills/')
+  for (const name of ['cv', 'setup']) expect([name, existsSync(join(home, 'skills', `${name}.md`))]).toEqual([name, false])
+})
+
+const installFirstBuildAgentsMd = (edit: (text: string) => string = (text) => text) => {
+  const legacy = edit(readFileSync(join(import.meta.dir, 'fixtures', 'build-0.1.1', 'AGENTS.md'), 'utf8'))
+  writeFileSync(join(box.workspace, 'AGENTS.md'), legacy)
+  return legacy
+}
+
+test('init with JOBDUCK_HOME at ~/.jobduck replaces a v0.1.x AGENTS.md with the Job Duck block alone', async () => {
+  fixtures()
+  process.env.JOBDUCK_HOME = join(box.userHome, '.jobduck')
+  installFirstBuildAgentsMd()
+
+  expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
+  const agents = readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')
+  expect(agents).toBe(mergeAgentsMd(null, '~/.jobduck'))
+  expect(agents).not.toContain(LEGACY_SETTINGS_FILE)
+  expect(agents).not.toContain('profile.md')
+})
+
+test('init with JOBDUCK_HOME at ~/.jobduck keeps the user text of an edited v0.1.x AGENTS.md above the Job Duck block', async () => {
+  fixtures()
+  process.env.JOBDUCK_HOME = join(box.userHome, '.jobduck')
+  const legacy = installFirstBuildAgentsMd((text) => `${text}\nMy own rule.\n`)
+
+  expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
+  expect(readFileSync(join(box.workspace, 'AGENTS.md'), 'utf8')).toBe(`${legacy.replace(/\n*$/, '')}\n\n${mergeAgentsMd(null, '~/.jobduck')}`)
 })
 
 test('init on an existing home keeps settings.toml and jobduck.db byte for byte', async () => {
@@ -267,13 +320,75 @@ test('doctor warns when the installed skills are from another version', () => {
   stampSkills('0.0.1')
   expect(runDoctor({ ...doctorBase() })).toBe(0)
   const warning = lines.find((line) => line.startsWith('warn skills: '))
-  expect(warning).toBe(`warn skills: version 0.0.1 installed, jobduck is ${PACKAGE_VERSION}; run jobduck init to refresh them`)
+  expect(warning).toBe(`warn skills: version 0.0.1 installed, jobduck is ${PACKAGE_VERSION}; ${INIT_HINT}`)
   expect(lines.some((line) => line.startsWith('ok   skills'))).toBe(false)
 })
 
-test('the cli refreshes stale skills before a command', () => {
-  stampSkills('0.0.1')
-  writeFileSync(join(box.home, 'skills', 'jobduck-find', 'SKILL.md'), 'stale\n')
+const INIT_HINT = 'run jobduck init to update the files you did not edit; it keeps edited ones and queues them for your agent to merge'
+
+test('doctor does not report ok skills while a home copy differs from this build or a merge is pending', () => {
+  stampSkills(PACKAGE_VERSION)
+  const skill = homeSkillTexts(box.home)[0]!
+  writeFileSync(skill.path, 'my own version\n')
+  expect(runDoctor({ ...doctorBase() })).toBe(0)
+  expect(lines).toContain(`warn skills: ${SKILLS.length} installed (version ${PACKAGE_VERSION}); 1 home skill file(s) differ from this build; ${INIT_HINT}`)
+
+  lines.length = 0
+  installSkills(box.home)
+  expect(readFileSync(join(box.home, 'skills', '.version'), 'utf8').trim()).toBe(PACKAGE_VERSION)
+  expect(runDoctor({ ...doctorBase() })).toBe(0)
+  expect(lines).toContain(`warn skills: ${SKILLS.length} installed (version ${PACKAGE_VERSION}); 1 edited file(s) wait for your agent to merge this build's changes`)
+  expect(lines.some((line) => line.startsWith('ok   skills'))).toBe(false)
+})
+
+test('doctor reports a flat skill file from an older build that the user edited', () => {
+  stampSkills(PACKAGE_VERSION)
+  const flat = join(box.home, 'skills', 'cv.md')
+  writeFileSync(flat, 'my own flat skill\n')
+  expect(runDoctor({ ...doctorBase() })).toBe(0)
+  const warning = lines.find((line) => line.startsWith('warn skills: '))
+  expect(warning).toContain(`1 old flat skill file(s) kept because you edited them: ${flat}; `)
+})
+
+test('init counts only the skills it wrote and names the ones it kept', async () => {
+  fixtures()
+  expect(await runInit({ ...base(), hosts: ['codex'], yes: true })).toBe(0)
+  const installed = lines.find((line) => line.startsWith('installed '))!
+  const dir = installed.slice(installed.indexOf(' to ') + ' to '.length)
+  expect(installed).toBe(`installed ${SKILLS.length} skills to ${dir}`)
+
+  const [apply, augment] = homeSkillTexts(box.home)
+  writeFileSync(apply!.path, 'my own version\n')
+  rmSync(augment!.path)
+  lines = []
+  expect(await runInit({ ...base(), hosts: ['codex'], yes: true })).toBe(0)
+  expect(lines).toContain(`installed 1 skill to ${dir}`)
+  expect(lines).toContain(`kept your edits to 1 skill in ${dir}: jobduck-apply`)
+})
+
+test('the skill install lines say when nothing was written', () => {
+  expect(skillInstallLines([], [], 'skills')).toEqual(['skills in skills are up to date'])
+  expect(skillInstallLines(['jobduck-cv', 'jobduck-find'], ['jobduck-apply', 'jobduck-track'], 'skills'))
+    .toEqual(['installed 2 skills to skills', 'kept your edits to 2 skills in skills: jobduck-apply, jobduck-track'])
+})
+
+const asOlderBuild = (files: ManagedText[]) => files.map((file) => ({ ...file, text: `older build of ${file.path}\n`, render: undefined }))
+
+test('the cli brings the home skills, unmodified host copies and the AGENTS.md block up to this build before a command', async () => {
+  fixtures()
+  expect(await runInit({ ...base(), hosts: ['claude', 'codex'], yes: true })).toBe(0)
+  const ctx = { workspace: box.workspace, home: box.home, userHome: box.userHome, dryRun: false }
+  const hostFiles = [...claudeCode.install.managedFiles(ctx), ...codex.install.managedFiles(ctx)]
+    .filter((file, index, all) => all.findIndex((other) => other.path === file.path) === index)
+  const agentsMd = join(box.workspace, 'AGENTS.md')
+  const current = hostFiles.filter((file) => file.region === 'file').map((file) => [file.path, file.text] as const)
+  for (const file of hostFiles.filter((each) => each.region === 'file')) rmSync(file.path)
+  rmSync(agentsMd)
+  syncManaged(box.home, [...asOlderBuild(homeSkillTexts(box.home)), ...asOlderBuild(hostFiles.filter((file) => file.region === 'file'))], { dryRun: false })
+  writeFileSync(agentsMd, '# Mine\n\n<!-- jobduck:start -->\nolder block\n<!-- jobduck:end -->\n\n## After\n')
+  syncManaged(box.home, [{ path: agentsMd, text: '<!-- jobduck:start -->\nolder block\n<!-- jobduck:end -->', region: 'agents-block' }], { dryRun: false })
+  writeFileSync(join(box.home, 'skills', '.version'), '0.0.1\n')
+
   const result = spawnSync('bun', [join(import.meta.dir, '..', 'src', 'cli', 'index.ts'), 'doctor', '--json'], {
     cwd: box.workspace,
     env: { ...process.env, JOBDUCK_HOME: box.home, HOME: box.userHome },
@@ -281,9 +396,36 @@ test('the cli refreshes stale skills before a command', () => {
   })
   expect(result.stderr).toBe('')
   expect(readFileSync(join(box.home, 'skills', '.version'), 'utf8').trim()).toBe(PACKAGE_VERSION)
-  expect(readFileSync(join(box.home, 'skills', 'jobduck-find', 'SKILL.md'), 'utf8')).not.toBe('stale\n')
+  for (const file of homeSkillTexts(box.home)) expect(readFileSync(file.path, 'utf8')).toBe(file.text)
+  for (const [path, text] of current) expect(readFileSync(path, 'utf8')).toBe(text)
+  const block = hostFiles.find((file) => file.path === agentsMd)!.text
+  expect(readFileSync(agentsMd, 'utf8')).toBe(`# Mine\n\n${block}\n\n## After\n`)
+  expect(pendingMerges(box.home)).toEqual([])
   const report = JSON.parse(result.stdout)
   expect(report.checks.find((c: { name: string }) => c.name === 'skills').detail).toBe(`${SKILLS.length} installed (version ${PACKAGE_VERSION})`)
+}, 20_000)
+
+test('the cli keeps an edited skill copy and queues it for the agent merge', async () => {
+  fixtures()
+  expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
+  const ctx = { workspace: box.workspace, home: box.home, userHome: box.userHome, dryRun: false }
+  const skill = claudeCode.install.managedFiles(ctx).find((file) => file.path.endsWith(join('jobduck-find', 'SKILL.md')))!
+  syncManaged(box.home, [{ ...skill, text: 'older build\n' }], { dryRun: false })
+  writeFileSync(skill.path, 'older build\nmy edge case\n')
+
+  const result = spawnSync('bun', [join(import.meta.dir, '..', 'src', 'cli', 'index.ts'), 'doctor'], {
+    cwd: box.workspace,
+    env: { ...process.env, JOBDUCK_HOME: box.home, HOME: box.userHome },
+    encoding: 'utf8',
+  })
+  expect(result.stderr).toBe('')
+  expect(readFileSync(skill.path, 'utf8')).toBe('older build\nmy edge case\n')
+  const [merge] = pendingMerges(box.home)
+  expect(merge!.path).toBe(skill.path)
+  expect(readFileSync(merge!.base!, 'utf8')).toBe('older build\n')
+  expect(readFileSync(merge!.new, 'utf8')).toBe(skill.text)
+  expect(result.stdout).toContain(`warn skill merges: 1 waiting for your agent: ${skill.path}`)
+  expect(result.stdout).toContain(`warn skills: ${SKILLS.length} installed (version ${PACKAGE_VERSION}); 1 edited file(s) wait for your agent to merge this build's changes`)
 }, 20_000)
 
 test('the cli leaves a missing home alone', () => {

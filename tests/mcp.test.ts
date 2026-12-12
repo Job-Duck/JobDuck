@@ -10,7 +10,8 @@ import { upsertPosting } from '../src/engine/db/postings'
 import { type FetchLike, FREEHIRE_JOB_URL, FREEHIRE_SEARCH_URL } from '../src/engine/sources/freehire/client'
 import { createServer, type JobduckServer } from '../src/mcp/server'
 import {
-  CV_DISABLED, ISO_DATE_MESSAGE, MAX_FACTS_PER_SAVE, MAX_MAIL_THREADS, TEXT_CAP, TOOL_NAMES, TRACK_DISABLED,
+  CV_DISABLED, ISO_DATE_MESSAGE, LEGACY_SETTINGS_TOOL, MAX_FACTS_PER_SAVE, MAX_MAIL_THREADS, SETTINGS_TOOL_RENAMED_NOTE, TEXT_CAP, TOOL_NAMES,
+  TRACK_DISABLED,
 } from '../src/mcp/tools'
 import { dbPath } from '../src/engine/common/paths'
 import { CHECK_SUBMISSION } from '../src/engine/applications/pending-reasons'
@@ -219,6 +220,20 @@ test('get_profile reads the database profile and get_settings the home file', as
   })
   enableTrack()
   expect((await data('get_settings', { module: 'track' })).enabled).toBe(true)
+})
+
+test('the deprecated settings alias returns what get_settings returns plus a rename note', async () => {
+  enableTrack()
+  for (const args of [{}, { module: 'track' }, { module: 'cv' }]) {
+    const { note, ...settings } = await data(LEGACY_SETTINGS_TOOL, args)
+    expect(note).toBe(SETTINGS_TOOL_RENAMED_NOTE)
+    expect(note).toContain('get_settings')
+    expect(settings).toEqual(await data('get_settings', args))
+  }
+  const { tools } = await client.listTools()
+  const alias = tools.find((tool) => tool.name === LEGACY_SETTINGS_TOOL)!
+  expect(alias.description).toStartWith('Deprecated')
+  expect(alias.description).toContain('get_settings')
 })
 
 test('get_settings returns every [cv] key, rules included', async () => {

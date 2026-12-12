@@ -9,6 +9,7 @@ import { readProfile } from '../db/profile-store'
 import { listFacts } from '../db/profile-facts'
 import { roleIndexOfFact } from '../cv/resume'
 import { HOME_DIR, settingsPath } from '../common/paths'
+import { type ManagedMerge, pendingMerges } from '../common/managed'
 import { type PostingToRead, postingsToRead } from '../applications/manual'
 import { type ImportCandidate, scanImports } from './ledger'
 
@@ -28,6 +29,7 @@ export interface OnboardingStatus {
   profile_migration: ProfileMigrationReport | null
   postings_to_read: PostingToRead[]
   roles_without_facts: RoleWithoutFacts[]
+  skill_merges: ManagedMerge[]
   dashboard_hint: string
   workspace: string
 }
@@ -65,6 +67,7 @@ export function onboardingStatus(db: Db, home: string, workspace: string): Onboa
     profile_migration: profileMigrationReport(db) ?? null,
     postings_to_read: postingsToRead(db, workspace),
     roles_without_facts: rolesWithoutFacts(db, profile),
+    skill_merges: pendingMerges(home),
     dashboard_hint: DASHBOARD_HINT,
     workspace,
   }
@@ -106,8 +109,18 @@ function setupInstructions(status: OnboardingStatus): string | undefined {
   return undefined
 }
 
+function mergeInstructions(merges: ManagedMerge[]): string | undefined {
+  if (merges.length === 0) return undefined
+  return [
+    `Job Duck: a new build changed ${merges.length === 1 ? 'a file' : `${merges.length} files`} the user customized: ${merges.map((merge) => merge.path).join(', ')}.`,
+    'For each entry in get_onboarding_status skill_merges, read base, current and new, start from new and re-apply each user change',
+    '(base to current) that still fits it, tell the user about any change you dropped, write the file with your file tools,',
+    'then call mark_skill_merged with its path.',
+  ].join(' ')
+}
+
 export function serverInstructions(status: OnboardingStatus): string | undefined {
-  const parts = [setupInstructions(status), readingInstructions(status.postings_to_read)]
+  const parts = [setupInstructions(status), readingInstructions(status.postings_to_read), mergeInstructions(status.skill_merges)]
     .filter((part): part is string => part !== undefined)
   return parts.length === 0 ? undefined : parts.join('\n\n')
 }

@@ -8,9 +8,11 @@ Every tool checks its module's switch first and refuses, with the reason, when t
 
 | Tool | Does | Refuses |
 | --- | --- | --- |
-| `get_onboarding_status` | Says what setup has done, what is left, which files wait in `inbox/`, and which applications added in the dashboard have a posting no agent has read yet (`postings_to_read`: application id, company and title (empty until read), URL or null, job-description absolute path or null), and which experience entries no accepted fact covers (`roles_without_facts`: company, title, start and end, matched as a CV places its bullets: by company, and by role when the fact names one) | Nothing |
+| `get_onboarding_status` | Says what setup has done, what is left, which files wait in `inbox/`, and which applications added in the dashboard have a posting no agent has read yet (`postings_to_read`: application id, company and title (empty until read), URL or null, job-description absolute path or null), which experience entries no accepted fact covers (`roles_without_facts`: company, title, start and end, matched as a CV places its bullets: by company, and by role when the fact names one), and which installed files the user customized that a new build changed (`skill_merges`: path, region, and the base, current and new texts' paths) | Nothing |
 | `mark_imported` | Records that a file in `inbox/` has been imported | A file that is not in `inbox/` |
+| `mark_skill_merged` | Records a file from `skill_merges` as merged: its current SHA-256, with this build's text as its base | A path with no pending merge; a file, or an `AGENTS.md` Job Duck block, that is missing |
 
+- **Example.** The user added an edge case to the cv skill, then upgraded. `skill_merges` lists that `SKILL.md`; the agent starts from the new text, re-applies the edge case, writes the file and calls `mark_skill_merged`.
 - **Example.** The user adds Acme's role in the dashboard with only a PDF, and no company or title. `postings_to_read` lists it with the PDF's path, and the server's start-up instructions name it, until the agent reads the PDF and passes its text, with the company and title as quoted fields, to `resolve_posting`.
 
 ## 2. Profile

@@ -4,8 +4,8 @@ import { z } from 'zod'
 import { TEMPLATES } from '../common/assets'
 import { SCHEDULE_MODES } from '../db/scheduled-runs'
 import { hostDirectory } from '../common/host-directory'
-import { settingsPath } from '../common/paths'
-import { checkRevision, parseOrExplain, readOr, revisionOf, writePrivateFile } from '../common/files'
+import { settingsPath, writeSettingsFile } from '../common/paths'
+import { checkRevision, parseOrExplain, readOr, revisionOf } from '../common/files'
 import { AGREEMENT_MODES, AGREEMENTS_DEFAULT, EEO_DEFAULT, EEO_MODES } from '../profile/profile-fields'
 import { DEFAULT_SKILL_YEARS_MODE, SKILL_YEARS_MODES } from '../profile/profile-skill-schema'
 import {
@@ -428,6 +428,6 @@ export function writeSettings(input: unknown, revision?: string, path = settings
   checkRevision('settings.toml', text, revision)
   const settings = parseOrExplain(SettingsInput, input, 'setting')
   const next = serializeSettings(keepUnderstoodOnly(text, settings))
-  writePrivateFile(path, next)
+  writeSettingsFile(path, next)
   return storedFrom(next)
 }
