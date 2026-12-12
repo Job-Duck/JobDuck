@@ -123,6 +123,31 @@ export interface FollowUps {
   items: FollowUpItem[]
 }
 
+export type NeedsYouKind = 'offers' | 'interviews' | 'assessments' | 'recruiters'
+
+/** One kept mail thread of `GET /api/needs-you`: labelled and left in the Inbox until the user marks it handled. */
+export interface NeedsYouThread {
+  thread_id: string
+  kind: NeedsYouKind
+  label: string
+  account: string | null
+  checked_at: string
+  company: string | null
+  application: { id: number; company: string; title: string } | null
+  round: { id: number; stage_type: string; scheduled_at: string | null } | null
+}
+
+export type UpcomingWhen = 'today' | 'tomorrow' | 'later'
+
+/** One interview round of `GET /api/interviews/upcoming`, soonest first. */
+export interface UpcomingInterview {
+  id: number
+  application: { id: number; company: string; title: string }
+  stage_type: string
+  scheduled_at: string
+  when: UpcomingWhen
+}
+
 export interface Contact {
   name: string
   title?: string

@@ -1,3 +1,5 @@
+import type { NeedsYouThread, UpcomingInterview } from './types'
+
 export class ApiError extends Error {
   readonly status: number
   readonly data: unknown
@@ -44,3 +46,16 @@ export function applicationsPath(params: Record<string, string | undefined>): st
   const text = query.toString()
   return `/api/applications${text ? `?${text}` : ''}`
 }
+
+export const NEEDS_YOU_PATH = '/api/needs-you'
+export const UPCOMING_INTERVIEWS_PATH = '/api/interviews/upcoming'
+
+export const needsYouHandledPath = (threadId: string) => `${NEEDS_YOU_PATH}/${encodeURIComponent(threadId)}/handled`
+
+export const fetchNeedsYou = () => fetchJSON<{ threads: NeedsYouThread[] }>(NEEDS_YOU_PATH).then((body) => body.threads)
+
+export const markNeedsYouHandled = (threadId: string) =>
+  postJSON<{ threads: NeedsYouThread[] }>(needsYouHandledPath(threadId)).then((body) => body.threads)
+
+export const fetchUpcomingInterviews = () =>
+  fetchJSON<{ interviews: UpcomingInterview[] }>(UPCOMING_INTERVIEWS_PATH).then((body) => body.interviews)

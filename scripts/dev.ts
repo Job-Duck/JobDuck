@@ -2,7 +2,9 @@ import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createApplication, listApplications, type ApplicationStatus } from '../src/engine/db/applications'
-import { openDb } from '../src/engine/db/client'
+import { type Db, openDb } from '../src/engine/db/client'
+import { type StageType, addStage } from '../src/engine/db/interviews'
+import { type MailThreadVerdict, recordMailThreads } from '../src/engine/db/mail-threads'
 import { migrate } from '../src/engine/db/migrate'
 import { upsertPosting } from '../src/engine/db/postings'
 import { MAX_PORT } from '../src/dashboard/server'
@@ -29,27 +31,72 @@ const webPort = port('JOBDUCK_DEV_WEB_PORT', DEFAULT_DEV_WEB_PORT)
 const apiUrl = `http://127.0.0.1:${apiPort}`
 const webUrl = `http://127.0.0.1:${webPort}`
 
+const EXAMPLE_CORP = 'Example Corp'
+
 const SEED: { company: string; title: string; slug: string; location: string; status: ApplicationStatus }[] = [
   { company: 'Acme', title: 'Software Engineer', slug: 'acme-software-engineer', location: 'Remote', status: 'saved' },
   { company: 'Initech', title: 'Data Engineer', slug: 'initech-data-engineer', location: 'Austin', status: 'pending' },
-  { company: 'Example Corp', title: 'Backend Developer', slug: 'example-corp-backend-developer', location: 'Springfield', status: 'applied' },
+  { company: EXAMPLE_CORP, title: 'Backend Developer', slug: 'example-corp-backend-developer', location: 'Springfield', status: 'applied' },
   { company: 'Globex', title: 'Platform Engineer', slug: 'globex-platform-engineer', location: 'Cypress Creek', status: 'interviewing' },
+  { company: 'Contoso', title: 'Systems Engineer', slug: 'contoso-systems-engineer', location: 'Redmond', status: 'applied' },
 ]
+
+const DEV_MAIL_ACCOUNT = 'you@example.com'
+
+/** Interview rounds today, tomorrow and in 5 days, at a local wall-clock time. */
+const ROUNDS: { company: string; stageType: StageType; days: number; time: string }[] = [
+  { company: 'Globex', stageType: 'technical', days: 0, time: '15:00' },
+  { company: EXAMPLE_CORP, stageType: 'phone_screen', days: 1, time: '10:30' },
+  { company: 'Contoso', stageType: 'onsite', days: 5, time: '09:00' },
+]
+
+const pad = (value: number) => String(value).padStart(2, '0')
+
+/** `time` on the local day `days` after today, without a zone, as an agent records a round. */
+function localAt(days: number, time: string): string {
+  const now = new Date()
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days)
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${time}`
+}
+
+type ThreadFields = Omit<MailThreadVerdict, 'thread_id' | 'latest_message_id' | 'body_read'>
+
+/** The rounds, and one kept mail thread of each kind, so both Applications cards show. */
+function seedInterviewsAndMail(db: Db, ids: Map<string, number>): void {
+  const id = (company: string) => ids.get(company)!
+  const rounds = new Map(ROUNDS.map((round) => [round.company, addStage(db, id(round.company), {
+    kind: 'interviewing', stageType: round.stageType, scheduledAt: localAt(round.days, round.time), source: 'user',
+  }).stage.id]))
+  const thread = (threadId: string, fields: ThreadFields): MailThreadVerdict =>
+    ({ thread_id: threadId, latest_message_id: `${threadId}-1`, body_read: true, ...fields })
+  recordMailThreads(db, null, [
+    thread('dev-offer-globex', { result: 'offers', application_id: id('Globex'), company: 'Globex' }),
+    thread('dev-interview-example', {
+      result: 'interviews', application_id: id(EXAMPLE_CORP), event_id: rounds.get(EXAMPLE_CORP), company: EXAMPLE_CORP,
+    }),
+    thread('dev-interview-acme', { result: 'interviews', application_id: id('Acme'), company: 'Acme' }),
+    thread('dev-assessment-initech', { result: 'assessments', application_id: id('Initech'), company: 'Initech' }),
+    thread('dev-recruiter-northwind', { result: 'recruiters', company: 'Northwind' }),
+  ], new Date(), DEV_MAIL_ACCOUNT)
+}
 
 function seed(): void {
   const db = openDb(dbPath(home))
   try {
     migrate(db)
     if (listApplications(db).length > 0) return
+    const ids = new Map<string, number>()
     for (const entry of SEED) {
       const posting = upsertPosting(db, {
         source: 'manual', url: `https://example.com/jobs/${entry.slug}`, title: entry.title, company: entry.company, location: entry.location,
       })
-      createApplication(db, {
+      const application = createApplication(db, {
         postingId: posting.id, status: entry.status, source: 'user', note: 'Placeholder application seeded by bun run dev',
         pendingReason: entry.status === 'pending' ? 'Placeholder: solve the CAPTCHA on the form, then tell the agent to continue.' : undefined,
       })
+      ids.set(entry.company, application.id)
     }
+    seedInterviewsAndMail(db, ids)
   } finally {
     db.close()
   }

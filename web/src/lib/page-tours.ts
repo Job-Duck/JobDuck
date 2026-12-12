@@ -43,7 +43,7 @@ export const PAGE_TOURS: Readonly<Record<TourPage, PageTourDefinition>> = {
       {
         anchor: 'applications-sort-mail',
         title: 'Sort Your Job Mail',
-        body: `Your agent labels clear application confirmations and rejections and takes them out of your Inbox; anything it is unsure of stays put. In your agent, say ${agentPhrase('sort-mail')}.`,
+        body: `Your agent labels clear application confirmations and rejections and takes them out of your Inbox. Interviews, assessments, offers and recruiter mail stay in your Inbox and show under Mail Waiting On You until you mark them Done; anything it is unsure of stays put. Upcoming Interviews lists your rounds for the next two weeks. In your agent, say ${agentPhrase('sort-mail')}.`,
       },
       {
         anchor: 'applications-settings',

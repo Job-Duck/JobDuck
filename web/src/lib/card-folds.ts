@@ -1,6 +1,8 @@
 import type { StorageLike } from './board-density'
 
 export const CARD_FOLD_KEYS = {
+  upcomingInterviews: 'applications-fold-upcoming-interviews',
+  needsYouMail: 'applications-fold-needs-you-mail',
   waitingOnYou: 'applications-fold-waiting-on-you',
   followUps: 'applications-fold-follow-ups',
   schedule: 'applications-fold-schedule',
