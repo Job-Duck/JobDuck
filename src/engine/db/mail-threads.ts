@@ -168,7 +168,7 @@ export function recordMailThreads(
           sort_id = excluded.sort_id, checked_at = excluded.checked_at, account = excluded.account,
           application_id = excluded.application_id, event_id = excluded.event_id, company = excluded.company,
           untouched_sort_id = NULL`)
-    const advance = db.prepare(`UPDATE mail_threads SET latest_message_id = ?, checked_at = ?, account = ?, untouched_sort_id = ?
+    const advance = db.prepare(`UPDATE mail_threads SET latest_message_id = ?, checked_at = ?, account = COALESCE(?, account), untouched_sort_id = ?
         WHERE thread_id = ?`)
     const keep = db.prepare('UPDATE mail_threads SET untouched_sort_id = ? WHERE thread_id = ?')
     for (const row of rows) {
