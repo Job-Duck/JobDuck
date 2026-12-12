@@ -1,6 +1,6 @@
 import { MS_PER_MINUTE } from '../common/time'
 import { MAIL_PRECHECK_TIMEOUT_MS, SORT_MAIL_TIMEOUT_MS } from '../mail/sort-mail-budget'
-import { MORE_MAIL_LEFT, type MailSortOutcomeKind, type MailSortSource, type SortMailOutcome } from '../mail/sort-mail'
+import { MAIL_SORT_COUNT_KEYS, MORE_MAIL_LEFT, type MailSortOutcomeKind, type MailSortSource, type SortMailOutcome } from '../mail/sort-mail'
 import { type Db, one, transaction } from './client'
 
 const IN_FLIGHT_MARGIN_MINUTES = 2
@@ -21,6 +21,10 @@ export interface MailSort {
   applications: number | null
   rejections: number | null
   untouched: number | null
+  interviews: number | null
+  assessments: number | null
+  offers: number | null
+  recruiters: number | null
   detail: string | null
   error: string | null
 }
@@ -67,11 +71,12 @@ export function finishMailSort(db: Db, id: number, input: FinishMailSortInput): 
   const result = input.outcome
   const counts = result.outcome === 'sorted' ? result : null
   const detail = 'detail' in result ? result.detail : counts?.more === true ? MORE_MAIL_LEFT : null
+  const countColumns = MAIL_SORT_COUNT_KEYS.map((key) => `${key} = ?`).join(', ')
   const row = one<MailSort>(db.prepare(`UPDATE mail_sorts
-      SET finished_at = ?, outcome = ?, applications = ?, rejections = ?, untouched = ?, detail = ?, error = ?
+      SET finished_at = ?, outcome = ?, ${countColumns}, detail = ?, error = ?
       WHERE id = ? RETURNING *`),
-    input.finishedAt, result.outcome, counts?.applications ?? null, counts?.rejections ?? null,
-    counts?.untouched ?? null, detail, 'error' in result ? result.error : null, id)
+    input.finishedAt, result.outcome, ...MAIL_SORT_COUNT_KEYS.map((key) => counts?.[key] ?? null),
+    detail, 'error' in result ? result.error : null, id)
   if (!row) throw new Error(`mail sort ${id} not found`)
   return row
 }

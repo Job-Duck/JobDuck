@@ -14,7 +14,9 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useFlash } from '@/hooks/use-flash'
 import { useRefreshOnActive } from '@/hooks/use-refresh-on-active'
 import { useVisiblePoll } from '@/hooks/use-visible-poll'
-import { APPLICATIONS_FETCH_LIMIT, applicationsPath, deleteJSON, errorMessage, fetchJSON, isConflict, patchJSON } from '@/lib/api'
+import {
+  APPLICATIONS_FETCH_LIMIT, applicationsPath, deleteJSON, errorMessage, fetchJSON, fetchNeedsYou, fetchUpcomingInterviews, isConflict, patchJSON,
+} from '@/lib/api'
 import { MOVE_REFUSED, type StageMove, type StatusAction, stageColumns } from '@/lib/board'
 import { type Density, readDensity, saveDensity } from '@/lib/board-density'
 import { bulkSummary } from '@/lib/bulk'
@@ -26,17 +28,21 @@ import { ADDED_MESSAGE } from '@/lib/manual-application'
 import { ALL_BLOCKERS, blockerCounts, matchesBlocker, PENDING_GROUPS_PATH } from '@/lib/pending-groups'
 import { BULK_TARGETS, type DialogScope, type StatusEntry, statusRequest } from '@/lib/status-entries'
 import { SCHEDULE_PATH } from '@/lib/schedule'
-import type { ApplicationRow, FollowUps, Outcome, PendingGroup, PendingGroups, ScheduleStatus, StageTypes, Summary } from '@/lib/types'
+import type {
+  ApplicationRow, FollowUps, NeedsYouThread, Outcome, PendingGroup, PendingGroups, ScheduleStatus, StageTypes, Summary, UpcomingInterview,
+} from '@/lib/types'
 import { AddApplicationDialog } from '@/views/applications/add-application-dialog'
 import { ApplicationBoard } from '@/views/applications/application-board'
 import { ApplicationList } from '@/views/applications/application-list'
 import { ApplicationSheet } from '@/views/applications/application-sheet'
 import { FollowUpsCard } from '@/views/applications/follow-ups-card'
+import { NeedsYouMailCard } from '@/views/applications/needs-you-mail-card'
 import { OutcomeItem } from '@/views/applications/outcome-item'
 import { SignalItem } from '@/views/applications/signal-item'
 import { ScheduleCard } from '@/views/applications/schedule-card'
 import { SelectionToolbar } from '@/views/applications/selection-toolbar'
 import { SortMailButton, SortMailStatus, useMailSort } from '@/views/applications/sort-mail-button'
+import { UpcomingInterviewsCard } from '@/views/applications/upcoming-interviews-card'
 import { StatusDialog, type StatusDialogRequest, sendStatus } from '@/views/applications/status-dialog'
 import { WaitingOnYouCard } from '@/views/applications/waiting-on-you-card'
 import { NOT_SUBMITTED_REASON } from '../../../../src/engine/applications/pending-reasons'
@@ -129,6 +135,8 @@ export function ApplicationsView({ active, statuses, terminal, onAnswered }: App
   const [signals, setSignals] = useState<Outcome[]>([])
   const [followUps, setFollowUps] = useState<FollowUps | null>(null)
   const [schedule, setSchedule] = useState<ScheduleStatus | null>(null)
+  const [upcoming, setUpcoming] = useState<UpcomingInterview[]>([])
+  const [needsYou, setNeedsYou] = useState<NeedsYouThread[]>([])
   const [selected, setSelected] = useState<number | null>(null)
   const [busyId, setBusyId] = useState<number | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
@@ -145,6 +153,8 @@ export function ApplicationsView({ active, statuses, terminal, onAnswered }: App
     try {
       void fetchJSON<FollowUps>(FOLLOW_UPS_PATH).then(setFollowUps, () => setFollowUps(null))
       void fetchJSON<ScheduleStatus>(SCHEDULE_PATH).then(setSchedule, () => setSchedule(null))
+      void fetchUpcomingInterviews().then(setUpcoming, () => setUpcoming([]))
+      void fetchNeedsYou().then(setNeedsYou, () => setNeedsYou([]))
       void fetchJSON<PendingGroups>(PENDING_GROUPS_PATH).then((view) => setPendingGroups(view.groups), () => setPendingGroups([]))
       const [nextSummary, nextRows, nextOutcomes, nextSignals] = await Promise.all([
         fetchJSON<Summary>('/api/summary'),
@@ -375,6 +385,8 @@ export function ApplicationsView({ active, statuses, terminal, onAnswered }: App
       </div>
       <SortMailStatus view={mailSort.view} />
       <OnboardingBanner page="applications" active={active} />
+      <UpcomingInterviewsCard interviews={upcoming} onOpen={setSelected} />
+      <NeedsYouMailCard threads={needsYou} onOpen={setSelected} onChanged={refresh} />
       <WaitingOnYouCard groups={pendingGroups} onOpen={setSelected} onChanged={refresh} onAnswered={() => onAnswered?.()} />
       <FollowUpsCard data={followUps} onOpen={setSelected} />
       <ScheduleCard status={schedule} />

@@ -11,6 +11,8 @@ import { createApplication, getApplication, listEvents, updateApplicationFields 
 import { insertOutcome, listOutcomes } from '../src/engine/db/outcomes'
 import { setFollowUpWait } from '../src/engine/db/follow-ups'
 import { addStage } from '../src/engine/db/interviews'
+import { recordMailThreads } from '../src/engine/db/mail-threads'
+import { localDate } from '../src/engine/common/time'
 import { getFact, saveFacts, updateFact } from '../src/engine/db/profile-facts'
 import { listSkills, proposeSkills, updateSkill } from '../src/engine/db/profile-skills'
 import { upsertPosting } from '../src/engine/db/postings'
@@ -158,6 +160,44 @@ test('summary counts applied today by applied_at, so one applied yesterday and e
   db.prepare('UPDATE applications SET applied_at = ?, updated_at = ? WHERE id = ?')
     .run(yesterday.toISOString(), new Date().toISOString(), ids.acme)
   expect((await get('/api/summary')).body.applied_today).toBe(1)
+})
+
+test('GET /api/needs-you lists kept threads until POST /api/needs-you/:thread_id/handled, which needs the dashboard header', async () => {
+  const { stage } = addStage(db, ids.gamma, { kind: 'interviewing', stageType: 'technical', scheduledAt: '2026-12-16T17:00:00Z' })
+  recordMailThreads(db, null, [
+    { thread_id: 'abc123', latest_message_id: 'm-1', result: 'interviews', body_read: true, application_id: ids.gamma, event_id: stage.id },
+    { thread_id: 'def456', latest_message_id: 'm-1', result: 'applications', body_read: true },
+  ], new Date('2026-12-02T00:00:00Z'), 'you@example.com')
+  expect((await get('/api/needs-you')).body).toEqual({
+    threads: [{
+      thread_id: 'abc123', kind: 'interviews', label: 'Job Duck/Interviews', account: 'you@example.com',
+      checked_at: '2026-12-02T00:00:00.000Z', company: 'Gamma',
+      application: { id: ids.gamma, company: 'Gamma', title: 'Data Scientist' },
+      round: { id: stage.id, stage_type: 'technical', scheduled_at: '2026-12-16T17:00:00Z' },
+    }],
+  })
+  expect((await mutate('POST', '/api/needs-you/abc123/handled', {}, { 'X-JobDuck-Dashboard': '0' })).res.status).toBe(403)
+  expect((await mutate('POST', '/api/needs-you/def456/handled', {})).res.status).toBe(404)
+  const handled = await mutate('POST', '/api/needs-you/abc123/handled', {})
+  expect(handled.res.status).toBe(200)
+  expect(handled.body).toEqual({ threads: [] })
+  expect((await get('/api/needs-you')).body).toEqual({ threads: [] })
+})
+
+test('GET /api/interviews/upcoming lists the open applications\' rounds from today on, soonest first', async () => {
+  const now = new Date()
+  const day = (offset: number) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset))
+  const later = addStage(db, ids.gamma, { kind: 'interviewing', stageType: 'onsite', scheduledAt: day(5) }).stage
+  const today = addStage(db, ids.acme, { kind: 'interviewing', stageType: 'phone_screen', scheduledAt: day(0) }).stage
+  addStage(db, ids.acme, { kind: 'interviewing', stageType: 'technical', scheduledAt: day(15) })
+  const { res, body } = await get('/api/interviews/upcoming')
+  expect(res.status).toBe(200)
+  expect(body).toEqual({
+    interviews: [
+      { id: today.id, application: { id: ids.acme, company: 'Acme', title: 'AI Engineer' }, stage_type: 'phone_screen', scheduled_at: day(0), when: 'today' },
+      { id: later.id, application: { id: ids.gamma, company: 'Gamma', title: 'Data Scientist' }, stage_type: 'onsite', scheduled_at: day(5), when: 'later' },
+    ],
+  })
 })
 
 test('GET /api/follow-ups lists due thank-yous and follow-ups with the wait, read-only without the header', async () => {

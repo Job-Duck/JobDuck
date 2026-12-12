@@ -16,6 +16,11 @@ export interface MailSortRow {
   applications: number | null
   rejections: number | null
   untouched: number | null
+  /** Kept threads: labelled and left in the Inbox because they wait on the user. Absent from an older server. */
+  interviews?: number | null
+  assessments?: number | null
+  offers?: number | null
+  recruiters?: number | null
   detail: string | null
   error: string | null
 }
@@ -88,9 +93,16 @@ export const sortMailBusy = (view: MailSortView | null, starting: boolean) => st
 export const sortMailBlocked = (view: MailSortView | null, starting: boolean) =>
   view !== null && !view.mailAccountSet && !sortMailBusy(view, starting)
 
+const KEPT_COUNT_KEYS = ['interviews', 'assessments', 'offers', 'recruiters'] as const
+
+/** The threads a sorted run labelled and kept in the Inbox because they wait on the user. */
+export const keptCount = (sort: MailSortRow) => KEPT_COUNT_KEYS.reduce((sum, key) => sum + (sort[key] ?? 0), 0)
+
 /** The counts of a sorted run, then its detail, which says when more mail was left for the next sort. */
 export function sortedCountsLine(sort: MailSortRow): string {
-  const counts = `Moved ${sort.applications ?? 0} to Applications, ${sort.rejections ?? 0} to Rejections, left ${sort.untouched ?? 0} untouched`
+  const kept = keptCount(sort)
+  const keptPart = kept > 0 ? `kept ${kept} in the Inbox for you, ` : ''
+  const counts = `Moved ${sort.applications ?? 0} to Applications, ${sort.rejections ?? 0} to Rejections, ${keptPart}left ${sort.untouched ?? 0} untouched`
   return sort.detail ? `${counts}. ${sort.detail}` : counts
 }
 

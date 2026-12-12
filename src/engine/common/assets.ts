@@ -29,6 +29,8 @@ import migration028 from '../db/migrations/028_action_accounts.sql' with { type:
 import migration029 from '../db/migrations/029_mail_sort_account_outcome.sql' with { type: 'text' }
 import migration030 from '../db/migrations/030_pending_blocker.sql' with { type: 'text' }
 import migration031 from '../db/migrations/031_skill_since.sql' with { type: 'text' }
+import migration032 from '../db/migrations/032_needs_you_mail.sql' with { type: 'text' }
+import migration033 from '../db/migrations/033_mail_thread_untouched_sort.sql' with { type: 'text' }
 import skillApply from '../../../prompts/skills/jobduck-apply/SKILL.md' with { type: 'text' }
 import skillApplyTriggers from '../../../prompts/skills/jobduck-apply/evals/triggers.json' with { type: 'text' }
 import skillApplyFormQuestions from '../../../prompts/skills/jobduck-apply/references/form-questions.md' with { type: 'text' }
@@ -200,4 +202,6 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
   { name: '029_mail_sort_account_outcome.sql', sql: migration029 },
   { name: '030_pending_blocker.sql', sql: migration030 },
   { name: '031_skill_since.sql', sql: migration031 },
+  { name: '032_needs_you_mail.sql', sql: migration032 },
+  { name: '033_mail_thread_untouched_sort.sql', sql: migration033 },
 ]

@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { type Sandbox, migratedDb, sandbox } from './helpers'
 import type { Db } from '../src/engine/db/client'
 import {
   type ApplicationStatus, createApplication, getApplication, listEvents, PAY_FIELDS, setStatus, updateApplicationFields,
 } from '../src/engine/db/applications'
-import { addStage, deleteStage, listStages, updateStage } from '../src/engine/db/interviews'
+import {
+  addStage, deleteStage, listStages, listUpcomingInterviews, UPCOMING_INTERVIEW_DAYS, updateStage,
+} from '../src/engine/db/interviews'
+import { localDate } from '../src/engine/common/time'
 import { upsertPosting } from '../src/engine/db/postings'
 
 let box: Sandbox
@@ -229,4 +232,62 @@ test('updateApplicationFields rejects bad pay, currency and country values clean
   expect(() => updateApplicationFields(db, app.id, { country_override: 'us' })).toThrow('country_override: must be 2')
   expect(() => updateApplicationFields(db, app.id, { stage: 'x' } as never)).toThrow()
   expect(getApplication(db, app.id)).toMatchObject({ salary_min: null, bonus: null, currency: null, country_override: null })
+})
+
+describe('listUpcomingInterviews', () => {
+  const now = new Date(2026, 11, 11, 9, 30)
+  const at = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString()
+  const ids = (list: ReturnType<typeof listUpcomingInterviews>) => list.map((item) => item.id)
+  const round = (applicationId: number, scheduledAt: string | null, stageType: 'phone_screen' | 'technical' = 'technical') =>
+    addStage(db, applicationId, { kind: 'interviewing', stageType, scheduledAt }).stage
+
+  test('the window is fourteen days', () => {
+    expect(UPCOMING_INTERVIEW_DAYS).toBe(14)
+  })
+
+  test('lists rounds from the start of today through the end of the fourteenth day, soonest first, marked by day', () => {
+    const app = application('applied')
+    const earlierToday = round(app.id, at(11, 0, 0))
+    const lastDay = round(app.id, at(25, 23, 59))
+    const tomorrow = round(app.id, '2026-12-12')
+    const laterToday = round(app.id, at(11, 18))
+    round(app.id, at(10, 23, 59))
+    round(app.id, at(26, 0, 0))
+    round(app.id, null)
+    const list = listUpcomingInterviews(db, now)
+    expect(ids(list)).toEqual([earlierToday.id, laterToday.id, tomorrow.id, lastDay.id])
+    expect(list.map((item) => item.when)).toEqual(['today', 'today', 'tomorrow', 'later'])
+    expect(list[0]).toEqual({
+      id: earlierToday.id, application: { id: app.id, company: 'Acme', title: 'Engineer' }, stage_type: 'technical',
+      scheduled_at: at(11, 0, 0), when: 'today',
+    })
+    expect(localDate(now)).toBe('2026-12-11')
+  })
+
+  test('leaves out closed and deleted applications and offer stages', () => {
+    const open = application('applied')
+    const rejected = application('applied')
+    const deleted = application('applied')
+    const kept = round(open.id, '2026-12-13')
+    round(rejected.id, '2026-12-13')
+    round(deleted.id, '2026-12-13')
+    addStage(db, open.id, { kind: 'offered', stageType: 'verbal', scheduledAt: '2026-12-14' })
+    setStatus(db, rejected.id, 'deny_by_employer')
+    db.prepare("UPDATE applications SET deleted_at = '2026-12-01T00:00:00Z' WHERE id = ?").run(deleted.id)
+    expect(ids(listUpcomingInterviews(db, now))).toEqual([kept.id])
+  })
+
+  test('leaves out cancelled rounds and keeps rounds with any other outcome', () => {
+    const app = application('applied')
+    const pending = round(app.id, '2026-12-13')
+    const cancelled = round(app.id, '2026-12-14')
+    const advanced = round(app.id, '2026-12-15')
+    updateStage(db, cancelled.id, { outcome: 'cancelled' })
+    updateStage(db, advanced.id, { outcome: 'advanced' })
+    expect(ids(listUpcomingInterviews(db, now))).toEqual([pending.id, advanced.id])
+  })
+
+  test('is empty with no rounds', () => {
+    expect(listUpcomingInterviews(db, now)).toEqual([])
+  })
 })

@@ -35,7 +35,7 @@ Approval tiers:
 ## Steps
 
 1. **Check the mail tool.** If the host has no mail tool, say "This host has no mail tool, so I can't read your interview mail" and stop. Never open webmail in the browser and never ask for a mail password, token or app password instead.
-2. **Search.** Find Inbox threads from the search window that carry neither `Job Duck/Applications` nor `Job Duck/Rejections`. In Gmail syntax: `in:inbox newer_than:14d -label:"Job Duck/Applications" -label:"Job Duck/Rejections"`. Skip a thread whose newest message is from the user, unless the user names that thread.
+2. **Search.** Find Inbox threads from the search window that carry neither `Job Duck/Applications` nor `Job Duck/Rejections`, including the ones sort-mail labelled `Job Duck/Interviews`, `Job Duck/Assessments`, `Job Duck/Offers` or `Job Duck/Recruiters` and kept in the Inbox. In Gmail syntax: `in:inbox newer_than:14d -label:"Job Duck/Applications" -label:"Job Duck/Rejections"`. Skip a thread whose newest message is from the user, unless the user names that thread.
 3. **Classify each thread on its own**, by its newest message from the company, into one of the kinds in [references/thread-kinds.md](references/thread-kinds.md): scheduling ask, invite with a time, booking link, assessment with a deadline, recruiter question, offer, or none. A none thread is left alone and not reported in detail. Use a date, time or deadline only when the sentence that states it appears verbatim in the mail. A date you would have to infer is reported as "no date stated".
 4. **Match** each thread to a tracked application with `find_application` by company, then title. Several matches or none → ask the user which one. Never create an application without the user's OK; if they want one, record it with the fields in `jobduck-apply`'s `references/recording-a-posting.md`.
 5. **Digest**, one block per application: first what waits on the user (replies owed, assessment deadlines, upcoming rounds), then the proposed actions. Quote at most the date, time, format, and the interviewer's name and title; never any other email text.
@@ -59,12 +59,12 @@ Approval tiers:
 - A date, time or deadline you cannot quote verbatim is reported as "no date stated", never estimated from the thread's age or tone.
 - An OK to send one reply is not an OK to accept the invite inside it: each outward action is its own question.
 - A thread whose newest message is from the user is the user's conversation; skip it unless they name it.
-- Filing mail is sort-mail's job. This skill leaves every thread where it found it, labels and read state included.
+- Labelling mail is sort-mail's job: it files confirmations and rejections out of the Inbox and labels the threads that wait on the user `Job Duck/Interviews`, `Job Duck/Assessments`, `Job Duck/Offers` or `Job Duck/Recruiters`, keeping them in the Inbox, unread. This skill reads those like any other thread and leaves every thread where it found it, labels and read state included. Sort-mail may already have recorded a thread's round, so `get_application` first.
 
 ## Never
 
 - Send, reply, RSVP or create a mail draft before `check_account` answered `match` for the account the mail tool is signed in to.
-- Label, archive, move, read-mark, star, delete, trash or mark as spam any mail: the sort-mail skill alone files mail.
+- Label, archive, move, read-mark, star, delete, trash or mark as spam any mail: the sort-mail skill alone labels and files mail.
 - Send, reply, accept, decline, RSVP or book without the user's OK for that one action.
 - Open or follow a link from the mail: the user books scheduling links and takes assessments themselves.
 - Forward any mail.

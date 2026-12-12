@@ -15,6 +15,8 @@ import { DOCUMENT_KINDS } from '../src/engine/db/application-documents'
 import { CHECK_SUBMISSION } from '../src/engine/applications/pending-reasons'
 import { VISA_TYPES } from '../src/engine/profile/profile-fields'
 import { DEFAULT_JOB_SITE_HOSTS } from '../src/engine/settings/modes'
+import { INTERVIEW_STAGES } from '../src/engine/db/interviews'
+import { KEPT_MAIL_KINDS, MAIL_THREAD_KINDS } from '../src/engine/db/mail-threads'
 
 const skillsDir = () => join(import.meta.dir, '..', 'prompts', 'skills')
 
@@ -810,12 +812,19 @@ test('sort-mail carries one rubric block and moves only on a verified quote', ()
   const blocks = [...text.matchAll(/^```text\n([\s\S]*?)\n```$/gm)]
   expect(blocks).toHaveLength(1)
   const rubric = blocks[0]![1]!
-  expect(rubric.trimEnd().split('\n').at(-1)).toBe('Reply with JSON only, no prose: {"label":"application|rejection|other","evidence":"..."}')
+  expect(rubric.trimEnd().split('\n').at(-1)).toBe(
+    'Reply with JSON only, no prose: {"label":"application|rejection|interview|assessment|offer|recruiter|other","evidence":"...","date":null,"date_quote":""}',
+  )
   expect(rubric).toContain("confirms it received the candidate's application for a job")
   expect(rubric).toContain('will not move forward for a job')
   expect(rubric).toContain('applications to anything other than a job (startup or accelerator programs, credits, grants, products, accounts, waitlists)')
   expect(rubric).toContain('a role paused or put on hold')
-  expect(rubric).toContain('an invitation to an interview, call, meeting, chat or feedback session, or a link to book or schedule one, even an optional one')
+  expect(rubric).toContain('invites the candidate to an interview, call, meeting, chat or feedback session about a job')
+  expect(rubric).toContain('a link to book or schedule one, even an optional one')
+  expect(rubric).toContain('When the thread fits several labels, answer the first of: offer, interview, assessment, recruiter, rejection, application.')
+  expect(rubric).toContain('A thread is never application or rejection when it, or a later message in it, holds an invitation')
+  expect(rubric).toContain('For every label but other, evidence is ONE sentence copied character for character from the email')
+  for (const kind of ['job alerts', 'newsletters', 'verification codes', "anything not about the candidate's own job search"]) expect(rubric).toContain(kind)
   expect(rubric).toContain('A wrong move is far worse than a miss. If you have any doubt, answer other.')
   for (const phrase of ['newest message is from the user', 'Classify each thread on its own', 'check_mail_evidence', 'remove the thread from the Inbox', 'leaves the thread untouched']) {
     expect(text).toContain(phrase)
@@ -828,7 +837,10 @@ test('sort-mail searches the whole Inbox, checks each page and reads every body 
   const text = read('sort-mail')
   const hosts = EMBEDDED['jobduck-sort-mail']!['references/mail-hosts.md']!
   for (const doc of [text, hosts]) expect(doc).not.toMatch(/newer_than:|7 days|search window/)
-  expect(hosts).toContain('`in:inbox -label:"Job Duck/Applications" -label:"Job Duck/Rejections"`')
+  const filed = Object.values(MAIL_THREAD_KINDS).filter((kind) => !kind.kept).map((kind) => kind.label)
+  const query = hosts.match(/`in:inbox [^`]*`/)![0]
+  expect(query).toBe(`\`in:inbox ${filed.map((label) => `-label:"${label}"`).join(' ')}\``)
+  for (const kind of KEPT_MAIL_KINDS) expect(query).not.toContain(MAIL_THREAD_KINDS[kind].label)
   expect(hosts).toContain('view: "THREAD_VIEW_SUMMARY"')
   expect(hosts).toContain('page size of 100')
   expect(hosts).toContain('messageFormat: PLAIN_TEXT')
@@ -846,6 +858,66 @@ test('sort-mail searches the whole Inbox, checks each page and reads every body 
   expect(steps).toContain('call `record_mail_threads`')
   expect(steps).toContain('`sort_id`')
   expect(text.slice(text.indexOf('## Gotchas'), text.indexOf('## Never'))).toContain('plain-text body')
+})
+
+test('sort-mail names every label Job Duck stores, files only applications and rejections, and keeps the rest unread in the Inbox', () => {
+  const text = read('sort-mail')
+  const steps = text.slice(text.indexOf('## Steps'), text.indexOf('## Examples'))
+  for (const [kind, { label, kept }] of Object.entries(MAIL_THREAD_KINDS)) {
+    const row = text.split('\n').find((line) => line.startsWith(`| \`${kind}\` |`))
+    expect(row).toBe(`| \`${kind}\` | \`${label}\` | ${kept ? 'stays in the Inbox, unread' : 'leaves the Inbox'} |`)
+    expect(steps).toContain(`\`${label}\``)
+  }
+  const file = steps.slice(steps.indexOf('10. **File applications and rejections.**'), steps.indexOf('11. **'))
+  expect(file).toContain('remove the thread from the Inbox')
+  expect(file).toContain("When the thread's `previous_result` from step 4 is a kept result")
+  for (const kind of KEPT_MAIL_KINDS) expect(file).toContain(`\`${kind}\``)
+  expect(file).toContain('so a filed thread carries no kept label')
+  const keep = steps.slice(steps.indexOf('11. **Label the threads that wait on the user.**'), steps.indexOf('12. **'))
+  for (const kind of KEPT_MAIL_KINDS) expect(keep).toContain(`\`${MAIL_THREAD_KINDS[kind].label}\``)
+  expect(keep).toContain('the thread stays in the Inbox, is never marked read, and is never answered')
+  expect(keep).not.toContain('remove the thread from the Inbox')
+  expect(keep).toContain("When the thread's `previous_result` from step 4 is another kept result, remove that result's label")
+  expect(steps.slice(steps.indexOf('4. **Check before reading.**'), steps.indexOf('5. **'))).toContain('`previous_result`')
+  const gotchas = text.slice(text.indexOf('## Gotchas'), text.indexOf('## Never'))
+  expect(gotchas).toContain('Only threads labelled `Job Duck/Applications` or `Job Duck/Rejections` leave the search.')
+  expect(gotchas).not.toContain('skipped by every later search')
+  const never = text.slice(text.indexOf('## Never'))
+  expect(never).toContain('Move interview, assessment, offer or recruiter mail out of the Inbox, mark it read, or reply to it.')
+  const record = steps.slice(steps.indexOf('12. **Record every thread.**'), steps.indexOf('13. **'))
+  for (const result of ['applications', 'rejections', ...KEPT_MAIL_KINDS, 'untouched']) expect(record).toContain(`\`${result}\``)
+  for (const field of ['`application_id`', '`company`', '`event_id`']) expect(record).toContain(field)
+})
+
+test('sort-mail records an interview round only on a verbatim date and exactly one matched application', () => {
+  const text = read('sort-mail')
+  const keep = text.slice(text.indexOf('11. **Label the threads that wait on the user.**'), text.indexOf('12. **Record every thread.**'))
+  const match = keep.slice(keep.indexOf('1. **Match it.**'), keep.indexOf('2. **Record the round**'))
+  expect(match).toContain('`find_application` with the `company` named in the mail, and with that `title` too when the mail names one')
+  expect(match).toContain('`match_count` exactly 1 and an open application')
+  expect(match).toContain('A `match_count` of 0 or more than 1 matches no single application: pass `company` and record no round')
+  expect(match).not.toContain('never counts as a match')
+  const examples = text.slice(text.indexOf('## Examples'), text.indexOf('## Gotchas'))
+  expect(examples).toContain('**An invite that names only the company.**')
+  expect(examples).toContain('alone returns `match_count: 1`')
+  const round = keep.slice(keep.indexOf('2. **Record the round**'))
+  expect(round).toContain('`date` is not null, `check_mail_evidence` returns `found: true` for `date_quote`')
+  expect(round).toContain('the thread matched exactly one application')
+  expect(round.indexOf('`get_application`')).toBeLessThan(round.indexOf('call `record_interview`'))
+  expect(round).toContain('record nothing')
+  expect(round).toContain('records no round')
+  for (const stage of INTERVIEW_STAGES) expect(round).toContain(`\`${stage}\``)
+  const tools = declaredTools('sort-mail')
+  for (const tool of ['find_application', 'get_application', 'record_interview']) expect(tools).toContain(tool)
+  expect(skillFrontMatter(read('sort-mail')).metadata.model).toBe('small')
+})
+
+test('interview-mail reads the threads sort-mail labelled and kept in the Inbox', () => {
+  const text = read('interview-mail')
+  for (const kind of KEPT_MAIL_KINDS) expect(text).toContain(`\`${MAIL_THREAD_KINDS[kind].label}\``)
+  const query = text.match(/`in:inbox [^`]*`/)![0]
+  for (const kind of KEPT_MAIL_KINDS) expect(query).not.toContain(MAIL_THREAD_KINDS[kind].label)
+  expect(text).toContain('the sort-mail skill alone labels and files mail')
 })
 
 test('track points mail reading at the opt-in sort-mail and interview-mail skills', () => {

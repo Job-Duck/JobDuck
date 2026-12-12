@@ -78,3 +78,18 @@ The Profile chat, and augmenting a role from the facts, start the user's own age
 - **Edge case.** The agent's daily send cap is reached, or the contact already has a sent. A sent the user logs here is still saved: the cap and the one-intro rule limit only the agent's sends.
 - **Edge case.** The network module is off. The page still lists every contact, and contacts can still be added, edited, logged and corrected, as application edits can with the track module off; with no contacts it says the module is off and links to Settings.
 - **Edge case.** A message body holds markup. It is shown as plain text, never as HTML, because it is someone else's words.
+
+## 7. Needs You lists the mail that waits on the user, and the interviews ahead
+
+**Sort Mail keeps an interview invite, an assessment, an offer or a recruiter's question in the Inbox, labelled; the dashboard lists each one until the user marks it handled, beside the interview rounds of the next 14 days.**
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/needs-you` | `{ threads }`: the kept threads (`interviews`, `assessments`, `offers`, `recruiters`) not yet handled, newest first, each with `thread_id`, `kind`, its Gmail `label`, `account`, `checked_at`, `company` (the matched application's, else the one the agent named), `application` `{ id, company, title }` or null and the recorded `round` `{ id, stage_type, scheduled_at }` or null. No subject, sender or text is stored |
+| `POST /api/needs-you/:thread_id/handled` | Marks the thread handled and answers the remaining `{ threads }`; 404 when no kept thread has that id |
+| `GET /api/interviews/upcoming` | `{ interviews }`: interview rounds of applications not closed, scheduled from the start of today through the end of today plus `UPCOMING_INTERVIEW_DAYS` (14) in this computer's time zone, soonest first, each with `id`, `application` `{ id, company, title }`, `stage_type`, `scheduled_at` and `when`: `today`, `tomorrow` or `later` |
+
+- **Example.** Acme invites the user to a technical round next Wednesday. Sort Mail labels the thread `Job Duck/Interviews`, records the round on the Acme application, and the round is listed under upcoming interviews until its day passes.
+- **Edge case.** The user replies to the thread. The next sort finds the user's message newest, leaves the thread untouched with reason `user_last`, and it leaves Needs You without being marked handled.
+- **Edge case.** A thread marked handled gets a new message. The next sort records it again with the new message id, and it is listed again.
+- **Edge case.** A listed thread gets a new message the classifier is not certain about. The next sort leaves it untouched but it stays listed, with its kind, application and round, until the user replies or marks it handled.

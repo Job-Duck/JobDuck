@@ -32,9 +32,10 @@ import {
 } from '../engine/db/contacts'
 import {
   ContactsSchema, INTERVIEW_STAGES, OFFER_STAGES, STAGE_KINDS, STAGE_OUTCOMES, STAGE_TYPES, addStage, deleteStage,
-  getStage, listStages, updateStage,
+  getStage, listStages, listUpcomingInterviews, updateStage,
 } from '../engine/db/interviews'
 import { followUpsDue } from '../engine/db/follow-ups'
+import { listNeedsYou, markNeedsYouHandled } from '../engine/db/mail-threads'
 import {
   DRAFT_SET_STATUSES, DraftNotFound, DraftSetClosed, commitDraftSet, deleteDraft, discardDraftSet, getDraftSet, listDraftSets,
   reorderDrafts, updateDraft,
@@ -814,6 +815,20 @@ function approveCvFromDashboard(ctx: ApiContext, id: number) {
   }
 }
 
+const NEEDS_YOU_HANDLED_PATH = /^\/api\/needs-you\/([^/]+)\/handled$/
+
+function markHandledFromDashboard(db: Db, req: ApiRequest) {
+  const encoded = NEEDS_YOU_HANDLED_PATH.exec(req.path)?.[1] ?? ''
+  let threadId: string
+  try {
+    threadId = decodeURIComponent(encoded)
+  } catch {
+    throw new ApiError(HTTP_BAD_REQUEST, `thread id ${encoded} is not valid URL encoding`)
+  }
+  if (!markNeedsYouHandled(db, threadId)) throw new ApiError(HTTP_NOT_FOUND, `no mail thread ${threadId} waits on you`)
+  return { threads: listNeedsYou(db) }
+}
+
 type Handler = (ctx: ApiContext, req: ApiRequest, id: number) => unknown
 
 const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
@@ -850,6 +865,9 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
     handler: () => ({ interviewing: INTERVIEW_STAGES, offered: OFFER_STAGES, outcomes: STAGE_OUTCOMES }),
   },
   { method: 'GET', pattern: /^\/api\/follow-ups$/, handler: ({ db }) => followUpsDue(db) },
+  { method: 'GET', pattern: /^\/api\/needs-you$/, handler: ({ db }) => ({ threads: listNeedsYou(db) }) },
+  { method: 'POST', pattern: NEEDS_YOU_HANDLED_PATH, handler: ({ db }, req) => markHandledFromDashboard(db, req) },
+  { method: 'GET', pattern: /^\/api\/interviews\/upcoming$/, handler: ({ db }) => ({ interviews: listUpcomingInterviews(db) }) },
   { method: 'GET', pattern: /^\/api\/schedule$/, handler: ({ db, home, workspace }) => scheduleView(db, home, workspace) },
   {
     method: 'GET', pattern: /^\/api\/applications$/,

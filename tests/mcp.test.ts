@@ -5,7 +5,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { type Json, type Sandbox, sandbox } from './helpers'
 import { type Db, openDb } from '../src/engine/db/client'
-import { listEvents } from '../src/engine/db/applications'
+import { createApplication, listEvents } from '../src/engine/db/applications'
+import { addStage } from '../src/engine/db/interviews'
 import { upsertPosting } from '../src/engine/db/postings'
 import { type FetchLike, FREEHIRE_JOB_URL, FREEHIRE_SEARCH_URL } from '../src/engine/sources/freehire/client'
 import { createServer, type JobduckServer } from '../src/mcp/server'
@@ -467,17 +468,33 @@ test('search_jobs pages through 120 matches with offset and next_offset', async 
 })
 
 test('find_application by url and by company/title', async () => {
-  expect(await data('find_application', { url: application.url })).toEqual({ found: false })
+  expect(await data('find_application', { url: application.url })).toEqual({ found: false, match_count: 0 })
   enableTrack()
   const { application: created } = await data('record_application', application)
   const byUrl = await data('find_application', { url: 'https://jobs.lever.co/acme/abc-123' })
   expect(byUrl.found).toBe(true)
+  expect(byUrl.match_count).toBe(1)
   expect(byUrl.application.id).toBe(created.id)
   expect(byUrl.posting.company).toBe('Acme')
   const byName = await data('find_application', { company: 'ACME', title: 'staff engineer' })
   expect(byName.application.id).toBe(created.id)
   expect((await data('find_application', { company: 'Acme', title: 'Designer' })).found).toBe(false)
   expect((await call('find_application', {})).isError).toBe(true)
+})
+
+test('find_application counts the live open applications a company or title matches in match_count', async () => {
+  enableTrack()
+  expect(await data('find_application', { company: 'Acme' })).toEqual({ found: false, match_count: 0 })
+  const { application: first } = await data('record_application', application)
+  const one = await data('find_application', { company: 'acme' })
+  expect(one).toMatchObject({ found: true, match_count: 1, application: { id: first.id } })
+  const { application: second } = await data('record_application', { ...application, url: 'https://jobs.lever.co/acme/def-456', title: 'Designer' })
+  expect(await data('find_application', { company: 'Acme' })).toMatchObject({ found: true, match_count: 2 })
+  expect(await data('find_application', { company: 'Acme', title: 'Designer' })).toMatchObject({ match_count: 1, application: { id: second.id } })
+  await data('update_status', { id: first.id, status: 'deny_by_employer' })
+  expect(await data('find_application', { company: 'Acme' })).toMatchObject({ found: true, match_count: 1 })
+  const closedOnly = await data('find_application', { company: 'Acme', title: application.title })
+  expect(closedOnly).toMatchObject({ found: true, match_count: 0, application: { id: first.id } })
 })
 
 test('find_application returns a compact posting by default and plain text with with_text', async () => {
@@ -983,7 +1000,8 @@ test('record_mail_threads records verdicts that check_mail_threads then skips un
     { thread_id: 't-1', latest_message_id: 'm-1' },
     { thread_id: 't-2', latest_message_id: 'm-1' },
   ]
-  expect(await data('check_mail_threads', { threads: page })).toEqual({ to_read: page })
+  expect(await data('check_mail_threads', { threads: page }))
+    .toEqual({ to_read: page.map((thread) => ({ ...thread, previous_result: null })) })
   expect(await data('record_mail_threads', {
     account: MAIL_ACCOUNT,
     threads: [
@@ -992,7 +1010,7 @@ test('record_mail_threads records verdicts that check_mail_threads then skips un
     ],
   })).toEqual({ recorded: 2 })
   const next = [page[0], { thread_id: 't-2', latest_message_id: 'm-2' }]
-  expect(await data('check_mail_threads', { threads: next })).toEqual({ to_read: [next[1]] })
+  expect(await data('check_mail_threads', { threads: next })).toEqual({ to_read: [{ ...next[1], previous_result: 'untouched' }] })
   inspect((db) => expect(db.prepare('SELECT sort_id FROM mail_threads').all()).toEqual([{ sort_id: null }, { sort_id: null }]))
 })
 
@@ -1037,6 +1055,52 @@ test('record_mail_threads with a moved thread refuses and records nothing unless
 
   expect(await data('record_mail_threads', { account: ' You@Example.com ', threads: moved })).toEqual({ recorded: 1 })
   inspect((db) => expect(db.prepare('SELECT thread_id, account FROM mail_threads').all()).toEqual([{ thread_id: 't-1', account: 'you@example.com' }]))
+})
+
+test('record_mail_threads keeps interviews, assessments, offers and recruiters with their application, round and company', async () => {
+  enableTrack()
+  setTrackMailAccount()
+  const ids = { app: 0, other: 0, round: 0 }
+  inspect((db) => {
+    const posting = (n: number) => upsertPosting(db, { source: 'manual', url: `https://jobs.example.com/${n}`, title: 'Engineer', company: 'Acme' })
+    ids.app = createApplication(db, { postingId: posting(1).id, status: 'applied' }).id
+    ids.other = createApplication(db, { postingId: posting(2).id, status: 'applied' }).id
+    ids.round = addStage(db, ids.app, { kind: 'interviewing', stageType: 'phone_screen', scheduledAt: '2026-12-16' }).stage.id
+  })
+  const thread = (n: number, result: string, extra: Record<string, unknown> = {}) =>
+    ({ thread_id: `t-${n}`, latest_message_id: 'm-1', result, body_read: true, ...extra })
+  expect(await data('record_mail_threads', {
+    account: MAIL_ACCOUNT,
+    threads: [
+      thread(1, 'interviews', { application_id: ids.app, event_id: ids.round }),
+      thread(2, 'assessments', { application_id: ids.app }),
+      thread(3, 'offers'),
+      thread(4, 'recruiters', { company: 'Globex' }),
+    ],
+  })).toEqual({ recorded: 4 })
+  inspect((db) => expect(db.prepare('SELECT thread_id, result, application_id, event_id, company FROM mail_threads ORDER BY thread_id').all())
+    .toEqual([
+      { thread_id: 't-1', result: 'interviews', application_id: ids.app, event_id: ids.round, company: null },
+      { thread_id: 't-2', result: 'assessments', application_id: ids.app, event_id: null, company: null },
+      { thread_id: 't-3', result: 'offers', application_id: null, event_id: null, company: null },
+      { thread_id: 't-4', result: 'recruiters', application_id: null, event_id: null, company: 'Globex' },
+    ]))
+
+  const refusals: [Record<string, unknown>, string][] = [
+    [thread(5, 'applications', { application_id: ids.app }), 'only for interviews, assessments, offers, recruiters, not applications'],
+    [thread(5, 'rejections', { company: 'Acme' }), 'not rejections'],
+    [{ ...thread(5, 'untouched', { event_id: ids.round }), reason: 'not_certain' }, 'not untouched'],
+    [thread(5, 'interviews', { application_id: 9999 }), 'application 9999 not found'],
+    [thread(5, 'interviews', { application_id: ids.app, event_id: 9999 }), 'event 9999 not found'],
+    [thread(5, 'interviews', { application_id: ids.other, event_id: ids.round }), `event ${ids.round} does not belong to application ${ids.other}`],
+    [thread(5, 'interviews', { event_id: ids.round }), 'event_id needs the application_id'],
+  ]
+  for (const [row, message] of refusals) {
+    const refused = await call('record_mail_threads', { account: MAIL_ACCOUNT, threads: [thread(6, 'offers'), row] })
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0]?.text).toContain(message)
+  }
+  inspect((db) => expect(db.prepare("SELECT COUNT(*) AS n FROM mail_threads WHERE thread_id IN ('t-5', 't-6')").get()).toEqual({ n: 0 }))
 })
 
 test('record_mail_threads with only untouched threads needs no account', async () => {

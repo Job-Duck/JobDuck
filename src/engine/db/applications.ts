@@ -676,7 +676,7 @@ export interface FindApplicationQuery {
   title?: string
 }
 
-export function findApplicationsByCompanyTitle(db: Db, query: FindApplicationQuery): Application[] {
+function companyTitleFilter(query: FindApplicationQuery): { where: string[], params: unknown[] } {
   const where = ['a.deleted_at IS NULL']
   const params: unknown[] = []
   if (query.company !== undefined) {
@@ -687,9 +687,23 @@ export function findApplicationsByCompanyTitle(db: Db, query: FindApplicationQue
     where.push('lower(COALESCE(a.title_override, p.title)) = lower(?)')
     params.push(query.title.trim())
   }
+  return { where, params }
+}
+
+export function findApplicationsByCompanyTitle(db: Db, query: FindApplicationQuery): Application[] {
+  const { where, params } = companyTitleFilter(query)
   return db.prepare(`SELECT a.* FROM applications a JOIN postings p ON p.id = a.posting_id
       WHERE ${where.join(' AND ')} ORDER BY a.updated_at DESC, a.id DESC`)
     .all(...params) as Application[]
+}
+
+export function countOpenApplicationsByCompanyTitle(db: Db, query: FindApplicationQuery): number {
+  const { where, params } = companyTitleFilter(query)
+  where.push(`a.status NOT IN (${TERMINAL_STATUSES.map(() => '?').join(', ')})`)
+  const row = db.prepare(`SELECT count(*) AS count FROM applications a JOIN postings p ON p.id = a.posting_id
+      WHERE ${where.join(' AND ')}`)
+    .get(...params, ...TERMINAL_STATUSES) as { count: number }
+  return row.count
 }
 
 export interface ApplicationWithPosting extends Application {

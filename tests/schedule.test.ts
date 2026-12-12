@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, recordReportedThreads, sandbox } from './helpers'
+import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, recordReportedThreads, sandbox, sortCounts } from './helpers'
 import {
   runScheduleInstall, runScheduleRemove, runScheduleRun, runScheduleStatus, jobduckProgram,
 } from '../src/cli/commands/schedule'
@@ -447,7 +447,7 @@ describe('remove and status', () => {
     const sort = startMailSort(db, { source: 'schedule', host: 'claude', now: new Date(startedAt) })
     if (!('started' in sort)) throw new Error('expected a started sort')
     finishMailSort(db, sort.started.id, {
-      finishedAt: '2026-11-16T13:05:00.000Z', outcome: { outcome: 'sorted', applications: 3, rejections: 1, untouched: 12 },
+      finishedAt: '2026-11-16T13:05:00.000Z', outcome: { outcome: 'sorted', ...sortCounts(sortCounts({ applications: 3, rejections: 1, untouched: 12 })) },
     })
     db.close()
     out.length = 0

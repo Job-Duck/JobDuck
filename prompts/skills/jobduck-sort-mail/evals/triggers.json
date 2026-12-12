@@ -7,6 +7,8 @@
   { "query": "label the job rejection emails from the last two weeks", "should_trigger": true },
   { "query": "move the 'thanks for applying' emails into a Job Duck folder", "should_trigger": true },
   { "query": "run the mail sorter on the last 30 days of job mail", "should_trigger": true },
+  { "query": "label my interview invites", "should_trigger": true },
+  { "query": "tag the assessment and offer emails in my inbox with Job Duck labels, but leave them in the inbox", "should_trigger": true },
   { "query": "check my interview mail for invites", "should_trigger": false },
   { "query": "reply to the Acme recruiter about scheduling", "should_trigger": false },
   { "query": "any follow-ups due?", "should_trigger": false },
@@ -15,5 +17,6 @@
   { "query": "show my applications and which ones got rejected", "should_trigger": false },
   { "query": "delete all the job alert newsletters in my inbox", "should_trigger": false },
   { "query": "fill in the verification code Acme just emailed for my application", "should_trigger": false },
-  { "query": "import my applications from the tracker spreadsheet", "should_trigger": false }
+  { "query": "import my applications from the tracker spreadsheet", "should_trigger": false },
+  { "query": "schedule my interview with Acme for next Tuesday", "should_trigger": false }
 ]
