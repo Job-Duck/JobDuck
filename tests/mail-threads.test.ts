@@ -84,7 +84,7 @@ test('migration 032 keeps the applications and rejections threads recorded befor
     expect(upgraded.prepare('SELECT * FROM mail_threads ORDER BY thread_id').all())
       .toEqual([row('t-applied', 'applications'), row('t-rejected', 'rejections')])
     expect(threadsToRead(upgraded, [{ thread_id: 't-invite', latest_message_id: 'm-1' }]))
-      .toEqual([{ thread_id: 't-invite', latest_message_id: 'm-1' }])
+      .toEqual([{ thread_id: 't-invite', latest_message_id: 'm-1', previous_result: null }])
     upgraded.close()
   } finally {
     fresh.cleanup()
@@ -109,7 +109,10 @@ test('threadsToRead returns unknown threads and known ones whose newest message 
     { thread_id: 't-same', latest_message_id: 'm-1' },
     { thread_id: 't-changed', latest_message_id: 'm-2' },
   ]
-  expect(threadsToRead(db, page)).toEqual([page[0]!, page[2]!])
+  expect(threadsToRead(db, page)).toEqual([
+    { ...page[0]!, previous_result: null },
+    { ...page[2]!, previous_result: 'untouched' },
+  ])
   expect(threadsToRead(db, [])).toEqual([])
 })
 
@@ -120,7 +123,7 @@ test('threadsToRead returns an unchanged thread left untouched with a retryable 
     { thread_id: 't-moved', latest_message_id: 'm-1', result: 'rejections', body_read: true },
   ])
   const page = ['t-unread', 't-nonjob', 't-moved'].map((thread_id) => ({ thread_id, latest_message_id: 'm-1' }))
-  expect(threadsToRead(db, page)).toEqual([page[0]!])
+  expect(threadsToRead(db, page)).toEqual([{ ...page[0]!, previous_result: 'untouched' }])
 })
 
 test('the retryable reasons are a subset of the mail thread reasons', () => {
@@ -228,6 +231,43 @@ test('a handled thread leaves Needs You until a newer message arrives, and a use
 
   recordMailThreads(db, null, [{ thread_id: 't-2', latest_message_id: 'm-2', result: 'untouched', reason: 'user_last', body_read: true }])
   expect(listNeedsYou(db).map((thread) => thread.thread_id)).toEqual(['t-1'])
+})
+
+test('a kept thread stays on Needs You when a newer message is left untouched for a reason other than user_last', () => {
+  const acme = seedApplication(1, 'Acme')
+  recordMailThreads(db, null, [kept('t-1', 'interviews', { application_id: acme.id, company: 'Acme' })],
+    new Date('2026-12-01T00:00:00Z'), 'you@example.com')
+  const before = listNeedsYou(db)
+  recordMailThreads(db, null, [untouched('t-1', 'm-2', 'not_certain')], new Date('2026-12-02T00:00:00Z'))
+  expect(listNeedsYou(db)).toEqual(before)
+  expect(threadsToRead(db, [{ thread_id: 't-1', latest_message_id: 'm-2' }])).toEqual([])
+  expect(threadsToRead(db, [{ thread_id: 't-1', latest_message_id: 'm-3' }]))
+    .toEqual([{ thread_id: 't-1', latest_message_id: 'm-3', previous_result: 'interviews' }])
+})
+
+test('a handled kept thread stays handled when a newer message is left untouched as not job mail', () => {
+  recordMailThreads(db, null, [kept('t-1', 'offers')])
+  markNeedsYouHandled(db, 't-1', new Date('2026-12-03T00:00:00Z'))
+  recordMailThreads(db, null, [untouched('t-1', 'm-2', 'not_job_mail')])
+  expect(listNeedsYou(db)).toEqual([])
+  expect(db.prepare('SELECT result, latest_message_id, handled_at FROM mail_threads').get())
+    .toEqual({ result: 'offers', latest_message_id: 'm-2', handled_at: '2026-12-03T00:00:00.000Z' })
+})
+
+test('a kept thread whose newer message was not read stays kept and is offered again for that message', () => {
+  recordMailThreads(db, null, [kept('t-1', 'recruiters')])
+  recordMailThreads(db, null, [{ ...untouched('t-1', 'm-2', 'body_not_read'), body_read: false }])
+  expect(listNeedsYou(db).map((thread) => thread.thread_id)).toEqual(['t-1'])
+  expect(threadsToRead(db, [{ thread_id: 't-1', latest_message_id: 'm-2' }]))
+    .toEqual([{ thread_id: 't-1', latest_message_id: 'm-2', previous_result: 'recruiters' }])
+})
+
+test('a kept thread leaves Needs You when the user sent its newer message', () => {
+  recordMailThreads(db, null, [kept('t-1', 'interviews')])
+  recordMailThreads(db, null, [untouched('t-1', 'm-2', 'user_last')])
+  expect(listNeedsYou(db)).toEqual([])
+  expect(db.prepare('SELECT result, reason, latest_message_id FROM mail_threads').get())
+    .toEqual({ result: 'untouched', reason: 'user_last', latest_message_id: 'm-2' })
 })
 
 test('markNeedsYouHandled is false for an unknown or non-kept thread', () => {

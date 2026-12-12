@@ -92,3 +92,4 @@ The Profile chat, and augmenting a role from the facts, start the user's own age
 - **Example.** Acme invites the user to a technical round next Wednesday. Sort Mail labels the thread `Job Duck/Interviews`, records the round on the Acme application, and the round is listed under upcoming interviews until its day passes.
 - **Edge case.** The user replies to the thread. The next sort finds the user's message newest, leaves the thread untouched with reason `user_last`, and it leaves Needs You without being marked handled.
 - **Edge case.** A thread marked handled gets a new message. The next sort records it again with the new message id, and it is listed again.
+- **Edge case.** A listed thread gets a new message the classifier is not certain about. The next sort leaves it untouched but it stays listed, with its kind, application and round, until the user replies or marks it handled.

@@ -42,6 +42,11 @@ export interface MailThreadRef {
   latest_message_id: string
 }
 
+export interface MailThreadToRead extends MailThreadRef {
+  /** The thread's stored result, so a kept label it no longer fits can be removed; null when never checked. */
+  previous_result: MailThreadResult | null
+}
+
 export interface MailThreadVerdict extends MailThreadRef {
   result: MailThreadResult
   reason?: string | null
@@ -85,8 +90,13 @@ function verdictProblem(row: MailThreadVerdict): string | null {
   return null
 }
 
-/** The threads never checked, checked when a different message was the newest, or left unread for a retryable reason. */
-export function threadsToRead(db: Db, threads: MailThreadRef[]): MailThreadRef[] {
+const isRetryReason = (reason: string | null | undefined) => (RETRY_REASONS as readonly string[]).includes(reason ?? '')
+
+/**
+ * The threads never checked, checked when a different message was the newest, or left unread for a retryable reason,
+ * each with its stored result.
+ */
+export function threadsToRead(db: Db, threads: MailThreadRef[]): MailThreadToRead[] {
   if (threads.length === 0) return []
   const known = db.prepare(`SELECT thread_id, latest_message_id, result, reason FROM mail_threads
       WHERE thread_id IN (SELECT value FROM json_each(?))`)
@@ -96,8 +106,19 @@ export function threadsToRead(db: Db, threads: MailThreadRef[]): MailThreadRef[]
   return threads.filter((thread) => {
     const row = recorded.get(thread.thread_id)
     if (!row || row.latest_message_id !== thread.latest_message_id) return true
-    return row.result === 'untouched' && row.reason !== null && (RETRY_REASONS as readonly string[]).includes(row.reason)
-  })
+    return row.result === 'untouched' && isRetryReason(row.reason)
+  }).map((thread) => ({ ...thread, previous_result: recorded.get(thread.thread_id)?.result ?? null }))
+}
+
+/**
+ * How an untouched verdict lands on a thread stored as kept: the thread still waits on the user unless they replied, so
+ * the kept row stays and only its newest message advances; a retryable reason leaves the row as it is, to be read again.
+ */
+function untouchedOnKept(db: Db, row: MailThreadVerdict): 'replace' | 'advance' | 'keep' {
+  if (row.result !== 'untouched' || row.reason === 'user_last') return 'replace'
+  const storedRow = one<{ result: string }>(db.prepare('SELECT result FROM mail_threads WHERE thread_id = ?'), row.thread_id)
+  if (!storedRow || !isKeptKind(storedRow.result)) return 'replace'
+  return isRetryReason(row.reason) ? 'keep' : 'advance'
 }
 
 function linkProblem(db: Db, row: MailThreadVerdict): string | null {
@@ -115,8 +136,8 @@ function linkProblem(db: Db, row: MailThreadVerdict): string | null {
 /**
  * Upserts each thread's latest verdict with the normalized mail account the run acted from. A kept thread keeps its
  * handled_at only while its newest message is unchanged; a non-kept result clears application_id, event_id, company and
- * handled_at, which no CHECK enforces so that an older build's upsert still succeeds. Nothing is written when any row is
- * invalid.
+ * handled_at, which no CHECK enforces so that an older build's upsert still succeeds. An untouched verdict on a kept
+ * thread replaces it only for user_last (see untouchedOnKept). Nothing is written when any row is invalid.
  */
 export function recordMailThreads(
   db: Db, sortId: number | null, rows: MailThreadVerdict[], now = new Date(), account: string | null = null,
@@ -144,7 +165,14 @@ export function recordMailThreads(
           result = excluded.result, reason = excluded.reason, body_read = excluded.body_read,
           sort_id = excluded.sort_id, checked_at = excluded.checked_at, account = excluded.account,
           application_id = excluded.application_id, event_id = excluded.event_id, company = excluded.company`)
+    const advance = db.prepare('UPDATE mail_threads SET latest_message_id = ? WHERE thread_id = ?')
     for (const row of rows) {
+      const onKept = untouchedOnKept(db, row)
+      if (onKept === 'keep') continue
+      if (onKept === 'advance') {
+        advance.run(row.latest_message_id, row.thread_id)
+        continue
+      }
       const kept = isKeptKind(row.result)
       upsert.run(row.thread_id, row.latest_message_id, row.result, row.reason ?? null, row.body_read ? 1 : 0, sortId, checkedAt,
         account?.trim() || null, kept ? row.application_id ?? null : null, kept ? row.event_id ?? null : null,

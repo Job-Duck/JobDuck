@@ -1000,7 +1000,8 @@ test('record_mail_threads records verdicts that check_mail_threads then skips un
     { thread_id: 't-1', latest_message_id: 'm-1' },
     { thread_id: 't-2', latest_message_id: 'm-1' },
   ]
-  expect(await data('check_mail_threads', { threads: page })).toEqual({ to_read: page })
+  expect(await data('check_mail_threads', { threads: page }))
+    .toEqual({ to_read: page.map((thread) => ({ ...thread, previous_result: null })) })
   expect(await data('record_mail_threads', {
     account: MAIL_ACCOUNT,
     threads: [
@@ -1009,7 +1010,7 @@ test('record_mail_threads records verdicts that check_mail_threads then skips un
     ],
   })).toEqual({ recorded: 2 })
   const next = [page[0], { thread_id: 't-2', latest_message_id: 'm-2' }]
-  expect(await data('check_mail_threads', { threads: next })).toEqual({ to_read: [next[1]] })
+  expect(await data('check_mail_threads', { threads: next })).toEqual({ to_read: [{ ...next[1], previous_result: 'untouched' }] })
   inspect((db) => expect(db.prepare('SELECT sort_id FROM mail_threads').all()).toEqual([{ sort_id: null }, { sort_id: null }]))
 })
 
