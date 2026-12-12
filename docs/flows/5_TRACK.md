@@ -2,7 +2,7 @@
 
 From submitted applications to their outcomes: mail sorted, statuses kept true, interviews prepared and followed up.
 
-Planned (issue: Define the job hunting workflow): matching mail to applications through the host's mail connector, as this page describes. Today the sort-mail skill labels mail, and a status changes by the user's word.
+Planned (issue: Define the job hunting workflow): matching mail to applications through the host's mail connector, as this page describes. Today the sort-mail skill labels mail, and a status changes by the user's word. A thread that waits on the user, an interview invite or scheduling ask, an assessment, an offer or a recruiter's question, is labelled `Job Duck/Interviews`, `Job Duck/Assessments`, `Job Duck/Offers` or `Job Duck/Recruiters` and kept in the Inbox, unread; the dashboard lists it under Needs You until the user marks it handled or replies, beside the interview rounds of the next 14 days.
 
 ```mermaid
 flowchart LR
@@ -38,8 +38,9 @@ flowchart LR
 | --- | --- |
 | An application receipt for a known application | Labels it; confirms applied if the store still says saved |
 | A plain rejection for a known application | Labels it; closes the application |
-| An interview invitation, an assessment or an offer | Records the stage, or asks first, by the user's setting |
-| A recruiter's cold message, a newsletter, anything unclear | Leaves it untouched |
+| An interview invitation, an assessment or an offer | Labels it and keeps it in the Inbox for the user; records the stage, or asks first, by the user's setting |
+| A recruiter's question or outreach | Labels it and keeps it in the Inbox for the user |
+| A newsletter, anything unclear | Leaves it untouched |
 
 - **Example.** The marker from the application appears in the mail. The match is certain.
 - **Edge case.** The sender and the title fit two applications. The agent asks the user and touches nothing.
