@@ -60,7 +60,7 @@ describe('migration 030', () => {
 
   test('backfills check_submission and other on pending rows and leaves the rest without a blocker', () => {
     const db = storeAt029()
-    expect(migrate(db)).toEqual([30, 31])
+    expect(migrate(db)).toEqual([30, 31, 32])
     const rows = db.prepare('SELECT id, status, pending_reason, pending_blocker, pending_key FROM applications ORDER BY id').all()
     expect(rows).toEqual([
       { id: 1, status: 'pending', pending_reason: CHECK_SUBMISSION, pending_blocker: 'check_submission', pending_key: null },
