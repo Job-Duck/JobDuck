@@ -277,6 +277,16 @@ describe('listUpcomingInterviews', () => {
     expect(ids(listUpcomingInterviews(db, now))).toEqual([kept.id])
   })
 
+  test('leaves out cancelled rounds and keeps rounds with any other outcome', () => {
+    const app = application('applied')
+    const pending = round(app.id, '2026-12-13')
+    const cancelled = round(app.id, '2026-12-14')
+    const advanced = round(app.id, '2026-12-15')
+    updateStage(db, cancelled.id, { outcome: 'cancelled' })
+    updateStage(db, advanced.id, { outcome: 'advanced' })
+    expect(ids(listUpcomingInterviews(db, now))).toEqual([pending.id, advanced.id])
+  })
+
   test('is empty with no rounds', () => {
     expect(listUpcomingInterviews(db, now)).toEqual([])
   })

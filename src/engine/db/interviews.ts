@@ -17,6 +17,7 @@ export const OFFER_STAGES = ['verbal', 'written'] as const
 export const STAGE_TYPES = [...INTERVIEW_STAGES, ...OFFER_STAGES] as const
 export const STAGE_OUTCOMES = ['pending', 'advanced', 'rejected', 'ghosted', 'cancelled'] as const
 export const STAGE_KINDS = ['interviewing', 'offered'] as const
+const CANCELLED_OUTCOME: (typeof STAGE_OUTCOMES)[number] = 'cancelled'
 
 export type InterviewStage = (typeof INTERVIEW_STAGES)[number]
 export type OfferStage = (typeof OFFER_STAGES)[number]
@@ -274,8 +275,9 @@ export function listUpcomingInterviews(db: Db, now: Date = new Date()): Upcoming
     JOIN applications a ON a.id = e.application_id
     JOIN postings p ON p.id = a.posting_id
     WHERE e.kind IS NULL AND e.to_status = 'interviewing' AND e.stage_type IN (${roundPlaceholders})
-      AND e.scheduled_at >= ? AND a.deleted_at IS NULL AND a.status NOT IN (${closedPlaceholders})`)
-    .all(...INTERVIEW_STAGES, floor, ...TERMINAL_STATUSES) as UpcomingRow[]
+      AND e.scheduled_at >= ? AND (e.outcome IS NULL OR e.outcome != ?)
+      AND a.deleted_at IS NULL AND a.status NOT IN (${closedPlaceholders})`)
+    .all(...INTERVIEW_STAGES, floor, CANCELLED_OUTCOME, ...TERMINAL_STATUSES) as UpcomingRow[]
   return rows
     .map((row) => ({ row, day: localDay(row.scheduled_at), at: localInstant(row.scheduled_at) }))
     .filter(({ day, at }) => !Number.isNaN(at) && day >= today && day <= last)
