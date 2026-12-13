@@ -7,6 +7,8 @@
   { "query": "my resume undersells what I did on the data platform, dig out the details behind each bullet", "should_trigger": true },
   { "query": "turn my side projects into atomic facts the CV can draw from", "should_trigger": true },
   { "query": "I want more specific material for future CVs, expand each role into proposed facts", "should_trigger": true },
+  { "query": "group my skills by category", "should_trigger": true },
+  { "query": "all my skills show up under Other on the Skills tab, can you sort them into the right categories?", "should_trigger": true },
   { "query": "import my resume from inbox/resume.pdf into my profile", "should_trigger": false },
   { "query": "import my LinkedIn export and set up Job Duck", "should_trigger": false },
   { "query": "write my CV from my accepted facts", "should_trigger": false },
