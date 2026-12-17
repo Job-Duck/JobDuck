@@ -86,3 +86,4 @@ flowchart TD
 - **Example.** "3 applied, 2 held: one needs a new account, one asks for a notice period your profile lacks."
 - **Edge case.** The cap on applications per run is reached. The rest stay saved, untouched, for the next run.
 - **Edge case.** The user set a submission goal, say 100. The run asks nothing until it reaches 100 submissions or runs out of postings: every application it cannot finish alone is held pending and does not count, and the next posting takes its place.
+- **Edge case.** The user gave posting links or application ids instead of a number. The run works on those only, never searches for more, holds the ones it cannot finish, and reports.

@@ -10,7 +10,7 @@ metadata:
 
 # Apply
 
-**The submission goal.** Once the user sets a submission goal (a number of applications: "apply to 100 jobs" → 100; else `[apply] max_per_run`), the run never stops, pauses or ends a turn to ask anything, including whether to continue, search wider or try other boards. Every application it cannot finish alone is held `pending` (Stops) and does not count toward the goal; the next posting takes its place, and the run refills its queue (step 7) until the goal is met or every source is spent, then reports (step 8).
+**The submission goal.** Once the user sets a submission goal (a number of applications: "apply to 100 jobs" → 100; else `[apply] max_per_run`), the run never stops, pauses or ends a turn to ask anything, including whether to continue, search wider or try other boards. Every application it cannot finish alone is held `pending` (Stops) and does not count toward the goal; the next posting takes its place, and for a goal by number the run refills its queue (step 7) until the goal is met or every source is spent, then reports (step 8).
 
 End to end: shortlist, dedupe, pick the CV, fill the form in the browser, pass the approval gate, submit, record. Every answer comes from the profile, the manifest or `references/`; a question none of them answers holds that application `pending` (Stops) and the run moves to the next posting. Never ask the user anything in chat and never wait for an answer, in every run, attended or not. An application goes to an employer in the user's name and cannot be taken back, so a wrong answer or a double submit costs more than a stop.
 
@@ -73,7 +73,7 @@ A scheduled run follows every rule above; it differs only here:
 
 Given URLs: use them. Otherwise run the find skill and take its shortlist. Prefer the employer's own ATS posting URL over an aggregator URL; it is the URL you apply on and record. When no employer ATS URL can be found, record the aggregator URL and say so in the note.
 
-**The goal.** Only applications recorded `applied` in this run count toward the submission goal (top of this skill). Given URLs or listed application ids are their own goal: work on those only.
+**The goal.** Only applications recorded `applied` in this run count toward the submission goal (top of this skill). Given URLs or listed application ids are their own goal: work on those only and never refill from the find skill (step 7); the ones you cannot finish alone stay `pending`, then report (step 8).
 
 ### 2. Fit filter
 

@@ -497,10 +497,37 @@ test('the AGENTS.md block loads a skill through the host skill tool, again after
   expect(skills).toContain('After the conversation was summarized, load the skill again before going on with its work.')
   expect(skills).not.toContain('read the skill file and follow it')
   const rules = block.slice(block.indexOf('## Rules'), block.indexOf('## Skills'))
-  const rule = rules.split('\n').find((line) => line.includes('submission goal'))!
+  const rule = rules.split('\n').find((line) => line.startsWith('- Once the user sets a submission goal'))!
   expect(rule).toContain('never stop, pause or end a turn to ask anything')
   expect(rule).toContain('hold every application you cannot finish alone `pending`, do not count it toward the goal')
   expect(rule).toContain('the apply skill')
+})
+
+test('the AGENTS.md missing-fields and offer-once rules ask and offer nothing during an apply run toward a submission goal', () => {
+  const block = TEMPLATES['AGENTS.md']!
+  const rules = block.slice(block.indexOf('## Rules'), block.indexOf('## Skills')).split('\n')
+  const missing = rules.find((line) => line.startsWith('- `missing_fields`'))!
+  expect(missing).toContain('During an apply run toward a submission goal, ask nothing: the postings that need those fields are held `pending` with blocker `answer`, as the apply skill\'s batch check says.')
+  const offers = rules.filter((line) => line.includes('offer once'))
+  expect(offers).toHaveLength(2)
+  for (const offer of offers) expect(offer).toContain("During an apply run toward a submission goal, never make this offer; name it in the run's final report instead.")
+})
+
+test('find asks and offers nothing as an apply run\'s refill and returns with its reason', () => {
+  const find = read('find')
+  const when = find.slice(find.indexOf('## When'), find.indexOf('## Inputs'))
+  const refill = when.split('\n').find((line) => line.includes('refill'))!
+  expect(refill).toContain('during an apply run toward a submission goal: ask and offer nothing')
+  expect(refill).toContain('return what it has (or nothing) with the reason in one line instead, so the apply run goes on or reports')
+  expect(asksOrWaits(refill)).toEqual([])
+  expect(when).toContain('If not, stop and offer the setup skill (`setup --module find`).')
+})
+
+test('apply on given URLs or application ids works on those only and never refills from find', () => {
+  const apply = read('apply')
+  expect(apply).toContain('Given URLs or listed application ids are their own goal: work on those only and never refill from the find skill (step 7); the ones you cannot finish alone stay `pending`, then report (step 8).')
+  const firstParagraph = apply.slice(apply.indexOf('# Apply')).split('\n\n')[1]!
+  expect(firstParagraph).toContain('for a goal by number the run refills its queue (step 7)')
 })
 
 test('apply holds an unanswered question or a host-blocked step pending, moves on, and ends with the report alone', () => {
