@@ -1066,6 +1066,28 @@ describe('page accounts', () => {
       .toThrow('the applications page has no linkedin account; its channels are mail')
   })
 
+  test('gmail.com addresses that differ only in dots are one account, and the setting keeps its dots', () => {
+    const dotted = settings({ mail_account: 'Your.Name@Gmail.com' })
+    for (const observed of ['yourname@gmail.com', 'your.name@gmail.com', 'Y.our.Na.me@GMAIL.com']) {
+      expect(checkAccount(dotted, 'applications', 'mail', observed)).toEqual({ status: 'match', expected: 'your.name@gmail.com', setting: '[track] mail_account' })
+      expect(requireAccount(dotted, 'applications', 'mail', observed)).toBe('your.name@gmail.com')
+    }
+    const plain = settings({}, { mail_account: 'yourname@gmail.com' })
+    expect(checkAccount(plain, 'network', 'mail', 'Your.Name@gmail.com')).toMatchObject({ status: 'match', expected: 'yourname@gmail.com' })
+  })
+
+  test('dots stay significant outside gmail.com, and other gmail.com differences are a mismatch', () => {
+    const statusOf = (account: string, observed: string) =>
+      checkAccount(settings({ mail_account: account }), 'applications', 'mail', observed).status
+    expect(statusOf('your.name@example.com', 'yourname@example.com')).toBe('mismatch')
+    expect(statusOf('yourname@example.com', 'your.name@example.com')).toBe('mismatch')
+    expect(statusOf('your.name@mail.gmail.com', 'yourname@mail.gmail.com')).toBe('mismatch')
+    expect(statusOf('your.name@gmail.com', 'yourname@example.com')).toBe('mismatch')
+    expect(statusOf('your.name@gmail.com', 'your.names@gmail.com')).toBe('mismatch')
+    expect(statusOf('your.name@gmail.com', 'yourname+jobs@gmail.com')).toBe('mismatch')
+    expect(statusOf('your.name@gmail.com', '')).toBe('mismatch')
+  })
+
   test('requireAccount returns the normalized account on a match and otherwise says what is wrong', () => {
     const set = settings({ mail_account: 'you@example.com' })
     expect(requireAccount(set, 'applications', 'mail', 'You@Example.com')).toBe('you@example.com')

@@ -90,6 +90,19 @@ export const accountSetting = (channel: AccountChannel) => z.string().trim()
   .refine((value) => value === '' || normalizeAccount(channel, value) !== null, `must be blank or ${DESCRIBED[channel]}`)
   .default('')
 
+/** Gmail delivers every dotted spelling of a local part to one mailbox; other domains may not. */
+const DOT_INSENSITIVE_MAIL_DOMAIN = 'gmail.com'
+
+function withoutIgnoredDots(address: string): string {
+  const [local, domain] = address.split('@')
+  return domain === DOT_INSENSITIVE_MAIL_DOMAIN ? `${local!.replaceAll('.', '')}@${domain}` : address
+}
+
+/** Whether two normalized accounts of a channel name the same account. */
+function isSameAccount(channel: AccountChannel, a: string, b: string): boolean {
+  return a === b || (channel === 'mail' && withoutIgnoredDots(a) === withoutIgnoredDots(b))
+}
+
 const settingName = ({ table, key }: AccountSetting) => `[${table}] ${key}`
 
 function settingFor(page: AccountPage, channel: AccountChannel): AccountSetting {
@@ -107,7 +120,8 @@ export function checkAccount(
   const stored = settings[setting.table]?.[setting.key]
   const expected = normalizeAccount(channel, typeof stored === 'string' ? stored : '')
   if (expected === null) return { status: 'not_set', expected: null, setting: settingName(setting) }
-  const status = normalizeAccount(channel, observed) === expected ? 'match' : 'mismatch'
+  const seen = normalizeAccount(channel, observed)
+  const status = seen !== null && isSameAccount(channel, seen, expected) ? 'match' : 'mismatch'
   return { status, expected, setting: settingName(setting) }
 }
 
