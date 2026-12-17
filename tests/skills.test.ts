@@ -425,7 +425,7 @@ test('apply moves to the next form after each submit and never waits on a stop',
   expect(gate).toContain('An approval comes only from the user marking that form ready on the dashboard')
   expect(gate).toContain('An earlier approval never covers a later form')
   expect(record).toContain('open and fill the next item without waiting for the user')
-  expect(record).toContain('Stop after `max_per_run` submissions or when none are left')
+  expect(record).toContain('Stop when the submission goal is met or none are left')
   const setup = readWithReferences('setup')
   expect(setup).toContain('`autonomy` [`auto`]')
   expect(setup).toContain('`confirm_each` (approve each submit; the agent moves on to the next form by itself)')
@@ -474,6 +474,33 @@ test('the ask check flags an affirmative ask or wait and passes a negated one', 
     'Never guess a nearer one and never stop to ask;',
     'An essay the form asks the user to write themselves: never write it.',
   ]) expect(asksOrWaits(line)).toEqual([])
+})
+
+test('apply states the submission goal rule first: never stop or ask, hold the unsure pending, and count only submissions', () => {
+  const apply = read('apply')
+  const top = apply.slice(apply.indexOf('# Apply'), apply.indexOf('## Steps'))
+  const firstParagraph = top.split('\n\n')[1]!
+  expect(firstParagraph).toContain('**The submission goal.**')
+  expect(firstParagraph).toContain('Once the user sets a submission goal')
+  expect(firstParagraph).toContain('the run never stops, pauses or ends a turn to ask anything, including whether to continue, search wider or try other boards')
+  expect(firstParagraph).toContain('Every application it cannot finish alone is held `pending` (Stops) and does not count toward the goal')
+  expect(firstParagraph).toContain('until the goal is met or every source is spent')
+  expect(asksOrWaits(firstParagraph)).toEqual([])
+  const never = apply.slice(apply.indexOf('## Never'))
+  expect(never).toContain('before the submission goal is met')
+})
+
+test('the AGENTS.md block loads a skill through the host skill tool, again after a summary, and repeats the apply goal rule', () => {
+  const block = TEMPLATES['AGENTS.md']!
+  const skills = block.slice(block.indexOf('## Skills'))
+  expect(skills).toContain("load the skill through the host's skill tool by its name `jobduck-<name>` when the host has one, else read its file")
+  expect(skills).toContain('After the conversation was summarized, load the skill again before going on with its work.')
+  expect(skills).not.toContain('read the skill file and follow it')
+  const rules = block.slice(block.indexOf('## Rules'), block.indexOf('## Skills'))
+  const rule = rules.split('\n').find((line) => line.includes('submission goal'))!
+  expect(rule).toContain('never stop, pause or end a turn to ask anything')
+  expect(rule).toContain('hold every application you cannot finish alone `pending`, do not count it toward the goal')
+  expect(rule).toContain('the apply skill')
 })
 
 test('apply holds an unanswered question or a host-blocked step pending, moves on, and ends with the report alone', () => {

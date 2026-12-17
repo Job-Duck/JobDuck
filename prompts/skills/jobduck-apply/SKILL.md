@@ -10,6 +10,8 @@ metadata:
 
 # Apply
 
+**The submission goal.** Once the user sets a submission goal (a number of applications: "apply to 100 jobs" → 100; else `[apply] max_per_run`), the run never stops, pauses or ends a turn to ask anything, including whether to continue, search wider or try other boards. Every application it cannot finish alone is held `pending` (Stops) and does not count toward the goal; the next posting takes its place, and the run refills its queue (step 7) until the goal is met or every source is spent, then reports (step 8).
+
 End to end: shortlist, dedupe, pick the CV, fill the form in the browser, pass the approval gate, submit, record. Every answer comes from the profile, the manifest or `references/`; a question none of them answers holds that application `pending` (Stops) and the run moves to the next posting. Never ask the user anything in chat and never wait for an answer, in every run, attended or not. An application goes to an employer in the user's name and cannot be taken back, so a wrong answer or a double submit costs more than a stop.
 
 ## When
@@ -71,7 +73,7 @@ A scheduled run follows every rule above; it differs only here:
 
 Given URLs: use them. Otherwise run the find skill and take its shortlist. Prefer the employer's own ATS posting URL over an aggregator URL; it is the URL you apply on and record. When no employer ATS URL can be found, record the aggregator URL and say so in the note.
 
-**The target.** The run's target is the number of submissions the user asked for ("apply to 100 jobs" → 100), else `max_per_run`. Given URLs or listed application ids are their own target: work on those only. A blocked posting is held `pending` per Stops and does not count; the next posting takes its place.
+**The goal.** Only applications recorded `applied` in this run count toward the submission goal (top of this skill). Given URLs or listed application ids are their own goal: work on those only.
 
 ### 2. Fit filter
 
@@ -134,7 +136,7 @@ Only after the employer's confirmation page or email, the portal's status showin
 1. `update_application` with step 3's `id`, step 4's `cv_id` and the submission fields: `applied_via` (the ATS, e.g. `greenhouse`, or `email`), `approval` (`<autonomy>: <as filled | corrected | auto | already submitted>`, e.g. `confirm_each: as filled`), `approved_at` (the date of the approval or the auto submit), `confirmation_url` (the confirmation page URL, whenever the browser lands on one) and `confirmation_ref` (a reference number the page or email shows).
 2. `update_status` with the same `id`, `status: "applied"` and `source: "agent"`. Pass a `note` only for something the user should double-check; never the ATS, CV, approval or confirmation, which live in their fields.
 If `marker = true`, no marker was pasted before submitting, and the submitted application still has an editable field (a candidate portal), paste step 3's `marker` line there. A failed submission is reported, never recorded as applied.
-Once a form is done (recorded `applied`, already submitted, declined, or left `pending`), open and fill the next item without waiting for the user: step 0's resumable `saved` and cleared `pending` applications first, then the shortlist. When the queue runs out before the target, refill it without asking: run the find skill again, widening one step each round (more results for the same queries, then every target title in the profile, then every host in `[find] job_sites` and the profile's job sites, then double `posted_within_days`, up to 90), and skip every posting already tracked. Never relax the hard filters or `match_strictness` to fill the count. Stop after `max_per_run` submissions or when none are left after a fully widened round (a target the user named replaces `max_per_run`), then report how far short it fell and why.
+Once a form is done (recorded `applied`, already submitted, declined, or left `pending`), open and fill the next item without waiting for the user: step 0's resumable `saved` and cleared `pending` applications first, then the shortlist. When the queue runs out before the submission goal, refill it without asking: run the find skill again, widening one step each round (more results for the same queries, then every target title in the profile, then every host in `[find] job_sites` and the profile's job sites, then double `posted_within_days`, up to 90), and skip every posting already tracked. Never relax the hard filters or `match_strictness` to fill the count. Stop when the submission goal is met or none are left after a fully widened round, then report how far short it fell and why.
 
 ### 8. Report
 
@@ -148,7 +150,7 @@ First the submitted count: call `list_applications` and report its `applied_toda
 
 **Scheduled run, `mode: apply`, under `confirm_each`.** Nobody is watching and autonomy is neither `auto` nor `auto_after_approvals`, so open no form: save each new posting as `pending` with blocker `review` and `Scheduled run: review this posting, then Mark Ready on the dashboard.`, and end with the report, where the held postings show as one `review` group, not one line each.
 
-**"Submit 100 applications" under `auto`.** The target is 100. The first shortlist has 20 postings; 14 are held `pending` (essays under `draft_for_approval`, a citizenship question, two sign-in walls) and 6 submitted. The queue is empty, so run find again with more results, then with every target title, then every job board, then a 14-day window, submitting as postings come in. At 100 submissions, report; never ask between rounds whether to keep searching.
+**"Submit 100 applications" under `auto`.** The submission goal is 100. The first shortlist has 20 postings; 14 are held `pending` (essays under `draft_for_approval`, a citizenship question, two sign-in walls) and 6 submitted. The queue is empty, so run find again with more results, then with every target title, then every job board, then a 14-day window, submitting as postings come in. At 100 submissions, report; never ask between rounds whether to keep searching.
 
 ## Gotchas
 
@@ -166,7 +168,7 @@ First the submitted count: call `list_applications` and report its `applied_toda
 ## Never
 
 - Ask the user a question or wait for an answer in chat, or end a run with a question, choices or "should I continue": every question is answered from the profile, the manifest or `references/`, else the application is held `pending` and the run moves on.
-- End a run, or pause it, before the target is met to check whether to continue, search wider or try other boards: refill per step 7 and keep going.
+- End a run, end a turn or pause before the submission goal is met to check whether to continue, search wider or try other boards: refill per step 7 and keep going.
 - Get around a step the host refused or blocked (another tool, a script, another site): hold it `pending` with blocker `user_action`.
 - Invent a fact, or answer a question the profile, manifest and `references/` do not cover: hold it `pending`. Skill and experience screeners are derived from the profile, not asked.
 - Submit without passing the approval gate for the current `autonomy`, or tick a consent whose key is not true.

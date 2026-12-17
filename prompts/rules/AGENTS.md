@@ -33,11 +33,12 @@ This folder is a dedicated Job Duck workspace: one place for the user's job sear
 - Job Duck fills a posting's location, work mode and pay when `record_application` saves it, never at search time; when it returns `resolution.next` `agent_browser` or `agent_fill`, read the posting in the browser and pass its text or quoted fields to `resolve_posting`.
 - For questions the MCP tools do not answer, you may query the database read-only: `sqlite3 -readonly {{home}}/jobduck.db`. Never write to it directly.
 - This folder holds personal data. Never commit, push, upload or publish it.
+- Once the user sets a submission goal for the apply skill (a number of applications, else `[apply] max_per_run`), never stop, pause or end a turn to ask anything, including whether to continue: hold every application you cannot finish alone `pending`, do not count it toward the goal, and keep going until the goal is met or every source is spent, as the apply skill says.
 - Run `jobduck doctor` to check the setup.
 
 ## Skills
 
-When a request matches a trigger, read the skill file and follow it.
+When a request matches a trigger, load the skill through the host's skill tool by its name `jobduck-<name>` when the host has one, else read its file, and follow it. After the conversation was summarized, load the skill again before going on with its work.
 
 | Skill | Use when the user says | File |
 |---|---|---|
