@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, recordReportedThreads, sandbox, sortCounts } from './helpers'
 import {
-  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_MAIL_JOBDUCK_TOOLS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SIGN_IN_FIX, CLAUDE_SUBAGENT_TOOLS,
+  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SIGN_IN_FIX, CLAUDE_SUBAGENT_TOOLS,
+  claudeMailJobDuckTools,
 } from '../src/adapters/claude-code'
 import { HOST_DIRECTORY } from '../src/adapters/registry'
 import { BYTES_PER_MIB } from '../src/engine/common/bytes'
@@ -15,7 +16,7 @@ import { DEFAULT_TIMEOUT_MS } from '../src/engine/schedule/run'
 import { type MailSort, finishMailSort, startMailSort } from '../src/engine/db/mail-sorts'
 import { countThreadsForSort, listNeedsYou, recordMailThreads } from '../src/engine/db/mail-threads'
 import {
-  MAIL_ACCOUNT_NOT_SET_ERROR, MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, sortTimedOutError, SORT_MAIL_STOPPED_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError,
+  MAIL_ACCOUNT_NOT_SET_ERROR, MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, sortTimedOutError, SORT_MAIL_STOPPED_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError, deniedJobDuckToolsError,
   describeMailSort, runSortMail,
 } from '../src/engine/mail/run-sort-mail'
 import { MORE_MAIL_LEFT, type MailSortCounts, type MailSortSource, WRONG_ACCOUNT_SENTENCE } from '../src/engine/mail/sort-mail'
@@ -149,7 +150,7 @@ describe('claude precheck', () => {
     expect(host.calls).toHaveLength(2)
     const [precheck, main] = host.calls
     const argv = main!.argv
-    expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([...ALLOWED, ...CLAUDE_MAIL_JOBDUCK_TOOLS, ...CLAUDE_SUBAGENT_TOOLS, 'ToolSearch'].join(','))
+    expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([...ALLOWED, ...claudeMailJobDuckTools(), ...CLAUDE_SUBAGENT_TOOLS, 'ToolSearch'].join(','))
     expect(argv[argv.indexOf(CLAUDE_FLAGS.disallowedTools) + 1])
       .toBe([gmail('send_message'), gmail('trash_thread'), ...CLAUDE_MAIL_DENIED_BUILTINS].join(','))
     expect(main!.options.stdin).toContain('jobduck-sort-mail')
@@ -438,6 +439,51 @@ describe('no Applications mail account', () => {
 
   test('the refusal names where to set the account', () => {
     expect(MAIL_ACCOUNT_NOT_SET_ERROR).toContain('Settings, Applications, Mail Account')
+  })
+})
+
+describe('a run the host denied a Job Duck tool', () => {
+  const NOTHING = sortCounts({ applications: 0, rejections: 0, untouched: 0 })
+  const WRONG_ACCOUNT = `${EMAIL_TEXT}\n${WRONG_ACCOUNT_SENTENCE}`
+  const denial = (tool_name: string) => ({ tool_name, tool_use_id: 't1', tool_input: { observed: 'secret-body' } })
+  const sortDenied = async (text: string, denied: string[], script: Script = {}) => {
+    const { result, logged } = await sortMail('claude', fakeHost([
+      { stdout: initLine('connected') },
+      { stdout: resultLine(text, denied.map(denial)), recorded: NOTHING, ...script },
+    ]))
+    const run = finished(result)
+    expectNoAgentText(run, logged)
+    return { sort: run.sort, logged }
+  }
+
+  test('a wrong_account answer after a denied check_account is recorded failed, naming the tool', async () => {
+    const { sort, logged } = await sortDenied(WRONG_ACCOUNT, ['mcp__jobduck-local__check_account', 'mcp__jobduck-local__check_account'])
+    expect(sort).toMatchObject({ outcome: 'failed', detail: null, error: 'the host denied the Job Duck tool check_account' })
+    expect(logged).toContain('sort-mail: the host denied the tool mcp__jobduck-local__check_account')
+  })
+
+  test('an answer with no result line, or counts the ledger does not hold, names every denied tool', async () => {
+    const denied = ['mcp__jobduck__check_mail_threads', 'mcp__jobduck__record_mail_threads']
+    const error = 'the host denied the Job Duck tools check_mail_threads, record_mail_threads'
+    expect((await sortDenied(EMAIL_TEXT, denied)).sort).toMatchObject({ outcome: 'failed', error })
+    expect((await sortDenied(SORTED, denied)).sort).toMatchObject({ outcome: 'failed', error })
+  })
+
+  test('a run that exits non-zero keeps its exit code and names the denied tool', async () => {
+    const { sort } = await sortDenied(WRONG_ACCOUNT, ['mcp__jobduck__check_account'], { exitCode: 1 })
+    expect(sort).toMatchObject({
+      outcome: 'failed', error: `the sort-mail run exited with code 1; ${deniedJobDuckToolsError(['check_account'])}`,
+    })
+  })
+
+  test('a sorted run stays sorted', async () => {
+    const { sort } = await sortDenied(SORTED, ['mcp__jobduck__find_application'], { recorded: undefined })
+    expect(sort).toMatchObject({ outcome: 'sorted', applications: 3, error: null })
+  })
+
+  test('a denied mail or built-in tool alone leaves wrong_account', async () => {
+    const { sort } = await sortDenied(WRONG_ACCOUNT, [gmail('trash_thread'), 'Bash'])
+    expect(sort).toMatchObject({ outcome: 'wrong_account', error: null })
   })
 })
 

@@ -1,16 +1,18 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import {
-  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_CONNECTORS, CLAUDE_MAIL_JOBDUCK_TOOLS, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_MODELS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SUBAGENT_TOOLS,
-  claudeCode, claudeMailAccess, claudeToolServerKey,
+  CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_CONNECTORS, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_MODELS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SUBAGENT_TOOLS,
+  claudeCode, claudeMailAccess, claudeMailJobDuckTools, claudeToolServerKey,
 } from '../src/adapters/claude-code'
 import { codex } from '../src/adapters/codex'
-import { TOOL_SERVER_NAME } from '../src/adapters/common/tool-server'
+import { BINARY_NAME_ENV, binaryIdentity } from '../src/engine/common/binary'
 import { SORT_MAIL_JOBDUCK_TOOLS } from '../src/engine/mail/sort-mail'
 import { TOOL_NAMES } from '../src/mcp/tools'
 import { gemini } from '../src/adapters/gemini'
 import type { MailSortRun } from '../src/adapters/host-adapter'
 import { HOST_DIRECTORY, HOST_IDS } from '../src/adapters/registry'
 import { type HostRunTrace, hostDirectory } from '../src/engine/common/host-directory'
+import { preserveEnv, sandbox } from './helpers'
 import './provide-host-directory'
 
 const GMAIL_TOOLS = [
@@ -82,7 +84,7 @@ test('mail access denies every other tool of the connected server plus the risky
   expect(argv[argv.indexOf(CLAUDE_FLAGS.disallowedTools) + 1]?.split(',')).not.toContain('ToolSearch')
   const allowed = argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]?.split(',')
   expect(allowed).toEqual(expect.arrayContaining([...ALLOWED_SUFFIXES.map(gmail), 'Agent', 'ToolSearch']))
-  expect(allowed?.filter((tool) => tool.startsWith('mcp__'))).toEqual([...ALLOWED_SUFFIXES.map(gmail), ...CLAUDE_MAIL_JOBDUCK_TOOLS])
+  expect(allowed?.filter((tool) => tool.startsWith('mcp__'))).toEqual([...ALLOWED_SUFFIXES.map(gmail), ...claudeMailJobDuckTools()])
   expect(argv.filter((arg) => arg === CLAUDE_FLAGS.tools)).toHaveLength(1)
 })
 
@@ -92,12 +94,45 @@ test('the Claude sort-mail argv allows check_account, Job Duck\'s three mail too
     'record_interview',
   ])
   for (const tool of SORT_MAIL_JOBDUCK_TOOLS) expect(TOOL_NAMES as readonly string[]).toContain(tool)
-  const expected = SORT_MAIL_JOBDUCK_TOOLS.map((tool) => `mcp__${claudeToolServerKey(TOOL_SERVER_NAME)}__${tool}`)
-  expect(CLAUDE_MAIL_JOBDUCK_TOOLS).toEqual(expected)
-  const { argv } = claudeMail.command({ prompt: 'sort', systemNote: 'note', allowedTools: [gmail('get_thread')], deniedTools: null })
-  const allowed = argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]?.split(',')
-  expect(allowed).toEqual(expect.arrayContaining(expected))
 })
+
+function allowedServerTools(binaryName: string): string[] {
+  const restoreEnv = preserveEnv(BINARY_NAME_ENV)
+  process.env[BINARY_NAME_ENV] = binaryName
+  try {
+    const { argv } = claudeMail.command({ prompt: 'sort', systemNote: 'note', allowedTools: [], deniedTools: null })
+    return argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]!.split(',').filter((tool) => tool.startsWith('mcp__'))
+  } finally {
+    restoreEnv()
+  }
+}
+
+for (const [binaryName, server] of [
+  ['jobduck', 'jobduck'], ['jobduck-local', 'jobduck-local'], ['jobduck-dev', 'jobduck-dev'], ['jobduck-rc', 'jobduck-rc'],
+  ['jobduck-feat.x', 'jobduck-feat_x'],
+] as const) {
+  test(`the sort-mail command of the ${binaryName} binary allows Job Duck's tools on the ${server} server only`, () => {
+    expect(allowedServerTools(binaryName)).toEqual(SORT_MAIL_JOBDUCK_TOOLS.map((tool) => `mcp__${server}__${tool}`))
+  })
+
+  test(`the server ${binaryName} registers in .mcp.json is the server its sort-mail command allows`, () => {
+    const box = sandbox()
+    try {
+      const ctx = {
+        workspace: box.workspace, home: box.home, userHome: box.userHome, pathEnv: '', dryRun: false,
+        binary: binaryIdentity(process.execPath, { [BINARY_NAME_ENV]: binaryName }),
+      }
+      claudeCode.install.register(ctx)
+      const { mcpServers } = JSON.parse(readFileSync(claudeCode.install.configPath(ctx), 'utf8')) as { mcpServers: Record<string, unknown> }
+      const registered = Object.keys(mcpServers)
+      expect(registered).toEqual([binaryName])
+      expect(allowedServerTools(binaryName))
+        .toEqual(SORT_MAIL_JOBDUCK_TOOLS.map((tool) => `mcp__${claudeToolServerKey(registered[0]!)}__${tool}`))
+    } finally {
+      box.cleanup()
+    }
+  })
+}
 
 test('the precheck reads only the init line', () => {
   expect(claudeMail.precheck!.readInit(JSON.stringify({ type: 'result', result: 'x' }))).toBeNull()
@@ -129,7 +164,7 @@ test('the Claude sort-mail command streams on the small model with the allowed t
   expect(argv).toContain(CLAUDE_FLAGS.verbose)
   expect(argv[argv.indexOf(CLAUDE_FLAGS.permissionMode) + 1]).toBe('dontAsk')
   expect(argv[argv.indexOf(CLAUDE_FLAGS.model) + 1]).toBe(CLAUDE_MODELS.small)
-  expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([gmail('get_thread'), ...CLAUDE_MAIL_JOBDUCK_TOOLS, ...CLAUDE_SUBAGENT_TOOLS, 'ToolSearch'].join(','))
+  expect(argv[argv.indexOf(CLAUDE_FLAGS.allowedTools) + 1]).toBe([gmail('get_thread'), ...claudeMailJobDuckTools(), ...CLAUDE_SUBAGENT_TOOLS, 'ToolSearch'].join(','))
   expect(argv[argv.indexOf(CLAUDE_FLAGS.appendSystemPrompt) + 1]).toBe('be careful')
   expect(argv).not.toContain('sort my mail')
   expect(stdin).toBe('sort my mail')
@@ -163,9 +198,18 @@ test('Claude output is the result message text and its denied tools; other hosts
     JSON.stringify({ type: 'assistant', message: { content: [] } }),
     JSON.stringify({ type: 'result', result: 'sorted 3', permission_denials: [{ tool_name: gmail('trash_thread') }] }),
   ].join('\n')
-  expect(claudeMail.readOutput(stdout)).toEqual({ text: 'sorted 3', denials: [gmail('trash_thread')] })
-  expect(claudeMail.readOutput('garbage')).toEqual({ text: '', denials: [] })
-  expect(codex.mailSort!.readOutput('done')).toEqual({ text: 'done', denials: [] })
+  expect(claudeMail.readOutput(stdout)).toEqual({ text: 'sorted 3', denials: [gmail('trash_thread')], deniedJobDuckTools: [] })
+  expect(claudeMail.readOutput('garbage')).toEqual({ text: '', denials: [], deniedJobDuckTools: [] })
+  expect(codex.mailSort!.readOutput('done')).toEqual({ text: 'done', denials: [], deniedJobDuckTools: [] })
+})
+
+test('Claude output names the denied Job Duck tools without their server, each once, and no other server\'s tool', () => {
+  const denied = [
+    'mcp__jobduck__check_account', 'mcp__jobduck-local__check_account', 'mcp__jobduck-feat__x__record_mail_threads',
+    'mcp__crm__find_application', 'mcp__jobducky__find_application', 'mcp__jobduck__unknown_tool', 'check_mail_threads', 'Bash',
+  ]
+  const stdout = JSON.stringify({ type: 'result', result: '', permission_denials: denied.map((tool_name) => ({ tool_name })) })
+  expect(claudeMail.readOutput(stdout)).toEqual({ text: '', denials: denied, deniedJobDuckTools: ['check_account', 'record_mail_threads'] })
 })
 
 describe('signInProblem', () => {

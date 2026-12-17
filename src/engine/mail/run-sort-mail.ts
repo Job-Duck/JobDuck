@@ -97,6 +97,9 @@ function runFailure(result: HostRunResult, timeoutMs: number, recorded: () => nu
   return null
 }
 
+export const deniedJobDuckToolsError = (tools: readonly string[]): string =>
+  `the host denied the Job Duck ${tools.length === 1 ? 'tool' : 'tools'} ${tools.join(', ')}`
+
 type Spawned = { result: HostRunResult } | { error: string } | { aborted: true }
 
 /** Resolves null once the signal aborts, so a host runner that ignores the signal cannot hold the caller. */
@@ -202,10 +205,12 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
   traces.push(trace)
   if (signedOut(trace)) return signedOutSorting()
   const failure = runFailure(ran.result, timeoutMs, () => recordedThreads(options.home, sortId))
-  if (failure) return failed(failure, traces)
-  const { text, denials } = plan.readOutput(ran.result.stdout)
+  const { text, denials, deniedJobDuckTools } = plan.readOutput(ran.result.stdout)
   for (const tool of denials) options.log?.(`sort-mail: the host denied the tool ${tool}`)
-  return { outcome: crossChecked(options.home, sortId, readSortMailOutcome(text)), traces }
+  const denied = deniedJobDuckTools.length > 0 ? deniedJobDuckToolsError(deniedJobDuckTools) : null
+  if (failure) return failed(denied ? `${failure}; ${denied}` : failure, traces)
+  const outcome = crossChecked(options.home, sortId, readSortMailOutcome(text))
+  return denied && outcome.outcome !== 'sorted' ? failed(denied, traces) : { outcome, traces }
 }
 
 /**

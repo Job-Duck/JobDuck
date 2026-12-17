@@ -63,6 +63,14 @@ export interface MailSortInput {
   deniedTools: string[] | null
 }
 
+export interface MailSortOutput {
+  text: string
+  /** Every tool the host denied, by the host's full name for it. */
+  denials: string[]
+  /** The SORT_MAIL_JOBDUCK_TOOLS among the denials, by Job Duck's own name, each once. */
+  deniedJobDuckTools: string[]
+}
+
 /** How a host runs the sort-mail skill headless; it never carries a permission-bypass flag. */
 export interface MailSortPlan {
   connectGuide: { url: string; steps: string }
@@ -70,7 +78,7 @@ export interface MailSortPlan {
   mailAccess(init: MailInit): MailAccess
   command(input: MailSortInput): { argv: string[]; stdin?: string }
   childEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv
-  readOutput(stdout: string): { text: string; denials: string[] }
+  readOutput(stdout: string): MailSortOutput
   signInProblem(trace: HostRunTrace): SignInProblem | null
   signInFix: string
 }

@@ -1,6 +1,7 @@
-import type { HostRunTrace } from '../../engine/common/host-directory'
+import type { BinaryIdentity } from '../../engine/common/binary'
+import type { HostRunTrace, MailSortOutput } from '../../engine/common/host-directory'
 import { SORT_MAIL_JOBDUCK_TOOLS } from '../../engine/mail/sort-mail'
-import { TOOL_SERVER_NAME } from '../common/tool-server'
+import { isJobDuckToolServer, toolServerName } from '../common/tool-server'
 import type { MailAccess, MailInit, MailSortRun, SignInProblem } from '../host-adapter'
 import {
   CLAUDE_BINARY, CLAUDE_FLAGS, CLAUDE_NEVER_ASK_MODE, CLAUDE_STREAM_OUTPUT, CLAUDE_TOOL_SEARCH, claudeChildEnv, claudeStreamed, readClaudeInit,
@@ -58,10 +59,20 @@ export function claudeToolServerKey(server: string): string {
   return server.replace(/[^A-Za-z0-9_-]/g, '_')
 }
 
-const connectorTool = (server: string, tool: string) => `mcp__${claudeToolServerKey(server)}__${tool}`
+const SERVER_TOOL_PREFIX = 'mcp__'
+const connectorTool = (server: string, tool: string) => `${SERVER_TOOL_PREFIX}${claudeToolServerKey(server)}__${tool}`
 
-/** Job Duck's own tools a sort-mail run calls, named as Claude Code names the Job Duck tool server's tools. */
-export const CLAUDE_MAIL_JOBDUCK_TOOLS = SORT_MAIL_JOBDUCK_TOOLS.map((tool) => connectorTool(TOOL_SERVER_NAME, tool))
+/** Job Duck's own tools a sort-mail run calls, on the tool server `init` registers for the binary. */
+export function claudeMailJobDuckTools(identity?: BinaryIdentity): string[] {
+  const server = toolServerName(identity)
+  return SORT_MAIL_JOBDUCK_TOOLS.map((tool) => connectorTool(server, tool))
+}
+
+function isJobDuckTool(name: string, tool: string): boolean {
+  const suffix = `__${tool}`
+  return name.startsWith(SERVER_TOOL_PREFIX) && name.endsWith(suffix)
+    && isJobDuckToolServer(name.slice(SERVER_TOOL_PREFIX.length, -suffix.length))
+}
 
 export function claudeMailAccess(init: MailInit, connectors: readonly MailConnector[] = CLAUDE_MAIL_CONNECTORS): MailAccess {
   const listed = connectors.flatMap((connector) => {
@@ -115,13 +126,14 @@ function finalResultEvent(stdout: string): Message | undefined {
   return stdout.split(/\r?\n/).map(parseLine).filter((message): message is Message => message?.type === 'result').at(-1)
 }
 
-export function readClaudeMailOutput(stdout: string): { text: string; denials: string[] } {
+export function readClaudeMailOutput(stdout: string): MailSortOutput {
   const result = finalResultEvent(stdout)
-  if (!result) return { text: '', denials: [] }
+  if (!result) return { text: '', denials: [], deniedJobDuckTools: [] }
   const denials = Array.isArray(result.permission_denials)
     ? result.permission_denials.flatMap((denial) => (isRecord(denial) && typeof denial.tool_name === 'string' ? [denial.tool_name] : []))
     : []
-  return { text: typeof result.result === 'string' ? result.result : '', denials }
+  const deniedJobDuckTools = SORT_MAIL_JOBDUCK_TOOLS.filter((tool) => denials.some((name) => isJobDuckTool(name, tool)))
+  return { text: typeof result.result === 'string' ? result.result : '', denials, deniedJobDuckTools }
 }
 
 function errorResultText(stdout: string): string {
@@ -176,7 +188,7 @@ export const claudeMailSort: MailSortRun = {
       modelTier: 'small',
       neverAsk: true,
       builtInTools: [...CLAUDE_MAIL_BUILT_IN_TOOLS],
-      allowedTools: [...(allowedTools ?? []), ...CLAUDE_MAIL_JOBDUCK_TOOLS, ...CLAUDE_SUBAGENT_TOOLS, CLAUDE_TOOL_SEARCH],
+      allowedTools: [...(allowedTools ?? []), ...claudeMailJobDuckTools(), ...CLAUDE_SUBAGENT_TOOLS, CLAUDE_TOOL_SEARCH],
       systemNote,
     })
     const denied = deniedTools === null || deniedTools.length === 0 ? [] : [CLAUDE_FLAGS.disallowedTools, deniedTools.join(',')]

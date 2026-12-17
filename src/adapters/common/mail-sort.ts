@@ -16,7 +16,7 @@ export function promptOnlyMailSort(host: PromptOnlyMailSort): MailSortRun {
     mailAccess: () => ({ ok: false, detail: `${host.label} reports no tools before a run` }),
     command: ({ prompt, systemNote }) => ({ argv: host.argv(`${systemNote}\n\n${prompt}`) }),
     childEnv: (parent) => ({ ...parent }),
-    readOutput: (stdout) => ({ text: stdout, denials: [] }),
+    readOutput: (stdout) => ({ text: stdout, denials: [], deniedJobDuckTools: [] }),
     signInProblem: () => null,
     signInFix: host.signInFix,
   }

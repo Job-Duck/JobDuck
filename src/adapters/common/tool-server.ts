@@ -12,6 +12,10 @@ export interface McpServerEntry {
 
 export const toolServerName = (identity: BinaryIdentity = binaryIdentity()): string => identity.name
 
+/** Whether a tool server's name is one some Job Duck binary registers: several may be installed side by side. */
+export const isJobDuckToolServer = (server: string): boolean =>
+  server === TOOL_SERVER_NAME || server.startsWith(`${TOOL_SERVER_NAME}-`)
+
 export const toolServerCommand = (identity: BinaryIdentity = binaryIdentity()): McpServerEntry =>
   ({ command: identity.name, args: ['mcp'] })
 
