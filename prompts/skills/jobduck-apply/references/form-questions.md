@@ -132,8 +132,8 @@ These are answered from `[apply]` in every mode, never as a stop; neither belong
 
 These never stop the form, in any mode, and are never saved to `[apply.answers]`. Answer them from `list_profile_skills`, never by reading the CV or adding up roles: each accepted skill's `years` is already counted the way the user chose in `[apply] skill_years` (from its first-use date `since`, or their overall `years_experience`).
 
-- **Years with a skill, tool or area** ("How many years of work experience do you have with TypeScript?"): the matching accepted skill's `years` (same key, or clearly the same thing: IT Integration matches an accepted API or systems integration skill). A threshold question ("6+ years of TypeScript?") is yes when `years` reaches it. A skill with `years` null, or no matching accepted skill: it is an experience gap (Experience gaps below). Never invent a number.
-- **"Do you have experience with X?"**: yes for any matching accepted skill; otherwise an experience gap (below), never a guessed yes.
+- **Years with a skill, tool or area** ("How many years of work experience do you have with TypeScript?"): the matching accepted skill's `years` (same key, or clearly the same thing: IT Integration matches an accepted API or systems integration skill). A threshold question ("6+ years of TypeScript?") is yes when `years` reaches it. No matching accepted skill: 0, or no to a threshold (Experience gaps below, item 1). An accepted skill with `years` null: a question nothing covers (below). Never invent a number.
+- **"Do you have experience with X?"**: yes for any matching accepted skill; otherwise no (Experience gaps below, item 1), never a guessed yes.
 - **Proficiency scales**: set from those years. Under 1 is beginner, 1–3 intermediate, 3–6 advanced, over 6 expert.
 - **At the approval gate**, show each one as `<years> from skill <name>`, so the user can correct the skill's first-use date on the dashboard Skills tab.
 
@@ -143,12 +143,12 @@ These never stop the form, in any mode, and are never saved to `[apply.answers]`
 
 ## Experience gaps
 
-A question about a skill or an experience the profile lacks: no accepted skill (`list_profile_skills` with `status: "accepted"`) and no accepted fact (`list_profile_facts` with `status: "accepted"`) or `experience` entry shows it. The user may have it and never written it down, so propose it for the user instead of answering no or claiming yes:
+A question about a skill or an experience the profile lacks: no accepted skill (`list_profile_skills` with `status: "accepted"`) and no accepted fact (`list_profile_facts` with `status: "accepted"`) or `experience` entry shows it. The user curates their skill set with the augment skill, so a skill missing from it is a no; an experience may be real and never written down, so it is proposed instead:
 
-1. **A skill** ("Do you have experience with Kubernetes?", "Years of Rust"): call `propose_skills` with `target_title` the posting's title and one skill, its `name` as the form words it and its `category`, with no `market_share` (it comes from one form, not a share of researched postings). A key the user already rejected comes back in `skipped` with reason `rejected`: answer from the profile as it stands (0 or no), with no hold.
+1. **A skill** ("Do you have experience with Kubernetes?", "Years of Rust", "5+ years of Go?") that `list_profile_skills` shows neither accepted nor in the profile: answer from the profile as it stands, no, or 0 years, and go on. Never propose a skill from apply (that is the augment skill's) and never hold the application on a skill. Note the company and the skill for step 8's report. A skill the profile holds is answered from it (Skill and experience screeners above).
 2. **Something the user did** ("Describe a time you led an incident review", "Have you managed a team?"): save one fact with `save_profile_facts` the way the augment skill does: `company`, `role` and `project` from the `experience` entry it most likely belongs to, one action, `basis: "inferred"` with a `confidence` and a `rationale`, never `stated`. It lands `proposed`.
-3. **Hold** the application `pending` (Stops) with blocker `gap_proposal` and a `pending_reason` naming the proposal, e.g. `Gap proposal: skill "Kubernetes" (id 12) for Acme - ML Engineer. Accept or reject it on the dashboard CVs page, Skills or Experience Facts tab.` or `Gap proposal: fact cap-014 ...`. Step 0 of the next run resumes it once that proposal is `accepted` and skips it when the user rejected it.
-4. When the cv module or `[cv] augment_skills` is off, the tool refuses: treat the question as one nothing covers (below).
+3. **Hold** a fact gap (item 2) `pending` (Stops) with blocker `gap_proposal` and a `pending_reason` naming the proposal, e.g. `Gap proposal: fact cap-014 "Led the incident review for the billing outage" for Acme - ML Engineer. Accept or archive it on the dashboard CVs page, Experience Facts tab.` Only fact gaps hold with `gap_proposal`. Step 0 of the next run resumes it once that fact is `accepted` and skips it when the user archived it.
+4. When the cv module is off, `save_profile_facts` refuses: treat the question as one nothing covers (above).
 
 Never put a proposed skill or fact on a form: only accepted ones are claimed.
 

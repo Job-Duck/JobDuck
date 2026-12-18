@@ -25,7 +25,7 @@ flowchart TD
 
 - **Example.** The user approves rows 1, 3 and 5. The run reads those three saved applications, with their URLs and CVs.
 - **Edge case.** An application held on an earlier run still carries `Not submitted:`. It is left out until the user asks for it again or its reason is fixed.
-- **Edge case.** An application held pending on a question is resumed once that question has an answer: the user answered it on the dashboard, the setting an older hold key stands for is set (`accommodations` → `[apply] interview_accommodations`, `knows_employee` → `[apply] knows_employee`), or a rule in the apply skill's form questions derives it (how the user heard about the job, a blank middle name, which email or phone to use for updates; `RULE_ANSWERED_KEYS` in `src/engine/applications/pending-reasons.ts`). The run also re-reads each remaining hold against the current rules, such as an essay while free text is answered from the profile, and resumes the ones they now answer.
+- **Edge case.** An application held pending on a question is resumed once that question has an answer: the user answered it on the dashboard, the setting an older hold key stands for is set (`accommodations` → `[apply] interview_accommodations`, `knows_employee` → `[apply] knows_employee`), or a rule in the apply skill's form questions derives it (how the user heard about the job, a blank middle name, which email or phone to use for updates; `RULE_ANSWERED_KEYS` in `src/engine/applications/pending-reasons.ts`). An application an earlier run held on a skill proposal is resumed and answered from the profile: from the skill once it is accepted, else no, a rejected skill included. The run also re-reads each remaining hold against the current rules, such as an essay while free text is answered from the profile, and resumes the ones they now answer.
 
 ## 2. Check eligibility before the form
 
@@ -49,6 +49,8 @@ flowchart TD
 
 - **Example 1.** Name, contact, links, work authorization, sponsorship, relocation and start date are filled straight from their fields.
 - **Example 2.** "Why do you want to work here?" With free text set to draft, the agent writes a draft from the profile and the posting, and the user approves it before submit.
+- **Edge case.** The form asks about a skill the profile's accepted skills do not show ("5+ years of Go?"). The user curates that skill set with the augment skill, so the agent answers no (or 0 years), proposes nothing, holds nothing, and lists the company and skill in the run's report.
+- **Edge case.** The form asks about something the user did that no accepted fact shows ("Have you managed a team?"). The agent saves it as a proposed fact and holds the application on that proposal until the user accepts or archives it on the dashboard.
 - **Edge case.** A drop-down has no option that matches the profile's answer. The agent picks nothing, holds the application and quotes the options.
 - **Edge case.** The form emails a verification code. Under `email_codes = "auto_from_mail"` the agent reads that one code with the host's mail tool and types it; once the form accepts it, the agent moves that one message to Trash, so used codes do not pile up in the Inbox. A rejected code is a stop and trashes nothing; a mail tool that cannot trash leaves the message, and the run goes on and names it in its report.
 
