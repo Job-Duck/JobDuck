@@ -513,6 +513,17 @@ test('the AGENTS.md missing-fields and offer-once rules ask and offer nothing du
   for (const offer of offers) expect(offer).toContain("During an apply run toward a submission goal, never make this offer; name it in the run's final report instead.")
 })
 
+test('the AGENTS.md module-off and profile-migration rules neither run setup nor ask during an apply run toward a submission goal', () => {
+  const block = TEMPLATES['AGENTS.md']!
+  const rules = block.slice(block.indexOf('## Rules'), block.indexOf('## Skills')).split('\n')
+  const moduleOff = rules.find((line) => line.startsWith('- Only use a module when it is enabled'))!
+  expect(moduleOff).toContain('If it is off, run the setup skill.')
+  expect(moduleOff).toContain("During an apply run toward a submission goal, do not run the setup skill: skip the work of the module that is off (such as the find refill) and name that module in the run's final report instead.")
+  const migration = rules.find((line) => line.includes('`profile_migration`'))!
+  expect(migration).toContain('ask them to review it')
+  expect(migration).toContain("During an apply run toward a submission goal, ask nothing; name it in the run's final report instead.")
+})
+
 test('find asks and offers nothing as an apply run\'s refill and returns with its reason', () => {
   const find = read('find')
   const when = find.slice(find.indexOf('## When'), find.indexOf('## Inputs'))
