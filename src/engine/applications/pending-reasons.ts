@@ -64,6 +64,11 @@ export const APPLY_SETTINGS_PREFIX = 'apply.'
 /** A `pending_key` of this form names an `[apply.answers]` entry; any other names a profile field or a short slug. */
 export const APPLY_ANSWERS_PREFIX = `${APPLY_SETTINGS_PREFIX}answers.`
 
+/** A `pending_key` of this form names an `[apply.consents]` entry, held while that consent is not given. */
+export const APPLY_CONSENTS_PREFIX = `${APPLY_SETTINGS_PREFIX}consents.`
+/** The consent value that answers a consent hold: only a consent turned on lets the form go ahead. */
+export const CONSENT_GIVEN = true
+
 /** Hold keys older or looser than the setting that answers them: an alias is answered when its target is. */
 export const ANSWER_KEY_ALIASES: Readonly<Record<string, string>> = {
   accommodations: 'apply.interview_accommodations',

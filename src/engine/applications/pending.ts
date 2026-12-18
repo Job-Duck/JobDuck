@@ -2,8 +2,8 @@ import { type Application, type EventSource, getApplication, setStatus } from '.
 import { type Db, transaction } from '../db/client'
 import { fieldValue, isAnswered, PROFILE_FIELDS } from '../profile/profile-fields'
 import {
-  ANSWER_BLOCKER, ANSWER_KEY_ALIASES, APPLY_ANSWERS_PREFIX, APPLY_SETTINGS_PREFIX, blockerAllows, PENDING_BLOCKERS,
-  type PendingAction, type PendingBlocker, pendingBlockerLabel, READY_BLOCKER, RULE_ANSWERED_KEYS,
+  ANSWER_BLOCKER, ANSWER_KEY_ALIASES, APPLY_ANSWERS_PREFIX, APPLY_CONSENTS_PREFIX, blockerAllows, CONSENT_GIVEN,
+  PENDING_BLOCKERS, type PendingAction, type PendingBlocker, pendingBlockerLabel, READY_BLOCKER, RULE_ANSWERED_KEYS,
 } from './pending-reasons'
 
 export const PENDING_GROUP_COMPANIES_MAX = 10
@@ -39,14 +39,19 @@ interface PendingRow {
 
 const SETTINGS_STORE = 'settings'
 
+function aliasAnswered(key: string, stores: AnswerStores): boolean {
+  const target = Object.hasOwn(ANSWER_KEY_ALIASES, key) ? ANSWER_KEY_ALIASES[key] : undefined
+  return target !== undefined && isAnswered(fieldValue(stores.settings, target))
+}
+
 function keyAnswered(key: string, stores: AnswerStores): boolean {
   if (RULE_ANSWERED_KEYS.has(key)) return true
-  const alias = Object.hasOwn(ANSWER_KEY_ALIASES, key) ? ANSWER_KEY_ALIASES[key] : undefined
-  if (alias !== undefined && keyAnswered(alias, stores)) return true
+  if (aliasAnswered(key, stores)) return true
+  if (key.startsWith(APPLY_CONSENTS_PREFIX)) return fieldValue(stores.settings, key) === CONSENT_GIVEN
   const answerKey = key.startsWith(APPLY_ANSWERS_PREFIX) ? key.slice(APPLY_ANSWERS_PREFIX.length) : key
   const answers = fieldValue(stores.settings, APPLY_ANSWERS_PREFIX.slice(0, -1))
   const fieldStore = PROFILE_FIELDS.find((field) => field.key === key)?.store
-  const inSettings = fieldStore === SETTINGS_STORE || key.startsWith(APPLY_SETTINGS_PREFIX)
+  const inSettings = fieldStore === SETTINGS_STORE || key.startsWith(APPLY_ANSWERS_PREFIX)
   const fieldAnswer = fieldValue(inSettings ? stores.settings : stores.profile, key)
   const listedAnswer = answers !== null && typeof answers === 'object' ? (answers as Record<string, unknown>)[answerKey] : undefined
   return isAnswered(fieldAnswer) || isAnswered(listedAnswer)

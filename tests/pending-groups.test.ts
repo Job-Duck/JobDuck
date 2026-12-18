@@ -21,6 +21,7 @@ import {
   PENDING_GROUP_COMPANIES_MAX, pendingGroups, RESOLVE_PENDING_ANSWER_KEY, RESOLVE_PENDING_TARGET, resolvePending,
 } from '../src/engine/applications/pending'
 import { createServer, type JobduckServer } from '../src/mcp/server'
+import { ApplyManifest } from '../src/engine/settings/settings'
 import { TRACK_DISABLED } from '../src/mcp/tools'
 import { type Dashboard, startDashboard } from '../src/dashboard/server'
 
@@ -154,6 +155,27 @@ describe('the engine', () => {
     expect(set).toMatchObject({ accommodations: true, knows_employee: false })
     expect(answered({ profile: {}, settings: { apply: { knows_employee: 'No' } } })).toMatchObject({ knows_employee: true })
     expect(Object.keys(ANSWER_KEY_ALIASES).sort()).toEqual(['accommodations', 'knows_employee'])
+  })
+
+  test('a consent hold is answered only when that consent is true', () => {
+    seedPending(db, 'Acme', 'Accept marketing emails?', 'answer', 'apply.consents.marketing_opt_in')
+    seedPending(db, 'Beta', 'Accept arbitration?', 'answer', 'apply.consents.arbitration')
+    seedPending(db, 'Gamma', 'Consent to a background check?', 'answer', 'apply.consents.background_check')
+    const answered = (stores: typeof NO_STORES) =>
+      Object.fromEntries(pendingGroups(db, stores).map((group) => [group.key, group.answered]))
+
+    expect(answered({ profile: {}, settings: { apply: { consents: { marketing_opt_in: false, arbitration: true } } } })).toEqual({
+      'apply.consents.marketing_opt_in': false, 'apply.consents.arbitration': true, 'apply.consents.background_check': false,
+    })
+  })
+
+  test('an apply key outside the aliases is not answered by a settings default', () => {
+    seedPending(db, 'Acme', 'What is your gender?', 'answer', 'apply.self_id.gender')
+    seedPending(db, 'Beta', 'Attach a cover letter?', 'answer', 'apply.cover_letter')
+    const groups = pendingGroups(db, { profile: {}, settings: { apply: ApplyManifest.parse({}) } })
+    expect(Object.fromEntries(groups.map((group) => [group.key, group.answered]))).toEqual({
+      'apply.self_id.gender': false, 'apply.cover_letter': false,
+    })
   })
 
   test('resolvePending closes, readies or marks applied a group or ids, touching only pending applications', () => {
