@@ -25,6 +25,7 @@ flowchart TD
 
 - **Example.** The user approves rows 1, 3 and 5. The run reads those three saved applications, with their URLs and CVs.
 - **Edge case.** An application held on an earlier run still carries `Not submitted:`. It is left out until the user asks for it again or its reason is fixed.
+- **Edge case.** An application held pending on a question is resumed once that question has an answer: the user answered it on the dashboard, the setting an older hold key stands for is set (`accommodations` → `[apply] interview_accommodations`, `knows_employee` → `[apply] knows_employee`), or a rule in the apply skill's form questions derives it (how the user heard about the job, a blank middle name, which email or phone to use for updates; `RULE_ANSWERED_KEYS` in `src/engine/applications/pending-reasons.ts`). The run also re-reads each remaining hold against the current rules, such as an essay while free text is answered from the profile, and resumes the ones they now answer.
 
 ## 2. Check eligibility before the form
 

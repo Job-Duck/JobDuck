@@ -818,6 +818,29 @@ test('apply answers middle name and GPA from the profile, holding pending only a
   expect(read('apply')).toContain('`education` (each entry with its `gpa`)')
 })
 
+test('apply falls back to a fixed_facts GPA and answers the contact-channel question from the profile, never holding it', () => {
+  const fill = reference('apply', 'form-questions.md')
+  const gpa = fill.slice(fill.indexOf('## Middle name and GPA'), fill.indexOf('## Contact channel'))
+  expect(gpa).toContain('When that entry has no `gpa`, use a `fixed_facts` entry that states a GPA for that degree or school')
+  expect(gpa).toContain('When neither has one: leave an optional field blank')
+  const channel = fill.slice(fill.indexOf('## Contact channel'), fill.indexOf('## Eligibility'))
+  expect(channel).toContain("→ the profile's `email`, or `phone` when the question asks for a phone number")
+  expect(channel).toContain('Never a stop, in every mode.')
+  expect(fill).toContain('| Which email, phone or contact method to use for candidacy updates | profile `email`, `phone` | `get_profile` | Contact channel below |')
+})
+
+test('apply step 0 resumes an answer hold that a current form-questions rule answers, not only answered groups', () => {
+  const gate = between(read('apply'), '### 0. Gate', '### 1.')
+  expect(gate).toContain("Re-read each remaining `answer` group's key against [references/form-questions.md](references/form-questions.md) and resume it too when a current rule there now answers it")
+  expect(gate).toContain('while `free_text` is `auto_from_profile` and the form neither forbids nor detects AI help; every other `answer` hold stays pending')
+})
+
+test("setup's import puts a resume GPA on the education entry's gpa, never only in fixed_facts", () => {
+  const setup = read('setup')
+  expect(setup).toContain('`education` (`degree`, `institution`, `start`, `end`, `gpa`)')
+  expect(setup).toContain("A GPA the resume or LinkedIn export states goes on that education entry's `gpa`, as written (e.g. \"3.8/4.0\"), never only in `fixed_facts`.")
+})
+
 test('apply answers "Can you work in <country>?" from work_authorization and holds pending only when the country is not named', () => {
   const fill = reference('apply', 'form-questions.md')
   const country = fill.slice(fill.indexOf('## Can you work in a country'), fill.indexOf('## Self-identification'))

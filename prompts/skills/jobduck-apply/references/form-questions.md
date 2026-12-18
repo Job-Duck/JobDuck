@@ -26,6 +26,7 @@ Find the question's kind, read the store, answer as the row says. A profile fiel
 | Salary | `[apply] salary_mode`, `salary_fixed_total`, `salary_fixed_base`; profile `pay_floor`, `currency`; the application's pay and `match_score` | `get_settings`, `get_profile`, `get_application` | Salary and free text below |
 | Self-identification, EEO | `[apply] eeo`, `[apply.self_id]` (`apply.self_id.gender`, `.race`, `.veteran_status`, `.disability_status`) | `get_settings` | Self-identification below |
 | Agreements, consents, attestations | `[apply] agreements`, `[apply.consents]` (`arbitration`, `background_check`, `e_signature`, `marketing_opt_in`) | `get_settings` | Agreements, consents and attestations below |
+| Which email, phone or contact method to use for candidacy updates | profile `email`, `phone` | `get_profile` | Contact channel below |
 | How did you hear about us | `apply.answers.heard_about_us`, else where the posting was found | `get_settings` | How did you hear about us below |
 | Interview accommodations | `apply.interview_accommodations` | `get_settings` | Interview accommodations below |
 | Know or related to an employee | `apply.knows_employee` | `get_settings` | Interview accommodations below |
@@ -41,7 +42,11 @@ Find the question's kind, read the store, answer as the row says. A profile fiel
 ## Middle name and GPA
 
 - Middle name → `middle_name`, never a stop. Blank means the user has none: leave the form field empty when it allows that, else write "N/A".
-- GPA → the `gpa` of the `education` entry the question is about (the degree or school it names, else the most recent entry), as written (e.g. "3.8/4.0"). When that entry has no `gpa`: leave an optional field blank; a form that requires a GPA holds the application `pending` (SKILL.md Stops) with blocker `answer` and `pending_key` `gpa`, for the user to add it to that entry on the dashboard Profile page.
+- GPA → the `gpa` of the `education` entry the question is about (the degree or school it names, else the most recent entry), as written (e.g. "3.8/4.0"). When that entry has no `gpa`, use a `fixed_facts` entry that states a GPA for that degree or school (e.g. "GPA 4.0 in the Master of Science at Example University"), as written. When neither has one: leave an optional field blank; a form that requires a GPA holds the application `pending` (SKILL.md Stops) with blocker `answer` and `pending_key` `gpa`, for the user to add it to that entry on the dashboard Profile page.
+
+## Contact channel
+
+- "Which email should we use for updates on your candidacy?", "Preferred contact method", "Best phone number to reach you" → the profile's `email`, or `phone` when the question asks for a phone number or a phone is the method picked. On a method dropdown, pick email unless only phone fits. Never a stop, in every mode.
 
 ## Eligibility
 

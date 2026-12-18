@@ -57,7 +57,8 @@ Skip what `get_profile` already holds. Call `get_onboarding_status`. When `profi
 
 To import, for each file in `pending_imports` or in `inbox/` the user pointed at (or all of them), and for a LinkedIn page you read:
 
-1. Read it with your file tools; unzip a LinkedIn export first. Extract the fields `name`, `email`, `phone`, `location`, `links` (`linkedin`, `github`, `portfolio`), `work_authorization`, `education_level`, `target_titles` (when the user states a goal), `summary`, `skills`, and the records `experience` (`title`, `company`, `location`, `start`, `end`, `bullets`), `projects` (`name`, `description`, `stack`, `bullets`) and `education` (`degree`, `institution`, `start`, `end`).
+1. Read it with your file tools; unzip a LinkedIn export first. Extract the fields `name`, `email`, `phone`, `location`, `links` (`linkedin`, `github`, `portfolio`), `work_authorization`, `education_level`, `target_titles` (when the user states a goal), `summary`, `skills`, and the records `experience` (`title`, `company`, `location`, `start`, `end`, `bullets`), `projects` (`name`, `description`, `stack`, `bullets`) and `education` (`degree`, `institution`, `start`, `end`, `gpa`).
+   A GPA the resume or LinkedIn export states goes on that education entry's `gpa`, as written (e.g. "3.8/4.0"), never only in `fixed_facts`.
    Set `years_experience` from the imported work history: add up the time in full-time roles from their `start` and `end` dates, counting a period where roles overlap once, rounded down to the half year.
 2. Copy facts exactly: titles, employers, dates, numbers and degree names as written, because every CV and application later repeats them. When two sources disagree (dates, titles, degree names), list each conflict and ask which is right before writing.
 3. Mark anything you inferred rather than read as `(inferred, confirm)`.
