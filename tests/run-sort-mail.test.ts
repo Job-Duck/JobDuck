@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, recordReportedThreads, sandbox, sortCounts } from './helpers'
+import { openDb } from '../src/engine/db/client'
+import { loadMigrations, migrate } from '../src/engine/db/migrate'
 import {
   CLAUDE_FLAGS, CLAUDE_GMAIL_CONNECTOR, CLAUDE_MAIL_DENIED_BUILTINS, CLAUDE_OAUTH_TOKEN_VAR, CLAUDE_SIGN_IN_FIX, CLAUDE_SUBAGENT_TOOLS,
   claudeMailJobDuckTools,
@@ -20,7 +22,7 @@ import {
   describeMailSort, runSortMail,
 } from '../src/engine/mail/run-sort-mail'
 import { MORE_MAIL_LEFT, gmailAfter, type MailSortCounts, type MailSortSource, WRONG_ACCOUNT_SENTENCE } from '../src/engine/mail/sort-mail'
-import { settingsPath } from '../src/engine/common/paths'
+import { dbPath, settingsPath } from '../src/engine/common/paths'
 import { readStoredSettings, writeSettings } from '../src/engine/settings/settings'
 import { NO_RESULT_LINE_ERROR, RESULT_MARKER } from '../src/engine/mail/sort-mail'
 import { HOST_OUTPUT_TAIL_BYTES, type HostRunOptions, type HostRunner, spawnHost } from '../src/engine/schedule/system'
@@ -251,6 +253,19 @@ describe('main run', () => {
     expect(secondRun.sort.searched_after).toBe(window)
     expect(second.calls[1]!.options.stdin).toContain(`after:${gmailAfter(window)}`)
     expect(second.calls[1]!.options.stdin).not.toContain('Search the whole Inbox')
+  })
+
+  test('the first sort after migrating a store with a pre-034 sorted run searches the whole Inbox', async () => {
+    const old = openDb(dbPath(box.home))
+    migrate(old, loadMigrations().filter((m) => m.version <= 33))
+    old.prepare(`INSERT INTO mail_sorts (started_at, finished_at, source, host, outcome, applications, rejections, untouched)
+      VALUES ('2026-01-01T00:00:00.000Z', '2026-01-01T00:01:00.000Z', 'schedule', 'claude', 'sorted', 1, 0, 3)`).run()
+    old.close()
+
+    const host = fakeHost([connected, { stdout: resultLine(SORTED) }])
+    const run = finished((await sortMail('claude', host)).result)
+    expect(run.sort.searched_after).toBeNull()
+    expect(host.calls[1]!.options.stdin).toContain('Search the whole Inbox')
   })
 
   test('threads recorded for another sort do not count toward this one', async () => {
@@ -572,7 +587,7 @@ test('describeMailSort reads only the row', () => {
   const row = (patch: Partial<MailSort>): MailSort => ({
     id: 1, started_at: '2026-12-10T08:00:00.000Z', finished_at: '2026-12-10T08:05:00.000Z', source: 'schedule', host: 'claude',
     outcome: 'sorted', applications: 3, rejections: 1, untouched: 12, interviews: null, assessments: null, offers: null, recruiters: null,
-    detail: null, error: null, searched_after: null, ...patch,
+    detail: null, error: null, searched_after: null, window_recorded: 1, ...patch,
   })
   expect(describeMailSort(row({}))).toBe('sorted 3 applications, 1 rejection, 12 untouched')
   expect(describeMailSort(row({ interviews: 1, offers: 1, recruiters: 0 })))

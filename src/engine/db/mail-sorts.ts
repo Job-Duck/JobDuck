@@ -32,6 +32,8 @@ export interface MailSort {
   error: string | null
   /** ISO time the sort searched mail after; null searched the whole Inbox. */
   searched_after: string | null
+  /** 1 when the run recorded its window (every run since migration 034); only those runs move the window. */
+  window_recorded: number
 }
 
 /** What a finished sort records: the outcome read from the agent's answer, or the runner's own signed_out. */
@@ -53,12 +55,12 @@ export interface MailSortStatus {
 const LATEST = 'ORDER BY started_at DESC, id DESC LIMIT 1'
 
 /**
- * Where the next sort's search starts: the latest sorted run's start minus the overlap when it was complete, its own
- * window when it stopped at the thread limit, so the next sort finishes the same mail, and null (the whole Inbox) with no
- * sorted run. Runs with any other outcome never move it.
+ * Where the next sort's search starts: the latest sorted run that recorded its window, minus the overlap when it was
+ * complete, its own window when it stopped at the thread limit, so the next sort finishes the same mail, and null (the
+ * whole Inbox) with no such run. Runs with any other outcome, and sorted runs from before migration 034, never move it.
  */
 export function mailSortWindow(db: Db): string | null {
-  const last = lastSuccessfulMailSort(db)
+  const last = one<MailSort>(db.prepare(`SELECT * FROM mail_sorts WHERE outcome = 'sorted' AND window_recorded = 1 ${LATEST}`))
   if (!last) return null
   if (last.detail === MORE_MAIL_LEFT) return last.searched_after
   return new Date(Date.parse(last.started_at) - MAIL_SORT_WINDOW_OVERLAP_MS).toISOString()
@@ -77,8 +79,8 @@ export function startMailSort(db: Db, input: { source: MailSortSource; host: str
     if (running) return { inFlight: running }
     db.prepare(`UPDATE mail_sorts SET finished_at = ?, outcome = 'failed', error = COALESCE(error, ?)
         WHERE finished_at IS NULL AND started_at <= ?`).run(startedAt, MAIL_SORT_ABANDONED_ERROR, cutoff)
-    const started = one<MailSort>(db.prepare(`INSERT INTO mail_sorts (started_at, source, host, searched_after)
-        VALUES (?, ?, ?, ?) RETURNING *`), startedAt, input.source, input.host, mailSortWindow(db))
+    const started = one<MailSort>(db.prepare(`INSERT INTO mail_sorts (started_at, source, host, searched_after, window_recorded)
+        VALUES (?, ?, ?, ?, 1) RETURNING *`), startedAt, input.source, input.host, mailSortWindow(db))
     if (!started) throw new Error('startMailSort returned no row')
     return { started }
   })

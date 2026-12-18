@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { SKILL_FILE, SKILLS } from '../src/engine/common/assets'
 import { MS_PER_SECOND } from '../src/engine/common/time'
-import type { Db } from '../src/engine/db/client'
+import { type Db, openDb } from '../src/engine/db/client'
 import {
   MAIL_SORT_ABANDONED_ERROR, MAIL_SORT_IN_FLIGHT_MS, MAIL_SORT_WINDOW_OVERLAP_MS, finishMailSort, lastMailSort, lastSuccessfulMailSort, mailSortStatus,
   mailSortWindow, startMailSort,
@@ -12,6 +12,7 @@ import {
 } from '../src/engine/mail/sort-mail'
 import { MAIL_PRECHECK_TIMEOUT_MS, MAX_THREADS_PER_SORT, SORT_MAIL_TIMEOUT_MS } from '../src/engine/mail/sort-mail-budget'
 import { type Sandbox, migratedDb, sandbox, sortCounts } from './helpers'
+import { loadMigrations, migrate } from '../src/engine/db/migrate'
 
 const HOST = 'claude'
 const T0 = new Date('2026-01-05T08:00:00.000Z')
@@ -357,5 +358,24 @@ describe('the mail sort window', () => {
     expect(limited.searched_after).toBe(window)
     finish(limited.id, later(5 * MS_PER_SECOND), sorted(true))
     expect(start(later(6 * MS_PER_SECOND)).searched_after).toBe(window)
+  })
+
+  test('a sorted run from before migration 034 never sets it: the next sort searches the whole Inbox, the one after gets the normal window', () => {
+    db.close()
+    db = openDb(':memory:')
+    migrate(db, loadMigrations().filter((m) => m.version <= 33))
+    db.prepare(`INSERT INTO mail_sorts (started_at, finished_at, source, host, outcome, applications, rejections, untouched)
+      VALUES (?, ?, 'dashboard', 'claude', 'sorted', 1, 0, 3)`).run(later(-MS_PER_SECOND).toISOString(), T0.toISOString())
+    expect(migrate(db)).toEqual([34])
+
+    expect(mailSortWindow(db)).toBeNull()
+    const first = start(T0)
+    expect(first.searched_after).toBeNull()
+    expect(first.window_recorded).toBe(1)
+    finish(first.id, later(MS_PER_SECOND), sorted(false))
+
+    const expected = new Date(T0.getTime() - MAIL_SORT_WINDOW_OVERLAP_MS).toISOString()
+    expect(mailSortWindow(db)).toBe(expected)
+    expect(start(later(2 * MS_PER_SECOND)).searched_after).toBe(expected)
   })
 })

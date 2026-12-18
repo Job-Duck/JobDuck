@@ -838,7 +838,7 @@ test('migration 029 only widens mail_sorts.outcome to wrong_account, keeping eve
   db.close()
 })
 
-test('migration 034 adds a null mail_sorts.searched_after to every existing row and leaves the rows otherwise unchanged', () => {
+test('migration 034 adds a null mail_sorts.searched_after and a zero window_recorded to every existing row and leaves the rows otherwise unchanged', () => {
   const migration034 = loadMigrations().find((m) => m.version === 34)!
   expect(migration034.name).toBe('034_mail_sort_window.sql')
   expect(MIGRATIONS.find((file) => file.name === migration034.name)?.sql).toBe(migration034.sql)
@@ -851,9 +851,10 @@ test('migration 034 adds a null mail_sorts.searched_after to every existing row 
   const before = db.prepare('SELECT * FROM mail_sorts').all() as Record<string, unknown>[]
 
   expect(migrate(db, loadMigrations().filter((m) => m.version <= 34))).toEqual([34])
-  expect(db.prepare('SELECT * FROM mail_sorts').all()).toEqual(before.map((row) => ({ ...row, searched_after: null })))
+  expect(db.prepare('SELECT * FROM mail_sorts').all()).toEqual(before.map((row) => ({ ...row, searched_after: null, window_recorded: 0 })))
   db.prepare(`INSERT INTO mail_sorts (id, started_at, source, host, searched_after)
     VALUES (2, ?, 'schedule', 'claude', ?)`).run(now, now)
-  expect(db.prepare('SELECT searched_after FROM mail_sorts WHERE id = 2').get()).toEqual({ searched_after: now })
+  expect(db.prepare('SELECT searched_after, window_recorded FROM mail_sorts WHERE id = 2').get())
+    .toEqual({ searched_after: now, window_recorded: 0 })
   db.close()
 })
