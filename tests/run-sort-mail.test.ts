@@ -13,13 +13,13 @@ import {
   MAX_THREADS_PER_SORT, MEASURED_SECONDS_PER_THREAD, PER_THREAD_SAFETY_FACTOR, SORT_MAIL_SETUP_SECONDS,
 } from '../src/engine/mail/sort-mail-budget'
 import { DEFAULT_TIMEOUT_MS } from '../src/engine/schedule/run'
-import { type MailSort, finishMailSort, startMailSort } from '../src/engine/db/mail-sorts'
+import { MAIL_SORT_WINDOW_OVERLAP_MS, type MailSort, finishMailSort, startMailSort } from '../src/engine/db/mail-sorts'
 import { countThreadsForSort, listNeedsYou, recordMailThreads } from '../src/engine/db/mail-threads'
 import {
   MAIL_ACCOUNT_NOT_SET_ERROR, MAIL_PRECHECK_TIMEOUT_MS, NO_INIT_ERROR, sortTimedOutError, SORT_MAIL_STOPPED_ERROR, SORT_MAIL_TIMEOUT_MS, type SortMailRun, TRACK_MODULE_OFF_ERROR, cannotSortMailError, deniedJobDuckToolsError,
   describeMailSort, runSortMail,
 } from '../src/engine/mail/run-sort-mail'
-import { MORE_MAIL_LEFT, type MailSortCounts, type MailSortSource, WRONG_ACCOUNT_SENTENCE } from '../src/engine/mail/sort-mail'
+import { MORE_MAIL_LEFT, gmailAfter, type MailSortCounts, type MailSortSource, WRONG_ACCOUNT_SENTENCE } from '../src/engine/mail/sort-mail'
 import { settingsPath } from '../src/engine/common/paths'
 import { readStoredSettings, writeSettings } from '../src/engine/settings/settings'
 import { NO_RESULT_LINE_ERROR, RESULT_MARKER } from '../src/engine/mail/sort-mail'
@@ -238,6 +238,20 @@ describe('main run', () => {
       after.close()
     })
   }
+
+  test('a sort after a complete sorted run stores its window and searches only mail after it; the first searches the whole Inbox', async () => {
+    const first = fakeHost([connected, { stdout: resultLine(SORTED) }])
+    const firstRun = finished((await sortMail('claude', first)).result)
+    expect(firstRun.sort.searched_after).toBeNull()
+    expect(first.calls[1]!.options.stdin).toContain('Search the whole Inbox')
+
+    const second = fakeHost([connected, { stdout: resultLine(`${RESULT_MARKER} {"applications":0,"rejections":0,"untouched":0}`) }])
+    const secondRun = finished((await sortMail('claude', second)).result)
+    const window = new Date(Date.parse(firstRun.sort.started_at) - MAIL_SORT_WINDOW_OVERLAP_MS).toISOString()
+    expect(secondRun.sort.searched_after).toBe(window)
+    expect(second.calls[1]!.options.stdin).toContain(`after:${gmailAfter(window)}`)
+    expect(second.calls[1]!.options.stdin).not.toContain('Search the whole Inbox')
+  })
 
   test('threads recorded for another sort do not count toward this one', async () => {
     const db = migratedDb(box.home)
@@ -558,7 +572,7 @@ test('describeMailSort reads only the row', () => {
   const row = (patch: Partial<MailSort>): MailSort => ({
     id: 1, started_at: '2026-12-10T08:00:00.000Z', finished_at: '2026-12-10T08:05:00.000Z', source: 'schedule', host: 'claude',
     outcome: 'sorted', applications: 3, rejections: 1, untouched: 12, interviews: null, assessments: null, offers: null, recruiters: null,
-    detail: null, error: null, ...patch,
+    detail: null, error: null, searched_after: null, ...patch,
   })
   expect(describeMailSort(row({}))).toBe('sorted 3 applications, 1 rejection, 12 untouched')
   expect(describeMailSort(row({ interviews: 1, offers: 1, recruiters: 0 })))

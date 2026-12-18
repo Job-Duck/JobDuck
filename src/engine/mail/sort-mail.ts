@@ -1,6 +1,7 @@
 import { SKILL_FILE, SKILLS } from '../common/assets'
 import { FRONT_MATTER } from '../common/skill-front-matter'
 import { KEPT_MAIL_KINDS, MAIL_THREAD_RESULTS } from '../db/mail-threads'
+import { MS_PER_SECOND } from '../common/time'
 import { MAX_THREADS_PER_SORT } from './sort-mail-budget'
 
 export const SORT_MAIL_SKILL = 'jobduck-sort-mail'
@@ -59,7 +60,20 @@ export const SORT_MAIL_JOBDUCK_TOOLS = [
   'record_interview',
 ] as const
 
-export function sortMailPrompt(source: MailSortSource, sortId: number): string {
+/** Gmail's `after:` search term takes epoch seconds. */
+export function gmailAfter(searchedAfter: string): number {
+  return Math.floor(Date.parse(searchedAfter) / MS_PER_SECOND)
+}
+
+function searchInstruction(searchedAfter: string | null): string {
+  const paging = 'call check_mail_threads on each page; read only the threads it returns.'
+  if (searchedAfter === null) return `Search the whole Inbox page by page, with no date window, and ${paging}`
+  return `Search only the Inbox mail after this run's window, ${searchedAfter}: add after:${gmailAfter(searchedAfter)} `
+    + `to the skill's Gmail query, search page by page, and ${paging}`
+}
+
+/** `searchedAfter` is the sort's stored window: null searches the whole Inbox. */
+export function sortMailPrompt(source: MailSortSource, sortId: number, searchedAfter: string | null): string {
   return [
     `Run the ${SORT_MAIL_SKILL} skill on the user's Inbox now. ${WHY_NOW[source]}`,
     'You run unattended: never wait for input and never ask a question; where the skill would ask, leave that mail untouched.',
@@ -69,7 +83,7 @@ export function sortMailPrompt(source: MailSortSource, sortId: number): string {
     `On any answer but match, search, read and move nothing, and end with exactly this sentence: ${WRONG_ACCOUNT_SENTENCE}`,
     'Pass that address as account to every record_mail_threads call that records a labelled thread.',
     `This run's sort_id is ${sortId}: pass it to every record_mail_threads call.`,
-    'Search the whole Inbox page by page, with no date window, and call check_mail_threads on each page; read only the threads it returns.',
+    searchInstruction(searchedAfter),
     'Read every thread body with the get_thread tool in PLAIN_TEXT before classifying it; the subject and snippet never decide a label, and a thread whose body you could not read stays untouched with reason body_not_read.',
     'Record every thread you read with record_mail_threads, labelled or untouched.',
     `The thread limit for this run is ${MAX_THREADS_PER_SORT}: once you have read ${MAX_THREADS_PER_SORT} threads, read no new ones and end as below; the next sort continues with the rest.`,

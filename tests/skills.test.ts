@@ -898,10 +898,13 @@ test('sort-mail carries one rubric block and moves only on a verified quote', ()
   for (const action of ['Delete', 'trash', 'spam', 'reply', 'forward', 'send', 'draft', 'interview']) expect(never).toContain(action)
 })
 
-test('sort-mail searches the whole Inbox, checks each page and reads every body before classifying', () => {
+test('sort-mail searches the Inbox after the last sort\'s window, or all of it, checks each page and reads every body before classifying', () => {
   const text = read('sort-mail')
   const hosts = EMBEDDED['jobduck-sort-mail']!['references/mail-hosts.md']!
-  for (const doc of [text, hosts]) expect(doc).not.toMatch(/newer_than:|7 days|search window/)
+  for (const doc of [text, hosts]) expect(doc).not.toMatch(/newer_than:|7 days/)
+  expect(hosts).toContain('`after:<epoch seconds>`')
+  expect(text).toContain('in a chat run the `searched_after` that `get_mail_sort_window` returns')
+  expect(text).toContain('search the whole Inbox with no date window')
   const filed = Object.values(MAIL_THREAD_KINDS).filter((kind) => !kind.kept).map((kind) => kind.label)
   const query = hosts.match(/`in:inbox [^`]*`/)![0]
   expect(query).toBe(`\`in:inbox ${filed.map((label) => `-label:"${label}"`).join(' ')}\``)

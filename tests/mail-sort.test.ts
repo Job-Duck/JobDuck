@@ -3,12 +3,12 @@ import { SKILL_FILE, SKILLS } from '../src/engine/common/assets'
 import { MS_PER_SECOND } from '../src/engine/common/time'
 import type { Db } from '../src/engine/db/client'
 import {
-  MAIL_SORT_ABANDONED_ERROR, MAIL_SORT_IN_FLIGHT_MS, finishMailSort, lastMailSort, lastSuccessfulMailSort, mailSortStatus,
-  startMailSort,
+  MAIL_SORT_ABANDONED_ERROR, MAIL_SORT_IN_FLIGHT_MS, MAIL_SORT_WINDOW_OVERLAP_MS, finishMailSort, lastMailSort, lastSuccessfulMailSort, mailSortStatus,
+  mailSortWindow, startMailSort,
 } from '../src/engine/db/mail-sorts'
 import {
   MORE_MAIL_LEFT, NO_MAIL_TOOL_SENTENCE, NO_RESULT_LINE_ERROR, RESULT_MARKER, SORT_MAIL_JOBDUCK_TOOLS, SORT_MAIL_SKILL, WRONG_ACCOUNT_SENTENCE,
-  readSortMailOutcome, sortMailPrompt, sortMailSystemNote,
+  gmailAfter, readSortMailOutcome, sortMailPrompt, sortMailSystemNote,
 } from '../src/engine/mail/sort-mail'
 import { MAIL_PRECHECK_TIMEOUT_MS, MAX_THREADS_PER_SORT, SORT_MAIL_TIMEOUT_MS } from '../src/engine/mail/sort-mail-budget'
 import { type Sandbox, migratedDb, sandbox, sortCounts } from './helpers'
@@ -84,7 +84,7 @@ describe('the sort-mail prompt and skill', () => {
 
   test('the prompt names the skill, the result line and the step 1 sentence for both sources', () => {
     for (const source of ['dashboard', 'schedule'] as const) {
-      const prompt = sortMailPrompt(source, 7)
+      const prompt = sortMailPrompt(source, 7, null)
       expect(prompt).toContain(SORT_MAIL_SKILL)
       expect(prompt).toContain(`${RESULT_MARKER} {"applications":<n>,"rejections":<n>,"interviews":<n>,"assessments":<n>,`
         + '"offers":<n>,"recruiters":<n>,"untouched":<n>,"more":true|false}')
@@ -94,11 +94,11 @@ describe('the sort-mail prompt and skill', () => {
       expect(prompt).toContain('Job Duck already checked that the track module is on')
       expect(prompt).toContain('skip the skill\'s get_settings check')
     }
-    expect(sortMailPrompt('dashboard', 7)).not.toBe(sortMailPrompt('schedule', 7))
+    expect(sortMailPrompt('dashboard', 7, null)).not.toBe(sortMailPrompt('schedule', 7, null))
   })
 
   test('the prompt carries the sort id, the whole-Inbox search, the body-read rule and the record rule', () => {
-    const prompt = sortMailPrompt('dashboard', 42)
+    const prompt = sortMailPrompt('dashboard', 42, null)
     expect(prompt).toContain("This run's sort_id is 42")
     expect(prompt).not.toContain('sort_id is 7')
     expect(prompt).toContain('Search the whole Inbox page by page')
@@ -113,7 +113,7 @@ describe('the sort-mail prompt and skill', () => {
   test('the run may call check_account and is told to check the Applications mail account before anything else', () => {
     expect(SORT_MAIL_JOBDUCK_TOOLS).toContain('check_account')
     for (const source of ['dashboard', 'schedule'] as const) {
-      const prompt = sortMailPrompt(source, 5)
+      const prompt = sortMailPrompt(source, 5, null)
       expect(prompt).toContain("Follow the skill's step 2 before anything else")
       expect(prompt).toContain('read the From address of the newest message in the Sent folder')
       expect(prompt).toContain('call check_account with page applications, channel mail and that address as observed')
@@ -123,11 +123,30 @@ describe('the sort-mail prompt and skill', () => {
   })
 
   test('the prompt caps the threads a run reads at MAX_THREADS_PER_SORT and says the next sort continues', () => {
-    const prompt = sortMailPrompt('schedule', 3)
+    const prompt = sortMailPrompt('schedule', 3, null)
     expect(prompt).toContain(`The thread limit for this run is ${MAX_THREADS_PER_SORT}`)
     expect(prompt).toContain(`once you have read ${MAX_THREADS_PER_SORT} threads, read no new ones`)
     expect(prompt).toContain('the next sort continues with the rest')
     expect(prompt).toContain('"more" is true when threads check_mail_threads returned were left unread at the limit')
+  })
+
+  test('with a window the prompt searches only mail after it with the Gmail after: term in epoch seconds, never the whole Inbox', () => {
+    const window = '2026-01-05T07:00:00.500Z'
+    expect(gmailAfter(window)).toBe(Math.floor(Date.parse(window) / MS_PER_SECOND))
+    const prompt = sortMailPrompt('schedule', 9, window)
+    expect(prompt).toContain(`after:${gmailAfter(window)}`)
+    expect(prompt).not.toContain('Search the whole Inbox')
+    expect(prompt).not.toContain('no date window')
+    expect(prompt).toContain('check_mail_threads')
+    expect(prompt.indexOf('check_account')).toBeLessThan(prompt.indexOf(`after:${gmailAfter(window)}`))
+  })
+
+  test('the skill and its mail-hosts reference tell a chat run to take the window from get_mail_sort_window', () => {
+    const skill = SKILLS[SORT_MAIL_SKILL]![SKILL_FILE]!
+    const reference = SKILLS[SORT_MAIL_SKILL]!['references/mail-hosts.md']!
+    expect(skill).toContain('get_mail_sort_window')
+    expect(reference).toContain('after:')
+    expect(reference).toContain('gmail_after')
   })
 
   test('the skill tells the agent to stop at a thread limit the run gives', () => {
@@ -265,5 +284,78 @@ describe('mail_sorts store', () => {
   test('the schema refuses an unknown source or outcome', () => {
     expect(() => db.prepare("INSERT INTO mail_sorts (started_at, source, host) VALUES ('x', 'cron', 'claude')").run()).toThrow()
     expect(() => db.prepare("INSERT INTO mail_sorts (started_at, source, host, outcome) VALUES ('x', 'dashboard', 'claude', 'ok')").run()).toThrow()
+  })
+})
+
+describe('the mail sort window', () => {
+  let box: Sandbox
+  let db: Db
+
+  beforeEach(() => {
+    box = sandbox()
+    db = migratedDb(box.home)
+  })
+
+  afterEach(() => {
+    db.close()
+    box.cleanup()
+  })
+
+  const start = (now: Date) => {
+    const result = startMailSort(db, { source: 'dashboard', host: HOST, now })
+    if (!('started' in result)) throw new Error('expected a started sort')
+    return result.started
+  }
+  const sorted = (more: boolean) => ({ outcome: 'sorted' as const, ...sortCounts({ untouched: 1 }), more })
+  const finish = (id: number, at: Date, outcome: Parameters<typeof finishMailSort>[2]['outcome']) =>
+    finishMailSort(db, id, { finishedAt: at.toISOString(), outcome })
+
+  test('is null with no earlier sort, and the first sort stores a null searched_after', () => {
+    expect(mailSortWindow(db)).toBeNull()
+    expect(start(T0).searched_after).toBeNull()
+  })
+
+  test('starts at a complete sorted run\'s start minus the overlap', () => {
+    const first = start(T0)
+    finish(first.id, later(MS_PER_SECOND), sorted(false))
+    const expected = new Date(T0.getTime() - MAIL_SORT_WINDOW_OVERLAP_MS).toISOString()
+    expect(MAIL_SORT_WINDOW_OVERLAP_MS).toBe(60 * 60 * MS_PER_SECOND)
+    expect(mailSortWindow(db)).toBe(expected)
+    expect(start(later(2 * MS_PER_SECOND)).searched_after).toBe(expected)
+  })
+
+  test('failed, signed-out, wrong-account, no-mail-tool and abandoned runs never move it', () => {
+    for (const outcome of [
+      { outcome: 'failed' as const, error: NO_RESULT_LINE_ERROR },
+      { outcome: 'signed_out' as const, detail: null },
+      { outcome: 'wrong_account' as const, detail: null },
+      { outcome: 'no_mail_tool' as const, detail: null },
+    ]) {
+      const run = start(later(0))
+      finish(run.id, later(MS_PER_SECOND), outcome)
+      expect(mailSortWindow(db)).toBeNull()
+    }
+    const done = start(later(10 * MS_PER_SECOND))
+    finish(done.id, later(11 * MS_PER_SECOND), sorted(false))
+    const window = mailSortWindow(db)
+    const lost = start(later(20 * MS_PER_SECOND))
+    finish(lost.id, later(21 * MS_PER_SECOND), { outcome: 'failed', error: NO_RESULT_LINE_ERROR })
+    start(later(30 * MS_PER_SECOND))
+    const afterAbandoned = start(later(30 * MS_PER_SECOND + MAIL_SORT_IN_FLIGHT_MS))
+    expect(afterAbandoned.searched_after).toBe(window)
+  })
+
+  test('after a sorted run that stopped at the thread limit, the next sort keeps that run\'s window, null included', () => {
+    const whole = start(T0)
+    finish(whole.id, later(MS_PER_SECOND), sorted(true))
+    expect(mailSortWindow(db)).toBeNull()
+    const again = start(later(2 * MS_PER_SECOND))
+    expect(again.searched_after).toBeNull()
+    finish(again.id, later(3 * MS_PER_SECOND), sorted(false))
+    const window = new Date(later(2 * MS_PER_SECOND).getTime() - MAIL_SORT_WINDOW_OVERLAP_MS).toISOString()
+    const limited = start(later(4 * MS_PER_SECOND))
+    expect(limited.searched_after).toBe(window)
+    finish(limited.id, later(5 * MS_PER_SECOND), sorted(true))
+    expect(start(later(6 * MS_PER_SECOND)).searched_after).toBe(window)
   })
 })

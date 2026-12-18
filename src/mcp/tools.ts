@@ -69,7 +69,9 @@ import { PROFILE_BLOCKS } from '../engine/profile/profile-blocks'
 import {
   KEPT_MAIL_KINDS, MAIL_THREAD_KINDS, MAIL_THREAD_REASONS, MAIL_THREAD_RESULTS, recordMailThreads, threadsToRead,
 } from '../engine/db/mail-threads'
+import { mailSortWindow } from '../engine/db/mail-sorts'
 import { MIN_EVIDENCE_LENGTH, evidenceInBody } from '../engine/mail/evidence'
+import { gmailAfter } from '../engine/mail/sort-mail'
 import { resolutionView, resolveForPosting, withFullDescription } from './resolution'
 
 export interface ToolDeps {
@@ -99,7 +101,7 @@ export const TOOL_NAMES = [
   'get_onboarding_status', 'mark_imported', 'mark_skill_merged',
   'record_contact', 'update_contact', 'set_contact_status', 'log_contact_event', 'list_contacts', 'get_contact',
   'get_network_status', 'mark_network_notice_shown',
-  'check_mail_threads', 'record_mail_threads', 'check_mail_evidence',
+  'check_mail_threads', 'record_mail_threads', 'check_mail_evidence', 'get_mail_sort_window',
   'check_account',
 ] as const
 
@@ -1341,6 +1343,17 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   const NO_MAIL_TEXT = 'Pass only Gmail\'s opaque thread and message ids: never any email text, sender or subject.'
   const MailId = z.string().min(1).max(MAX_MAIL_ID_LENGTH)
   const mailThreadRef = { thread_id: MailId, latest_message_id: MailId.describe('the id of the thread\'s newest message') }
+
+  server.registerTool('get_mail_sort_window', {
+    description: 'Where a sort started in chat searches mail (requires the track module): searched_after is the ISO time '
+      + 'after which to search, from the last complete dashboard or scheduled sort, and gmail_after the same time in epoch '
+      + 'seconds for the Gmail term after:<gmail_after>; both null mean search the whole Inbox.',
+    annotations: { readOnlyHint: true },
+  }, () => run(() => {
+    requireTrack()
+    const searchedAfter = mailSortWindow(db)
+    return { searched_after: searchedAfter, gmail_after: searchedAfter === null ? null : gmailAfter(searchedAfter) }
+  }))
 
   server.registerTool('check_mail_threads', {
     description: `Filter one page (at most ${MAX_MAIL_THREADS}) of mail search results down to the threads to read `

@@ -165,7 +165,8 @@ function crossChecked(home: string, sortId: number, outcome: MailSortResult): Ma
  * The precheck when the host has one, then the sort itself. No log path is passed to the host runner, so the host's
  * output, which may hold email content, never reaches the disk.
  */
-async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeoutMs: number, sortId: number): Promise<Sorting> {
+async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeoutMs: number, sort: MailSort): Promise<Sorting> {
+  const sortId = sort.id
   const base = { cwd: options.workspace, env: plan.childEnv({ ...(options.env ?? process.env), JOBDUCK_HOME: options.home }) }
   const traces: HostRunTrace[] = []
   const signedOut = (trace: HostRunTrace) => plan.signInProblem(trace) === 'signed_out'
@@ -195,7 +196,7 @@ async function sortWith(plan: MailSortPlan, options: RunSortMailOptions, timeout
     deniedTools = access.deniedTools
   }
 
-  const command = plan.command({ prompt: sortMailPrompt(options.source, sortId), systemNote: sortMailSystemNote(), allowedTools, deniedTools })
+  const command = plan.command({ prompt: sortMailPrompt(options.source, sortId, sort.searched_after), systemNote: sortMailSystemNote(), allowedTools, deniedTools })
   const ran = await spawn(options.runHost, command.argv, {
     ...base, timeoutMs, ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
   }, options.signal)
@@ -237,7 +238,7 @@ export async function runSortMail(options: RunSortMailOptions): Promise<RunSortM
   const trackOn = trackModuleOn(options.home)
   const plan = trackOn ? hostDirectory().mailSort(options.host) : null
   const refusal = trackOn ? cannotSortMailError(options.host) : TRACK_MODULE_OFF_ERROR
-  const sorting = plan ? await sortWith(plan, options, timeoutMs, started.id) : failed(refusal, [])
+  const sorting = plan ? await sortWith(plan, options, timeoutMs, started) : failed(refusal, [])
   const expiring = plan !== null && sorting.traces.some((trace) => plan.signInProblem(trace) === 'expiring')
 
   db = openMigratedStore(options.home)

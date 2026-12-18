@@ -3,7 +3,9 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { type Json, type Sandbox, sandbox } from './helpers'
+import { type Json, type Sandbox, migratedDb, sandbox, sortCounts } from './helpers'
+import { finishMailSort, mailSortWindow, startMailSort } from '../src/engine/db/mail-sorts'
+import { gmailAfter } from '../src/engine/mail/sort-mail'
 import { type Db, openDb } from '../src/engine/db/client'
 import { createApplication, listEvents } from '../src/engine/db/applications'
 import { addStage } from '../src/engine/db/interviews'
@@ -978,6 +980,25 @@ test('update_profile_fact names the slug when it is taken by another fact', asyn
   expect(taken.isError).toBe(true)
   expect(taken.content[0]?.text).toBe(`slug ${fact.slug} is already used by fact ${facts[0].id}`)
   expect((await data('list_profile_facts')).facts.map((f: Json) => f.slug)).toEqual(['pm-001', 'pm-002'])
+})
+
+test('get_mail_sort_window is gated on track and returns the window the next sort stores, with its Gmail after: seconds', async () => {
+  const refused = await call('get_mail_sort_window')
+  expect(refused.isError).toBe(true)
+  expect(refused.content[0]?.text).toBe(TRACK_DISABLED)
+  enableTrack()
+  expect(await data('get_mail_sort_window')).toEqual({ searched_after: null, gmail_after: null })
+
+  const store = migratedDb(box.home)
+  const started = startMailSort(store, { source: 'dashboard', host: 'claude', now: new Date('2026-01-05T08:00:00.000Z') })
+  if (!('started' in started)) throw new Error('expected a started sort')
+  finishMailSort(store, started.started.id, {
+    finishedAt: '2026-01-05T08:05:00.000Z', outcome: { outcome: 'sorted', ...sortCounts({ untouched: 1 }), more: false },
+  })
+  const window = mailSortWindow(store)
+  store.close()
+  expect(window).toBe('2026-01-05T07:00:00.000Z')
+  expect(await data('get_mail_sort_window')).toEqual({ searched_after: window, gmail_after: gmailAfter(window!) })
 })
 
 test('check_mail_threads and record_mail_threads are gated on track', async () => {

@@ -1,4 +1,4 @@
-import { MS_PER_MINUTE } from '../common/time'
+import { MS_PER_HOUR, MS_PER_MINUTE } from '../common/time'
 import { MAIL_PRECHECK_TIMEOUT_MS, SORT_MAIL_TIMEOUT_MS } from '../mail/sort-mail-budget'
 import { MAIL_SORT_COUNT_KEYS, MORE_MAIL_LEFT, type MailSortOutcomeKind, type MailSortSource, type SortMailOutcome } from '../mail/sort-mail'
 import { type Db, one, transaction } from './client'
@@ -8,6 +8,9 @@ const IN_FLIGHT_MINUTES = Math.ceil((MAIL_PRECHECK_TIMEOUT_MS + SORT_MAIL_TIMEOU
 
 /** A sort with no finished_at younger than this is still in flight; an older one was abandoned. */
 export const MAIL_SORT_IN_FLIGHT_MS = IN_FLIGHT_MINUTES * MS_PER_MINUTE
+
+/** How far before the last complete sort's start the next one searches, for clock skew and late delivery. */
+export const MAIL_SORT_WINDOW_OVERLAP_MS = MS_PER_HOUR
 
 export const MAIL_SORT_ABANDONED_ERROR = `did not finish within ${IN_FLIGHT_MINUTES} minutes; marked abandoned`
 
@@ -27,6 +30,8 @@ export interface MailSort {
   recruiters: number | null
   detail: string | null
   error: string | null
+  /** ISO time the sort searched mail after; null searched the whole Inbox. */
+  searched_after: string | null
 }
 
 /** What a finished sort records: the outcome read from the agent's answer, or the runner's own signed_out. */
@@ -48,6 +53,18 @@ export interface MailSortStatus {
 const LATEST = 'ORDER BY started_at DESC, id DESC LIMIT 1'
 
 /**
+ * Where the next sort's search starts: the latest sorted run's start minus the overlap when it was complete, its own
+ * window when it stopped at the thread limit, so the next sort finishes the same mail, and null (the whole Inbox) with no
+ * sorted run. Runs with any other outcome never move it.
+ */
+export function mailSortWindow(db: Db): string | null {
+  const last = lastSuccessfulMailSort(db)
+  if (!last) return null
+  if (last.detail === MORE_MAIL_LEFT) return last.searched_after
+  return new Date(Date.parse(last.started_at) - MAIL_SORT_WINDOW_OVERLAP_MS).toISOString()
+}
+
+/**
  * Starts a sort unless another one is in flight (unfinished and started less than MAIL_SORT_IN_FLIGHT_MS ago). Older
  * unfinished sorts are closed as failed and abandoned first, so a crashed run never blocks the next one.
  */
@@ -60,8 +77,8 @@ export function startMailSort(db: Db, input: { source: MailSortSource; host: str
     if (running) return { inFlight: running }
     db.prepare(`UPDATE mail_sorts SET finished_at = ?, outcome = 'failed', error = COALESCE(error, ?)
         WHERE finished_at IS NULL AND started_at <= ?`).run(startedAt, MAIL_SORT_ABANDONED_ERROR, cutoff)
-    const started = one<MailSort>(db.prepare(`INSERT INTO mail_sorts (started_at, source, host)
-        VALUES (?, ?, ?) RETURNING *`), startedAt, input.source, input.host)
+    const started = one<MailSort>(db.prepare(`INSERT INTO mail_sorts (started_at, source, host, searched_after)
+        VALUES (?, ?, ?, ?) RETURNING *`), startedAt, input.source, input.host, mailSortWindow(db))
     if (!started) throw new Error('startMailSort returned no row')
     return { started }
   })
