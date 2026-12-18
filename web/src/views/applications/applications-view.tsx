@@ -42,6 +42,7 @@ import { SignalItem } from '@/views/applications/signal-item'
 import { ScheduleCard } from '@/views/applications/schedule-card'
 import { SelectionToolbar } from '@/views/applications/selection-toolbar'
 import { SortMailButton, SortMailStatus, useMailSort } from '@/views/applications/sort-mail-button'
+import { SortMailLogButton } from '@/views/applications/sort-mail-log'
 import { UpcomingInterviewsCard } from '@/views/applications/upcoming-interviews-card'
 import { StatusDialog, type StatusDialogRequest, sendStatus } from '@/views/applications/status-dialog'
 import { WaitingOnYouCard } from '@/views/applications/waiting-on-you-card'
@@ -380,6 +381,7 @@ export function ApplicationsView({ active, statuses, terminal, onAnswered }: App
             </p>
           )}
           <SortMailButton state={mailSort} />
+          <SortMailLogButton view={mailSort.view} />
           <PageSettingsButton tab="applications" />
         </div>
       </div>

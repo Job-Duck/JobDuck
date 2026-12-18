@@ -32,7 +32,7 @@ import { getPosting } from '../engine/db/postings'
 import { CURRENT_CV_ID } from '../engine/cv/view'
 import { ApiError, BODY_LIMITS, InlineFile, errorBody, handleApi } from './api'
 import { type LaunchExec, launchDetached } from './reveal'
-import { MAIL_SORT_PATH, type MailSortOptions, createMailSorter } from './mail-sort'
+import { MAIL_SORT_LOG_PATH, MAIL_SORT_PATH, type MailSortOptions, createMailSorter } from './mail-sort'
 import { workspaceOf } from '../engine/onboarding/status'
 
 export const DASHBOARD_HOST = '127.0.0.1'
@@ -325,6 +325,11 @@ export async function startDashboard(options: DashboardOptions = {}): Promise<Da
       if (url.pathname === MAIL_SORT_PATH) {
         if (method !== 'GET' && method !== 'POST') return methodNotAllowed(res)
         const result = method === 'POST' ? mailSorter.start() : mailSorter.view()
+        return sendJson(res, result.status, result.body)
+      }
+      if (url.pathname === MAIL_SORT_LOG_PATH) {
+        if (method !== 'GET') return methodNotAllowed(res)
+        const result = mailSorter.log(url.searchParams.get('limit'))
         return sendJson(res, result.status, result.body)
       }
       const limit = BODY_LIMITS[url.pathname] ?? MAX_BODY_BYTES

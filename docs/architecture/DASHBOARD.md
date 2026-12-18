@@ -93,3 +93,17 @@ The Profile chat, and augmenting a role from the facts, start the user's own age
 - **Edge case.** The user replies to the thread. The next sort finds the user's message newest, leaves the thread untouched with reason `user_last`, and it leaves Needs You without being marked handled.
 - **Edge case.** A thread marked handled gets a new message. The next sort records it again with the new message id, and it is listed again.
 - **Edge case.** A listed thread gets a new message the classifier is not certain about. The next sort leaves it untouched but it stays listed, with its kind, application and round, until the user replies or marks it handled.
+
+## 8. The Sort Mail Log lists the recent mail sorts
+
+**Each Sort Mail run, from the dashboard or the daily run, is a `mail_sorts` row; the Applications page's Sort Mail Log button, beside Sort Mail, opens a dialog listing them newest first, and it reloads while open whenever a sort starts or finishes.**
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/mail/sort/log` | `{ sorts }`: the latest sorts, newest first (`started_at`, then `id`), each with `id`, `started_at`, `finished_at` (null while running), `source` (`dashboard` or `schedule`), `outcome`, the counts (`applications`, `rejections`, `interviews`, `assessments`, `offers`, `recruiters`, `untouched`), `searched_after` (null for the whole Inbox), `detail`, `error` and `summary`, Job Duck's own one-line description of the row. Optional `limit` from 1 to `MAIL_SORT_LOG_MAX_LIMIT` (200), default `MAIL_SORT_LOG_DEFAULT_LIMIT` (50); any other value is refused with 400 |
+
+The dialog's columns are Started and Window in the browser's local time (Window reads Whole Inbox or After the time searched from), Source (Dashboard or Schedule), Result (Running while unfinished), the Applications, Rejections, Kept and Untouched counts of a sorted run, and a Detail with a sorted run's note about mail left for the next sort or why any other run did not sort. No text the agent wrote is stored or shown.
+
+- **Example.** The daily run sorts at 08:00 and the user sorts again at 14:00. The log lists the 14:00 run first, from Dashboard, with Window After 07:00, then the 08:00 run from Schedule.
+- **Edge case.** No sort has run yet. The dialog says No Mail Sorts Yet instead of an empty table.
+- **Edge case.** A sort is running when the dialog opens. Its row reads Running with no counts, and the row updates when the sort finishes.

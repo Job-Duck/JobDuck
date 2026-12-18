@@ -2,6 +2,7 @@ import { ApiError, fetchJSON, isConflict, postJSON } from './api'
 import { stamp } from './format'
 
 export const MAIL_SORT_PATH = '/api/mail/sort'
+export const MAIL_SORT_LOG_PATH = '/api/mail/sort/log'
 export const MAIL_SORT_POLL_MS = 3000
 
 export type MailSortOutcome = 'sorted' | 'no_mail_tool' | 'signed_out' | 'failed' | 'wrong_account'
@@ -96,7 +97,7 @@ export const sortMailBlocked = (view: MailSortView | null, starting: boolean) =>
 const KEPT_COUNT_KEYS = ['interviews', 'assessments', 'offers', 'recruiters'] as const
 
 /** The threads a sorted run labelled and kept in the Inbox because they wait on the user. */
-export const keptCount = (sort: MailSortRow) => KEPT_COUNT_KEYS.reduce((sum, key) => sum + (sort[key] ?? 0), 0)
+export const keptCount = (sort: Pick<MailSortRow, (typeof KEPT_COUNT_KEYS)[number]>) => KEPT_COUNT_KEYS.reduce((sum, key) => sum + (sort[key] ?? 0), 0)
 
 /** The counts of a sorted run, then its detail, which says when more mail was left for the next sort. */
 export function sortedCountsLine(sort: MailSortRow): string {
@@ -143,3 +144,67 @@ export function mailSortNotice(view: MailSortView): MailSortNotice | null {
 
 export const signInWarningLine = (view: MailSortView) =>
   view.signInWarning ? `${view.host.label}'s sign-in ends soon. ${view.signInWarning}` : null
+
+/** One sort in the log: the row's columns, its searched window and the server's own summary of it. */
+export interface MailSortLogEntry extends Omit<MailSortRow, 'host'> {
+  /** ISO time the sort searched mail after; null searched the whole Inbox. */
+  searched_after: string | null
+  summary: string
+}
+
+export const fetchMailSortLog = () => fetchJSON<{ sorts: MailSortLogEntry[] }>(MAIL_SORT_LOG_PATH).then((body) => body.sorts)
+
+export const MAIL_SORT_LOG_TITLE = 'Sort Mail Log'
+export const MAIL_SORT_LOG_DESCRIPTION = 'Each mail sort, newest first: from the dashboard or the daily run, what it searched and what it did.'
+export const MAIL_SORT_LOG_EMPTY = 'No Mail Sorts Yet'
+export const MAIL_SORT_LOG_EMPTY_HINT = 'Sort Mail, or the daily run, adds a row here each time it runs.'
+export const WHOLE_INBOX_LABEL = 'Whole Inbox'
+export const MAIL_SORT_LOG_COLUMNS = ['Started', 'Source', 'Result', 'Window', 'Applications', 'Rejections', 'Kept', 'Untouched', 'Detail'] as const
+
+const SOURCE_LABELS: Record<MailSortRow['source'], string> = { dashboard: 'Dashboard', schedule: 'Schedule' }
+const RESULT_LABELS: Record<MailSortOutcome, string> = {
+  sorted: 'Sorted',
+  no_mail_tool: 'No Mail Connector',
+  signed_out: 'Signed Out',
+  failed: 'Failed',
+  wrong_account: 'Wrong Account',
+}
+
+const localDateTime = (iso: string, locale?: string, timeZone?: string) =>
+  new Date(iso).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone })
+
+export const sortStartedLabel = (entry: MailSortLogEntry, locale?: string, timeZone?: string) => localDateTime(entry.started_at, locale, timeZone)
+
+export const sortSourceLabel = (entry: MailSortLogEntry) => SOURCE_LABELS[entry.source] ?? entry.source
+
+export function sortResultLabel(entry: MailSortLogEntry): string {
+  if (entry.finished_at === null) return 'Running'
+  return entry.outcome === null ? 'Unknown' : RESULT_LABELS[entry.outcome] ?? entry.outcome
+}
+
+export const sortWindowLabel = (entry: MailSortLogEntry, locale?: string, timeZone?: string) =>
+  (entry.searched_after === null ? WHOLE_INBOX_LABEL : `After ${localDateTime(entry.searched_after, locale, timeZone)}`)
+
+export interface MailSortLogCounts {
+  applications: number
+  rejections: number
+  kept: number
+  untouched: number
+}
+
+/** The counts the counts line shows, for a sorted run only; any other run moved nothing it could count. */
+export function sortLogCounts(entry: MailSortLogEntry): MailSortLogCounts | null {
+  if (entry.finished_at === null || entry.outcome !== 'sorted') return null
+  return { applications: entry.applications ?? 0, rejections: entry.rejections ?? 0, kept: keptCount(entry), untouched: entry.untouched ?? 0 }
+}
+
+/** A sorted run's detail (mail left for the next sort), or why any other finished run did not sort. */
+export function sortLogDetail(entry: MailSortLogEntry): string | null {
+  if (entry.finished_at === null) return null
+  if (entry.outcome === 'sorted') return entry.detail
+  return entry.detail ?? entry.error
+}
+
+/** Changes when a sort starts or finishes, so an open log reloads then. */
+export const mailSortLogKey = (view: MailSortView | null) =>
+  `${view?.status.last?.id ?? ''}:${view?.status.last?.finished_at ?? ''}:${view?.running === true}`

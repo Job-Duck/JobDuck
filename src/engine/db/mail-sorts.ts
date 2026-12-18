@@ -12,6 +12,10 @@ export const MAIL_SORT_IN_FLIGHT_MS = IN_FLIGHT_MINUTES * MS_PER_MINUTE
 /** How far before the last complete sort's start the next one searches, for clock skew and late delivery. */
 export const MAIL_SORT_WINDOW_OVERLAP_MS = MS_PER_HOUR
 
+/** How many sorts the log lists when the caller names no limit, and the most it ever lists. */
+export const MAIL_SORT_LOG_DEFAULT_LIMIT = 50
+export const MAIL_SORT_LOG_MAX_LIMIT = 200
+
 export const MAIL_SORT_ABANDONED_ERROR = `did not finish within ${IN_FLIGHT_MINUTES} minutes; marked abandoned`
 
 export interface MailSort {
@@ -102,6 +106,13 @@ export function finishMailSort(db: Db, id: number, input: FinishMailSortInput): 
 
 export function lastMailSort(db: Db): MailSort | undefined {
   return one<MailSort>(db.prepare(`SELECT * FROM mail_sorts ${LATEST}`))
+}
+
+/** The latest sorts, newest first, at most `limit` clamped to 1..MAIL_SORT_LOG_MAX_LIMIT. */
+export function listMailSorts(db: Db, limit: number = MAIL_SORT_LOG_DEFAULT_LIMIT): MailSort[] {
+  const wanted = Number.isFinite(limit) ? Math.floor(limit) : MAIL_SORT_LOG_DEFAULT_LIMIT
+  const capped = Math.min(Math.max(wanted, 1), MAIL_SORT_LOG_MAX_LIMIT)
+  return db.prepare(`SELECT * FROM mail_sorts ORDER BY started_at DESC, id DESC LIMIT ?`).all(capped) as MailSort[]
 }
 
 export function lastSuccessfulMailSort(db: Db): MailSort | undefined {

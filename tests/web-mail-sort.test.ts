@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { type MailSortRow, SORTING_MAIL_TOOLTIP, elapsedClock, sortedCountsLine, sortingElapsed, sortingStatusLine } from '../web/src/lib/mail-sort'
+import {
+  MAIL_SORT_LOG_COLUMNS, MAIL_SORT_LOG_EMPTY, MAIL_SORT_LOG_TITLE, type MailSortLogEntry, type MailSortRow, SORTING_MAIL_TOOLTIP, WHOLE_INBOX_LABEL, elapsedClock,
+  mailSortLogKey, sortLogCounts, sortLogDetail, sortResultLabel, sortSourceLabel, sortStartedLabel, sortWindowLabel, sortedCountsLine, sortingElapsed,
+  sortingStatusLine,
+} from '../web/src/lib/mail-sort'
 
 describe('the elapsed sort clock', () => {
   test('formats seconds as m:ss', () => {
@@ -52,5 +56,62 @@ describe('the last sorted line', () => {
     expect(sortedCountsLine({ ...sorted, detail: 'More mail left: sort again to continue' }))
       .toBe('Moved 3 to Applications, 1 to Rejections, left 246 untouched. More mail left: sort again to continue')
     expect(sortedCountsLine(sorted)).toBe('Moved 3 to Applications, 1 to Rejections, left 246 untouched')
+  })
+})
+
+describe('the Sort Mail Log', () => {
+  const entry = (fields: Partial<MailSortLogEntry> = {}): MailSortLogEntry => ({
+    id: 1, started_at: '2026-12-01T08:00:00.000Z', finished_at: '2026-12-01T08:05:00.000Z', source: 'schedule', outcome: 'sorted',
+    applications: 3, rejections: 1, untouched: 12, interviews: 1, assessments: 0, offers: 1, recruiters: 0, detail: null, error: null,
+    searched_after: null, summary: 'sorted 3 applications, 1 rejection, 2 kept in the Inbox for you, 12 untouched', ...fields,
+  })
+  const LOCALE = 'en-US'
+  const ZONE = 'UTC'
+
+  test('names the window: the whole Inbox, or after the local date and time it searched from', () => {
+    expect(sortWindowLabel(entry(), LOCALE, ZONE)).toBe(WHOLE_INBOX_LABEL)
+    expect(sortWindowLabel(entry({ searched_after: '2026-11-30T07:00:00.000Z' }), LOCALE, ZONE)).toMatch(/^After Nov 30, 2026\D+7:00\s(AM)$/u)
+    expect(sortStartedLabel(entry(), LOCALE, ZONE)).toMatch(/^Dec 1, 2026\D+8:00\s(AM)$/u)
+  })
+
+  test('labels the source and the result in Title Case, and an unfinished sort as Running', () => {
+    expect(sortSourceLabel(entry())).toBe('Schedule')
+    expect(sortSourceLabel(entry({ source: 'dashboard' }))).toBe('Dashboard')
+    expect(sortResultLabel(entry())).toBe('Sorted')
+    expect(sortResultLabel(entry({ outcome: 'no_mail_tool' }))).toBe('No Mail Connector')
+    expect(sortResultLabel(entry({ outcome: 'wrong_account' }))).toBe('Wrong Account')
+    expect(sortResultLabel(entry({ outcome: 'signed_out' }))).toBe('Signed Out')
+    expect(sortResultLabel(entry({ outcome: 'failed' }))).toBe('Failed')
+    expect(sortResultLabel(entry({ finished_at: null, outcome: null }))).toBe('Running')
+  })
+
+  test('counts a sorted run as the counts line does, with the kept threads summed, and nothing for any other run', () => {
+    expect(sortLogCounts(entry())).toEqual({ applications: 3, rejections: 1, kept: 2, untouched: 12 })
+    expect(sortLogCounts(entry({ interviews: undefined, offers: undefined }))).toEqual({ applications: 3, rejections: 1, kept: 0, untouched: 12 })
+    expect(sortLogCounts(entry({ outcome: 'failed', applications: null }))).toBeNull()
+    expect(sortLogCounts(entry({ finished_at: null, outcome: null }))).toBeNull()
+  })
+
+  test('details a sorted run that left mail, and why any other run did not sort; nothing while running', () => {
+    expect(sortLogDetail(entry())).toBeNull()
+    expect(sortLogDetail(entry({ detail: 'More mail is left for the next sort.' }))).toBe('More mail is left for the next sort.')
+    expect(sortLogDetail(entry({ outcome: 'failed', error: 'the agent timed out' }))).toBe('the agent timed out')
+    expect(sortLogDetail(entry({ outcome: 'no_mail_tool', detail: 'claude.ai Gmail: needs-auth', error: null }))).toBe('claude.ai Gmail: needs-auth')
+    expect(sortLogDetail(entry({ finished_at: null, outcome: null }))).toBeNull()
+  })
+
+  test('the reload key changes when a sort starts or finishes', () => {
+    const base = { lastSorted: null, startedAt: null, host: { id: 'claude', label: 'Claude Code' }, connectGuide: null, summary: null, signInFix: null, signInWarning: null, mailAccountSet: true }
+    const open = { ...base, running: true, status: { last: { ...entry({ id: 2, finished_at: null, outcome: null }), host: 'claude' }, connected: null } }
+    const done = { ...base, running: false, status: { last: { ...entry({ id: 2 }), host: 'claude' }, connected: true } }
+    expect(mailSortLogKey(null)).not.toBe(mailSortLogKey(open))
+    expect(mailSortLogKey(open)).not.toBe(mailSortLogKey(done))
+    expect(mailSortLogKey(done)).toBe(mailSortLogKey({ ...done }))
+  })
+
+  test('titles, columns and the empty state are Title Case', () => {
+    const titleCase = (text: string) => text.split(' ').every((word) => /^[A-Z]/.test(word))
+    for (const text of [MAIL_SORT_LOG_TITLE, MAIL_SORT_LOG_EMPTY, WHOLE_INBOX_LABEL, ...MAIL_SORT_LOG_COLUMNS]) expect(titleCase(text)).toBe(true)
+    expect(MAIL_SORT_LOG_TITLE).toBe('Sort Mail Log')
   })
 })

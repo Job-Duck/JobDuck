@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, sandbox } from './helpers'
+import { type Sandbox, TEST_MAIL_ACCOUNT, migratedDb, sandbox, sortCounts } from './helpers'
 import type { Db } from '../src/engine/db/client'
 import { settingsPath } from '../src/engine/common/paths'
-import { lastMailSort } from '../src/engine/db/mail-sorts'
-import { createMailSorter } from '../src/dashboard/mail-sort'
+import {
+  MAIL_SORT_IN_FLIGHT_MS, MAIL_SORT_LOG_DEFAULT_LIMIT, MAIL_SORT_LOG_MAX_LIMIT, MAIL_SORT_WINDOW_OVERLAP_MS, finishMailSort, lastMailSort,
+  lastSuccessfulMailSort, startMailSort,
+} from '../src/engine/db/mail-sorts'
+import { describeMailSort } from '../src/engine/mail/run-sort-mail'
+import { MAIL_SORT_LOG_PATH, createMailSorter } from '../src/dashboard/mail-sort'
+import { type Dashboard, startDashboard } from '../src/dashboard/server'
 import type { HostRunner } from '../src/engine/schedule/system'
 import {
   MAIL_ACCOUNT_NOT_SET_TOOLTIP, MAIL_NOT_CONNECTED_LABEL, type MailSortRow, type MailSortView, SORTING_MAIL_LABEL, SORT_MAIL_LABEL,
@@ -125,9 +130,9 @@ describe('the Applications page', () => {
   const web = join(import.meta.dir, '..', 'web', 'src')
   const read = (...path: string[]) => readFileSync(join(web, ...path), 'utf8')
 
-  test('puts the Sort Mail button next to the page Settings button and the status under the header', () => {
+  test('puts the Sort Mail Log button next to the page Settings button and the status under the header', () => {
     const page = read('views', 'applications', 'applications-view.tsx')
-    expect(page).toContain('<SortMailButton state={mailSort} />\n          <PageSettingsButton tab="applications" />')
+    expect(page).toContain('<SortMailLogButton view={mailSort.view} />\n          <PageSettingsButton tab="applications" />')
     expect(page).toContain('<SortMailStatus view={mailSort.view} />')
   })
 
@@ -188,5 +193,104 @@ describe('the startedAt the mail sort view reports', () => {
     }
     expect(body).toMatchObject({ running: false, startedAt: null })
     expect(lastMailSort(db)!.finished_at).not.toBeNull()
+  })
+})
+
+describe('the Sort Mail Log route', () => {
+  let box: Sandbox | undefined
+  let db: Db | undefined
+  let dash: Dashboard | undefined
+  afterEach(async () => {
+    await dash?.close()
+    db?.close()
+    box?.cleanup()
+    dash = undefined
+    db = undefined
+    box = undefined
+  })
+
+  const T0 = new Date('2026-12-01T08:00:00.000Z')
+  const open = async () => {
+    box = sandbox()
+    db = migratedDb(box.home)
+    dash = await startDashboard({ home: box.home, workspace: box.workspace, port: 0, open: false, out: () => undefined })
+    return dash
+  }
+  const started = (now: Date, source: 'dashboard' | 'schedule') => {
+    const result = startMailSort(db!, { source, host: 'claude', now })
+    if (!('started' in result)) throw new Error('expected a started sort')
+    return result.started
+  }
+
+  test('answers an empty log before any sort', async () => {
+    const { url } = await open()
+    const res = await fetch(`${url}${MAIL_SORT_LOG_PATH}`)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ sorts: [] })
+  })
+
+  test("lists the sorts newest first with their window, counts and Job Duck's own summary", async () => {
+    const { url } = await open()
+    const sorted = started(T0, 'schedule')
+    finishMailSort(db!, sorted.id, {
+      finishedAt: new Date(T0.getTime() + 60_000).toISOString(),
+      outcome: { outcome: 'sorted', ...sortCounts({ applications: 2, rejections: 1, offers: 1, untouched: 5 }), more: false },
+    })
+    const failed = started(new Date(T0.getTime() + MAIL_SORT_IN_FLIGHT_MS * 2), 'dashboard')
+    finishMailSort(db!, failed.id, { finishedAt: new Date(T0.getTime() + MAIL_SORT_IN_FLIGHT_MS * 3).toISOString(), outcome: { outcome: 'failed', error: 'the agent timed out' } })
+    const running = started(new Date(T0.getTime() + MAIL_SORT_IN_FLIGHT_MS * 4), 'dashboard')
+
+    const { sorts } = await (await fetch(`${url}${MAIL_SORT_LOG_PATH}`)).json() as { sorts: Record<string, unknown>[] }
+    expect(sorts.map((sort) => sort.id)).toEqual([running.id, failed.id, sorted.id])
+    expect(sorts[0]).toMatchObject({ finished_at: null, outcome: null, summary: 'still running', source: 'dashboard' })
+    expect(sorts[1]).toMatchObject({ outcome: 'failed', error: 'the agent timed out', summary: 'failed: the agent timed out', searched_after: new Date(T0.getTime() - MAIL_SORT_WINDOW_OVERLAP_MS).toISOString() })
+    expect(sorts[2]).toMatchObject({
+      source: 'schedule', outcome: 'sorted', searched_after: null, applications: 2, rejections: 1, offers: 1, interviews: 0, untouched: 5,
+      summary: describeMailSort(lastSuccessfulMailSort(db!)!),
+    })
+    expect(Object.keys(sorts[2]!).sort()).toEqual([
+      'applications', 'assessments', 'detail', 'error', 'finished_at', 'id', 'interviews', 'offers', 'outcome', 'recruiters', 'rejections',
+      'searched_after', 'source', 'started_at', 'summary', 'untouched',
+    ])
+  })
+
+  test('caps the log at the named default and maximum, and refuses a limit outside them', async () => {
+    const { url } = await open()
+    const insert = db!.prepare("INSERT INTO mail_sorts (started_at, source, host, finished_at, outcome) VALUES (?, 'schedule', 'claude', ?, 'failed')")
+    for (let index = 0; index < MAIL_SORT_LOG_MAX_LIMIT + 1; index += 1) {
+      const at = new Date(T0.getTime() + index * 1000).toISOString()
+      insert.run(at, at)
+    }
+    const count = async (query: string) => ((await (await fetch(`${url}${MAIL_SORT_LOG_PATH}${query}`)).json()) as { sorts: unknown[] }).sorts.length
+    expect(await count('')).toBe(MAIL_SORT_LOG_DEFAULT_LIMIT)
+    expect(await count('?limit=3')).toBe(3)
+    expect(await count(`?limit=${MAIL_SORT_LOG_MAX_LIMIT}`)).toBe(MAIL_SORT_LOG_MAX_LIMIT)
+    for (const bad of ['0', String(MAIL_SORT_LOG_MAX_LIMIT + 1), 'abc', '2.5']) {
+      const res = await fetch(`${url}${MAIL_SORT_LOG_PATH}?limit=${bad}`)
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toContain(`from 1 to ${MAIL_SORT_LOG_MAX_LIMIT}`)
+    }
+  })
+
+  test('keeps the loopback Host check, and is read-only', async () => {
+    const dashboard = await open()
+    expect((await fetch(`${dashboard.url}${MAIL_SORT_LOG_PATH}`, { headers: { Host: `evil.example:${dashboard.port}` } })).status).toBe(403)
+    const post = await fetch(`${dashboard.url}${MAIL_SORT_LOG_PATH}`, { method: 'POST', headers: { 'X-JobDuck-Dashboard': '1', Origin: dashboard.url } })
+    expect(post.status).toBe(405)
+    expect(dashboard.host).toBe('127.0.0.1')
+  })
+})
+
+describe('the Sort Mail Log dialog', () => {
+  const web = join(import.meta.dir, '..', 'web', 'src')
+  const read = (...path: string[]) => readFileSync(join(web, ...path), 'utf8')
+
+  test('opens from beside the Sort Mail button, reloads when a sort starts or finishes, and has an empty state', () => {
+    const page = read('views', 'applications', 'applications-view.tsx')
+    expect(page).toContain('<SortMailButton state={mailSort} />\n          <SortMailLogButton view={mailSort.view} />')
+    const component = read('views', 'applications', 'sort-mail-log.tsx')
+    expect(component).toContain('mailSortLogKey(view)')
+    expect(component).toContain('MAIL_SORT_LOG_EMPTY')
+    expect(component).toContain('MAIL_SORT_LOG_TITLE')
   })
 })

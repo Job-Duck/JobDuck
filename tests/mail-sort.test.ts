@@ -3,7 +3,7 @@ import { SKILL_FILE, SKILLS } from '../src/engine/common/assets'
 import { MS_PER_SECOND } from '../src/engine/common/time'
 import { type Db, openDb } from '../src/engine/db/client'
 import {
-  MAIL_SORT_ABANDONED_ERROR, MAIL_SORT_IN_FLIGHT_MS, MAIL_SORT_WINDOW_OVERLAP_MS, finishMailSort, lastMailSort, lastSuccessfulMailSort, mailSortStatus,
+  MAIL_SORT_ABANDONED_ERROR, MAIL_SORT_IN_FLIGHT_MS, MAIL_SORT_LOG_DEFAULT_LIMIT, MAIL_SORT_LOG_MAX_LIMIT, listMailSorts, MAIL_SORT_WINDOW_OVERLAP_MS, finishMailSort, lastMailSort, lastSuccessfulMailSort, mailSortStatus,
   mailSortWindow, startMailSort,
 } from '../src/engine/db/mail-sorts'
 import {
@@ -377,5 +377,53 @@ describe('the mail sort window', () => {
     const expected = new Date(T0.getTime() - MAIL_SORT_WINDOW_OVERLAP_MS).toISOString()
     expect(mailSortWindow(db)).toBe(expected)
     expect(start(later(2 * MS_PER_SECOND)).searched_after).toBe(expected)
+  })
+})
+
+describe('the mail sort log', () => {
+  let box: Sandbox
+  let db: Db
+
+  beforeEach(() => {
+    box = sandbox()
+    db = migratedDb(box.home)
+  })
+
+  afterEach(() => {
+    db.close()
+    box.cleanup()
+  })
+
+  const insert = (startedAt: string) =>
+    db.prepare("INSERT INTO mail_sorts (started_at, source, host, finished_at, outcome) VALUES (?, 'schedule', ?, ?, 'failed')")
+      .run(startedAt, HOST, startedAt)
+
+  test('is empty before any sort', () => {
+    expect(listMailSorts(db)).toEqual([])
+  })
+
+  test('lists sorts newest first, the later id first on a tie, with their window and counts', () => {
+    const first = startMailSort(db, { source: 'schedule', host: HOST, now: T0 })
+    if (!('started' in first)) throw new Error('expected a started sort')
+    finishMailSort(db, first.started.id, { finishedAt: later(MS_PER_SECOND).toISOString(), outcome: { outcome: 'sorted', ...sortCounts({ applications: 2, untouched: 4 }), more: false } })
+    const second = startMailSort(db, { source: 'dashboard', host: HOST, now: later(MAIL_SORT_IN_FLIGHT_MS * 2) })
+    if (!('started' in second)) throw new Error('expected a started sort')
+    insert(second.started.started_at)
+    const log = listMailSorts(db)
+    expect(log.map((sort) => sort.id)).toEqual([3, second.started.id, first.started.id])
+    expect(log[1]).toMatchObject({ source: 'dashboard', finished_at: null, searched_after: new Date(T0.getTime() - MAIL_SORT_WINDOW_OVERLAP_MS).toISOString() })
+    expect(log[2]).toMatchObject({ outcome: 'sorted', applications: 2, untouched: 4, searched_after: null })
+  })
+
+  test('lists the default limit unless asked, and never more than the maximum or fewer than one', () => {
+    expect(MAIL_SORT_LOG_DEFAULT_LIMIT).toBeLessThan(MAIL_SORT_LOG_MAX_LIMIT)
+    for (let index = 0; index < MAIL_SORT_LOG_MAX_LIMIT + 5; index += 1) insert(new Date(T0.getTime() + index * MS_PER_SECOND).toISOString())
+    const all = listMailSorts(db, MAIL_SORT_LOG_MAX_LIMIT + 5)
+    expect(all).toHaveLength(MAIL_SORT_LOG_MAX_LIMIT)
+    expect(all[0]!.started_at).toBe(new Date(T0.getTime() + (MAIL_SORT_LOG_MAX_LIMIT + 4) * MS_PER_SECOND).toISOString())
+    expect(listMailSorts(db)).toHaveLength(MAIL_SORT_LOG_DEFAULT_LIMIT)
+    expect(listMailSorts(db, 3)).toHaveLength(3)
+    expect(listMailSorts(db, 0)).toHaveLength(1)
+    expect(listMailSorts(db, Number.NaN)).toHaveLength(MAIL_SORT_LOG_DEFAULT_LIMIT)
   })
 })

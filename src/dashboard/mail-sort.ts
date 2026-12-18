@@ -1,12 +1,15 @@
 import type { Db } from '../engine/db/client'
 import { hostDirectory } from '../engine/common/host-directory'
 import { HTTP_ACCEPTED, HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_OK } from '../engine/common/http-status'
-import { MAIL_SORT_IN_FLIGHT_MS, type MailSort, lastSuccessfulMailSort, mailSortStatus } from '../engine/db/mail-sorts'
+import {
+  MAIL_SORT_IN_FLIGHT_MS, MAIL_SORT_LOG_DEFAULT_LIMIT, MAIL_SORT_LOG_MAX_LIMIT, type MailSort, lastSuccessfulMailSort, listMailSorts, mailSortStatus,
+} from '../engine/db/mail-sorts'
 import { describeMailSort, mailAccountSet, runSortMail, sortMailRefusal } from '../engine/mail/run-sort-mail'
 import { readSchedule } from '../engine/schedule/settings'
 import { type HostRunner, spawnHost } from '../engine/schedule/system'
 
 export const MAIL_SORT_PATH = '/api/mail/sort'
+export const MAIL_SORT_LOG_PATH = '/api/mail/sort/log'
 /** How long stop() waits for an aborted sort to record itself before the dashboard closes anyway. */
 export const MAIL_SORT_STOP_GRACE_MS = 5_000
 
@@ -30,9 +33,41 @@ interface SignIn {
 
 export interface MailSorter {
   view(): { status: number; body: unknown }
+  /** The recent sorts, newest first; `limit` is the query's, refused unless a whole number from 1 to the maximum. */
+  log(limit: string | null): { status: number; body: unknown }
   start(): { status: number; body: unknown }
   /** Aborts the sort started from the dashboard, if any, and waits at most MAIL_SORT_STOP_GRACE_MS for it to end. */
   stop(): Promise<void>
+}
+
+/** One log entry: the row's own columns and Job Duck's summary of it, never text the agent wrote. */
+export function mailSortLogEntry(sort: MailSort) {
+  return {
+    id: sort.id,
+    started_at: sort.started_at,
+    finished_at: sort.finished_at,
+    source: sort.source,
+    outcome: sort.outcome,
+    applications: sort.applications,
+    rejections: sort.rejections,
+    untouched: sort.untouched,
+    interviews: sort.interviews,
+    assessments: sort.assessments,
+    offers: sort.offers,
+    recruiters: sort.recruiters,
+    searched_after: sort.searched_after,
+    detail: sort.detail,
+    error: sort.error,
+    summary: describeMailSort(sort),
+  }
+}
+
+function mailSortLog(db: Db, limit: string | null): { status: number; body: unknown } {
+  const wanted = limit === null ? MAIL_SORT_LOG_DEFAULT_LIMIT : Number(limit)
+  if (!Number.isInteger(wanted) || wanted < 1 || wanted > MAIL_SORT_LOG_MAX_LIMIT) {
+    return { status: HTTP_BAD_REQUEST, body: { error: `limit must be a whole number from 1 to ${MAIL_SORT_LOG_MAX_LIMIT}, got '${limit}'` } }
+  }
+  return { status: HTTP_OK, body: { sorts: listMailSorts(db, wanted).map(mailSortLogEntry) } }
 }
 
 const inFlight = (sort: MailSort | null, now: Date) =>
@@ -95,6 +130,7 @@ export function createMailSorter(context: MailSorterContext): MailSorter {
 
   return {
     view: () => ({ status: HTTP_OK, body: body() }),
+    log: (limit) => mailSortLog(context.db, limit),
     start,
     stop: async () => {
       if (running === null) return
