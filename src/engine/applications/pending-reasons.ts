@@ -59,8 +59,25 @@ export const PENDING_BLOCKER_CODES = Object.keys(PENDING_BLOCKERS) as [PendingBl
 /** The blocker that needs a `pending_key` naming the question. */
 export const ANSWER_BLOCKER = 'answer' satisfies PendingBlocker
 export const READY_BLOCKER = 'ready' satisfies PendingBlocker
+/** A `pending_key` of this form names a `[apply]` setting in settings.toml. */
+export const APPLY_SETTINGS_PREFIX = 'apply.'
 /** A `pending_key` of this form names an `[apply.answers]` entry; any other names a profile field or a short slug. */
-export const APPLY_ANSWERS_PREFIX = 'apply.answers.'
+export const APPLY_ANSWERS_PREFIX = `${APPLY_SETTINGS_PREFIX}answers.`
+
+/** Hold keys older or looser than the setting that answers them: an alias is answered when its target is. */
+export const ANSWER_KEY_ALIASES: Readonly<Record<string, string>> = {
+  accommodations: 'apply.interview_accommodations',
+  knows_employee: 'apply.knows_employee',
+}
+
+/**
+ * Hold keys a rule in the apply skill's references/form-questions.md always derives, so they are answered with nothing
+ * stored: where the posting was found, a blank middle name, and the profile's email or phone as the contact channel.
+ */
+export const RULE_ANSWERED_KEYS: ReadonlySet<string> = new Set([
+  'heard_about_us', 'apply.answers.heard_about_us', 'middle_name',
+  'contact_channel', 'apply.answers.contact_channel', 'apply.answers.update_channel',
+])
 
 export const isPendingBlocker = (value: unknown): value is PendingBlocker =>
   typeof value === 'string' && Object.hasOwn(PENDING_BLOCKERS, value)

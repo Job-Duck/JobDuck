@@ -15,7 +15,7 @@ import { loadMigrations, migrate } from '../src/engine/db/migrate'
 import { upsertPosting } from '../src/engine/db/postings'
 import { dbPath } from '../src/engine/common/paths'
 import {
-  CHECK_SUBMISSION, NOT_SUBMITTED_REASON, PENDING_BLOCKER_CODES, PENDING_BLOCKERS,
+  ANSWER_KEY_ALIASES, CHECK_SUBMISSION, NOT_SUBMITTED_REASON, PENDING_BLOCKER_CODES, PENDING_BLOCKERS, RULE_ANSWERED_KEYS,
 } from '../src/engine/applications/pending-reasons'
 import {
   PENDING_GROUP_COMPANIES_MAX, pendingGroups, RESOLVE_PENDING_ANSWER_KEY, RESOLVE_PENDING_TARGET, resolvePending,
@@ -137,6 +137,23 @@ describe('the engine', () => {
     expect(heardGroup).toMatchObject({ ids: [heard], answered: true })
     expect(phoneGroup).toMatchObject({ ids: [phone], answered: true, companies: [`Gamma — Engineer ${postingCount - 2}`] })
     expect(pendingGroups(db, NO_STORES).find((group) => group.key === 'phone')?.answered).toBe(false)
+  })
+
+  test('an alias key is answered when the setting it stands for is set, and a rule-derived key always is', () => {
+    seedPending(db, 'Acme', 'Do you need accommodations?', 'answer', 'accommodations')
+    seedPending(db, 'Beta', 'Do you know anyone here?', 'answer', 'knows_employee')
+    for (const key of RULE_ANSWERED_KEYS) seedPending(db, 'Gamma', 'Derived by a rule.', 'answer', key)
+    const answered = (stores: typeof NO_STORES) =>
+      Object.fromEntries(pendingGroups(db, stores).map((group) => [group.key, group.answered]))
+
+    const bare = answered(NO_STORES)
+    expect(bare).toMatchObject({ accommodations: false, knows_employee: false })
+    for (const key of RULE_ANSWERED_KEYS) expect(bare[key]).toBe(true)
+
+    const set = answered({ profile: {}, settings: { apply: { interview_accommodations: 'No', knows_employee: '  ' } } })
+    expect(set).toMatchObject({ accommodations: true, knows_employee: false })
+    expect(answered({ profile: {}, settings: { apply: { knows_employee: 'No' } } })).toMatchObject({ knows_employee: true })
+    expect(Object.keys(ANSWER_KEY_ALIASES).sort()).toEqual(['accommodations', 'knows_employee'])
   })
 
   test('resolvePending closes, readies or marks applied a group or ids, touching only pending applications', () => {
