@@ -16,6 +16,7 @@ import type { Env } from '../../engine/common/deps'
 import { errorMessage } from '../../engine/common/errors'
 import { writePrivateFile } from '../../engine/common/files'
 import { pendingMerges, recordManagedWorkspace } from '../../engine/common/managed'
+import { UPLOAD_FOLDERS, UPLOAD_KINDS } from '../../engine/settings/settings'
 import { launchDashboard } from './dashboard'
 
 export interface InitOptions extends Pick<Env, 'userHome' | 'pathEnv'> {
@@ -142,7 +143,7 @@ function homePlan(home: string, local: boolean, show: (path: string) => string):
   return steps
 }
 
-export const WORKSPACE_FOLDERS = [INBOX_DIR, 'cv', 'cover-letters'] as const
+export const WORKSPACE_FOLDERS: readonly string[] = [INBOX_DIR, ...UPLOAD_KINDS.map((kind) => UPLOAD_FOLDERS[kind])]
 const PROJECT_MARKERS = ['.git', 'package.json', 'pyproject.toml', 'go.mod', 'Cargo.toml', 'pom.xml', 'build.gradle']
 
 type WorkspaceContext = Pick<HostContext, 'workspace' | 'userHome'>

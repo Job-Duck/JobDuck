@@ -8,7 +8,7 @@ import {
   AGENT_WORKFLOWS, AUTONOMY_MODES, ApplyManifest, DEFAULT_DAILY_SEND_CAP, DEFAULT_NO_REPLY_DAYS, MAX_DAILY_SEND_CAP, MAX_NO_REPLY_DAYS,
   MIN_DAILY_SEND_CAP, MIN_NO_REPLY_DAYS, MODULES, NETWORK_SEND_MODES, NetworkSettings, Settings, RELEASED_MODULES, DEFAULT_REAPPLY_AFTER_DAYS, describeFallback,
   isModuleEnabled, loadSettings, parseSettings, readSettings, readStoredSettings, sectionOrderFor, serializeSettings,
-  TrackSettings, writeSettings,
+  TrackSettings, writeSettings, DOCUMENTS_DIR, UPLOAD_FOLDERS, UPLOAD_KINDS,
 } from '../src/engine/settings/settings'
 import {
   CV_SECTIONS, type CvSection, currentMode, DEFAULT_CV_SECTION_ORDER, DEFAULT_JOB_SITE_HOSTS, normalizeJobSiteHost, SETTINGS_MODE_IDS, SETTINGS_MODES, withMode,
@@ -1097,4 +1097,13 @@ describe('page accounts', () => {
     expect(() => requireAccount(set, 'network', 'x', '@your_handle'))
       .toThrow('no x account is set for the network page ([network] x_account): the user sets it in the dashboard Settings, Networking tab; nothing was recorded')
   })
+})
+
+test('every upload kind has exactly one workspace folder, and the kinds without their own go under documents/', () => {
+  expect(Object.keys(UPLOAD_FOLDERS).sort()).toEqual([...UPLOAD_KINDS].sort())
+  expect(new Set(Object.values(UPLOAD_FOLDERS)).size).toBe(UPLOAD_KINDS.length)
+  expect(UPLOAD_FOLDERS.cv).toBe('cv')
+  expect(UPLOAD_FOLDERS.cover_letter).toBe('cover-letters')
+  expect(UPLOAD_FOLDERS.transcript).toBe(`${DOCUMENTS_DIR}/transcript`)
+  expect(UPLOAD_FOLDERS.portfolio).toBe(`${DOCUMENTS_DIR}/portfolio`)
 })

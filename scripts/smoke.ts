@@ -182,7 +182,7 @@ try {
   await check('init --yes exits 0', () => true)
   await check('init reports completion', () => contains('Done. Open your agent in this workspace', apply))
   await check('init points at profile intake', () => contains('jobduck dashboard --view profile', apply))
-  await check('init creates document folders', () => ['inbox', 'cv', 'cover-letters'].every((name) => isDir(join(workspace, name))))
+  await check('init creates document folders', () => ['inbox', 'cv', 'cover-letters', 'documents/transcript', 'documents/portfolio'].every((name) => isDir(join(workspace, name))))
   await check('AGENTS.md carries the managed block', () => contains('<!-- jobduck:end -->', read(join(workspace, 'AGENTS.md'))))
   await check('home has settings and db', () => ['settings.toml', 'jobduck.db'].every((name) => isFile(join(jobduckHome, name))))
   await check('ten skills installed', () => {

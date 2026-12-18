@@ -83,7 +83,7 @@ test('init --dry-run without --diff prints one line per file and groups the skil
   expect(lines).toContain('- update ~/.codex/config.toml')
   expect(lines).toContain(`- create .agents/skills/jobduck-*/ (${SKILLS.length} skill folders)`)
   expect(lines).toContain('Pass --diff to see every change in full.')
-  expect(lines).toContain('- create inbox/, cv/, cover-letters/ for your documents')
+  expect(lines).toContain('- create inbox/, cv/, cover-letters/, documents/portfolio/, documents/transcript/ for your documents')
   expect(lines.filter((line) => line.startsWith('- '))).toHaveLength(11)
   expect(lines.some((line) => /^[-+@]{2,3} /.test(line))).toBe(false)
   expect(lines.some((line) => line.includes(box.workspace) && line !== `Workspace: ${box.workspace}`)).toBe(false)
@@ -229,6 +229,17 @@ test('init on an existing home keeps settings.toml and jobduck.db byte for byte'
   expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
   expect(readFileSync(settings).equals(before.settings)).toBe(true)
   expect(readFileSync(dbPath(box.home)).equals(before.db)).toBe(true)
+})
+
+test('init creates documents/transcript and documents/portfolio, and a re-run adds them to an existing workspace', async () => {
+  expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
+  for (const folder of ['documents/transcript', 'documents/portfolio']) expect(statSync(join(box.workspace, folder)).isDirectory()).toBe(true)
+
+  rmSync(join(box.workspace, 'documents'), { recursive: true })
+  lines = []
+  expect(await runInit({ ...base(), hosts: ['claude'], yes: true })).toBe(0)
+  expect(lines).toContain('created documents/portfolio/, documents/transcript/')
+  for (const folder of ['documents/transcript', 'documents/portfolio']) expect(statSync(join(box.workspace, folder)).isDirectory()).toBe(true)
 })
 
 test('doctor lists what is left for each registered host under For you to do, after the host lines', async () => {

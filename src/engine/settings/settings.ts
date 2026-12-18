@@ -29,6 +29,12 @@ const Modules = z.object(
 export const AUTONOMY_MODES = ['auto', 'confirm_each', 'confirm_batch', 'auto_after_approvals'] as const
 export const CONSENT_KEYS = ['arbitration', 'background_check', 'e_signature', 'marketing_opt_in'] as const
 export const UPLOAD_KINDS = ['cv', 'cover_letter', 'portfolio', 'transcript'] as const
+export type UploadKind = (typeof UPLOAD_KINDS)[number]
+export const DOCUMENTS_DIR = 'documents'
+const DEDICATED_UPLOAD_FOLDERS: Partial<Record<UploadKind, string>> = { cv: 'cv', cover_letter: 'cover-letters' }
+export const UPLOAD_FOLDERS = Object.fromEntries(
+  UPLOAD_KINDS.map((kind) => [kind, DEDICATED_UPLOAD_FOLDERS[kind] ?? `${DOCUMENTS_DIR}/${kind}`]),
+) as Record<UploadKind, string>
 export const SALARY_MODES = ['match_scaled', 'fixed', 'leave_blank'] as const
 
 const FULL_AUTO = SETTINGS_MODES.full_auto
