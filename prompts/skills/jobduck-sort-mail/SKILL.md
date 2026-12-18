@@ -10,7 +10,7 @@ metadata:
 
 # Sort job mail
 
-Opt-in: this skill, interview-mail, follow-up and network are the only skills that read the user's mail, all only through the host's mail tool when the user asks; apply also reads the one code an open form just emailed when `[apply] email_codes = "auto_from_mail"`. Each Inbox job thread is classified by the smallest model the host offers, and acted on only when the model is certain and its quoted evidence sentence appears verbatim in the email:
+Opt-in: this skill, interview-mail, follow-up and network are the only skills that read the user's mail, all only through the host's mail tool when the user asks; apply also reads the one code an open form just emailed when `[apply] email_codes = "auto_from_mail"`, and trashes that one message once the form accepts the code. Each Inbox job thread is classified by the smallest model the host offers, and acted on only when the model is certain and its quoted evidence sentence appears verbatim in the email:
 
 | Result | Label | The thread |
 |---|---|---|

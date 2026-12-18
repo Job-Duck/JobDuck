@@ -596,6 +596,39 @@ test('apply fills an emailed code only under email_codes = "auto_from_mail" and 
   expect(never).toContain("Read the user's mail beyond that one `auto_from_mail` code")
 })
 
+test('apply trashes only the one emailed code message whose code the form accepted', () => {
+  const text = read('apply')
+  const fill = reference('apply', 'verification-and-accounts.md')
+  const never = text.slice(text.indexOf('## Never'))
+  for (const phrase of [
+    "**when the form accepts the code** (the page moves past the code field, or the field shows no error), move exactly that one message to Trash with the host's mail tool",
+    'not its thread and not any other message',
+    '**When the form rejects the code, or the code was never typed** (any fallback to the stop below), trash nothing',
+    'Never trash any other email: not another sender\'s code email, not the submission confirmation, not mail from another tool',
+  ]) expect(fill).toContain(phrase)
+  expect(text).toContain('Its one message goes to Trash only once the form accepts the code')
+  expect(never).toContain('Trash, delete, archive or move any mail other than the one `auto_from_mail` code message whose code the form accepted (step 5)')
+})
+
+test('apply goes on when the host mail tool cannot trash the used code message', () => {
+  const fill = reference('apply', 'verification-and-accounts.md')
+  const report = read('apply').slice(read('apply').indexOf('### 8. Report'), read('apply').indexOf('## Examples'))
+  expect(fill).toContain("When the host's mail tool has no trash action, or the trash call fails, leave the message where it is and carry on with the form: this is never a stop, never a `pending` reason and never a question; name it only in the run's final report")
+  expect(report).toContain("every used code message the host's mail tool could not trash")
+})
+
+test('the other mail skills name apply trashing its used code as the one exception', () => {
+  const exception = 'except that apply trashes the one emailed code message whose code the form accepted'
+  for (const skill of ['follow-up', 'interview-mail']) {
+    const never = read(skill).slice(read(skill).indexOf('## Never'))
+    expect(never).toContain(exception)
+    expect(never).toMatch(/delete,? (or )?trash/)
+  }
+  for (const skill of ['sort-mail', 'interview-mail']) {
+    expect(read(skill)).toContain('and trashes that one message once the form accepts the code')
+  }
+})
+
 test('installSkills copies the skill folders privately and stamps the version', () => {
   expect(skillsUpToDate(box.home)).toBe(false)
   const written = installSkills(box.home)

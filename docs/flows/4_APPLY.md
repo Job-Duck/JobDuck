@@ -49,6 +49,7 @@ flowchart TD
 - **Example 1.** Name, contact, links, work authorization, sponsorship, relocation and start date are filled straight from their fields.
 - **Example 2.** "Why do you want to work here?" With free text set to draft, the agent writes a draft from the profile and the posting, and the user approves it before submit.
 - **Edge case.** A drop-down has no option that matches the profile's answer. The agent picks nothing, holds the application and quotes the options.
+- **Edge case.** The form emails a verification code. Under `email_codes = "auto_from_mail"` the agent reads that one code with the host's mail tool and types it; once the form accepts it, the agent moves that one message to Trash, so used codes do not pile up in the Inbox. A rejected code is a stop and trashes nothing; a mail tool that cannot trash leaves the message, and the run goes on and names it in its report.
 
 ## 5. The site's shape does not change the rules
 

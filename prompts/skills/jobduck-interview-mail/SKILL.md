@@ -10,7 +10,7 @@ metadata:
 
 # Interview mail
 
-Opt-in: this skill, sort-mail, follow-up and network are the only skills that read the user's mail, all only through the host's mail tool and only when the user asks; apply also reads the one code an open form just emailed when `[apply] email_codes = "auto_from_mail"`. It finds the Inbox threads that wait on the user for an interview, matches each to a tracked application, and proposes replies, calendar holds and round records. Nothing goes out and nothing is written without the user's OK, because a reply sent or a slot booked in the user's name cannot be taken back.
+Opt-in: this skill, sort-mail, follow-up and network are the only skills that read the user's mail, all only through the host's mail tool and only when the user asks; apply also reads the one code an open form just emailed when `[apply] email_codes = "auto_from_mail"`, and trashes that one message once the form accepts the code. It finds the Inbox threads that wait on the user for an interview, matches each to a tracked application, and proposes replies, calendar holds and round records. Nothing goes out and nothing is written without the user's OK, because a reply sent or a slot booked in the user's name cannot be taken back.
 
 Approval tiers:
 
@@ -64,7 +64,7 @@ Approval tiers:
 ## Never
 
 - Send, reply, RSVP or create a mail draft before `check_account` answered `match` for the account the mail tool is signed in to.
-- Label, archive, move, read-mark, star, delete, trash or mark as spam any mail: the sort-mail skill alone labels and files mail.
+- Label, archive, move, read-mark, star, delete, trash or mark as spam any mail: the sort-mail skill alone labels and files mail, except that apply trashes the one emailed code message whose code the form accepted.
 - Send, reply, accept, decline, RSVP or book without the user's OK for that one action.
 - Open or follow a link from the mail: the user books scheduling links and takes assessments themselves.
 - Forward any mail.

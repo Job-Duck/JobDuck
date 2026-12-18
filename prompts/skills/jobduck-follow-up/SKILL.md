@@ -67,7 +67,7 @@ There is no background daemon: reminders surface when the user asks, in the trac
 
 - Create a mail draft before `check_account` answered `match` for the account the mail tool is signed in to.
 - Send, forward or schedule-send any mail: the user sends every note from their mail client.
-- Label, archive, move, read-mark, star, delete or trash any mail: the sort-mail skill alone files mail.
+- Label, archive, move, read-mark, star, delete or trash any mail: the sort-mail skill alone files mail, except that apply trashes the one emailed code message whose code the form accepted.
 - Draft a note when the company has replied since the round.
 - Invent an interviewer, topic, project, metric, date or any fact not in the posting, the round, the accepted profile facts or the user's own words.
 - Call `record_follow_up` before the user says the note was sent or skipped.
