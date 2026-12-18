@@ -6,7 +6,7 @@ From nothing to a workspace the user's host can work in. The commands are in [CL
 flowchart LR
     A["Installer puts jobduck on the path"] --> B["User makes a folder and runs jobduck init"]
     B --> C["Job Duck home: store and settings.toml"]
-    B --> D["Workspace folders: inbox, cv, cover-letters"]
+    B --> D["Workspace folders: inbox, cv, cover-letters, documents"]
     B --> E["Adapter installs skills and the tool server"]
     E --> F["jobduck doctor: what is left for the user"]
 ```
@@ -32,7 +32,7 @@ flowchart LR
 | Step | What appears |
 | --- | --- |
 | The Job Duck home | An empty store at its newest shape, and `settings.toml` with every module off |
-| The workspace folders | `inbox/`, `cv/original/`, `cv/generated/`, `cover-letters/` |
+| The workspace folders | `inbox/`, `cv/original/`, `cv/generated/`, `cover-letters/`, `documents/transcript/`, `documents/portfolio/` |
 | The host's files | Through the adapter: each skill in the host's format, the tool server's entry, and the agent file that names the Job Duck home |
 
 - **Example.** With Claude Code and Codex CLI both on the machine, init asks which to set up, and which runs unattended.

@@ -14,6 +14,7 @@ This folder is a dedicated Job Duck workspace: one place for the user's job sear
 | Resumes, LinkedIn PDFs and exports to import | `inbox/` | the user drops files here |
 | Generated CVs | `cv/` | the cv skill |
 | Cover letters | `cover-letters/` | the apply skill |
+| Transcripts and portfolio files that forms ask to upload | `documents/<kind>/` (`documents/transcript/`, `documents/portfolio/`) | the user drops them there; the apply skill uploads them |
 | Job description PDFs attached from the dashboard, kept per application | `applications/` | the user attaches one with Add Application on the dashboard Applications page |
 | Notes about this search | `notes.md` | you, when the user tells you something worth keeping that the profile does not hold |
 

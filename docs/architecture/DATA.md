@@ -15,6 +15,7 @@ flowchart LR
         CO["cv/original/<br/>the user's own CVs"]
         CG["cv/generated/<br/>CVs Job Duck wrote"]
         CL["cover-letters/"]
+        DO["documents/&lt;kind&gt;/<br/>transcripts and portfolio files to upload"]
         AP["applications/&lt;company&gt;-&lt;id&gt;/<br/>one folder per application"]
     end
 ```
@@ -27,7 +28,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | **Records** | The profile, preferences, postings, applications, contacts, events, runs | The store | The engine only, through the tool server, the dashboard or the CLI |
 | **Gates** | Which modules are on, how far the agent may go alone | `settings.toml` | The user, by hand or by answering setup |
-| **Documents** | CVs, cover letters, job descriptions, files waiting for import | The workspace's folders | The user, the dashboard for a job description it saves, and the cv skill for generated CVs |
+| **Documents** | CVs, cover letters, transcripts and portfolio files, job descriptions, files waiting for import | The workspace's folders | The user, the dashboard for a job description it saves, and the cv skill for generated CVs |
 
 - **Example 1.** "Needs sponsorship: yes" is a record. It is one validated field in the store.
 - **Example 2.** "Never create an account on a job site" is a gate. It is a line in `settings.toml` that the user can read and change in any editor.
