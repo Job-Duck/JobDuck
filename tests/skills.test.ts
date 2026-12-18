@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { copyFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Sandbox, sandbox } from './helpers'
-import { ApplyManifest, CONSENT_KEYS, MODULES, SELF_ID_KEYS } from '../src/engine/settings/settings'
+import { ApplyManifest, CONSENT_KEYS, MODULES, SELF_ID_KEYS, UPLOAD_FOLDERS } from '../src/engine/settings/settings'
 import { skillFrontMatter } from '../src/adapters/common/skills'
 import { EXTRACTED_KEYS, TOOL_NAMES } from '../src/mcp/tools'
 import {
@@ -571,6 +571,19 @@ test('apply form-questions says where each saved answer lives and how to read it
   expect(table).toContain('| A kind with no row, or a blank saved answer')
   expect(table).toContain('hold the application `pending` (SKILL.md Stops) with blocker `answer`')
   expect(read('apply')).toContain('its table "Where each answer is saved" says, for each kind of question, which profile field, `[apply]` key, accepted skill or fact holds the answer and how to read it')
+})
+
+test('apply uploads a transcript or portfolio from documents/<kind>/, picks by degree or school, and holds user_action when there is none', () => {
+  const step = read('apply').slice(read('apply').indexOf('### 4. CV and documents'), read('apply').indexOf('### 5. Fill the form'))
+  for (const kind of ['transcript', 'portfolio'] as const) expect(step).toContain(`\`${UPLOAD_FOLDERS[kind]}/\``)
+  expect(step).toContain('upload a file from the workspace `documents/<kind>/`')
+  expect(step).toContain('the one whose file name names the degree or school the form asks about, else the one for the most recent degree')
+  expect(step).toContain('A portfolio link field takes `links.portfolio` instead.')
+  expect(step).toContain('blocker `user_action` and `pending_reason` `Drop your <kind> in documents/<kind>/, then Mark Ready on the dashboard.`')
+  expect(step).toContain('The kind is not in `uploads`: hold it the same way with a reason naming `[apply] uploads`.')
+  expect(step).toContain('An optional upload with nothing to upload: go on without it.')
+  expect(reference('apply', 'site-flows.md')).toContain('a transcript or portfolio file from `documents/<kind>/`')
+  expect(reference('apply', 'form-questions.md')).toContain('| Transcript or portfolio file upload | the workspace `documents/transcript/` or `documents/portfolio/`')
 })
 
 test('apply fills an emailed code only under email_codes = "auto_from_mail" and the five conditions', () => {

@@ -27,6 +27,7 @@ Find the question's kind, read the store, answer as the row says. A profile fiel
 | Self-identification, EEO | `[apply] eeo`, `[apply.self_id]` (`apply.self_id.gender`, `.race`, `.veteran_status`, `.disability_status`) | `get_settings` | Self-identification below |
 | Agreements, consents, attestations | `[apply] agreements`, `[apply.consents]` (`arbitration`, `background_check`, `e_signature`, `marketing_opt_in`) | `get_settings` | Agreements, consents and attestations below |
 | Which email, phone or contact method to use for candidacy updates | profile `email`, `phone` | `get_profile` | Contact channel below |
+| Transcript or portfolio file upload | the workspace `documents/transcript/` or `documents/portfolio/`; `[apply] uploads` | your file tools, `get_settings` | SKILL.md step 4's Transcript or portfolio file (a portfolio link field takes `links.portfolio`) |
 | How did you hear about us | `apply.answers.heard_about_us`, else where the posting was found | `get_settings` | How did you hear about us below |
 | Interview accommodations | `apply.interview_accommodations` | `get_settings` | Interview accommodations below |
 | Know or related to an employee | `apply.knows_employee` | `get_settings` | Interview accommodations below |
