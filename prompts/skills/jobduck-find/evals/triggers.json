@@ -16,5 +16,8 @@
   { "query": "change my job search settings so it also looks in Canada", "should_trigger": false },
   { "query": "set my pay floor to 150k and turn on the find module", "should_trigger": false },
   { "query": "prep me for my interview at Acme on Thursday", "should_trigger": false },
-  { "query": "sort my job mail and file the rejections", "should_trigger": false }
+  { "query": "sort my job mail and file the rejections", "should_trigger": false },
+  { "query": "Find out more jobs and apply 100 for me", "should_trigger": false },
+  { "query": "File another 100, prioritize startups", "should_trigger": false },
+  { "query": "apply to 100 jobs for me, don't stop until it's done", "should_trigger": false }
 ]

@@ -14,7 +14,7 @@ Search, filter hard, score what is left, and hand back a short table. This skill
 
 ## When
 
-- The user asks for postings, or the apply skill needs a shortlist.
+- The user asks for postings, or the apply skill needs a shortlist. A request that also asks to apply ("find more jobs and apply 100") belongs to the apply skill, which runs this one: load the apply skill instead. Never offer to start applying, ask for a batch size or ask whether to apply.
 - A scheduled run: the prompt starts `Job Duck scheduled run, mode: find_only` (or `mode: apply`, through the apply skill). Nobody is watching: never wait for input or ask a question; `posted_within_days` is the value the prompt gives, the days since the last scheduled run (at least 1, at most 7, the default window). Like every run, it saves the shortlist in step 6 with `record_application` (`status: "saved"`).
 - `get_settings` with `module: "find"` returns `enabled: true`. If not, stop and offer the setup skill (`setup --module find`).
 - The apply skill's refill (its step 7) during an apply run toward a submission goal: ask and offer nothing. In place of a stop that offers the setup skill or a question to the user, return what it has (or nothing) with the reason in one line instead, so the apply run goes on or reports. Name missing fields and poor-fit lines under the output, as in a scheduled run.

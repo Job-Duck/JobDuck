@@ -16,5 +16,8 @@
   { "query": "turn on auto-apply and set approvals before auto to 5", "should_trigger": false },
   { "query": "change my EEO answers to decline everything", "should_trigger": false },
   { "query": "reply to the Acme recruiter and accept the interview slot", "should_trigger": false },
-  { "query": "draft a follow-up to Acme, I applied two weeks ago and heard nothing", "should_trigger": false }
+  { "query": "draft a follow-up to Acme, I applied two weeks ago and heard nothing", "should_trigger": false },
+  { "query": "Find out more jobs and apply 100 for me", "should_trigger": true },
+  { "query": "File another 100, prioritize startups", "should_trigger": true },
+  { "query": "apply to 100 jobs for me, don't stop until it's done", "should_trigger": true }
 ]
